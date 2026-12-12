@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#171410">
+<meta name="description" content="RDNA2-AgenticMemory.cpp is a Windows runtime for AMD RDNA 2, with persistent SSD KV cache, a durable source archive, and automatic context compaction.">
+<meta property="og:title" content="RDNA2-AgenticMemory.cpp">
+<meta property="og:description" content="A local inference runtime for Windows and AMD RDNA 2 with persistent memory.">
+<meta property="og:url" content="https://nahshongraham97.github.io/RDNA2-AgenticMemory.cpp/">
+<link rel="canonical" href="https://nahshongraham97.github.io/RDNA2-AgenticMemory.cpp/">
+<title>RDNA2-AgenticMemory.cpp · Persistent memory for local AI</title>
+<style>
+:root {
+  color-scheme: dark;
+  --background: #171410;
+  --surface: #201b17;
+  --text: #fff1e1;
+  --muted: #c9baab;
+  --line: #544236;
+  --accent: #ff8b61;
+  --accent-light: #ffbb9f;
+  --mono: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-padding-top: 2rem; }
+body { margin: 0; background: var(--background); color: var(--text); font: 1rem/1.65 "Segoe UI", system-ui, sans-serif; }
+h1, h2, h3, p { margin: 0; }
+a { color: var(--accent-light); text-underline-offset: .22em; }
+a:hover { color: #ffdac7; }
+a:focus-visible { outline: 3px solid var(--accent-light); outline-offset: .25rem; }
+code { font: .93em var(--mono); }
+.wrap { width: min(100% - 4rem, 73rem); margin-inline: auto; }
+.skip { position: absolute; z-index: 2; top: .5rem; left: .5rem; padding: .65rem 1rem; transform: translateY(-150%); background: #000; }
+.skip:focus { transform: none; }
+header { border-bottom: 1px solid var(--line); }
+.header-inner { display: flex; min-height: 4.65rem; align-items: center; justify-content: space-between; gap: 1.5rem; }
+.brand, nav a { color: var(--text); text-decoration: none; }
+.brand { display: inline-flex; flex-shrink: 0; align-items: center; gap: .65rem; font: 700 .84rem var(--mono); }
+.brand-mark {
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1px solid var(--accent);
+  background: repeating-linear-gradient(135deg, transparent 0 3px, var(--accent) 3px 4px, transparent 4px 7px);
+  box-shadow: inset 0 0 0 3px var(--background);
+}
+nav { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem 1.7rem; font-size: .88rem; }
+nav a { color: var(--muted); }
+nav a:hover, .brand:hover { color: var(--accent-light); }
+nav a:last-child { color: var(--text); }
+.hero { padding: 5.6rem 0 4.8rem; border-bottom: 1px solid var(--line); background: radial-gradient(ellipse at 87% 42%, #372419, transparent 57%); }
+.hero-inner { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: clamp(2.5rem, 5.6vw, 6rem); align-items: center; }
+.kicker { color: var(--accent-light); font: 700 .77rem/1.5 var(--mono); letter-spacing: .035em; }
+h1 { max-width: 12ch; margin: .8rem 0 1.2rem; font-size: clamp(3rem, 6.7vw, 6.2rem); font-weight: 680; line-height: .96; letter-spacing: -.075em; text-wrap: balance; }
+h1 em { color: var(--accent); font-style: normal; }
+.intro { max-width: 35rem; color: var(--muted); font-size: clamp(1rem, 1.5vw, 1.15rem); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; margin-top: 1.6rem; }
+.button { display: inline-flex; min-height: 2.75rem; align-items: center; justify-content: center; gap: .7rem; padding: .55rem 1rem; border: 1px solid var(--line); color: var(--text); font-weight: 660; text-decoration: none; }
+.button.primary { border-color: var(--accent); background: var(--accent); color: #25130c; }
+.button.primary:hover { background: #ffad8b; color: #25130c; }
+.button.secondary:hover { border-color: var(--accent); color: var(--accent-light); }
+.diagram { position: relative; margin: 0; padding: clamp(1.1rem, 3vw, 2rem); border: 1px solid #76533d; background: #231b15; }
+.diagram::before { position: absolute; inset: .45rem; border: 1px solid #54392b; background: radial-gradient(#94634a 1px, transparent 1px) 0 0 / 13px 13px; content: ""; opacity: .36; pointer-events: none; }
+.diagram > * { position: relative; }
+figcaption { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: 1.2rem; color: var(--accent-light); font: 700 .77rem/1.5 var(--mono); }
+.figure-chip { border: 1px solid #765341; padding: .15rem .4rem; color: var(--muted); }
+.flow-node { padding: .78rem .84rem; border: 1px solid #815941; background: #2a1f17; }
+.flow-node strong { display: block; font-size: .9rem; line-height: 1.3; }
+.flow-node span { display: block; margin-top: .22rem; color: var(--muted); font-size: .82rem; line-height: 1.4; }
+.flow-context { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); background: #38241a; padding: 1rem 1.1rem; }
+.flow-context strong { font-size: 1.13rem; }
+.flow-context .context-tokens { display: grid; grid-template-columns: repeat(11, 1fr); gap: .26rem; margin: .8rem 0 0; }
+.context-tokens i { height: .41rem; background: #b25e40; }
+.context-tokens i:nth-last-child(-n+4) { border: 1px solid #b97053; background: none; }
+.flow-line { position: relative; height: 2.8rem; width: calc(50% + .6rem); margin: 0 auto; border: solid #d18a68; border-width: 0 1px; border-image: linear-gradient(transparent 0 49%, #d18a68 50%) 1; }
+.flow-line::before { position: absolute; top: 50%; inset-inline: 0; border-top: 1px solid #d18a68; content: ""; }
+.flow-line::after { position: absolute; top: 0; left: 50%; height: 50%; border-left: 1px solid #d18a68; content: ""; }
+.flow-stores { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; }
+.flow-icon { width: .85rem; height: .7rem; margin-bottom: .55rem; border: 1px solid var(--accent); }
+.flow-icon.cache { background: linear-gradient(transparent 47%, var(--accent) 47% 57%, transparent 57%); }
+.flow-icon.archive { box-shadow: inset 0 2px #2a1f17, inset 0 3px var(--accent); }
+.section { padding: 4.55rem 0; border-bottom: 1px solid var(--line); }
+h2 { font-size: clamp(2rem, 4.3vw, 3.65rem); font-weight: 650; line-height: 1.02; letter-spacing: -.065em; text-wrap: balance; }
+.section-lead { max-width: 42rem; margin-top: .8rem; color: var(--muted); }
+.trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 2.1rem; border-block: 1px solid var(--line); }
+.trio article { padding: 1.45rem 1.4rem; }
+.trio article:first-child { padding-left: 0; }
+.trio article + article { border-left: 1px solid var(--line); }
+.trio h3 { font-size: 1.12rem; line-height: 1.3; }
+.trio p { margin-top: .48rem; color: var(--muted); font-size: .96rem; }
+.trio a { display: inline-block; margin-top: .65rem; font-size: .9rem; }
+.section-link { display: inline-block; margin-top: 1.1rem; }
+.measurements { background: var(--surface); }
+.metric { display: block; margin-bottom: .65rem; color: var(--accent); font-size: clamp(2.45rem, 4.1vw, 3.95rem); font-weight: 650; line-height: 1; letter-spacing: -.065em; }
+.metric small { font-size: .46em; letter-spacing: -.033em; }
+.setup { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 1.75rem 4.8rem; }
+.steps { margin: 0; padding-left: 1.65rem; }
+.steps li { padding: .75rem 0 .75rem .45rem; border-bottom: 1px solid var(--line); }
+.steps li:first-child { padding-top: .15rem; }
+.steps li::marker { color: var(--accent-light); font: 700 .88rem var(--mono); }
+.optional { margin-top: .9rem; color: var(--muted); font-size: .91rem; }
+.footer-inner { display: flex; padding-block: 1.65rem; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .65rem 1.25rem; color: var(--muted); font-size: .87rem; }
+.footer-links { display: flex; flex-wrap: wrap; gap: .15rem 1.25rem; }
+@media (max-width: 55rem) {
+  .hero { padding-block: 4.1rem; }
+  .hero-inner { grid-template-columns: 1fr; }
+  .diagram { max-width: 37rem; }
+}
+@media (max-width: 42rem) {
+  .wrap { width: calc(100% - 2.5rem); }
+  .header-inner { align-items: flex-start; flex-direction: column; justify-content: center; gap: .8rem; padding-block: .95rem; }
+  nav { gap: .35rem 1.25rem; }
+  .hero { padding-block: 3.4rem; }
+  .section { padding-block: 3.25rem; }
+  .trio, .setup { grid-template-columns: 1fr; }
+  .trio article { padding: 1.1rem 0; }
+  .trio article + article { border-left: none; border-top: 1px solid var(--line); }
+}
+@media (max-width: 26rem) {
+  .wrap { width: calc(100% - 2rem); }
+  .flow-stores { gap: .7rem; }
+  .flow-line { width: calc(50% + .35rem); }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header>
+  <div class="wrap header-inner">
+    <a class="brand" href="#" aria-label="RDNA2-AgenticMemory.cpp home"><span class="brand-mark" aria-hidden="true"></span>RDNA2-AgenticMemory.cpp</a>
+    <nav aria-label="Main navigation">
+      <a href="#runtime">Runtime</a>
+      <a href="#benchmarks">Benchmarks</a>
+      <a href="#start">Get started</a>
+      <a href="https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp">GitHub <span aria-hidden="true">↗</span></a>
+    </nav>
+  </div>
+</header>
+<main id="content">
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="wrap hero-inner">
+      <div>
+        <p class="kicker">Windows HIP / AMD RDNA 2 / gfx1030</p>
+        <h1 id="hero-title">Local AI with <em>persistent memory.</em></h1>
+        <p class="intro">RDNA2-AgenticMemory.cpp restores compatible KV cache after restarts, preserves original sources, and keeps long conversations moving through automatic context compaction.</p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/releases/latest">Get Windows release <span aria-hidden="true">↗</span></a>
+          <a class="button secondary" href="#benchmarks">See benchmarks <span aria-hidden="true">↓</span></a>
+        </div>
+      </div>
+      <figure class="diagram">
+        <figcaption>Runtime memory flow <span class="figure-chip">gfx1030</span></figcaption>
+        <div class="flow-node flow-context">
+          <strong>Working context</strong>
+          <span>Active prompt, retrieved evidence, and recent turns</span>
+          <span class="context-tokens" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        </div>
+        <div class="flow-line" aria-hidden="true"></div>
+        <div class="flow-stores">
+          <div class="flow-node">
+            <div class="flow-icon cache" aria-hidden="true"></div>
+            <strong>SSD KV cache</strong>
+            <span>Restore compatible checkpoints</span>
+          </div>
+          <div class="flow-node">
+            <div class="flow-icon archive" aria-hidden="true"></div>
+            <strong>Source archive</strong>
+            <span>Retrieve original evidence</span>
+          </div>
+        </div>
+      </figure>
+    </div>
+  </section>
+  <section class="section" id="runtime" aria-labelledby="runtime-title">
+    <div class="wrap">
+      <h2 id="runtime-title">How memory works</h2>
+      <p class="section-lead">Use the built-in browser chat or a compatible client that sends conversation history through the OpenAI Chat Completions API.</p>
+      <div class="trio">
+        <article>
+          <h3>Restore a saved prefix</h3>
+          <p>SSD checkpoints reuse compatible model state across requests and restarts. New tokens and rewritten prompt content are evaluated as the conversation advances.</p>
+        </article>
+        <article>
+          <h3>Keep the original evidence</h3>
+          <p>The archive stores original messages, documents, and tool results. Retrieve saved evidence and trace it back to its source after compaction.</p>
+        </article>
+        <article>
+          <h3>Make room automatically</h3>
+          <p>The runtime compacts at 85% of the effective context or sooner when it needs room for the requested output.</p>
+        </article>
+      </div>
+      <a class="section-link" href="https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/blob/main/docs/memory-quickstart.md">Read the memory quickstart <span aria-hidden="true">↗</span></a>
+    </div>
+  </section>
+  <section class="section measurements" id="benchmarks" aria-labelledby="benchmarks-title">
+    <div class="wrap">
+      <h2 id="benchmarks-title">Measured on an RX 6800 XT</h2>
+      <p class="section-lead">Windows HIP v0.2.3 results. Each report gives the workload, settings, and limits of the measurement.</p>
+      <div class="trio">
+        <article>
+          <h3><span class="metric">2.860 <small>GB/s</small></span> Median SSD restore</h3>
+          <p>Five successful restores at 89.38% of matched raw throughput. The 90% target remains open.</p>
+          <a href="https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/blob/main/benchmarks/rx6800xt/phase2-storage-throughput-summary-2026-12-11.md">SSD report <span aria-hidden="true">↗</span></a>
+        </article>
+        <article>
+          <h3><span class="metric">500,000</span> Configured Qwen4 context</h3>
+          <p>One compatibility run using mixed-Q4 model weights and Q8 key and value caches.</p>
+          <a href="https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/blob/main/benchmarks/rx6800xt/qwen4-compatibility-2026-12-10.md">Compatibility report <span aria-hidden="true">↗</span></a>
+        </article>
+        <article>
+          <h3><span class="metric">38 <small>models</small></span> Workflow sweep</h3>
+          <p>Ornith Uncensored and ZoomGain passed both complex workflow stages. The report records the remaining outcomes.</p>
+          <a href="https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/blob/main/benchmarks/rx6800xt/all-model-qualification-2026-12-10.md">Workload report <span aria-hidden="true">↗</span></a>
+        </article>
+      </div>
+    </div>
+  </section>
+  <section class="section" id="start" aria-labelledby="start-title">
+    <div class="wrap setup">
+      <div>
+        <h2 id="start-title">Run it on Windows</h2>
+        <p class="section-lead">The Windows HIP runtime targets supported AMD RDNA 2 <code>gfx1030</code> hardware. Check the installation guide for driver and model requirements.</p>
+        <a class="button secondary section-link" href="https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/blob/main/docs/install.md">Install guide <span aria-hidden="true">↗</span></a>
+      </div>
+      <div>
+        <ol class="steps">
+          <li>Download the Windows HIP ZIP from the <a href="https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/releases/latest">latest release</a> and extract the entire bundle.</li>
+          <li>Download compatible model files separately and put them in your configured models folder.</li>
+          <li>Run <code>Start-RDNA2.cmd</code> and open the local browser chat.</li>
+        </ol>
+        <p class="optional">For optional Msty integration, close Msty and run <code>Setup-Msty.cmd</code>.</p>
+      </div>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="wrap footer-inner">
+    <p>RDNA2-AgenticMemory.cpp builds on <a href="https://github.com/anbeeld/beellama.cpp">BeeLlama</a> and <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a>.</p>
+    <div class="footer-links">
+      <a href="https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/blob/main/LICENSE">MIT license</a>
+      <a href="https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp">Source on GitHub <span aria-hidden="true">↗</span></a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>
