@@ -8,8 +8,8 @@
 <meta name="description" content="RDNA2-AgenticMemory.cpp is a Windows runtime for AMD RDNA 2, with persistent SSD KV cache, a durable source archive, and automatic context compaction.">
 <meta property="og:title" content="RDNA2-AgenticMemory.cpp">
 <meta property="og:description" content="A local inference runtime for Windows and AMD RDNA 2 with persistent memory.">
-<meta property="og:url" content="https://nahshongraham97.github.io/RDNA2-AgenticMemory.cpp/">
-<link rel="canonical" href="https://nahshongraham97.github.io/RDNA2-AgenticMemory.cpp/">
+<meta property="og:url" content="https://arcosianizehakai.github.io/RDNA2-AgenticMemory.cpp/">
+<link rel="canonical" href="https://arcosianizehakai.github.io/RDNA2-AgenticMemory.cpp/">
 <title>RDNA2-AgenticMemory.cpp · Persistent memory for local AI</title>
 <style>
 :root {
@@ -133,7 +133,7 @@ h2 { font-size: clamp(2rem, 4.3vw, 3.65rem); font-weight: 650; line-height: 1.02
       <a href="#runtime">Runtime</a>
       <a href="#benchmarks">Benchmarks</a>
       <a href="#start">Get started</a>
-      <a href="https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp">GitHub <span aria-hidden="true">↗</span></a>
+      <a href="https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp">GitHub <span aria-hidden="true">↗</span></a>
     </nav>
   </div>
 </header>
@@ -145,7 +145,7 @@ h2 { font-size: clamp(2rem, 4.3vw, 3.65rem); font-weight: 650; line-height: 1.02
         <h1 id="hero-title">Local AI with <em>persistent memory.</em></h1>
         <p class="intro">RDNA2-AgenticMemory.cpp restores compatible KV cache after restarts, preserves original sources, and keeps long conversations moving through automatic context compaction.</p>
         <div class="actions">
-          <a class="button primary" href="https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/releases/latest">Get Windows release <span aria-hidden="true">↗</span></a>
+          <a class="button primary" href="https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest">Get Windows release <span aria-hidden="true">↗</span></a>
           <a class="button secondary" href="#benchmarks">See benchmarks <span aria-hidden="true">↓</span></a>
         </div>
       </div>
@@ -190,7 +190,7 @@ h2 { font-size: clamp(2rem, 4.3vw, 3.65rem); font-weight: 650; line-height: 1.02
           <p>The runtime compacts at 85% of the effective context or sooner when it needs room for the requested output.</p>
         </article>
       </div>
-      <a class="section-link" href="https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/blob/main/docs/memory-quickstart.md">Read the memory quickstart <span aria-hidden="true">↗</span></a>
+      <a class="section-link" href="https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/blob/main/docs/memory-quickstart.md">Read the memory quickstart <span aria-hidden="true">↗</span></a>
     </div>
   </section>
   <section class="section measurements" id="benchmarks" aria-labelledby="benchmarks-title">
@@ -201,17 +201,17 @@ h2 { font-size: clamp(2rem, 4.3vw, 3.65rem); font-weight: 650; line-height: 1.02
         <article>
           <h3><span class="metric">2.860 <small>GB/s</small></span> Median SSD restore</h3>
           <p>Five successful restores at 89.38% of matched raw throughput. The 90% target remains open.</p>
-          <a href="https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/blob/main/benchmarks/rx6800xt/phase2-storage-throughput-summary-2026-12-11.md">SSD report <span aria-hidden="true">↗</span></a>
+          <a href="https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/blob/main/benchmarks/rx6800xt/phase2-storage-throughput-summary-2026-12-11.md">SSD report <span aria-hidden="true">↗</span></a>
         </article>
         <article>
           <h3><span class="metric">500,000</span> Configured Qwen4 context</h3>
           <p>One compatibility run using mixed-Q4 model weights and Q8 key and value caches.</p>
-          <a href="https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/blob/main/benchmarks/rx6800xt/qwen4-compatibility-2026-12-10.md">Compatibility report <span aria-hidden="true">↗</span></a>
+          <a href="https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/blob/main/benchmarks/rx6800xt/qwen4-compatibility-2026-12-10.md">Compatibility report <span aria-hidden="true">↗</span></a>
         </article>
         <article>
           <h3><span class="metric">38 <small>models</small></span> Workflow sweep</h3>
           <p>Ornith Uncensored and ZoomGain passed both complex workflow stages. The report records the remaining outcomes.</p>
-          <a href="https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/blob/main/benchmarks/rx6800xt/all-model-qualification-2026-12-10.md">Workload report <span aria-hidden="true">↗</span></a>
+          <a href="https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/blob/main/benchmarks/rx6800xt/all-model-qualification-2026-12-10.md">Workload report <span aria-hidden="true">↗</span></a>
         </article>
       </div>
     </div>
@@ -221,11 +221,11 @@ h2 { font-size: clamp(2rem, 4.3vw, 3.65rem); font-weight: 650; line-height: 1.02
       <div>
         <h2 id="start-title">Run it on Windows</h2>
         <p class="section-lead">The Windows HIP runtime targets supported AMD RDNA 2 <code>gfx1030</code> hardware. Check the installation guide for driver and model requirements.</p>
-        <a class="button secondary section-link" href="https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/blob/main/docs/install.md">Install guide <span aria-hidden="true">↗</span></a>
+        <a class="button secondary section-link" href="https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/blob/main/docs/install.md">Install guide <span aria-hidden="true">↗</span></a>
       </div>
       <div>
         <ol class="steps">
-          <li>Download the Windows HIP ZIP from the <a href="https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/releases/latest">latest release</a> and extract the entire bundle.</li>
+          <li>Download the Windows HIP ZIP from the <a href="https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest">latest release</a> and extract the entire bundle.</li>
           <li>Download compatible model files separately and put them in your configured models folder.</li>
           <li>Run <code>Start-RDNA2.cmd</code> and open the local browser chat.</li>
         </ol>
@@ -238,8 +238,8 @@ h2 { font-size: clamp(2rem, 4.3vw, 3.65rem); font-weight: 650; line-height: 1.02
   <div class="wrap footer-inner">
     <p>RDNA2-AgenticMemory.cpp builds on <a href="https://github.com/anbeeld/beellama.cpp">BeeLlama</a> and <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a>.</p>
     <div class="footer-links">
-      <a href="https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/blob/main/LICENSE">MIT license</a>
-      <a href="https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp">Source on GitHub <span aria-hidden="true">↗</span></a>
+      <a href="https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/blob/main/LICENSE">MIT license</a>
+      <a href="https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp">Source on GitHub <span aria-hidden="true">↗</span></a>
     </div>
   </div>
 </footer>
