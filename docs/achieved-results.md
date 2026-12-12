@@ -51,4 +51,4 @@ The measurements used 750,000 requested / 750,080 allocated context, with actual
 
 Version 0.1.2 distributes this custom implementation with automatic policy/storage selection and a rebuilt server DLL removing fixed-drive restrictions. HIP/common/core modules remain unchanged. No new model tests were run for that portable update or this documentation; all numbers above come from the saved accepted observations.
 
-[v0.1.2 release](https://github.com/nahshongraham97/RDNA2-16GB-Runtime/releases/tag/v0.1.2-windows-hip-preview) · [Recorded measurements](https://github.com/nahshongraham97/RDNA2-16GB-Runtime/blob/v0.1.2-windows-hip-preview/benchmarks/rx6800xt/cache-phases.csv)
+[v0.1.2 release](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/tag/v0.1.2-windows-hip-preview) · [Recorded measurements](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/blob/v0.1.2-windows-hip-preview/benchmarks/rx6800xt/cache-phases.csv)

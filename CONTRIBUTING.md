@@ -187,4 +187,4 @@ Maintainers reserve the right to decline review or close pull requests for any r
 
 # Resources
 
-Use the [project issue tracker](https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/issues) and [discussions](https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/discussions) for RDNA2-AgenticMemory.cpp. Consult [BeeLlama.cpp](https://github.com/Anbeeld/beellama.cpp) and [llama.cpp](https://github.com/ggml-org/llama.cpp) for changes to their respective upstream code.
+Use the [project issue tracker](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/issues) and [discussions](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/discussions) for RDNA2-AgenticMemory.cpp. Consult [BeeLlama.cpp](https://github.com/Anbeeld/beellama.cpp) and [llama.cpp](https://github.com/ggml-org/llama.cpp) for changes to their respective upstream code.

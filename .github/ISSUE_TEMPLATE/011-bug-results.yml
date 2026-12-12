@@ -13,7 +13,7 @@ body:
         please reproduce your issue using one of the examples/binaries in this repository.
         The `llama-completion` binary can be used for simple and reproducible model inference.
 
-        Write the report in your own words and follow the [project's AI usage policy](https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/blob/main/CONTRIBUTING.md#ai-usage-policy).
+        Write the report in your own words and follow the [project's AI usage policy](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/blob/main/CONTRIBUTING.md#ai-usage-policy).
   - type: textarea
     id: version
     attributes:

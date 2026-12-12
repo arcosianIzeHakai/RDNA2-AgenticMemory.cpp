@@ -109,7 +109,7 @@ The four Qwythos-family models also passed the recorded vision checks; the GLM a
 
 ## Sources
 
-- [Published observations and limitations](https://github.com/nahshongraham97/RDNA2-16GB-Runtime/blob/v0.1.2-windows-hip-preview/benchmarks/rx6800xt/observations.json)
-- [Exact cache-phase measurements](https://github.com/nahshongraham97/RDNA2-16GB-Runtime/blob/v0.1.2-windows-hip-preview/benchmarks/rx6800xt/cache-phases.csv)
-- [Separate task-accuracy evidence](https://github.com/nahshongraham97/RDNA2-16GB-Runtime/blob/v0.1.2-windows-hip-preview/benchmarks/rx6800xt/task-accuracy.json) and [tools-only timing baseline](https://github.com/nahshongraham97/RDNA2-16GB-Runtime/blob/v0.1.2-windows-hip-preview/benchmarks/rx6800xt/tools-baseline.csv)
+- [Published observations and limitations](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/blob/v0.1.2-windows-hip-preview/benchmarks/rx6800xt/observations.json)
+- [Exact cache-phase measurements](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/blob/v0.1.2-windows-hip-preview/benchmarks/rx6800xt/cache-phases.csv)
+- [Separate task-accuracy evidence](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/blob/v0.1.2-windows-hip-preview/benchmarks/rx6800xt/task-accuracy.json) and [tools-only timing baseline](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/blob/v0.1.2-windows-hip-preview/benchmarks/rx6800xt/tools-baseline.csv)
 - These notes explain the measurements; interpretations are not additional measurement sources.

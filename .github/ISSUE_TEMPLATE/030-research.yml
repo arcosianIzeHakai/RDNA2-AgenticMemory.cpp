@@ -6,9 +6,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Don't forget to check for any [duplicate research issue tickets](https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/issues?q=is%3Aopen+is%3Aissue+label%3A%22research+%F0%9F%94%AC%22)
+        Don't forget to check for any [duplicate research issue tickets](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/issues?q=is%3Aopen+is%3Aissue+label%3A%22research+%F0%9F%94%AC%22)
 
-        Write the report in your own words and follow the [project's AI usage policy](https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/blob/main/CONTRIBUTING.md#ai-usage-policy).
+        Write the report in your own words and follow the [project's AI usage policy](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/blob/main/CONTRIBUTING.md#ai-usage-policy).
 
   - type: checkboxes
     id: research-stage

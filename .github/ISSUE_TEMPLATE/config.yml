@@ -1,11 +1,11 @@
 blank_issues_enabled: false
 contact_links:
   - name: Got an idea?
-    url: https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/discussions
+    url: https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/discussions
     about: Share an idea with the RDNA2-AgenticMemory.cpp community.
   - name: Got a question?
-    url: https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/discussions
+    url: https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/discussions
     about: Ask about using or building RDNA2-AgenticMemory.cpp.
   - name: Want to contribute?
-    url: https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/blob/main/CONTRIBUTING.md
+    url: https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/blob/main/CONTRIBUTING.md
     about: Read the contribution guidelines before opening a pull request.

@@ -2,11 +2,11 @@
 
 Run local AI on Windows with compatible 16 GB AMD RDNA 2 GPUs. Reuse compatible KV cache across restarts, retrieve original sources from a durable memory archive, and let the runtime compact long conversations automatically.
 
-[Project website](https://nahshongraham97.github.io/RDNA2-AgenticMemory.cpp/) · [Download for Windows](https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/releases/latest) · [Installation](docs/install.md) · [Memory guide](docs/memory-quickstart.md) · [Benchmarks](#current-build-and-measured-results)
+[Project website](https://arcosianizehakai.github.io/RDNA2-AgenticMemory.cpp/) · [Download for Windows](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest) · [Installation](docs/install.md) · [Memory guide](docs/memory-quickstart.md) · [Benchmarks](#current-build-and-measured-results)
 
 ## Get started
 
-Download the [latest published Windows HIP release](https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/releases/latest), extract the complete ZIP and run **Start-RDNA2.cmd**. It contains the runtime, required dependencies, launchers, presets and notices. Models, private app state, benchmarks and the SDK compiler are excluded. The package records its native build and dependency hashes.
+Download the [latest published Windows HIP release](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest), extract the complete ZIP and run **Start-RDNA2.cmd**. It contains the runtime, required dependencies, launchers, presets and notices. Models, private app state, benchmarks and the SDK compiler are excluded. The package records its native build and dependency hashes.
 
 Use the browser chat or connect an OpenAI-compatible Chat Completions client to the server. Native cache/archive/compaction behavior does not require Msty or an app adapter. Optional **Setup-Msty.cmd** adds Msty chat identity, model-selection auto-load and the MCP tool guard; Python 3.10+ is required only for the tool guard. [Installation](docs/install.md) · [Application guides](docs/app-integration.md) · [Build from source](docs/build-windows-hip.md).
 
