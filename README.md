@@ -1,8 +1,8 @@
 # RDNA2-AgenticMemory.cpp
 
-Windows HIP runtime for compatible 16 GB RDNA 2 GPUs, measured on an RX 6800 XT with a Ryzen 7 7800X3D and 16 GB DDR5 RAM. Includes native persistent SSD caching, a durable memory archive, retrieval and automatic context compaction.
+Run local AI on Windows with compatible 16 GB AMD RDNA 2 GPUs. Reuse compatible KV cache across restarts, retrieve original sources from a durable memory archive, and let the runtime compact long conversations automatically.
 
-**v0.2.3 adds Qwen4 support and RDNA 2 decode optimizations**, using the TheRock ROCm 10.2.0 toolchain for `gfx1030`. Its llama.cpp upstream pin is [`d521ac526c4ab4e6669b1ef66a8903282e026e21`](https://github.com/ggml-org/llama.cpp/commit/d521ac526c4ab4e6669b1ef66a8903282e026e21). The owner authorized release at approximately 90% based on the prior verified 90.403% cohort. Final native build `e616aae316cea8143792d0d2f131776cfea2697c` (llama.cpp 1.1.1, build 14426) completed N=5 with a 2,860.500 MB/s median restore, 89.379% of its own raw median. The exact result is below the technical 90% and original all-size 95% thresholds; neither is recorded as passed. The owner-authorized v0.2.3 release has no hardware/PCIe ceiling claim. [Release notes](docs/releases/v0.2.3-windows-hip.md) · [Progress and gates](RDNA2-Integration-Progress.md).
+[Project website](https://nahshongraham97.github.io/RDNA2-AgenticMemory.cpp/) · [Download for Windows](https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/releases/latest) · [Installation](docs/install.md) · [Memory guide](docs/memory-quickstart.md) · [Benchmarks](#current-build-and-measured-results)
 
 ## Get started
 
@@ -11,6 +11,10 @@ Download the [latest published Windows HIP release](https://github.com/nahshongr
 Use the browser chat or connect an OpenAI-compatible Chat Completions client to the server. Native cache/archive/compaction behavior does not require Msty or an app adapter. Optional **Setup-Msty.cmd** adds Msty chat identity, model-selection auto-load and the MCP tool guard; Python 3.10+ is required only for the tool guard. [Installation](docs/install.md) · [Application guides](docs/app-integration.md) · [Build from source](docs/build-windows-hip.md).
 
 ## Current build and measured results
+
+The Windows qualification system used an AMD Radeon RX 6800 XT, a Ryzen 7 7800X3D, and 16 GB of DDR5 RAM.
+
+**v0.2.3 adds Qwen4 support and RDNA 2 decode optimizations**, using the TheRock ROCm 10.2.0 toolchain for `gfx1030`. Its llama.cpp upstream pin is [`d521ac526c4ab4e6669b1ef66a8903282e026e21`](https://github.com/ggml-org/llama.cpp/commit/d521ac526c4ab4e6669b1ef66a8903282e026e21). The owner authorized release at approximately 90% based on the prior verified 90.403% cohort. Final native build `e616aae316cea8143792d0d2f131776cfea2697c` (llama.cpp 1.1.1, build 14426) completed N=5 with a 2,860.500 MB/s median restore, 89.379% of its own raw median. The exact result is below the technical 90% and original all-size 95% thresholds; neither is recorded as passed. The owner-authorized v0.2.3 release has no hardware/PCIe ceiling claim. [Release notes](docs/releases/v0.2.3-windows-hip.md) · [Integration plan](RDNA2-Integration-Plan.md).
 
 The current sweep covers **38 downloaded main models**, using their configured context/offload settings, Q8 K/V, temperature 0.4 and maximum output 32,768. Workload accuracy, model tool-use errors and infrastructure failures are reported separately. Previously completed cache/archive/compaction checks are retained as separate evidence and are not repeated in this workload sweep.
 
@@ -58,7 +62,7 @@ The chart and linked report retain earlier cohorts: build 14420 measured **2.887
 | Prefix continuity | System/persona/skills/tool definitions remain the static prefix. Compaction restores a compatible checkpoint and evaluates the changed suffix; new or rewritten tokens still require evaluation. |
 | Client integration | Native memory behavior accepts ordinary supported Chat Completions requests, including transcript-derived identity without custom headers. Clients provide conversation history and execute their advertised tools. Optional app patches add UI conveniences. |
 
-[Memory implementation status](docs/memory-archive-adapter-status.md) · [SSD streaming and long prompts](docs/ssd-streaming.md) · [Cache identity and limits](docs/auto-ssd-limitations.md) · [Master progress](RDNA2-Integration-Progress.md).
+[Memory implementation status](docs/memory-archive-adapter-status.md) · [SSD streaming and long prompts](docs/ssd-streaming.md) · [Cache identity and limits](docs/auto-ssd-limitations.md) · [Integration plan](RDNA2-Integration-Plan.md).
 
 Each model has an independent **80 GB** snapshot allowance; this is a ceiling, not reserved disk space. Snapshot admission retains **20 GB** free SSD space and uses up to **192 MiB** I/O workspace with a **512 MiB** physical-RAM reserve. Archive originals and KV snapshots are separate stores. The current qualification guard limits runtime resident memory to **14 GB decimal**, retaining **2 GiB** Windows available memory and separate commit headroom. Model-specific context, NGL and projector requirements are recorded in the [preset catalog](packaging/windows/presets/models.json) and [qualification report](benchmarks/rx6800xt/all-model-qualification-2026-12-10.md).
 
@@ -66,7 +70,7 @@ Each model has an independent **80 GB** snapshot allowance; this is a ceiling, n
 
 ## Project goals and to-do
 
-A condensed roadmap from the master instruction set. Existing features must keep working; the goals below include further work, not a claim that every capability ships today. Detailed status and blocking verification gates live in the [progress tracker](RDNA2-Integration-Progress.md) and [integration plan](RDNA2-Integration-Plan.md).
+A condensed roadmap from the master instruction set. Existing features must keep working; the goals below include further work, not a claim that every capability ships today. See the [integration plan](RDNA2-Integration-Plan.md) for the remaining work and verification gates.
 
 | Category | Goal and remaining work |
 | --- | --- |
@@ -121,3 +125,7 @@ These charts retain their original model, preset and workload scope. Full histor
 [Report](benchmarks/rx6800xt/model-qualification-update.md) · [SVG](benchmarks/rx6800xt/model-qualification-update.svg) · [Data](benchmarks/rx6800xt/model-qualification-update.json).
 
 </details>
+
+## Project foundations
+
+RDNA2-AgenticMemory.cpp builds on [BeeLlama.cpp by Anbeeld](https://github.com/Anbeeld/beellama.cpp) and [llama.cpp by the ggml authors and contributors](https://github.com/ggml-org/llama.cpp). See the [MIT license](LICENSE) for copyright and license terms.

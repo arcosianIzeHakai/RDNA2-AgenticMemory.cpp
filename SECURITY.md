@@ -3,7 +3,7 @@
  - [**Reporting a vulnerability**](#reporting-a-vulnerability)
  - [**Requirements**](#requirements)
  - [**Covered Topics**](#covered-topics)
- - [**Using BeeLlama.cpp securely**](#using-beellamacpp-securely)
+ - [**Using RDNA2-AgenticMemory.cpp securely**](#using-rdna2-agenticmemorycpp-securely)
    - [Untrusted models](#untrusted-models)
    - [Untrusted inputs](#untrusted-inputs)
    - [Data privacy](#data-privacy)
@@ -15,14 +15,7 @@
 > [!IMPORTANT]
 > The private security disclosure program is disabled until further notice. Please submit patches with fixes directly to the repo as public PRs. Emails will be ignored.
 
-If you have discovered a security vulnerability in this project that falls inside the [covered topics](#covered-topics), please report it privately. **Do not disclose it as a public issue.** This gives us time to work with you to fix the issue before public exposure, reducing the chance that the exploit will be used before a patch is released.
-
-Please disclose it as a private [security advisory](https://github.com/Anbeeld/beellama.cpp/security/advisories/new).
-
-A team of volunteers on a reasonable-effort basis maintains this project. As such, please give us at least 90 days to work on a fix before public exposure.
-
-> [!IMPORTANT]
-> For collaborators: review private security disclosures through this fork's GitHub security advisory workflow.
+Keep vulnerability details out of public issues. This policy applies to RDNA2-AgenticMemory.cpp. For a vulnerability in a third-party component, use that project's security reporting process.
 
 ### Requirements
 
@@ -47,11 +40,11 @@ Only vulnerabilities that fall within these parts of the project are considered 
     - Features not recommended for use in untrusted environments (e.g., router, MCP)
     - Bugs that can lead to Denial-of-Service attack
 
-Note that none of the topics under [Using BeeLlama.cpp securely](#using-beellamacpp-securely) are considered vulnerabilities in BeeLlama.cpp by themselves.
+Note that none of the topics under [Using RDNA2-AgenticMemory.cpp securely](#using-rdna2-agenticmemorycpp-securely) are considered vulnerabilities in RDNA2-AgenticMemory.cpp by themselves.
 
 For vulnerabilities that fall within the `vendor` directory, please report them directly to the third-party project.
 
-## Using BeeLlama.cpp securely
+## Using RDNA2-AgenticMemory.cpp securely
 
 ### Untrusted models
 Be careful when running untrusted models. This classification includes models created by unknown developers or utilizing data obtained from unknown sources.
@@ -69,7 +62,7 @@ For maximum security when handling untrusted inputs, you may need to employ the 
 
 * Sandboxing: Isolate the environment where the inference happens.
 * Pre-analysis: Check how the model performs by default when exposed to prompt injection (e.g. using [fuzzing for prompt injection](https://github.com/FonduAI/awesome-prompt-injection?tab=readme-ov-file#tools)). This will give you leads on how hard you will have to work on the next topics.
-* Updates: Keep BeeLlama.cpp, inherited llama.cpp components, and your libraries updated with the latest security patches.
+* Updates: Keep RDNA2-AgenticMemory.cpp, inherited llama.cpp components, and your libraries updated with the latest security patches.
 * Input Sanitation: Before feeding data to the model, sanitize inputs rigorously. This involves techniques such as:
     * Validation: Enforce strict rules on allowed characters and data types.
     * Filtering: Remove potentially malicious scripts or code fragments.

@@ -1,9 +1,6 @@
-# Contributors
+# Contributing to RDNA2-AgenticMemory.cpp
 
-BeeLlama.cpp inherits most llama.cpp contribution conventions. For fork-specific
-work, open issues and PRs against `Anbeeld/beellama.cpp`, and update the
-BeeLlama docs when speculative decoding, KVarN or low-bit KV-cache behavior,
-or reasoning-loop behavior changes.
+Open issues and pull requests for the Windows HIP runtime, AMD RDNA 2 support, and agent memory in this repository. Include the runtime version, GPU and driver, model settings, and steps to reproduce when they are relevant. Update the project documentation when a change affects how users build or run the runtime.
 
 The project differentiates between 3 levels of contributors:
 
@@ -48,7 +45,7 @@ Before submitting your PR:
 After submitting your PR:
 - Expect requests for modifications to ensure the code meets llama.cpp's standards for quality and long-term maintainability
 - Maintainers will rely on your insights and approval when making a final decision to approve and merge a PR
-- If your PR becomes stale, rebase it on top of latest `master` to get maintainers attention
+- If your PR becomes stale, rebase it on top of the latest `main` to get maintainers attention
 - Consider adding yourself to [CODEOWNERS](CODEOWNERS) to indicate your availability for fixing related issues and reviewing related PRs
 
 # Pull requests (for maintainers)
@@ -190,6 +187,4 @@ Maintainers reserve the right to decline review or close pull requests for any r
 
 # Resources
 
-Use the BeeLlama.cpp issue tracker for fork-specific work. Upstream llama.cpp
-issues, PRs, discussions, and project boards are useful background for inherited
-code, but they are not the tracker for this fork.
+Use the [project issue tracker](https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/issues) and [discussions](https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/discussions) for RDNA2-AgenticMemory.cpp. Consult [BeeLlama.cpp](https://github.com/Anbeeld/beellama.cpp) and [llama.cpp](https://github.com/ggml-org/llama.cpp) for changes to their respective upstream code.

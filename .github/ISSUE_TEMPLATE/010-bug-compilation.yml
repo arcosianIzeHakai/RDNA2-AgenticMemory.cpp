@@ -1,5 +1,5 @@
 name: Bug (compilation)
-description: Something goes wrong when trying to compile llama.cpp.
+description: Something goes wrong when trying to compile RDNA2-AgenticMemory.cpp.
 title: "Compile bug: "
 labels: ["bug-unconfirmed", "compilation"]
 body:
@@ -7,13 +7,13 @@ body:
     attributes:
       value: >
         Thanks for taking the time to fill out this bug report!
-        This issue template is intended for bug reports where the compilation of llama.cpp fails.
+        This issue template is intended for bug reports where the compilation of RDNA2-AgenticMemory.cpp fails.
         Before opening an issue, please confirm that the compilation still fails
         after recreating the CMake build directory and with `-DGGML_CCACHE=OFF`.
         If the compilation succeeds with ccache disabled you should be able to permanently fix the issue
         by clearing `~/.cache/ccache` (on Linux).
 
-        Please fill out this template yourself, copypasting language model outputs is [strictly prohibited](https://github.com/ggml-org/llama.cpp/blob/master/CONTRIBUTING.md#ai-usage-policy).
+        Write the report in your own words and follow the [project's AI usage policy](https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/blob/main/CONTRIBUTING.md#ai-usage-policy).
   - type: textarea
     id: commit
     attributes:
@@ -55,7 +55,7 @@ body:
         Please give us a summary of the problem and tell us how to reproduce it.
         If you can narrow down the bug to specific compile flags, that information would be very much appreciated by us.
       placeholder: >
-        I'm trying to compile llama.cpp with CUDA support on a fresh install of Ubuntu and get error XY.
+        I'm building the Windows HIP runtime for gfx1030 and CMake stops with the error below.
         Here are the exact commands that I used: ...
     validations:
       required: true
@@ -73,7 +73,7 @@ body:
     attributes:
       label: Compile command
       description: >
-        Please provide the exact command you used to compile llama.cpp. For example: `cmake -B ...`.
+        Please provide the exact command you used to compile RDNA2-AgenticMemory.cpp. For example: `cmake -B ...`.
         This will be automatically formatted into code, so no need for backticks.
       render: shell
     validations:

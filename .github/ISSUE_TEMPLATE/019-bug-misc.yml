@@ -11,7 +11,7 @@ body:
         If you encountered the issue while using an external UI (e.g. ollama),
         please reproduce your issue using one of the examples/binaries in this repository.
 
-        Please fill out this template yourself, copypasting language model outputs is [strictly prohibited](https://github.com/ggml-org/llama.cpp/blob/master/CONTRIBUTING.md#ai-usage-policy).
+        Write the report in your own words and follow the [project's AI usage policy](https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/blob/main/CONTRIBUTING.md#ai-usage-policy).
   - type: textarea
     id: version
     attributes:
@@ -40,7 +40,7 @@ body:
   - type: dropdown
     id: module
     attributes:
-      label: Which llama.cpp modules do you know to be affected?
+      label: Which RDNA2-AgenticMemory.cpp modules do you know to be affected?
       multiple: true
       options:
         - Documentation/Github
