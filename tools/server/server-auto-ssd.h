@@ -1,4 +1,5 @@
 #pragma once
+#include "server-auto-ssd-restore-attempt.h"
 #include "server-media-cache.h"
 #include "../common/environment-lock.h"
 // Private server-only persistence; no common/llama/HIP ABI or parameter changes.

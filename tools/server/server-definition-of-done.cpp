@@ -113,7 +113,8 @@ verdict_record read_record(const json & j) {
         r.branch_id = j.at("branch_id").get<std::string>();
         durable::require(r.profile_id.size() <= 256 && r.conversation_id.size() <= 256 && r.branch_id.size() <= 256 &&
                 ((r.profile_id.empty() && r.conversation_id.empty() && r.branch_id.empty()) ||
-                 (!r.profile_id.empty() && !r.conversation_id.empty() && !r.branch_id.empty())), "invalid DoD owner scope");
+                 (!r.profile_id.empty() && !r.conversation_id.empty() &&
+                  (!r.branch_id.empty() || r.profile_id == "argus"))), "invalid DoD owner scope");
     }
     r.verifier = j.at("verifier").get<std::string>(); r.verifier_identity = j.at("verifier_identity").get<std::string>();
     r.reason = j.at("reason").get<std::string>(); r.updated_ms = j.at("updated_ms").get<int64_t>();
@@ -306,7 +307,7 @@ bool gate::declare_locked(const std::string & task_id, const std::vector<criteri
         const std::string & profile, const std::string & conversation, const std::string & branch, std::string * error) {
     if (profile.size() > 256 || conversation.size() > 256 || branch.size() > 256 ||
             !((profile.empty() && conversation.empty() && branch.empty()) ||
-              (!profile.empty() && !conversation.empty() && !branch.empty()))) {
+              (!profile.empty() && !conversation.empty() && (!branch.empty() || profile == "argus")))) {
         if (error) *error = "invalid task owner scope";
         return false;
     }

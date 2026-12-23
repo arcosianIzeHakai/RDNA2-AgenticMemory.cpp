@@ -12,10 +12,7 @@ OpenMP dependency of v0.2.4.
 The December 22 full rebuild passed the sequential C++ suite (416/416).
 The December 23 final relink was a separate build step. See the
 [v0.2.4 release notes](releases/v0.2.4-windows-hip.md) for verification scope.
-The published source tree does not include a v0.2.4 build provenance receipt.
-The historical configure fields below cannot establish a bit-identical
-rebuild of the released binary. See the [publication review](publication-review-2026-12-23.md)
-for the source and package verification scope.
+The [published artifact receipt](rdna2/windows-release/v0.2.4-published-artifacts.json) records the shipped native hashes. The [source recovery receipt](rdna2/windows-release/v0.2.4-source-recovery.json) records restored inputs and explicitly identified wiring repairs. The historical configure fields below do not establish a byte-identical rebuild. See the [publication review](publication-review-2026-12-23.md) for validation scope.
 
 ## Historical v0.2.3: Qwen4 support and RDNA 2 decode optimizations
 

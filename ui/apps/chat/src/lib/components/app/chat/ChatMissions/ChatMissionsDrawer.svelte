@@ -6,10 +6,10 @@
 	import ArgusMark from './ArgusMark.svelte';
 	import ChatMissionsSuggestions from './ChatMissionsSuggestions.svelte';
 	import MissionApproveDialog from './MissionApproveDialog.svelte';
-	import MissionBoardView from './MissionBoardView.svelte';
 	import MissionCard from './MissionCard.svelte';
 	import MissionDraftDialog from './MissionDraftDialog.svelte';
 	import MissionErrorBoundary from './MissionErrorBoundary.svelte';
+	import MissionMembers from './MissionMembers.svelte';
 	import RoundTableMark from './RoundTableMark.svelte';
 	import { conversationsStore, missionsStore } from '#lib/stores/index.ts';
 	import type { MissionNode } from '#lib/types/index.ts';
@@ -17,13 +17,16 @@
 	import { untrack } from 'svelte';
 
 	const MAX_TAIL = 6000;
+	let expanded = $state(false);
 
 	// Read the drawer's state once per open: no timer, no unbounded loop.
 	// Untrack refresh() so synchronous reads/writes of store.busy cannot re-trigger this effect.
 	$effect(() => {
 		if (missionsStore.drawerOpen) {
-			untrack(() => {
+			return untrack(() => {
 				void missionsStore.refresh();
+				const timer = setInterval(() => void missionsStore.poll(), 2500);
+				return () => clearInterval(timer);
 			});
 		}
 	});
@@ -50,8 +53,8 @@
 		const finished: MissionNode[] = [];
 
 		for (const root of missionsStore.forest) {
-			if (missionsStore.held[root.id]) paused.push(root);
-			else if (isMissionTerminal(root.state)) finished.push(root);
+			if (isMissionTerminal(root.state)) finished.push(root);
+			else if (missionsStore.held[root.id] || root.roundTable?.paused) paused.push(root);
 			else active.push(root);
 		}
 
@@ -85,17 +88,17 @@
 		missionsStore.seedFromMessage(last.content, last.role);
 	}
 
-	const boardTask = $derived(
-		missionsStore.board?.dodTaskId
-			? missionsStore.dodFor(missionsStore.board.dodTaskId)
-			: missionsStore.selectedDod
-	);
 </script>
 
 {#if missionsStore.drawerOpen}
 	<aside
 		aria-label="Missions"
-		class="fixed right-4 bottom-40 z-40 flex max-h-[min(42rem,calc(100dvh-12rem))] w-[min(30rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-border/80 bg-background/98 shadow-(--elevation-surface) backdrop-blur max-md:right-2 max-md:left-2 max-md:w-auto"
+		class={[
+			'fixed z-40 flex flex-col overflow-hidden rounded-xl border border-border/80 bg-background/98 shadow-(--elevation-surface) backdrop-blur',
+			expanded
+				? 'inset-2 m-auto h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-6xl'
+				: 'right-4 bottom-40 max-h-[min(42rem,calc(100dvh-12rem))] w-[min(30rem,calc(100vw-2rem))] max-md:right-2 max-md:left-2 max-md:w-auto'
+		]}
 		data-testid="missions-drawer"
 	>
 		<header class="flex items-center gap-2 border-b border-border/70 px-3 py-2">
@@ -105,10 +108,14 @@
 				<p class="text-body-sm font-semibold">Missions</p>
 
 				<p class="truncate text-caption text-muted-foreground">
-					Argus works · Round Table reviews · DoD gates
+					Your models work, review and verify completion.
 				</p>
 			</div>
 
+			<button class="rounded-md border border-border px-2 py-0.5 text-caption hover:bg-muted"
+				aria-pressed={expanded} onclick={() => (expanded = !expanded)} type="button">
+				{expanded ? 'Compact view' : 'Expand workspace'}
+			</button>
 			<button
 				class="rounded-md border border-border px-2 py-0.5 text-caption hover:bg-muted"
 				onclick={() => missionsStore.closeDrawer()}
@@ -249,13 +256,16 @@
 						</div>
 					{/if}
 				{:else}
-					<MissionBoardView
-						full
-						onOverride={(criterion) =>
-							missionsStore.openOverride(boardTask?.taskId ?? '', criterion)}
-						review={missionsStore.board}
-						task={boardTask}
-					/>
+					{#if missionsStore.selected?.roundTable}
+						{#if expanded && missionsStore.selected.goal}
+							<h2 class="mb-3 text-body font-medium break-words">{missionsStore.selected.goal}</h2>
+						{/if}
+						<MissionMembers expanded={expanded} table={missionsStore.selected.roundTable} state={missionsStore.selected.state} />
+					{:else}
+						<p class="px-2 py-3 text-body-sm text-muted-foreground">
+							Select a mission to view its selected models and reviews.
+						</p>
+					{/if}
 				{/if}
 			</MissionErrorBoundary>
 		</div>

@@ -11,16 +11,18 @@ import shutil
 import subprocess
 import zipfile
 from tool_worker_contract import TOOL_RESOURCES, validate_worker_image
+from release_webui import webui_files, webui_identity, verify_webui_copy
+from openmp_contract import openmp_build_identity, LICENSE_PATH, LICENSE_SHA256
 
 # single version source shared with validate_portable_release.py
 VERSION = json.loads((Path(__file__).resolve().parent / 'version.json').read_text(encoding='utf-8'))
 PACKAGE = VERSION['package']
 NATIVE = ('llama-server.exe', 'llama-tool-worker.exe', 'llama-server-impl.dll', 'llama-cli.exe', 'llama-cli-impl.dll',
           'llama-common.dll', 'llama.dll', 'mtmd.dll', 'ggml.dll', 'ggml-base.dll',
-          'ggml-cpu.dll', 'ggml-hip.dll')
+          'ggml-cpu.dll', 'ggml-hip.dll', 'libomp.dll')
 DYNAMIC = ('amd_comgr.dll', 'hiprtc0717.dll', 'hiprtc-builtins0717.dll')
 SYSTEM = set(('kernel32 user32 gdi32 advapi32 shell32 shlwapi ole32 oleaut32 ntdll ws2_32 '
-              'bcrypt crypt32 setupapi psapi version winmm comdlg32 rpcrt4 secur32 dbghelp').split())
+              'bcrypt crypt32 setupapi psapi version winmm comdlg32 rpcrt4 secur32 dbghelp d3d11 dxgi winhttp userenv').split())
 VC = {'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'concrt140.dll'}
 
 
@@ -134,6 +136,9 @@ def main():
         if not p.is_file() or p.stat().st_size != row['bytes'] or sha(p) != row['sha256']:
             raise ValueError('Final tested baseline differs: ' + name)
     validate_worker_image((bindir / 'llama-tool-worker.exe').read_bytes())
+    openmp_identity = openmp_build_identity(build)
+    if openmp_identity['runtime_sha256'] != baseline_artifacts['libomp.dll']['sha256'].lower():
+        raise ValueError('LLVM OpenMP runtime differs from final native build receipt')
     for source_rel, _, allowed_shas in TOOL_RESOURCES:
         if sha(repo / source_rel) not in allowed_shas:
             raise ValueError('Trusted tool compilation resource changed: ' + source_rel)
@@ -215,10 +220,18 @@ def main():
     for rel in ('.info/version', 'share/hip/version', 'share/therock/dist_info.json'):
         copy(sdk / rel, 'runtime-info/' + rel.replace('/', '-'))
     for n in ('README-FIRST.txt', 'RDNA2.Cache.ps1', 'RDNA2.Job.cs', 'RDNA2.Launcher.ps1',
-              'Setup-Msty.cmd', 'Start-RDNA2.cmd', 'Start-RDNA2.ps1', 'refresh-policy.py', 'LICENSE-LAUNCHER.txt'):
+              'RDNA2.Gui.ps1', 'RDNA2.Hud.ps1', 'RDNA2.ico', 'RDNA2.Router.ps1',
+              'Setup-Msty.cmd', 'Start-RDNA2.cmd', 'Start-RDNA2.ps1', 'Start-RDNA2-Gui.cmd',
+              'Start-RDNA2-Gui.vbs', 'Create-Shortcuts.ps1', 'Start-RDNA2-Router.cmd',
+              'Start-RDNA2-Router.ps1', 'refresh-policy.py', 'LICENSE-LAUNCHER.txt'):
         copy(packaging / n, n)
-    for n in ('config', 'webui'):
-        tree(packaging / n, n)
+    tree(packaging / 'config', 'config')
+    ui_files = webui_files(repo)
+    for source, target in ui_files:
+        copy(source, target)
+    ui_identity = webui_identity(ui_files)
+    verify_webui_copy(dest, ui_identity)
+    dump(dest / 'ui-build-identity.json', {'schema': 1, 'files': ui_identity})
     tool_resources = []
     for source_rel, rel, allowed_shas in TOOL_RESOURCES:
         copy(repo / source_rel, rel)
@@ -240,10 +253,14 @@ def main():
     # owner instruction (MANIFEST.md).
     if catalog_count != 36 or catalog_count != catalog['model_count']:
         raise ValueError('Expected the release catalog with exactly 36 presets')
-    for n in ('Setup-Msty.ps1', 'Enable-Msty-Chat-Cache.ps1', 'Enable-Msty-Model-Autoload.ps1',
-              'Enable-Msty-Tool-Guard.ps1', 'patch-chat-id.cjs', 'patch-model-selection-autoload.cjs',
-              'patch-tool-guard.cjs', 'patch-preset-auxiliary.cjs', 'durable-chat-headers.js', 'tool-guard-bridge.cjs'):
-        copy(repo / 'scripts/msty' / n, 'scripts/msty/' + n)
+    # Include the current browser extension and all operational Msty helpers.
+    extension = repo / 'tools/browser-extension'
+    for p in sorted(extension.rglob('*')):
+        if p.is_file() and p.suffix.lower() in ('.js', '.json', '.html', '.css', '.png', '.svg', '.md'):
+            copy(p, Path('browser-extension') / p.relative_to(extension))
+    for p in sorted((repo / 'scripts/msty').iterdir()):
+        if p.is_file() and p.suffix in ('.ps1', '.cjs', '.js') and (not p.name.lower().startswith('test') or p.name == 'Test-MstyHooks.cjs'):
+            copy(p, Path('scripts/msty') / p.name)
     for n in ('AUTHORS', 'LICENSE'):
         copy(repo / n, n)
     # Recover only verified notice text from the older package, never its DLLs.
@@ -262,6 +279,9 @@ def main():
             licenses.append({'component': 'TheRock 10.2 / ' + p.parent.name,
                              'notice_file': rel.as_posix(), 'sha256': sha(p),
                              'provenance': 'Exact notice from matching installed SDK'})
+    copy(bindir / 'LICENSE-LLVM-OpenMP', LICENSE_PATH)
+    licenses.append({'component': 'LLVM OpenMP 22.1.8', 'notice_file': LICENSE_PATH,
+                     'sha256': LICENSE_SHA256, 'provenance': 'LLVM llvmorg-22.1.8 openmp/LICENSE.TXT'})
     copy(repo / 'LICENSE', 'licenses/current-runtime-MIT.txt')
     licenses.append({'component': 'Current native runtime', 'notice_file': 'licenses/current-runtime-MIT.txt',
                      'sha256': sha(repo / 'LICENSE'), 'source_commit': baseline['source_commit'].lower()})
@@ -317,7 +337,7 @@ def main():
         'attributable_decode_speedup_percentage': None,
         'baseline_build_receipt_sha256': hashlib.sha256(baseline_bytes).hexdigest(),
         'baseline_artifacts': [baseline_artifacts[name] for name in NATIVE],
-        'tool_evolution_resources': tool_resources,
+        'tool_evolution_resources': tool_resources, 'llvm_openmp': openmp_identity,
         'release_gate': gate, 'rebuilt_runtime_artifacts': native,
         'qualification_scope': 'Packaging checks are not model tests; see owner gate receipt/source reports'})
     rows = []

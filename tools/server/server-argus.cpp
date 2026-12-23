@@ -115,6 +115,7 @@ mission mission_from_json(const nlohmann::json & value) {
     mission out;
     out.id   = value.at("id").get<std::string>();
     out.goal = value.value("goal", std::string());
+    out.round_table = value.value("round_table", nlohmann::json::object());
     const std::string state = value.value("state", std::string("planned"));
     if (state == "running") out.state = mission_state::running;
     else if (state == "reviewing") out.state = mission_state::reviewing;
@@ -514,6 +515,7 @@ nlohmann::json mission_to_json(const mission & value) {
         {"run_id", value.run_id},
         {"parent_id", value.parent_id},
         {"root_id", value.root_id},
+        {"round_table", value.round_table},
         {"depth", value.depth},
         {"tree", tree_budgets_to_json(value.tree)},
         {"returned", value.returned},
@@ -1613,7 +1615,25 @@ void runtime::apply_record(const journal_record & record) {
         created.root_id = created.id;
         created.depth = 0;
         tree_budgets_from_json(p.value("tree", nlohmann::json::object()), created.tree, budgets_error);
+        created.round_table = p.value("round_table", nlohmann::json::object());
         missions_[created.id] = created;
+        return;
+    }
+    if (type == "mission_round_table") {
+        mission & target = missions_.at(p.at("mission_id").get<std::string>());
+        target.round_table = p.at("round_table");
+        if (p.contains("step")) {
+            target.steps.push_back(step_from_json(p.at("step")));
+            target.tokens_used += target.steps.back().tokens;
+        }
+        if (p.value("complete", false)) {
+            target.state = mission_state::completed;
+            target.finished_unix_ms = record.at_unix_ms;
+            target.stop_reason.clear();
+        } else if (!mission_state_terminal(target.state)) {
+            target.state = target.round_table.value("phase", std::string()) == "review"
+                    ? mission_state::reviewing : mission_state::running;
+        }
         return;
     }
     if (type == "mission_spawned") {
@@ -2051,7 +2071,7 @@ action_result runtime::refused_result(role actor, const std::string & action, co
 // ---------------------------------------------------------------------------
 
 action_result runtime::start_mission(role actor, const std::string & goal, const budgets & bounds,
-        const std::string & run_id) {
+        const std::string & run_id, const nlohmann::json & round_table) {
     std::lock_guard<std::mutex> lock(mutex_);
     action_result result;
     if (!open_) { result.refused = true; result.reason = "argus runtime is not open"; return result; }
@@ -2096,6 +2116,7 @@ action_result runtime::start_mission(role actor, const std::string & goal, const
         {"created_unix_ms", now},
         {"started_unix_ms", now},
         {"run_id", run_id},
+        {"round_table", round_table},
         {"tree", tree_budgets_to_json(tree_budgets_)},
     };
     std::string error;
@@ -2110,6 +2131,78 @@ action_result runtime::start_mission(role actor, const std::string & goal, const
     result.state = mission_state::running;
     return result;
 }
+
+bool runtime::commit_round_table(const std::string & mission_id, const nlohmann::json & state,
+        const std::optional<step_record> & step, bool complete, std::string & error) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = missions_.find(mission_id);
+    if (!open_ || it == missions_.end()) { error = "unknown mission"; return false; }
+    if (mission_state_terminal(it->second.state)) { error = "mission is already finished"; return false; }
+    if (!state.is_object() || state.value("schema", 0) != 1) { error = "invalid Round Table state"; return false; }
+    if (complete) {
+        if (state.value("phase", std::string()) != "complete" ||
+                !state.contains("models") || !state.at("models").is_array() || state.at("models").empty() ||
+                !state.contains("criteria") || !state.at("criteria").is_array() || state.at("criteria").empty() ||
+                !state.contains("members") || !state.at("members").is_array() ||
+                state.at("members").size() != state.at("models").size() ||
+                state.value("member_index", size_t(0)) != state.at("models").size() ||
+                state.value("review_index", size_t(0)) != state.at("models").size()) {
+            error = "Round Table execution and reviews are incomplete"; return false;
+        }
+        for (size_t i = 0; i < state.at("members").size(); ++i) {
+            const auto & member = state.at("members").at(i);
+            if (!member.is_object() || member.value("status", std::string()) != "completed" ||
+                    !member.contains("model") || member.at("model") != state.at("models").at(i) ||
+                    !member.contains("response") || !member.at("response").is_string() ||
+                    member.at("response").get<std::string>().empty() ||
+                    !member.contains("review") || !member.at("review").is_object() ||
+                    !member.at("review").contains("verdicts") || !member.at("review").at("verdicts").is_array()) {
+                error = "Round Table member evidence is incomplete"; return false;
+            }
+            std::set<std::string> seen;
+            for (const auto & verdict : member.at("review").at("verdicts")) {
+                if (!verdict.is_object() || verdict.value("verdict", std::string()) != "pass" ||
+                        !verdict.contains("id") || !verdict.at("id").is_string() ||
+                        !verdict.contains("evidence") || !verdict.at("evidence").is_string() ||
+                        verdict.at("evidence").get<std::string>().find_first_not_of(" \t\r\n") == std::string::npos ||
+                        !seen.insert(verdict.at("id").get<std::string>()).second) {
+                    error = "Round Table review is not verified"; return false;
+                }
+            }
+            if (seen.size() != state.at("criteria").size()) { error = "Round Table review omits criteria"; return false; }
+            for (size_t n = 0; n < state.at("criteria").size(); ++n)
+                if (!seen.count("c" + std::to_string(n + 1))) { error = "unknown Round Table criterion"; return false; }
+        }
+    }
+    if (complete && (!completion_gate_ || !completion_gate_(mission_id, error))) {
+        if (error.empty()) error = "mission completion requires a verified definition of done";
+        return false;
+    }
+    nlohmann::json payload = {{"mission_id", mission_id}, {"round_table", state}, {"complete", complete}};
+    if (step) {
+        auto recorded = *step;
+        recorded.index = static_cast<int>(it->second.steps.size());
+        recorded.at_unix_ms = clock_ ? clock_() : now_unix_ms();
+        payload["step"] = step_to_json(recorded);
+    }
+    return append_and_apply("mission_round_table", mission_id, role::manager, payload, error);
+}
+
+bool runtime::pause_round_table(role actor, const std::string & mission_id, bool paused, std::string & error) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (actor != role::manager) { error = "only the manager may pause or resume a mission"; return false; }
+    const auto it = missions_.find(mission_id);
+    if (!open_ || it == missions_.end() || mission_state_terminal(it->second.state)) {
+        error = "mission is missing or already finished"; return false;
+    }
+    auto state = it->second.round_table;
+    if (!state.is_object() || state.empty()) { error = "this mission has no selected Round Table"; return false; }
+    state["paused"] = paused;
+    if (!paused) state["error"] = "";
+    return append_and_apply("mission_round_table", mission_id, actor,
+            {{"mission_id", mission_id}, {"round_table", state}, {"complete", false}}, error);
+}
+
 
 action_result runtime::spawn_mission(role actor, const std::string & parent_id, const std::string & goal,
         const budgets & bounds, const std::string & requested_id,
@@ -2488,6 +2581,9 @@ action_result runtime::step(role actor, const std::string & mission_id, const st
     }
     const auto it = missions_.find(mission_id);
     if (it == missions_.end()) { result.refused = true; result.reason = "unknown mission: " + mission_id; return result; }
+    if (it->second.round_table.is_object() && it->second.round_table.value("schema", 0) == 1) {
+        result.refused = true; result.reason = "Round Table missions are executed by the workflow worker"; return result;
+    }
     if (it->second.run_id.rfind("trigger-dispatch:", 0) == 0) {
         result.refused = true;
         result.state = it->second.state;
@@ -3012,6 +3108,7 @@ action_result runtime::reject(role actor, const std::string & proposal_id, const
 void runtime::finish_mission_if_decided_locked(const std::string & mission_id) {
     const auto it = missions_.find(mission_id);
     if (it == missions_.end() || mission_state_terminal(it->second.state)) return;
+    if (it->second.round_table.is_object() && it->second.round_table.value("schema", 0) == 1) return;
     if (it->second.proposal_ids.empty()) return;
     bool any_admitted = false;
     for (const auto & id : it->second.proposal_ids) {

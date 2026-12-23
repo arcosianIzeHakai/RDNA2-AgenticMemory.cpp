@@ -3,10 +3,13 @@
 	// its DoD checklist and the actions that drive it. The server owns the
 	// bounds; this card only ever asks for one bounded round.
 	import MissionDoDChecklist from './MissionDoDChecklist.svelte';
+	import MissionMembers from './MissionMembers.svelte';
+	import MissionOutcomeActions from './MissionOutcomeActions.svelte';
 	import MissionStateBadge from './MissionStateBadge.svelte';
 	import { missionsStore } from '#lib/stores/index.ts';
 	import type { MissionNode } from '#lib/types/index.ts';
-	import { continueBlockReason, missionRounds } from '#lib/utils/missions.ts';
+	import { isMissionTerminal, missionRounds } from '#lib/utils/missions.ts';
+	import { missionPhaseLabel } from '#lib/utils/mission-models.ts';
 
 	interface Props {
 		mission: MissionNode;
@@ -22,7 +25,9 @@
 	const dod = $derived(missionsStore.dodFor(mission.id));
 	const held = $derived(Boolean(missionsStore.held[mission.id]));
 	const driving = $derived(Boolean(missionsStore.driving[mission.id]));
-	const blockReason = $derived(continueBlockReason(mission, dod, { driving, held }));
+	const table = $derived(missionsStore.details[mission.id]?.roundTable ?? mission.roundTable);
+	const paused = $derived(!isMissionTerminal(mission.state) && (table?.paused || held));
+	const blockReason = $derived(isMissionTerminal(mission.state) ? 'The mission is finished.' : null);
 	const currentStep = $derived(mission.steps.at(-1) ?? null);
 	const busy = $derived(missionsStore.busy);
 	const isBusy = $derived(
@@ -31,9 +36,8 @@
 			busy === `stop:${mission.id}` ||
 			busy === `override:${mission.id}`
 	);
-	const canReview = $derived(
-		!isBusy && (dod?.criteria.length ?? 0) > 0 && mission.state !== 'aborted'
-	);
+	const canReview = $derived(Boolean(table));
+	const blocked = $derived(table?.phase === 'blocked' && !isMissionTerminal(mission.state));
 </script>
 
 <article
@@ -51,15 +55,18 @@
 	>
 		<span class="min-w-0 flex-1">
 			<span class="flex flex-wrap items-center gap-1.5">
-				<MissionStateBadge state={mission.state} />
+				{#if blocked}
+					<span class="rounded-full border border-warning/40 px-2 py-0.5 text-caption text-warning">Blocked</span>
+				{:else if paused}
+					<span class="rounded-full border border-warning/40 px-2 py-0.5 text-caption text-warning">Paused</span>
+				{:else}
+					<MissionStateBadge state={mission.state} />
+				{/if}
 
 				{#if mission.parentId}
 					<span class="text-caption text-muted-foreground">sub-mission</span>
 				{/if}
 
-				{#if held}
-					<span class="text-caption text-warning">paused</span>
-				{/if}
 			</span>
 
 			<span class="mt-1 block text-body-sm font-medium break-words">
@@ -81,12 +88,16 @@
 	<div
 		class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground"
 	>
-		<span>
-			Rounds
-			<strong class="font-medium text-foreground">{rounds.used}</strong>
-
-			{#if rounds.bound > 0}/ {rounds.bound}{/if}
-		</span>
+		{#if table}
+			<span class="font-medium text-foreground">{missionPhaseLabel(table.phase, mission.state)}</span>
+			<span>{table.models.length} model{table.models.length === 1 ? '' : 's'}</span>
+		{:else}
+			<span>
+				Rounds
+				<strong class="font-medium text-foreground">{rounds.used}</strong>
+				{#if rounds.bound > 0}/ {rounds.bound}{/if}
+			</span>
+		{/if}
 
 		{#if mission.tokensUsed > 0}
 			<span>{mission.tokensUsed.toLocaleString()} tokens</span>
@@ -105,24 +116,32 @@
 
 	{#if selected}
 		<div class="mt-2 border-t border-border/60 pt-2">
+			{#if !dod && (table?.phase === 'plan' || table?.resumePhase === 'plan')}
+				<p class="text-caption text-muted-foreground">Planning acceptance criteria.</p>
+			{:else}
 			<MissionDoDChecklist
 				onOverride={(criterion) => missionsStore.openOverride(mission.id, criterion)}
 				{...{ compact: true }}
 				task={dod}
 			/>
+			{/if}
+			{#if table}
+				<div class="mt-2"><MissionMembers {table} state={mission.state} /></div>
+			{/if}
 
 			<div class="mt-2 flex flex-wrap items-center gap-1.5">
 				<button
 					class="rounded-md bg-primary px-2.5 py-1 text-caption font-medium text-primary-foreground disabled:opacity-40"
-					disabled={blockReason !== null || driving}
+					disabled={blockReason !== null || driving || paused || (!blocked && ['running', 'reviewing'].includes(mission.state))}
 					onclick={() => void missionsStore.continueMission(mission.id)}
-					title={blockReason ?? 'Run the next bounded round'}
+					title={blockReason ?? 'Schedule the mission worker'}
 					type="button"
 				>
-					{driving ? 'Working…' : held ? 'Resume' : 'Continue'}
+					{blocked ? (table?.resumePhase === 'rework' ? 'Rework' : 'Retry') :
+						driving || (!paused && ['running', 'reviewing'].includes(mission.state)) ? 'Working…' : 'Continue'}
 				</button>
 
-				{#if held}
+				{#if paused}
 					<button
 						class="rounded-md border border-border px-2.5 py-1 text-caption hover:bg-muted"
 						onclick={() => missionsStore.resume(mission.id)}
@@ -130,12 +149,12 @@
 					>
 						Resume
 					</button>
-				{:else}
+				{:else if !blocked}
 					<button
 						class="rounded-md border border-border px-2.5 py-1 text-caption hover:bg-muted disabled:opacity-40"
-						disabled={driving || mission.state === 'planned'}
-						onclick={() => missionsStore.pause(mission.id)}
-						title="Stop driving this mission from the drawer; the server keeps its state"
+						disabled={Boolean(blockReason) || mission.state === 'planned'}
+						onclick={() => void missionsStore.pause(mission.id)}
+						title="Pause the native mission worker"
 						type="button"
 					>
 						Pause
@@ -146,10 +165,10 @@
 					class="rounded-md border border-border px-2.5 py-1 text-caption hover:bg-muted disabled:opacity-40"
 					disabled={!canReview}
 					onclick={() => void missionsStore.runBoard(mission.id)}
-					title={canReview ? 'Review the DoD with the Round Table' : 'Declare a DoD first'}
+					title="View this mission’s model activity and reviews"
 					type="button"
 				>
-					Round Table review
+					View model reviews
 				</button>
 
 				{#if confirmingStop}
@@ -182,6 +201,9 @@
 					</button>
 				{/if}
 			</div>
+			{#if table}
+				<MissionOutcomeActions mission={{ ...mission, roundTable: table }} task={dod} />
+			{/if}
 
 			{#if blockReason}
 				<p class="mt-1 text-caption text-warning">{blockReason}</p>

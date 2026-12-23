@@ -2,6 +2,7 @@
 #include "http.h"
 #include "server-models.h"
 #include "server-context.h"
+#include "server-argus-inference.h"
 #include "server-router-flush.h"
 #include "server-stream.h"
 #include "server-auto-ssd-readiness.h"
@@ -560,10 +561,115 @@ void server_model_meta::update_caps(const common_params & base) {
 // server_models
 //
 
+// Read the portable release's saved model profiles without starting a helper
+// process. Only complete profiles are exposed to the supervisor.
+static common_presets load_round_table_profiles(const common_preset_context & ctx, const common_params & params,
+        std::set<common_arg> & profile_options) {
+    namespace fs = std::filesystem;
+    fs::path root = get_server_exec_path().parent_path().parent_path();
+    if (!fs::exists(root / "presets" / "models.json")) {
+        root = fs::path(__FILE__).parent_path().parent_path().parent_path() / "packaging" / "windows";
+    }
+    common_presets profiles;
+    if (!fs::exists(root / "presets" / "models.json")) return profiles;
+    std::ifstream catalog_file(root / "presets" / "models.json");
+    auto catalog = nlohmann::json::parse(catalog_file);
+    if (catalog.value("schema", 0) != 3 || !catalog.contains("models") || !catalog["models"].is_array())
+        throw std::runtime_error("unsupported Round Table model catalog");
+    nlohmann::json settings = nlohmann::json::object();
+    fs::path data = root / "user-data";
+    if (const char * workspace = std::getenv("LLAMA_RUNTIME_WORKSPACE"); workspace && *workspace) {
+        const fs::path parent = fs::path(workspace).parent_path();
+        if (fs::exists(parent / "settings.json")) data = parent;
+    }
+    if (fs::exists(data / "settings.json")) {
+        std::ifstream file(data / "settings.json");
+        settings = nlohmann::json::parse(file);
+    }
+    if (settings.contains("models") && settings.at("models").is_object()) {
+        for (auto it = settings.at("models").begin(); it != settings.at("models").end(); ++it) {
+            const auto & saved = it.value();
+            if (!saved.is_object() || !saved.value("custom", false) ||
+                    !saved.contains("preset") || !saved.at("preset").is_object()) continue;
+            auto row = saved.at("preset");
+            row["model_id"] = it.key();
+            catalog["models"].push_back(std::move(row));
+        }
+    }
+    fs::path model_dir = params.models_dir.empty() ? fs::path(params.model.path).parent_path() : fs::path(params.models_dir);
+    if (const char * env = std::getenv("LLAMA_RUNTIME_MODELS_DIR"); env && *env && params.models_dir.empty()) {
+        if (fs::exists(fs::path(env))) model_dir = fs::path(env);
+    }
+    for (const auto & row : catalog.at("models")) {
+        if (!row.is_object() || !row.contains("model_id") || !row.at("model_id").is_string() ||
+                !row.contains("ini") || !row.at("ini").is_object()) continue;
+        const std::string id = row.at("model_id").get<std::string>();
+        if (id.empty() || fs::path(id).filename().string() != id) continue;
+        common_preset preset;
+        preset.name = id;
+        bool complete = true;
+        nlohmann::json paths = nlohmann::json::object();
+        if (settings.contains("models") && settings.at("models").is_object() && settings.at("models").contains(id))
+            paths = settings.at("models").at(id);
+        for (auto it = row.at("ini").begin(); it != row.at("ini").end(); ++it) {
+            std::string key = it.key();
+            if (key == "c") key = "ctx-size";
+            if (key == "b") key = "batch-size";
+            if (key == "ub") key = "ubatch-size";
+            if (key == "np") key = "parallel";
+            const auto opt = ctx.key_to_opt.find(key);
+            if (opt == ctx.key_to_opt.end()) { complete = false; break; }
+            profile_options.insert(opt->second);
+            std::string value = it.value().is_string() ? it.value().get<std::string>() : it.value().dump();
+            std::string path_key;
+            if (key == "model") path_key = "model";
+            else if (key == "mmproj") path_key = "projector";
+            else if (key == "ple") path_key = "ple";
+            else if (key == "chat-template-file") path_key = "template";
+            if (!path_key.empty()) {
+                fs::path path;
+                if (paths.is_object() && paths.contains(path_key) && paths.at(path_key).is_string() &&
+                        !paths.at(path_key).get<std::string>().empty()) path = paths.at(path_key).get<std::string>();
+                if (path.empty()) {
+                    const auto slash = value.find('/');
+                    const std::string token = slash == std::string::npos ? "" : value.substr(0, slash);
+                    const std::string filename = slash == std::string::npos ? value : value.substr(slash + 1);
+                    if (token == "@MODEL_ROOT@" || token == "@PROJECTOR_ROOT@") path = model_dir / filename;
+                    else if (token == "@TEMPLATE_ROOT@") path = root / "templates" / filename;
+                    else if (token.empty()) path = fs::path(value);
+                }
+                std::error_code ec;
+                if (path.empty() || !fs::is_regular_file(path, ec)) { complete = false; break; }
+                value = path.u8string();
+            }
+            preset.options[opt->second] = value;
+        }
+        if (row.value("preserve_historical_reasoning", false) &&
+                (!paths.is_object() || !paths.contains("template") || !paths.at("template").is_string() ||
+                 !fs::is_regular_file(fs::path(paths.at("template").get<std::string>())))) complete = false;
+        if (!complete) continue;
+        if (!row.at("ini").contains("spec-type")) {
+            const auto opt = ctx.key_to_opt.find("spec-type");
+            if (opt == ctx.key_to_opt.end()) continue;
+            preset.options[opt->second] = "none";
+            profile_options.insert(opt->second);
+        }
+        if (paths.is_object() && paths.contains("template") && paths.at("template").is_string() &&
+                !paths.at("template").get<std::string>().empty()) {
+            const auto opt = ctx.key_to_opt.find("chat-template-file");
+            if (opt == ctx.key_to_opt.end()) continue;
+            preset.options[opt->second] = paths.at("template").get<std::string>();
+            profile_options.insert(opt->second);
+        }
+        profiles[id] = std::move(preset);
+    }
+    return profiles;
+}
+
 server_models::server_models(
         const common_params & params,
         int argc,
-        char ** argv)
+        char ** argv, bool promoted)
             : ctx_preset(LLAMA_EXAMPLE_SERVER),
               base_params(params),
               hf_token(params.hf_token),
@@ -571,6 +677,10 @@ server_models::server_models(
               base_preset(ctx_preset.load_from_args(argc, argv)),
               sched(std::make_unique<server_models_sched>(*this)),
               monitor(std::make_unique<server_monitor>(*this)) {
+    if (promoted) {
+        promoted_initial = base_preset;
+        promoted_initial_name = server_get_model_name(params);
+    }
     // propagate base params to child
     unset_reserved_args(base_preset, true);
     base_params.hf_token.clear();
@@ -893,11 +1003,12 @@ void server_models::load_models() {
     std::lock_guard<std::mutex> reload_lk(reload_mutex);
     // Phase 1: load presets from all sources - pure I/O, no lock needed
     // 1. cached models
-    common_presets cached_models = ctx_preset.load_from_cache();
+    common_presets cached_models;
+    if (!promoted_initial) cached_models = ctx_preset.load_from_cache();
     SRV_TRC("Loaded %zu cached model presets from %s\n", cached_models.size(), hf_cache::get_cache_path().c_str());
     // 2. local models from --models-dir
     common_presets local_models;
-    if (!base_params.models_dir.empty()) {
+    if (!base_params.models_dir.empty() && !promoted_initial) {
         local_models = ctx_preset.load_from_models_dir(base_params.models_dir);
         SRV_TRC("Loaded %zu local model presets from %s\n", local_models.size(), base_params.models_dir.c_str());
     }
@@ -907,6 +1018,10 @@ void server_models::load_models() {
     if (!base_params.models_preset.empty()) {
         custom_presets = ctx_preset.load_from_ini(base_params.models_preset, global);
         SRV_TRC("Loaded %zu custom model presets from %s\n", custom_presets.size(), base_params.models_preset.c_str());
+    }
+    std::set<common_arg> promoted_profile_options;
+    if (promoted_initial && base_params.models_preset.empty()) {
+        custom_presets = load_round_table_profiles(ctx_preset, base_params, promoted_profile_options);
     }
 
     // cascade, apply global preset first
@@ -937,7 +1052,33 @@ void server_models::load_models() {
     // overlay router's own CLI args on top of every model preset so that
     // e.g. `llama-server --temp 0` is honoured by all child processes
     for (auto & [name, preset] : final_presets) {
-        preset.merge(base_preset);
+        if (promoted_initial) {
+            common_preset shared = base_preset;
+            for (auto it = shared.options.begin(); it != shared.options.end();) {
+                if (promoted_profile_options.count(it->first) || it->first.is_spec || it->first.is_sampling)
+                    it = shared.options.erase(it);
+                else ++it;
+            }
+            shared.merge(preset); // each saved profile owns its model settings
+            preset = std::move(shared);
+        } else {
+            preset.merge(base_preset);
+        }
+    }
+    if (promoted_initial) {
+        // Retain the original CLI's exact model, sidecars, template and settings.
+        // Do not publish a second name for the same model file.
+        for (auto it = final_presets.begin(); it != final_presets.end();) {
+            std::string path;
+            std::error_code ec;
+            if (it->second.get_option("LLAMA_ARG_MODEL", path) &&
+                    std::filesystem::equivalent(path, base_params.model.path, ec)) {
+                source_map.erase(it->first);
+                it = final_presets.erase(it);
+            } else ++it;
+        }
+        final_presets[promoted_initial_name] = *promoted_initial;
+        source_map[promoted_initial_name] = SERVER_MODEL_SOURCE_PRESET;
     }
 
     auto get_source = [&](const std::string & name) {
@@ -1076,6 +1217,7 @@ void server_models::load_models() {
                     models_to_load.push_back(name);
                 }
             }
+            if (promoted_initial) models_to_load = {promoted_initial_name};
             if ((int)models_to_load.size() > base_params.models_max) {
                 throw std::runtime_error(string_format(
                     "number of models to load on startup (%zu) exceeds models_max (%d)",
@@ -2283,6 +2425,11 @@ void server_models_routes::init_routes() {
 
     this->get_router_props = [this](const server_http_req & req) {
         std::string name = req.get_param("model");
+        if (name.empty() && !promoted_default.empty()) {
+            server_http_req forwarded = req;
+            forwarded.params["model"] = promoted_default;
+            return proxy_get(forwarded);
+        }
         if (name.empty()) {
             // main instance
             auto res = std::make_unique<server_http_res>();
@@ -2315,6 +2462,7 @@ void server_models_routes::init_routes() {
     this->proxy_get = [this](const server_http_req & req) {
         std::string method = "GET";
         std::string name = req.get_param("model");
+        if (name.empty()) name = promoted_default;
         bool autoload = is_autoload(params, req);
         auto error_res = std::make_unique<server_http_res>();
         if (!router_validate_model(name, models, autoload, error_res)) {
@@ -2328,6 +2476,7 @@ void server_models_routes::init_routes() {
 
     this->proxy_ws = [this](const server_http_req & req, server_http_context::ws_conn & conn) {
         std::string name = req.get_param("model");
+        if (name.empty()) name = promoted_default;
         bool autoload = is_autoload(params, req);
         auto error_res = std::make_unique<server_http_res>();
         if (!router_validate_model(name, models, autoload, error_res)) {
@@ -2350,6 +2499,11 @@ void server_models_routes::init_routes() {
         std::string name = json_value(body, "model", std::string());
         // The board takeover may augment the body; forward the augmented copy.
         server_http_req forwarded = req;
+        if (name.empty() && !promoted_default.empty()) {
+            name = promoted_default;
+            body["model"] = name;
+            forwarded.body = body.dump();
+        }
         bool autoload = is_autoload(params, req);
         auto error_res = std::make_unique<server_http_res>();
         if (!router_validate_model(name, models, autoload, error_res)) {
@@ -3149,39 +3303,16 @@ public:
     bool generate(const std::string & name, const std::string & prompt,
             std::string & output, std::string & error) override {
         try {
-            static const std::function<bool()> never_stop = [] { return false; };
-            const json body = {
-                {"prompt", prompt},
-                {"n_predict", 256},
-                {"temperature", 0.0},
-                {"stream", false},
-                {"cache_prompt", true},
+            const nlohmann::json body = {
+                {"messages", nlohmann::json::array({{{"role", "user"}, {"content", prompt}}})},
+                {"stream", true},
             };
-            server_http_req request{{}, {}, "/completion", {}, body.dump(), {}, never_stop};
-            auto response = models_.proxy_request(request, "POST", resolve(name), false);
-            std::string payload;
-            if (response->next) {
-                std::string chunk;
-                while (response->next(chunk)) payload += chunk;
-            } else {
-                payload = response->data;
-            }
-            response->on_complete();
-            if (response->status != 200) {
-                error = "worker status " + std::to_string(response->status) + ": " + payload.substr(0, 256);
+            const auto result = server_argus_inference::generate(resolve(name), body);
+            if (!result.value("ok", false)) {
+                error = result.value("error", std::string("chat failed"));
                 return false;
             }
-            const auto parsed = json::parse(payload);
-            output = json_value(parsed, "content", std::string());
-            if (output.empty()) {
-                // Reasoning models may spend the whole budget before their
-                // visible answer; the reasoning text is still the model output.
-                output = json_value(parsed, "reasoning_content", std::string());
-            }
-            if (output.empty()) {
-                error = "worker returned an empty completion";
-                return false;
-            }
+            output = result.at("content").get<std::string>();
             return true;
         } catch (const std::exception & e) {
             error = e.what();
@@ -3229,48 +3360,22 @@ public:
             for (char & c : type) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
             const std::string payload = "data:" + type + ";base64," +
                     base64::encode(bytes.data(), bytes.size());
-            const json body = {
-                {"messages", json::array({{
+            const nlohmann::json body = {
+                {"messages", nlohmann::json::array({{
                     {"role", "user"},
-                    {"content", json::array({
+                    {"content", nlohmann::json::array({
                         {{"type", "text"}, {"text", prompt}},
                         {{"type", "image_url"}, {"image_url", {{"url", payload}}}},
                     })},
                 }})},
-                {"max_tokens", 256},
-                {"temperature", 0.0},
-                {"stream", false},
-                {"cache_prompt", false},
+                {"stream", true},
             };
-            static const std::function<bool()> never_stop = [] { return false; };
-            server_http_req request{{}, {}, "/v1/chat/completions", {}, body.dump(), {}, never_stop};
-            auto response = models_.proxy_request(request, "POST", resolve(name), false);
-            std::string data;
-            if (response->next) {
-                std::string chunk;
-                while (response->next(chunk)) data += chunk;
-            } else {
-                data = response->data;
-            }
-            response->on_complete();
-            if (response->status != 200) {
-                error = "vision worker status " + std::to_string(response->status) + ": " +
-                        data.substr(0, 256);
+            const auto result = server_argus_inference::generate(resolve(name), body);
+            if (!result.value("ok", false)) {
+                error = result.value("error", std::string("vision chat failed"));
                 return false;
             }
-            const auto parsed = json::parse(data);
-            if (!parsed.contains("choices") || !parsed.at("choices").is_array() ||
-                    parsed.at("choices").empty()) {
-                error = "vision worker returned no choices";
-                return false;
-            }
-            const auto & message = parsed.at("choices")[0].at("message");
-            output = json_value(message, "content", std::string());
-            if (output.empty()) output = json_value(message, "reasoning_content", std::string());
-            if (output.empty()) {
-                error = "vision worker returned an empty answer";
-                return false;
-            }
+            output = result.at("content").get<std::string>();
             return true;
         } catch (const std::exception & e) {
             error = e.what();
@@ -3286,6 +3391,34 @@ private:
 void server_models_routes::install_board_host() {
     static router_board_host host(models);
     server_runtime_hub::RuntimeHub::instance().set_board_model_host(&host);
+    auto serial = std::make_shared<std::mutex>();
+    server_argus_inference::set_backend(
+        [this] {
+            nlohmann::json list = nlohmann::json::array();
+            for (const auto & meta : models.get_all_meta()) list.push_back({{"id", meta.name}});
+            return list;
+        },
+        [this, serial](const std::string & name, const nlohmann::json & input,
+                const server_argus_inference::stop_fn & stop, const server_argus_inference::progress_fn & progress) {
+            std::lock_guard<std::mutex> lock(*serial);
+            if (stop && stop()) throw std::runtime_error("chat cancelled");
+            if (!models.has_model(name)) throw std::runtime_error("unknown model: " + name);
+            // The Round Table runs one selected model at a time.
+            for (const auto & meta : models.get_all_meta()) {
+                if (meta.name != name && meta.is_running()) models.unload(meta.name);
+            }
+            models.ensure_model_ready(name, stop);
+            const auto meta = models.get_meta(name);
+            if (!meta || !meta->is_ready()) throw std::runtime_error("model did not become ready");
+            if (stop && stop()) throw std::runtime_error("chat cancelled");
+            nlohmann::json body = input;
+            body["model"] = name;
+            if (!body.contains("stream")) body["stream"] = true;
+            if (body.at("stream").get<bool>()) body["stream_options"]["include_usage"] = true;
+            else body.erase("stream_options");
+            auto req = server_argus_inference::chat_request(body, stop);
+            return server_argus_inference::consume_chat(models.proxy_request(req, "POST", name, true), stop, progress);
+        });
 }
 
 namespace {
@@ -3447,7 +3580,7 @@ bool server_models_routes::maybe_board_takeover(server_http_req & req, json & bo
         stage = "board";
         const auto decision = hub.run_board(signal, prompt, catalogue, 3, main_model, qualification);
         if (decision.selected_answer.empty()) {
-            SRV_WRN("board takeover produced no usable answer; request continues unmodified\n");
+            SRV_WRN("%s", "board takeover produced no usable answer; request continues unmodified\n");
             return false;
         }
 

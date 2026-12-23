@@ -1,4 +1,5 @@
 #include "server-runtime-hub.h"
+#include "server-argus-inference.h"
 #include "server-activity.h"
 #include "server-agent-kv.h"
 #include "server-computer-use-overlay.h"
@@ -2744,6 +2745,7 @@ RuntimeHub::RuntimeHub()
 }
 
 RuntimeHub::~RuntimeHub() {
+    stop_argus_worker();
     trigger_worker_stopping_.store(true);
     trigger_worker_cv_.notify_all();
     if (trigger_worker_thread_.joinable()) trigger_worker_thread_.join();
@@ -4005,38 +4007,62 @@ void RuntimeHub::set_mcp_host(server_mcp * mcp) {
     mcp_host_ = mcp;
 }
 
+// Round Table work belongs to its outer mission. Its internal model turns
+// must be able to finish while the outer definition is still pending.
+static bool round_table_outer_scope(const server_argus::mission & m,
+        const server_memory_archive::identity & scope) {
+    return scope.profile_id == "argus" && scope.conversation_id == m.id && scope.branch_id.empty();
+}
+
+static std::vector<std::string> scoped_dod_open_ids(const server_definition_of_done::gate & gate,
+        const server_memory_archive::identity * scope, const std::vector<server_argus::mission> & missions) {
+    const auto ids = gate.open_task_ids();
+    if (!scope) return ids;
+    std::vector<std::string> out;
+    for (const auto & id : ids) {
+        const auto mission = std::find_if(missions.begin(), missions.end(), [&](const server_argus::mission & m) {
+            return m.id == id && m.round_table.is_object() && m.round_table.value("schema", 0) == 1;
+        });
+        if (mission != missions.end()) {
+            if (round_table_outer_scope(*mission, *scope)) out.push_back(id);
+            continue;
+        }
+        server_definition_of_done::verdict_record record;
+        if (!gate.get(id, record)) { out.push_back(id); continue; } // fail closed on store failure
+        if (record.profile_id.empty() || (record.profile_id == scope->profile_id &&
+                record.conversation_id == scope->conversation_id && record.branch_id == scope->branch_id))
+            out.push_back(id);
+    }
+    return out;
+}
+
 // 1166 - open agent work: an active Argus mission (or a staged admission
 // candidate awaiting review) counts as an unfinished task.
 bool RuntimeHub::has_open_agent_tasks(const server_memory_archive::identity * scope) const {
     // Called from the model thread at a final response, so it does not take
     // state_mu_: the Argus runtime and the DoD gate are internally
     // synchronized and never reconfigured underneath this read.
-    // 1257 - an unverified definition of done is open work too.
-    if (scope ? !dod_gate_.open_task_ids_for_scope(scope->profile_id, scope->conversation_id, scope->branch_id).empty()
-              : dod_gate_.open_task_count() > 0) return true;
-    if (!argus_.is_open()) return false;
-    const auto status = argus_.status_json();
-    const auto & counts = status.at("counts");
-    if (counts.value("active_missions", 0) > 0) return true;
-    for (const auto & proposal : argus_.proposals()) {
-        if (proposal.state == server_argus::proposal_state::staged ||
-                proposal.state == server_argus::proposal_state::reviewing) {
-            return true;
-        }
-    }
-    return false;
+    return !open_agent_tasks(scope).empty();
 }
 
 std::vector<std::string> RuntimeHub::open_agent_tasks(const server_memory_archive::identity * scope) const {
     std::vector<std::string> out;
-    const auto tasks = scope ? dod_gate_.open_task_ids_for_scope(scope->profile_id, scope->conversation_id, scope->branch_id)
-                             : dod_gate_.open_task_ids();
+    const auto missions = argus_.is_open() ? argus_.missions() : std::vector<server_argus::mission>{};
+    const auto tasks = scoped_dod_open_ids(dod_gate_, scope, missions);
     for (const auto & id : tasks) out.push_back("dod:" + id);
     if (argus_.is_open()) {
-        for (const auto & m : argus_.missions()) {
+        for (const auto & m : missions) {
+            if (scope && m.round_table.is_object() && m.round_table.value("schema", 0) == 1 &&
+                    !round_table_outer_scope(m, *scope)) continue;
             if (!server_argus::mission_state_terminal(m.state)) out.push_back("argus_mission:" + m.id);
         }
         for (const auto & p : argus_.proposals()) {
+            if (scope) {
+                const auto m = std::find_if(missions.begin(), missions.end(), [&](const server_argus::mission & item) {
+                    return item.id == p.mission_id && item.round_table.is_object() && item.round_table.value("schema", 0) == 1;
+                });
+                if (m != missions.end() && !round_table_outer_scope(*m, *scope)) continue;
+            }
             if (p.state == server_argus::proposal_state::staged ||
                     p.state == server_argus::proposal_state::reviewing) {
                 out.push_back("argus_proposal:" + p.id);
@@ -4117,8 +4143,8 @@ server_standing_orders::violation RuntimeHub::check_standing_orders_final_respon
 
 std::string RuntimeHub::definition_of_done_completion_block(const server_memory_archive::identity * scope) const {
     if (!features_.is_enabled("definition_of_done")) return {};
-    const size_t open = scope ? dod_gate_.open_task_ids_for_scope(scope->profile_id, scope->conversation_id, scope->branch_id).size()
-                              : dod_gate_.open_task_count();
+    const auto missions = argus_.is_open() ? argus_.missions() : std::vector<server_argus::mission>{};
+    const size_t open = scoped_dod_open_ids(dod_gate_, scope, missions).size();
     if (open == 0) return {};
     return "definition of done is unverified for " + std::to_string(open) +
             " task(s); a final response is blocked until the reviewer verifies it";
@@ -4140,7 +4166,8 @@ int RuntimeHub::continue_until_complete_max_stalled_rounds() const {
 }
 
 nlohmann::json RuntimeHub::definition_of_done_scope_state(const server_memory_archive::identity & scope) const {
-    const auto ids = dod_gate_.open_task_ids_for_scope(scope.profile_id, scope.conversation_id, scope.branch_id);
+    const auto missions = argus_.is_open() ? argus_.missions() : std::vector<server_argus::mission>{};
+    const auto ids = scoped_dod_open_ids(dod_gate_, &scope, missions);
     auto state = dod_gate_.to_json();
     auto filtered = nlohmann::json::array();
     for (const auto & item : state.value("tasks", nlohmann::json::array())) {
@@ -6014,7 +6041,7 @@ void RuntimeHub::load_game_mode_state() {
     }
     if (!envelope.is_object() || envelope.value("schema", std::string()) != "runtime_game_mode_v1" ||
             !envelope.contains("game_mode")) {
-        SRV_WRN("game-mode state has an unknown schema; ignoring it\n");
+        SRV_WRN("%s", "game-mode state has an unknown schema; ignoring it\n");
         return;
     }
     std::string parse_error;
@@ -8107,7 +8134,7 @@ void RuntimeHub::record_visible_experience(const server_memory_archive::identity
                     {{"experience_id", replay_id}, {"error", error}});
         }
     } catch (...) {
-        SRV_WRN("optional visible experience record failed; completion retained\n");
+        SRV_WRN("%s", "optional visible experience record failed; completion retained\n");
     }
 }
 
@@ -15987,6 +16014,8 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
         // The one explicit argus.enabled policy, so a knob that does not
         // apply is visible rather than silently ignored.
         status["policy"] = effective_argus_policy(features_).to_json();
+        status["available_models"] = server_argus_inference::available_models();
+        status["transport_ready"] = server_argus_inference::ready();
         reply.body = status.dump();
         return reply;
     }
@@ -16057,7 +16086,84 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
                     return reply;
                 }
             }
-            reply.body = result_json(argus_.start_mission(actor, body.value("goal", std::string()), bounds)).dump();
+            nlohmann::json table = nlohmann::json::object();
+            if (body.contains("models")) {
+                auto bad = [&](const std::string & why) {
+                    reply.status = 400;
+                    reply.body = nlohmann::json{{"ok", false}, {"error", why}}.dump();
+                };
+                if (actor != server_argus::role::manager) { bad("manager role required"); return reply; }
+                if (!server_argus_inference::ready()) { bad("normal model transport unavailable"); return reply; }
+                if (!body.at("models").is_array() || body.at("models").empty()) { bad("select at least one model"); return reply; }
+                std::vector<std::string> models;
+                std::set<std::string> unique;
+                auto catalog = server_argus_inference::available_models();
+                for (const auto & item : body.at("models")) {
+                    if (!item.is_string()) { bad("invalid model"); return reply; }
+                    auto model = item.get<std::string>();
+                    bool found = false;
+                    const auto & entries = catalog.is_object() && catalog.contains("models") ? catalog.at("models") : catalog;
+                    if (entries.is_array()) for (const auto & entry : entries) {
+                        if ((entry.is_string() && entry == model) || (entry.is_object() && entry.value("id", std::string()) == model)) found = true;
+                    }
+                    if (!found || !unique.insert(model).second) { bad("unknown or duplicate model: " + model); return reply; }
+                    models.push_back(model);
+                }
+                std::vector<std::string> criteria;
+                if (body.contains("criteria")) {
+                    if (!body.at("criteria").is_array()) { bad("criteria must be an array"); return reply; }
+                    std::set<std::string> seen;
+                    for (const auto & item : body.at("criteria")) {
+                        if (!item.is_string()) { bad("invalid criterion"); return reply; }
+                        auto c = item.get<std::string>();
+                        if (c.find_first_not_of(" \t\r\n") == std::string::npos || c.size() > 2048 ||
+                            c == body.value("goal", std::string()) || !seen.insert(c).second) { bad("invalid or duplicate criterion"); return reply; }
+                        criteria.push_back(c);
+                    }
+                    if (criteria.size() > 64) { bad("too many criteria"); return reply; }
+                }
+                if (body.contains("tools") && !body.at("tools").is_array()) { bad("tools must be an array"); return reply; }
+                table = {{"schema", 1}, {"models", models}, {"criteria", criteria},
+                    {"phase", criteria.empty() ? "plan" : "execute"}, {"member_index", 0}, {"review_index", 0},
+                    {"members", nlohmann::json::array()}, {"paused", false}, {"error", ""}};
+                for (const auto & model : models) table["members"].push_back({
+                    {"model", model}, {"status", "pending"}, {"reasoning", ""}, {"response", ""},
+                    {"tool_activity", nlohmann::json::array()}, {"review", nullptr}, {"error", ""}});
+                if (body.contains("request_options")) {
+                    const auto & opts = body.at("request_options");
+                    if (!opts.is_object()) { bad("request_options must be an object"); return reply; }
+                    const std::set<std::string> reserved = {"messages", "prompt", "model", "tools", "tool_choice",
+                        "stream", "stream_options", "conversation_id", "profile_id", "branch_id", "workspace",
+                        "cwd", "params", "op", "role", "mission_id", "response_format", "json_schema"};
+                    for (auto it = opts.begin(); it != opts.end(); ++it) {
+                        if (reserved.count(it.key()) || (!it.key().empty() && it.key()[0] == '_')) {
+                            bad("workflow-owned request field: " + it.key()); return reply;
+                        }
+                    }
+                    table["request_options"] = opts;
+                }
+                for (const auto * key : {"system_prompt", "workspace", "tools"}) if (body.contains(key)) table[key] = body.at(key);
+            }
+            auto started = argus_.start_mission(actor, body.value("goal", std::string()), bounds, "", table);
+            auto result = result_json(started);
+            if (started.ok && !table.empty()) {
+                std::string error;
+                if (!schedule_argus_mission(started.mission_id, error)) {
+                    result["ok"] = false;
+                    result["error"] = error;
+                }
+            }
+            reply.body = result.dump();
+        } else if (op == "pause") {
+            std::string error;
+            bool ok = argus_.pause_round_table(actor, body.value("mission_id", std::string()), true, error);
+            reply.body = nlohmann::json{{"ok", ok}, {"error", error}}.dump();
+        } else if (op == "run" && [&] { server_argus::mission m; return argus_.get_mission(body.value("mission_id", std::string()), m) && m.round_table.is_object() && m.round_table.value("schema", 0) == 1; }()) {
+            std::string error;
+            const auto id = body.value("mission_id", std::string());
+            bool ok = argus_.pause_round_table(actor, id, false, error);
+            if (ok) ok = schedule_argus_mission(id, error);
+            reply.body = nlohmann::json{{"ok", ok}, {"error", error}, {"mission_id", id}}.dump();
         } else if (op == "step") {
             // 1218 - one mission step is one bounded ubatch in the scheduler.
             const scheduler_scope step_lease(preemptive_scheduler_,
@@ -16069,6 +16175,11 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
             // loop detection (never a reason to stop a legitimate mission).
             if (step_result.ok) note_argus_step();
         } else if (op == "run") {
+            if (actor != server_argus::role::manager && actor != server_argus::role::engineer) {
+                reply.status = 403;
+                reply.body = nlohmann::json{{"ok", false}, {"error", "manager or engineer role required"}}.dump();
+                return reply;
+            }
             // 1261 - bounded mission driver: executes up to max_steps model
             // steps in one call, so a trigger-launched mission makes real
             // progress without an external stepper. Each step is one
@@ -16084,7 +16195,7 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
                 const scheduler_scope step_lease(preemptive_scheduler_,
                         "argus:run:" + mission_id + ":" + std::to_string(++scheduler_serial_),
                         body.value("priority", 5));
-                const auto step_result = argus_.step(actor, mission_id,
+                const auto step_result = argus_.step(server_argus::role::engineer, mission_id,
                         body.value("tool", std::string()), body.value("args", nlohmann::json::object()));
                 steps.push_back(result_json(step_result));
                 if (step_result.ok) note_argus_step();
@@ -16093,7 +16204,7 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
             server_argus::mission view;
             const bool terminal = argus_.get_mission(mission_id, view) &&
                     server_argus::mission_state_terminal(view.state);
-            reply.body = nlohmann::json{{"ok", true}, {"mission_id", mission_id},
+            reply.body = nlohmann::json{{"ok", stop_reason.empty()}, {"mission_id", mission_id},
                     {"steps", steps}, {"stop_reason", stop_reason}, {"terminal", terminal}}.dump();
         } else if (op == "propose") {
             server_argus::proposal_kind kind;

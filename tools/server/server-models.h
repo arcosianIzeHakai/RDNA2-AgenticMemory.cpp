@@ -275,6 +275,8 @@ private:
     std::string bin_path;
     std::vector<std::string> base_env;
     common_preset base_preset; // base preset from llama-server CLI args
+    std::optional<common_preset> promoted_initial;
+    std::string promoted_initial_name;
 
     // request queue (models_max) and memory accounting
     std::unique_ptr<server_models_sched> sched;
@@ -308,7 +310,7 @@ public:
     // loading model instances; downloads alone do not own archive maintenance.
     server_archive_service archive_service;
 
-    server_models(const common_params & params, int argc, char ** argv);
+    server_models(const common_params & params, int argc, char ** argv, bool promoted = false);
     ~server_models();
 
     server_models_sse sse; // for real-time updates via SSE endpoint
@@ -417,8 +419,10 @@ struct server_models_routes {
     json ui_settings = json::object();     // Primary: new name
     std::atomic<bool> stopping = false;    // for graceful disconnecting SSE clients during shutdown
     server_models models;
-    server_models_routes(const common_params & params, int argc, char ** argv)
-            : params(params), models(params, argc, argv) {
+    std::string promoted_default;
+    server_models_routes(const common_params & params, int argc, char ** argv, bool promoted = false)
+            : params(params), models(params, argc, argv, promoted),
+              promoted_default(promoted ? server_get_model_name(params) : "") {
         this->params.hf_token.clear();
         const std::string & cfg = this->params.ui_config_json;
         if (!cfg.empty()) {

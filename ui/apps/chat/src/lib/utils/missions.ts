@@ -18,6 +18,7 @@ import type {
 	MissionBudgets,
 	MissionDetail,
 	MissionNode,
+	MissionRoundTable,
 	MissionState,
 	MissionStatus,
 	MissionStep,
@@ -141,6 +142,34 @@ function readMissionStep(value: unknown, index: number): MissionStep {
 	};
 }
 
+export function readMissionRoundTable(value: unknown): MissionRoundTable | null {
+	const r = asRecord(value);
+	if (!r || !Array.isArray(r.models)) return null;
+	const live = asRecord(r.live);
+	return {
+		resumePhase: asString(r.resume_phase),
+		live: live ? { reasoning: asString(live.reasoning), content: asString(live.content),
+			toolActivity: asArray(live.tool_activity) } : null,
+		models: r.models.map((m) => asString(m)).filter(Boolean),
+		phase: asString(r.phase),
+		memberIndex: asNumber(r.member_index),
+		reviewIndex: asNumber(r.review_index),
+		paused: asBoolean(r.paused),
+		error: asString(r.error),
+		members: asArray(r.members).map((entry) => {
+			const m = asRecord(entry) ?? {};
+			return {
+				model: asString(m.model), status: asString(m.status),
+				reasoning: asString(m.reasoning), response: asString(m.response),
+				toolActivity: asArray(m.tool_activity), review: m.review ?? null,
+				reviewReasoning: asString(m.review_reasoning),
+				reviewToolActivity: asArray(m.review_tool_activity),
+				error: asString(m.error)
+			};
+		})
+	};
+}
+
 /** One mission, or null when the entry carries no usable id. */
 export function readMission(value: unknown): Mission | null {
 	const record = asRecord(value);
@@ -154,6 +183,7 @@ export function readMission(value: unknown): Mission | null {
 	const steps = asArray(record.steps).map(readMissionStep);
 
 	return {
+		roundTable: readMissionRoundTable(record.round_table),
 		budgets: readBudgets(record.budgets),
 		createdMs: asNumber(record.created_unix_ms),
 		depth: Math.max(0, asNumber(record.depth)),

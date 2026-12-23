@@ -38,6 +38,7 @@ export interface MissionStep {
 
 /** A mission as the server lists it (GET/POST argus status). */
 export interface Mission {
+	roundTable: MissionRoundTable | null;
 	id: string;
 	goal: string;
 	state: MissionState;
@@ -53,6 +54,30 @@ export interface Mission {
 	finishedMs: number;
 	returned: boolean;
 	promoted: boolean;
+}
+
+export interface MissionMember {
+	model: string;
+	status: string;
+	reasoning: string;
+	response: string;
+	toolActivity: unknown[];
+	review: unknown;
+	reviewReasoning: string;
+	reviewToolActivity: unknown[];
+	error: string;
+}
+
+export interface MissionRoundTable {
+	resumePhase: string;
+	live: { reasoning: string; content: string; toolActivity: unknown[] } | null;
+	models: string[];
+	phase: string;
+	memberIndex: number;
+	reviewIndex: number;
+	members: MissionMember[];
+	paused: boolean;
+	error: string;
 }
 
 /** A mission plus its direct children: one node of the rendered tree. */
@@ -170,6 +195,7 @@ export interface MissionSuggestion {
 
 /** The editable draft a mission is created from. */
 export interface MissionDraft {
+	models: string[];
 	goal: string;
 	criteria: string[];
 	parentId: string;

@@ -4,8 +4,12 @@
 // flows with the service stubbed.
 
 import { MissionsService } from '#lib/services/missions.service.ts';
-import { MISSION_DRIVE_MAX_ROUNDS, missionsStore } from '#lib/stores/missions.svelte.ts';
-import type { Mission } from '#lib/types/index.ts';
+import * as missionContext from '#lib/services/mission-context.ts';
+import { availableMissionSelection, missionPhaseLabel, moveMissionModel } from '#lib/utils/mission-models.ts';
+import { missionOutcomeText } from '#lib/utils/mission-outcome.ts';
+import { missionsStore } from '#lib/stores/missions.svelte.ts';
+import type { DoDTask, Mission } from '#lib/types/index.ts';
+import { readMissionRoundTable } from '#lib/utils/missions.ts';
 import {
 	buildBoardReviewPrompt,
 	buildMissionDiscoveryPrompt,
@@ -28,6 +32,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 function mission(overrides: Partial<Mission> & { id: string }): Mission {
 	return {
+		roundTable: null,
 		budgets: { maxSteps: 12, maxTokens: 1000, maxWallMs: 1000 },
 		createdMs: 0,
 		depth: 0,
@@ -45,6 +50,84 @@ function mission(overrides: Partial<Mission> & { id: string }): Mission {
 		...overrides
 	};
 }
+
+describe('mission model activity', () => {
+	it('shows terminal mission state ahead of stale workflow phases', () => {
+		expect(missionPhaseLabel('blocked', 'aborted')).toBe('Stopped');
+		expect(missionPhaseLabel('blocked', 'rejected')).toBe('Rejected');
+		expect(missionPhaseLabel('plan', 'completed')).toBe('Done');
+		expect(missionPhaseLabel('blocked', 'bounded')).toBe('Out of budget');
+		expect(missionPhaseLabel('blocked', 'running')).toBe('Needs attention');
+	});
+	it('restores available models in saved order and moves only within bounds', () => {
+		expect(availableMissionSelection(['b', 'missing', 'a', 'b'], ['a', 'b'])).toEqual(['b', 'a']);
+		expect(availableMissionSelection([], ['a'])).toEqual([]);
+		expect(availableMissionSelection(null, ['a'])).toEqual(['a']);
+		expect(moveMissionModel(['b', 'a'], 1, -1)).toEqual(['a', 'b']);
+		expect(moveMissionModel(['b', 'a'], 0, -1)).toEqual(['b', 'a']);
+	});
+
+	it('exports recorded outcomes without runtime configuration', () => {
+		const table = readMissionRoundTable({
+			models: ['a'], phase: 'blocked', resume_phase: 'rework', error: 'Review failed',
+			system_prompt: 'private persona', members: [{ model: 'a', response: 'Result', review: { verdicts: [] } }]
+		});
+		const report = missionOutcomeText(mission({ id: 'm1', goal: 'Inspect', roundTable: table }), null);
+		expect(table?.resumePhase).toBe('rework');
+		expect(report).toContain('Result');
+		expect(report).toContain('Review failed');
+		expect(report).not.toContain('private persona');
+	});
+	it('exports each model’s work and review receipts with the acceptance gate', () => {
+		const models = ['first', 'second', 'third', 'fourth'];
+		const table = readMissionRoundTable({
+			models, phase: 'done', system_prompt: 'private persona',
+			members: models.map((model) => ({ model, status: 'complete', reasoning: `${model} reasoning`,
+				response: `${model} response`, tool_activity: [{ source_id: `${model} work receipt`,
+					call: { arguments: '{"api_key":"private-key"}' } }],
+				review: { verdicts: [{ id: 'c1', evidence: `${model} evidence` }] },
+				review_reasoning: `${model} review reasoning`,
+				review_tool_activity: [{ source_id: `${model} review receipt` }] }))
+		});
+		const task: DoDTask = { taskId: 'm1', verdict: 'verified', verifier: '', reason: '',
+			criteria: [{ id: 'c1', text: 'Inspect source', required: true, verdict: 'verified',
+				source: 'round_table', who: '', reason: 'Evidence checked', updatedMs: 0 }],
+			progress: { required: 1, satisfied: 1, verified: 1, failed: 0, waived: 0, pending: 0, unsatisfied: [] } };
+		const report = missionOutcomeText(mission({ id: 'm1', roundTable: table }), task);
+		for (const model of models) {
+			for (const field of ['reasoning', 'response', 'work receipt', 'evidence', 'review reasoning', 'review receipt'])
+				expect(report).toContain(`${model} ${field}`);
+		}
+		expect(report).toContain('[verified] Inspect source');
+		expect(report).toContain('Evidence checked');
+		expect(report).not.toContain('private persona');
+		expect(report).not.toContain('private-key');
+	});
+	it('maps chat sampling and reasoning options without overriding the selected model', () => {
+		expect(missionContext.missionRequestOptions({
+			model: 'chat-model', stream: true, systemMessage: 'persona', temperature: 0.3,
+			enableThinking: true, reasoningEffort: 'high', thinkingBudgetTokens: 256,
+			custom: '{"seed":42}'
+		})).toEqual({
+			temperature: 0.3, chat_template_kwargs: { enable_thinking: true },
+			reasoning_effort: 'high', thinking_budget_tokens: 256, seed: 42
+		});
+	});
+	it('reads separate persisted model activity and review', () => {
+		const table = readMissionRoundTable({
+			models: ['a', 'b'], phase: 'review', member_index: 1, paused: true,
+			members: [{ model: 'a', reasoning: 'thought', response: 'result',
+				tool_activity: [{ name: 'read' }], review: { evidence: ['receipt'] } }]
+		});
+		expect(table?.models).toEqual(['a', 'b']);
+		expect(table?.members[0]).toMatchObject({
+			model: 'a', reasoning: 'thought', response: 'result',
+			toolActivity: [{ name: 'read' }], review: { evidence: ['receipt'] }
+		});
+		expect(table?.paused).toBe(true);
+		expect(readMissionRoundTable(null)).toBeNull();
+	});
+});
 
 describe('buildMissionForest', () => {
 	it('nests children under their parent and keeps order stable', () => {
@@ -414,6 +497,58 @@ describe('missionsStore', () => {
 		missionsStore.reset();
 	});
 
+	it('starts selected models with the current chat context and no invented criteria', async () => {
+		missionsStore.availableModels = ['a', 'b'];
+		missionsStore.beginDraft({ goal: 'Inspect the project' });
+		missionsStore.toggleDraftModel('b');
+		missionsStore.toggleDraftModel('a');
+		missionsStore.toggleDraftModel('b');
+		vi.spyOn(missionContext, 'currentMissionContext').mockResolvedValue({
+			system_prompt: 'Current persona', workspace: 'D:/work',
+			tools: [{ type: 'function' }], request_options: { temperature: 0.4 }
+		});
+		const start = vi.spyOn(MissionsService, 'start').mockResolvedValue({ ok: true, mission_id: 'm1' });
+		const run = vi.spyOn(MissionsService, 'run');
+		vi.spyOn(MissionsService, 'status').mockResolvedValue({ missions: [] });
+		vi.spyOn(MissionsService, 'mission').mockResolvedValue({ id: 'm1', state: 'running' });
+		vi.spyOn(MissionsService, 'dodStatus').mockResolvedValue({ tasks: [] });
+		expect(await missionsStore.startDraft()).toBe('m1');
+		expect(start).toHaveBeenCalledWith({
+			goal: 'Inspect the project', models: ['a'], criteria: [],
+			system_prompt: 'Current persona', workspace: 'D:/work',
+			tools: [{ type: 'function' }], request_options: { temperature: 0.4 }
+		});
+		expect(run).not.toHaveBeenCalled();
+	});
+
+	it('can schedule work while criteria remain pending', async () => {
+		missionsStore.status = readMissionStatus({ missions: [{ id: 'm1', state: 'planned' }] });
+		missionsStore.dodTasks = { m1: findDoDTask({ tasks: [{
+			task_id: 'm1', criteria: [{ id: 'c1', required: true, verdict: 'pending' }]
+		}] }, 'm1')! };
+		const run = vi.spyOn(MissionsService, 'run').mockResolvedValue({ ok: true });
+		vi.spyOn(MissionsService, 'status').mockResolvedValue({ missions: [] });
+		vi.spyOn(MissionsService, 'mission').mockResolvedValue({ id: 'm1', state: 'running' });
+		vi.spyOn(MissionsService, 'dodStatus').mockResolvedValue({ tasks: [] });
+		await missionsStore.continueMission('m1');
+		expect(run).toHaveBeenCalledOnce();
+	});
+
+	it('starts with pending acceptance criteria without waiting for verification', async () => {
+		missionsStore.availableModels = ['a'];
+		missionsStore.beginDraft({ goal: 'Inspect', models: ['a'], criteria: ['Report the file count'] });
+		missionsStore.dodTasks = { m1: findDoDTask({ tasks: [{
+			task_id: 'm1', criteria: [{ id: 'c1', text: 'Report the file count', required: true, verdict: 'pending' }]
+		}] }, 'm1')! };
+		vi.spyOn(missionContext, 'currentMissionContext').mockResolvedValue({});
+		const start = vi.spyOn(MissionsService, 'start').mockResolvedValue({ ok: true, mission_id: 'm1' });
+		vi.spyOn(MissionsService, 'status').mockResolvedValue({ missions: [] });
+		vi.spyOn(MissionsService, 'mission').mockResolvedValue({ id: 'm1', state: 'planned' });
+		vi.spyOn(MissionsService, 'dodStatus').mockResolvedValue({ tasks: [] });
+		expect(await missionsStore.startDraft()).toBe('m1');
+		expect(start).toHaveBeenCalledWith({ goal: 'Inspect', models: ['a'], criteria: ['Report the file count'] });
+	});
+
 	it('records an override when the server accepts it', async () => {
 		vi.spyOn(MissionsService, 'dodVerify').mockResolvedValue({ ok: true });
 		vi.spyOn(MissionsService, 'dodStatus').mockResolvedValue({
@@ -481,7 +616,7 @@ describe('missionsStore', () => {
 		expect(missionsStore.error).toBe('boom');
 	});
 
-	it('drives at most the bounded number of rounds', async () => {
+	it('schedules the native worker once', async () => {
 		const run = vi.spyOn(MissionsService, 'run').mockResolvedValue({ ok: true, steps: [] });
 
 		vi.spyOn(MissionsService, 'mission').mockResolvedValue({
@@ -491,12 +626,13 @@ describe('missionsStore', () => {
 			steps: []
 		});
 		vi.spyOn(MissionsService, 'dodStatus').mockResolvedValue({ tasks: [] });
+		vi.spyOn(MissionsService, 'status').mockResolvedValue({ missions: [] });
 
 		missionsStore.status = readMissionStatus({ missions: [{ id: 'm1', state: 'running' }] });
 
 		await missionsStore.continueMission('m1');
 
-		expect(run).toHaveBeenCalledTimes(MISSION_DRIVE_MAX_ROUNDS);
+		expect(run).toHaveBeenCalledTimes(1);
 		expect(missionsStore.driving['m1']).toBe(false);
 	});
 
@@ -505,6 +641,7 @@ describe('missionsStore', () => {
 
 		vi.spyOn(MissionsService, 'mission').mockResolvedValue({ id: 'm1', state: 'completed' });
 		vi.spyOn(MissionsService, 'dodStatus').mockResolvedValue({ tasks: [] });
+		vi.spyOn(MissionsService, 'status').mockResolvedValue({ missions: [] });
 
 		missionsStore.status = readMissionStatus({ missions: [{ id: 'm1', state: 'running' }] });
 

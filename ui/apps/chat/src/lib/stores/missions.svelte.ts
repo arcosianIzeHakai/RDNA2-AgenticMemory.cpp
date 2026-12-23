@@ -8,14 +8,13 @@
  * never a crash; every op is wrapped so a failure lands in `error` with the
  * previous data still usable.
  *
- * The bounded driver is the only place the UI loops. One Continue runs at
- * most MISSION_DRIVE_MAX_ROUNDS rounds, each at most
- * MISSION_DRIVE_STEPS_PER_ROUND mission steps and never past the mission's own
- * remaining budget; it stops on a terminal state, an open DoD gate, a spent
- * budget, an error or Pause. Nothing here retries on its own.
+ * The native worker runs each selected model. The drawer polls its persisted
+ * progress while open and sends explicit pause, resume and stop commands.
  */
 
 import { MissionsService } from '#lib/services/missions.service.ts';
+import { currentMissionContext } from '#lib/services/mission-context.ts';
+import { availableMissionSelection, moveMissionModel, readMissionModelPreference, saveMissionModelPreference } from '#lib/utils/mission-models.ts';
 import type {
 	BoardReview,
 	DoDCriterion,
@@ -31,16 +30,13 @@ import {
 	asBoolean,
 	asRecord,
 	asString,
-	buildBoardReviewPrompt,
 	buildMissionDiscoveryPrompt,
 	buildMissionForest,
 	continueBlockReason,
 	draftCriteriaFromText,
 	emptyMissionStatus,
 	flattenMissionForest,
-	gateBlockReason,
 	isMissionTerminal,
-	missionRounds,
 	missionSeedExcerpt,
 	readAnyBoardReview,
 	readArgusAction,
@@ -85,12 +81,13 @@ class MissionsStore {
 	details = $state<Record<string, MissionDetail>>({});
 	dodTasks = $state<Record<string, DoDTask>>({});
 	draft = $state<MissionDraft | null>(null);
+	availableModels = $state<string[]>([]);
 	drawerOpen = $state(false);
 	drawerView = $state<DrawerView>('missions');
 	driveRounds = $state<Record<string, number>>({});
 	driving = $state<Record<string, boolean>>({});
 	error = $state('');
-	/** Missions the user paused: the drawer stops driving them, the server keeps them. */
+	/** Missions paused by the native worker. */
 	held = $state<Record<string, boolean>>({});
 	note = $state('');
 	overrideTarget = $state<{ taskId: string; criterion: DoDCriterion } | null>(null);
@@ -103,6 +100,26 @@ class MissionsStore {
 	// not reactive on purpose: dedupe overlapping refreshes and avoid reactive read-write loops
 	#refreshInFlight: Promise<void> | null = null;
 	#statusInFlight = false;
+	#polling = false;
+
+	async poll(): Promise<void> {
+		if (this.#polling || this.#refreshInFlight ||
+			!this.status.missions.some((m) => m.roundTable && !isMissionTerminal(m.state) &&
+				!m.roundTable.paused && m.roundTable.phase !== 'blocked')) return;
+		this.#polling = true;
+		try {
+			await this.refresh(true);
+			const id = this.selectedId;
+			if (id) {
+				const detail = readMissionDetail(await MissionsService.mission(id));
+				if (detail) this.details = { ...this.details, [id]: detail };
+			}
+		} catch {
+			// A later poll or manual refresh can recover.
+		} finally {
+			this.#polling = false;
+		}
+	}
 
 	get activeCount(): number {
 		return this.status.missions.filter((mission) => !isMissionTerminal(mission.state)).length;
@@ -157,6 +174,7 @@ class MissionsStore {
 	/** Opens the editable draft. Nothing starts until startDraft(). */
 	beginDraft(seed: Partial<MissionDraft> & { goal?: string } = {}): void {
 		this.draft = {
+			models: seed.models ?? availableMissionSelection(readMissionModelPreference(), this.availableModels),
 			criteria: seed.criteria ?? [],
 			goal: seed.goal ?? '',
 			parentId: seed.parentId ?? '',
@@ -241,71 +259,23 @@ class MissionsStore {
 	/** A confirmed helper suggestion becomes an editable draft, never a mission. */
 	confirmSuggestion(suggestion: MissionSuggestion): void {
 		this.beginDraft({
-			criteria: suggestion.criteria.length ? suggestion.criteria : ['The goal is met'],
+			criteria: suggestion.criteria,
 			goal: suggestion.goal,
 			source: 'Helper suggestion'
 		});
 		this.dismissSuggestion(suggestion.id);
 	}
 
-	/**
-	 * Drives at most MISSION_DRIVE_MAX_ROUNDS bounded rounds. Each round is
-	 * one `run` op; the loop re-reads the mission and stops at the first
-	 * terminal state, open DoD gate, spent budget, failed round or Pause.
-	 */
+	/** Schedule or resume the native worker. */
 	async continueMission(missionId: string): Promise<void> {
 		if (!missionId || this.driving[missionId]) return;
-
 		this.driving = { ...this.driving, [missionId]: true };
-		this.driveRounds = { ...this.driveRounds, [missionId]: 0 };
-		this.#stop.delete(missionId);
 		this.error = '';
-
-		let rounds = 0;
-
 		try {
-			while (rounds < MISSION_DRIVE_MAX_ROUNDS && !this.#stop.has(missionId)) {
-				const mission = this.missionById(missionId);
-
-				if (!mission) break;
-
-				const blocked = continueBlockReason(mission, this.dodFor(missionId), {
-					held: this.held[missionId]
-				});
-
-				if (blocked) {
-					this.note = blocked;
-
-					break;
-				}
-
-				const roundsLeft = missionRounds(mission).remaining;
-				const steps =
-					roundsLeft > 0
-						? Math.min(MISSION_DRIVE_STEPS_PER_ROUND, roundsLeft)
-						: MISSION_DRIVE_STEPS_PER_ROUND;
-				const answer = asRecord(await MissionsService.run(missionId, steps));
-
-				rounds += 1;
-				this.driveRounds = { ...this.driveRounds, [missionId]: rounds };
-				await Promise.all([this.select(missionId), this.loadDoD(true)]);
-
-				if (answer && asBoolean(answer.ok, true) === false) {
-					this.error = asString(answer.error ?? answer.stop_reason, 'The round failed.');
-
-					break;
-				}
-
-				const updated = this.missionById(missionId);
-
-				if (!updated || isMissionTerminal(updated.state)) break;
-
-				if (gateBlockReason(this.dodFor(missionId))) break;
-
-				const after = missionRounds(updated);
-
-				if (after.bound > 0 && after.remaining <= 0) break;
-			}
+			const answer = readArgusAction(await MissionsService.run(missionId));
+			if (!answer.ok) this.error = answer.reason || 'The mission could not resume.';
+			else this.held = { ...this.held, [missionId]: false };
+			await Promise.all([this.refresh(true), this.select(missionId)]);
 		} catch (error) {
 			this.error = messageOf(error);
 		} finally {
@@ -418,7 +388,16 @@ class MissionsStore {
 		this.#statusInFlight = true;
 
 		try {
-			this.status = readMissionStatus(await MissionsService.status());
+			const payload = await MissionsService.status();
+			this.status = readMissionStatus(payload);
+			const catalog = asRecord(payload)?.available_models;
+			const models = asRecord(catalog)?.models ?? catalog;
+			const previousModels = this.availableModels;
+			this.availableModels = Array.isArray(models)
+				? models.map((m) => asString(asRecord(m)?.id ?? m)).filter(Boolean)
+				: [];
+			if (this.draft && previousModels.length === 0 && this.availableModels.length > 0)
+				this.draft = { ...this.draft, models: availableMissionSelection(readMissionModelPreference(), this.availableModels) };
 			// keep the detail cache bounded to missions that still exist
 			const known = new Set(this.status.missions.map((mission) => mission.id));
 
@@ -448,10 +427,16 @@ class MissionsStore {
 		this.overrideTarget = { criterion, taskId };
 	}
 
-	/** Holds a mission: the drawer stops driving it; the server keeps running it. */
-	pause(missionId: string): void {
-		this.held = { ...this.held, [missionId]: true };
-		this.#stop.add(missionId);
+	/** Pause the native worker. */
+	async pause(missionId: string): Promise<void> {
+		try {
+			const result = readArgusAction(await MissionsService.pause(missionId));
+			if (!result.ok) this.error = result.reason || 'Could not pause the mission.';
+			else this.held = { ...this.held, [missionId]: true };
+			await Promise.all([this.refresh(true), this.select(missionId)]);
+		} catch (error) {
+			this.error = messageOf(error);
+		}
 	}
 
 	// -----------------------------------------------------------------
@@ -518,43 +503,8 @@ class MissionsStore {
 
 	/** Runs a board review of a mission's declared DoD and shows the result. */
 	async runBoard(taskId: string): Promise<void> {
-		const mission = this.missionById(taskId);
-
-		if (!mission) {
-			this.error = 'Select a mission before reviewing it.';
-
-			return;
-		}
-
-		const task = this.dodFor(taskId);
-		const criteria = task?.criteria ?? [];
-
-		this.busy = `board:${taskId}`;
-		this.error = '';
-
-		try {
-			const payload = await MissionsService.boardRun({
-				maxMembers: 3,
-				prompt: buildBoardReviewPrompt(mission, criteria),
-				taskId
-			});
-			const review = readAnyBoardReview(payload);
-
-			if (review) {
-				this.board = review;
-				this.drawerView = 'board';
-
-				if (!review.ok && review.error) this.error = review.error;
-			} else {
-				this.error = 'The board answer was unreadable.';
-			}
-
-			await Promise.all([this.loadDoD(true), this.select(taskId)]);
-		} catch (error) {
-			this.error = messageOf(error);
-		} finally {
-			this.busy = '';
-		}
+		await this.select(taskId);
+		this.drawerView = 'board';
 	}
 
 	/** "Make this a mission" on a message. */
@@ -630,7 +580,15 @@ class MissionsStore {
 		this.error = '';
 
 		try {
-			const result = readArgusAction(await MissionsService.start({ goal }));
+			const criteria = draft.criteria.map((criterion) => criterion.trim()).filter(Boolean);
+			if (!draft.models.length) {
+				this.error = 'Select at least one model.';
+				return '';
+			}
+			const context = await currentMissionContext();
+			const result = readArgusAction(await MissionsService.start({
+				...context, goal, models: draft.models, criteria
+			}));
 
 			if (!result.ok || !result.missionId) {
 				this.error = result.reason || 'The server did not create the mission.';
@@ -639,23 +597,8 @@ class MissionsStore {
 			}
 
 			const missionId = result.missionId;
-			const criteria = draft.criteria.map((criterion) => criterion.trim()).filter(Boolean);
-
 			this.draft = null;
 			this.selectedId = missionId;
-
-			if (criteria.length > 0) {
-				try {
-					const declared = asRecord(await MissionsService.dodDeclare(missionId, criteria));
-
-					if (declared && asBoolean(declared.ok, true) === false) {
-						this.error = `The mission started, but its DoD was refused: ${asString(declared.error, 'unknown reason')}`;
-					}
-				} catch (error) {
-					this.error = `The mission started, but its DoD could not be declared: ${messageOf(error)}`;
-				}
-			}
-
 			await this.refresh(true);
 			await this.select(missionId);
 			this.note = `Mission ${missionId} started.`;
@@ -702,6 +645,22 @@ class MissionsStore {
 
 	updateDraftGoal(goal: string): void {
 		if (this.draft) this.draft = { ...this.draft, goal };
+	}
+
+	toggleDraftModel(model: string): void {
+		if (!this.draft || !this.availableModels.includes(model)) return;
+		const models = this.draft.models.includes(model)
+			? this.draft.models.filter((m) => m !== model)
+			: [...this.draft.models, model];
+		this.draft = { ...this.draft, models };
+		saveMissionModelPreference(models);
+	}
+
+	moveDraftModel(index: number, delta: -1 | 1): void {
+		if (!this.draft) return;
+		const models = moveMissionModel(this.draft.models, index, delta);
+		this.draft = { ...this.draft, models };
+		saveMissionModelPreference(models);
 	}
 }
 

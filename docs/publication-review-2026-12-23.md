@@ -1,32 +1,11 @@
-# Publication review — 2026-12-23
+# Publication repair — 2026-12-23
 
-## Source and package scope
+The published source snapshot `8fa5369` omitted the newer Argus workflow, inference bridge, related UI changes and packaging helpers. Those source inputs have been recovered from recorded edits and captured file output. The current source includes the four-model mission workflow, per-model results and reviews, Definition of Done integration, checkpoint corrections and production UI packaging.
 
-The [published source snapshot](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/tree/8fa5369)
-does not contain files matching `argus-workflow`, `argus-inference` or
-`uncertainty-checkpoint`. It includes related Argus and uncertainty-retrieval
-sources under `tools/server` and the Missions drawer source under `ui/apps/chat`.
-The snapshot also lacks a v0.2.4 build-provenance file and final native build
-receipt.
+The [source recovery receipt](rdna2/windows-release/v0.2.4-source-recovery.json) records 47 restored files, their hashes and provenance. Some interface declarations and CMake registrations were reconstructed against the recovered definitions. The compiler check also restored the shared special-token helper and corrected diagnostic logging calls for MSVC. These repairs are identified in the receipt.
 
-The final native build was made from a dirty working tree. Consequently the
-published source snapshot alone cannot establish the exact inputs to that
-build or demonstrate a reproducible rebuild of the shipped binary. The
-absence of these files from the snapshot does not establish whether their
-changes were incorporated into the package.
+Validation completed with CPU-only CMake configuration, syntax checks of six server translation units, 42 passing inference component checks, and syntax/import checks for the five packaging modules. No GPU model was loaded and no new ROCm binary was built during this repair. A byte-identical rebuild of the earlier dirty working tree is not claimed.
 
-## Verification scope
+The [published artifact receipt](rdna2/windows-release/v0.2.4-published-artifacts.json) records the shipped native identities. The updated release ZIP corrects Msty instructions, browser-extension installation paths and release metadata. All 613 manifest entries were verified. Native binaries, UI payloads and presets remain byte-identical to the original published ZIP.
 
-The December 22 full rebuild and sequential C++ suite recorded 416/416 passed.
-The December 23 final native relink was a separate step. The successful
-packaged checks remain evidence for the package and scenarios they exercised.
-They do not substitute for a full-suite run on the final relink or a clean
-source-to-binary provenance record. See the [release notes](releases/v0.2.4-windows-hip.md)
-for the recorded release scope.
-
-## Follow-up
-
-Publish the missing source inputs and an accurate final build receipt when
-available. Record the source revision and working-tree state, dependency
-versions, effective build settings and output hashes. Preserve the distinction
-between the December 22 suite and the December 23 packaged checks.
+The release text and original assets were preserved. The corrected asset is `RDNA2-16GB-Windows-HIP-gfx1030-v0.2.4-updated.zip`, with its matching `.sha256` file. The original release tag remains identified separately from the recovered source and the dirty embedded build identifier. The historical approximately 90% storage waiver remains separate from a strict technical pass.

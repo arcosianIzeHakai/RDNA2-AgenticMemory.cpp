@@ -15,6 +15,12 @@ import { RuntimeService } from '#lib/services/runtime.service.ts';
 
 export interface MissionStartInput {
 	goal: string;
+	models: string[];
+	criteria: string[];
+	system_prompt?: string;
+	workspace?: string;
+	tools?: unknown[];
+	request_options?: Record<string, unknown>;
 	parentId?: string;
 }
 
@@ -107,20 +113,29 @@ export class MissionsService {
 		return RuntimeService.postOp('argus', { mission_id: missionId, op: 'status' });
 	}
 
-	/** Runs up to maxSteps bounded mission steps in one call. */
-	static async run(missionId: string, maxSteps: number): Promise<unknown> {
+	/** Schedule or resume the native mission worker. */
+	static async run(missionId: string): Promise<unknown> {
 		return RuntimeService.postOp('argus', {
-			max_steps: maxSteps,
 			mission_id: missionId,
 			op: 'run',
 			role: 'manager'
 		});
 	}
 
+	static async pause(missionId: string): Promise<unknown> {
+		return RuntimeService.postOp('argus', { op: 'pause', role: 'manager', mission_id: missionId });
+	}
+
 	/** Creates a mission through the trusted manager role. */
 	static async start(input: MissionStartInput): Promise<unknown> {
 		return RuntimeService.postOp('argus', {
+			...(input.system_prompt ? { system_prompt: input.system_prompt } : {}),
+			...(input.workspace ? { workspace: input.workspace } : {}),
+			...(input.tools ? { tools: input.tools } : {}),
+			...(input.request_options ? { request_options: input.request_options } : {}),
+			criteria: input.criteria,
 			goal: input.goal,
+			models: input.models,
 			op: 'start',
 			role: 'manager'
 		});

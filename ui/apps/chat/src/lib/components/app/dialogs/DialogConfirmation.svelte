@@ -8,6 +8,7 @@
 		title: string;
 		description: string;
 		confirmText?: string;
+		confirmDisabled?: boolean;
 		cancelText?: string;
 		variant?: 'default' | 'destructive';
 		onConfirm: () => void;
@@ -20,6 +21,7 @@
 		cancelText = 'Cancel',
 		children,
 		confirmText = 'Confirm',
+		confirmDisabled = false,
 		description,
 		onCancel,
 		onConfirm,
@@ -30,10 +32,11 @@
 	}: Props = $props();
 
 	function handleKeydown(event: KeyboardEvent) {
+		if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement ||
+			event.target instanceof HTMLButtonElement) return;
 		if (event.key === KeyboardKey.ENTER) {
 			event.preventDefault();
-
-			onConfirm();
+			if (!confirmDisabled) onConfirm();
 		}
 
 		onKeydown?.(event);
@@ -63,7 +66,7 @@
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel onclick={onCancel}>{cancelText}</AlertDialog.Cancel>
 
-			<AlertDialog.Action onclick={onConfirm} {variant}>
+			<AlertDialog.Action disabled={confirmDisabled} onclick={onConfirm} {variant}>
 				{confirmText}
 			</AlertDialog.Action>
 		</AlertDialog.Footer>

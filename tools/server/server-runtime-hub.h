@@ -51,6 +51,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -211,6 +212,7 @@ class RuntimeHub {
 public:
     static RuntimeHub & instance();
 
+    void stop_argus_worker();
     RuntimeHub(const RuntimeHub &) = delete;
     RuntimeHub & operator=(const RuntimeHub &) = delete;
 
@@ -1124,6 +1126,16 @@ private:
     std::map<std::string, std::string> preempt_payloads_;
     uint64_t scheduler_serial_ = 0;
     server_argus::runtime argus_;
+    std::atomic<bool> argus_worker_stopping_{false};
+    std::mutex argus_worker_mu_;
+    std::condition_variable argus_worker_cv_;
+    std::thread argus_worker_thread_;
+    std::deque<std::string> argus_worker_queue_;
+    std::set<std::string> argus_worker_scheduled_;
+    std::set<std::string> argus_worker_reschedule_;
+    bool schedule_argus_mission(const std::string &, std::string &);
+    void argus_worker_loop();
+    void execute_argus_mission(const std::string &);
     struct uncertainty_evidence_entry {
         std::string evidence;
         nlohmann::json receipt;

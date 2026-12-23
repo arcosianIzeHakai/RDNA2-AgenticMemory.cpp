@@ -3137,3 +3137,17 @@ if (LLAMA_BUILD_SERVER AND TARGET llama-memory-sqlite AND TARGET llama-memory-mi
 endif()
 
 
+
+# Recovered Argus inference and workflow regression tests.
+foreach (test_name IN ITEMS test-argus-inference test-argus-workflow)
+    add_executable(${test_name} rdna2/${test_name}.cpp)
+    target_include_directories(${test_name} PRIVATE ${PROJECT_SOURCE_DIR}/tools/server ${PROJECT_SOURCE_DIR}/vendor)
+    target_compile_features(${test_name} PRIVATE cxx_std_17)
+    target_link_libraries(${test_name} PRIVATE server-context Threads::Threads)
+    if (test_name STREQUAL "test-argus-workflow")
+        add_test(NAME ${test_name} COMMAND ${test_name} "${CMAKE_CURRENT_BINARY_DIR}/${test_name}-data")
+    else()
+        add_test(NAME ${test_name} COMMAND ${test_name})
+    endif()
+    set_tests_properties(${test_name} PROPERTIES LABELS "main cpu rdna2 runtime" TIMEOUT 120)
+endforeach()

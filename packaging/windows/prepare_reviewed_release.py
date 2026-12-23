@@ -12,6 +12,7 @@ import subprocess
 import zipfile
 
 from release_document_links import rewrite_document_links, validate_document_links
+from release_webui import webui_files, webui_identity, verify_webui_copy
 
 REPO = Path(__file__).resolve().parents[2]
 PACKAGING = REPO / 'packaging/windows'
@@ -64,9 +65,28 @@ def main():
     commit = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=REPO, check=True, capture_output=True, text=True).stdout.strip()
     destination.mkdir(parents=True)
     for row in manifest['files']:
+        if Path(row['path']).parts[0].lower() in ('webui', 'ui-build-identity.json'):
+            continue
         target = destination / row['path']
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(original / row['path'], target)
+
+    ui_files = webui_files(REPO)
+    # Retain a manifest-verified legacy UI already present in the input.
+    existing_legacy = [row for row in manifest['files'] if row['path'].startswith('webui-legacy/')]
+    if existing_legacy and not any(row['path'] == 'webui-legacy/index.html' for row in existing_legacy):
+        raise ValueError('Input legacy UI is missing its entry point')
+    selected = [(source, target) for source, target in ui_files
+                if not existing_legacy or target.parts[0] != 'webui-legacy']
+    for source, target in selected:
+        output = destination / target
+        output.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, output)
+    ui_identity = webui_identity(selected)
+    ui_identity.extend({'source': 'input/' + row['path'], 'path': row['path'],
+                        'bytes': row['bytes'], 'sha256': row['sha256']} for row in existing_legacy)
+    verify_webui_copy(destination, ui_identity)
+    write_json(destination / 'ui-build-identity.json', {'schema': 1, 'files': ui_identity})
 
     copied_sources = {}
     def overlay(source_relative, package_relative=None):

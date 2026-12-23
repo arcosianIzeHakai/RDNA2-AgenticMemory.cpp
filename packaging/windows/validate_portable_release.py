@@ -9,6 +9,8 @@ from pathlib import Path, PurePosixPath
 import re
 import zipfile
 from tool_worker_contract import TOOL_RESOURCES, validate_worker_image
+from openmp_contract import VERSION as OPENMP_VERSION, INSTALLER_SHA256, LICENSE_SHA256, LICENSE_PATH
+from release_webui import REQUIRED_LABELS, ui_entry_points
 
 
 class DirectoryArchive:
@@ -58,7 +60,7 @@ class DirectoryArchive:
 
 NATIVE = ('llama-server.exe', 'llama-tool-worker.exe', 'llama-server-impl.dll', 'llama-cli.exe', 'llama-cli-impl.dll',
           'llama-common.dll', 'llama.dll', 'mtmd.dll', 'ggml.dll', 'ggml-base.dll',
-          'ggml-cpu.dll', 'ggml-hip.dll')
+          'ggml-cpu.dll', 'ggml-hip.dll', 'libomp.dll')
 
 # single version source shared with create_portable_release.py
 VERSION = json.loads((Path(__file__).resolve().parent / 'version.json').read_text(encoding='utf-8'))
@@ -206,6 +208,35 @@ def main():
         if len(set(paths)) != len(rows) or set(files) != set(paths) | extra_entries:
             raise ValueError('Manifest does not exactly cover archive contents')
         bypath = {row['path']: row for row in rows}
+        omp = provenance.get('llvm_openmp', {})
+        if (omp.get('version') != OPENMP_VERSION or omp.get('architecture') != 'x64' or
+                omp.get('installer_sha256') != INSTALLER_SHA256 or omp.get('license_sha256') != LICENSE_SHA256 or
+                omp.get('license_path') != LICENSE_PATH or omp.get('runtime_path') != 'bin/libomp.dll' or
+                omp.get('runtime_sha256') != baseline_by_name['libomp.dll']['sha256'].lower() or
+                bypath.get(LICENSE_PATH, {}).get('sha256') != LICENSE_SHA256):
+            raise ValueError('LLVM OpenMP runtime or license provenance mismatch')
+        ui = json.loads(z.read('ui-build-identity.json'))
+        ui_rows = ui.get('files', [])
+        ui_by_path = {row['path']: row for row in ui_rows}
+        expected_ui = {name for name in bypath if name.startswith(('webui/', 'webui-legacy/'))}
+        if (ui.get('schema') != 1 or len(ui_by_path) != len(ui_rows) or set(ui_by_path) != expected_ui or
+                not {'webui/index.html', 'webui-legacy/index.html'}.issubset(expected_ui)):
+            raise ValueError('Incomplete production or legacy UI identity')
+        labels = set()
+        for name, row in ui_by_path.items():
+            packaged = bypath[name]
+            if (row.get('sha256') != packaged['sha256'] or row.get('bytes') != packaged['bytes'] or
+                    (name.startswith('webui/') and not row.get('source', '').startswith('ui/apps/chat/dist/'))):
+                raise ValueError('UI identity mismatch: ' + name)
+            if name.startswith('webui/') and name.endswith('.js'):
+                content = z.read(name).decode('utf-8')
+                labels.update(label for label in REQUIRED_LABELS if label in content)
+        if labels != set(REQUIRED_LABELS):
+            raise ValueError('Packaged production UI lacks Round Table features')
+        html = z.read('webui/index.html').decode('utf-8')
+        entries = ui_entry_points(html)
+        if not entries or any('webui/' + entry not in expected_ui for entry in entries):
+            raise ValueError('Packaged production UI entry points missing')
         resource_rows = provenance.get('tool_evolution_resources')
         if not isinstance(resource_rows, list) or len(resource_rows) != len(TOOL_RESOURCES):
             raise ValueError('Missing trusted tool compilation resource provenance')

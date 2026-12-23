@@ -1,6 +1,8 @@
 #include "server-connect.h"
 #include "server-log-service.h"
 #include "server-context.h"
+#include "server-argus-inference.h"
+#include "server-loop-guard.h"
 #include "server-http.h"
 #include "server-models.h"
 #include "server-cors-proxy.h"
@@ -354,6 +356,49 @@ static bool server_setup_features(
         // (server_tools::~server_tools stops it).
         auto & runtime_hub = server_runtime_hub::RuntimeHub::instance();
         tools.mark_runtime_dispatch_owner();
+        server_argus_inference::set_tool_backend(
+            [&tools] {
+                static const server_argus_inference::stop_fn never_stop = [] { return false; };
+                auto req = server_argus_inference::chat_request(nlohmann::json::object(), never_stop);
+                req.path = "/tools";
+                auto response = tools.handle_get(req);
+                if (!response || response->status != 200) throw std::runtime_error("tool catalog unavailable");
+                return nlohmann::json::parse(response->data);
+            },
+            [&tools](const nlohmann::json & scope, const std::string & name, const nlohmann::json & args,
+                    const server_argus_inference::stop_fn & stop) {
+                auto req = server_argus_inference::chat_request(scope, stop);
+                req.path = "/tools";
+                req.body = nlohmann::json{{"tool", name}, {"params", args}, {"stream", false},
+                    {"conversation_id", scope.value("conversation_id", std::string())},
+                    {"profile_id", scope.value("profile_id", std::string("default"))},
+                    {"branch_id", scope.value("branch_id", std::string("main"))}}.dump();
+                auto response = tools.handle_post(req);
+                if (!response || response->next) throw std::runtime_error("invalid tool response");
+                nlohmann::json result = nlohmann::json::parse(response->data);
+                if (response->status != 200) result = {{"isError", true}, {"response", result}};
+                nlohmann::json receipt = {{"result", result}, {"status", response->status}, {"headers", response->headers}};
+                const auto source = response->headers.find("x-llama-tool-replay-source");
+                if (source != response->headers.end()) receipt["source_id"] = source->second;
+                response->on_complete();
+                return receipt;
+            },
+            []() -> server_argus_inference::tool_guard_fn {
+                auto & hub = server_runtime_hub::RuntimeHub::instance();
+                if (!hub.features().is_enabled("loop_guard")) return {};
+                const auto limits = server_step_guard_limits::from_json(hub.features().config("loop_guard"));
+                auto guard = std::make_shared<server_step_guard>(limits);
+                guard->reset();
+                return [guard](const std::string & name, const nlohmann::json & args, const nlohmann::json & result) {
+                    const auto signature = guard->note_tool_call(name, args).signature;
+                    const auto hash = server_step_guard::result_hash(result.dump());
+                    guard->note_tool_result(signature, hash);
+                    guard->note_delta("tool_result", hash);
+                    guard->note_step();
+                    const auto verdict = guard->check();
+                    return verdict.stop() ? verdict.reason : std::string();
+                };
+            });
         runtime_hub.set_server_tool_executor(
             [&tools](const std::string & name, const nlohmann::json & args) {
                 return tools.invoke_tool(name, args);
@@ -600,7 +645,7 @@ static int server_run_measure(common_params & params, server_role & role, common
 // router
 //
 
-static int server_run_router(common_params & params, int argc, char ** argv, const server_run_opts & opts) {
+static int server_run_router(common_params & params, int argc, char ** argv, const server_run_opts & opts, bool promoted = false) {
     SRV_INF("%s", "starting server in router mode. models will be automatically loaded on-demand\n");
 
     // note: this is guaranteed to out-live ctx_http and tools
@@ -625,7 +670,7 @@ static int server_run_router(common_params & params, int argc, char ** argv, con
     // setup server instances manager
     std::optional<server_models_routes> models_routes;
     try {
-        models_routes.emplace(params, argc, argv);
+        models_routes.emplace(params, argc, argv, promoted);
         // The board of directors loads, runs and unloads real model instances
         // through this router's model manager.
         models_routes->install_board_host();
@@ -708,6 +753,9 @@ static int server_run_router(common_params & params, int argc, char ** argv, con
     auto clean_up = [&models_routes, &mcp_mgr]() {
         SRV_INF("%s: cleaning up before exit...\n", __func__);
         // stop the session GC first, it finalizes live sessions and wakes pending readers
+        server_runtime_hub::RuntimeHub::instance().stop_argus_worker();
+        server_argus_inference::reset_backend();
+        server_argus_inference::set_tool_backend({}, {});
         server_stream_session_manager_stop();
         if (models_routes.has_value()) {
             models_routes->models.archive_service.stop();
@@ -868,6 +916,9 @@ static int server_run_instance(common_params & params, server_role & role, commo
     auto clean_up = [&ctx_http, &ctx_server, &mcp_mgr, &sse_stopping]() {
         SRV_INF("%s: cleaning up before exit...\n", __func__);
         // stop the session GC first, it finalizes live sessions and wakes pending readers
+        server_runtime_hub::RuntimeHub::instance().stop_argus_worker();
+        server_argus_inference::reset_backend();
+        server_argus_inference::set_tool_backend({}, {});
         server_stream_session_manager_stop();
         sse_stopping.store(true); // disconnect the SSE clients
         ctx_http.stop();
@@ -1001,6 +1052,24 @@ static int server_run_instance(common_params & params, server_role & role, commo
     }
 
     // this call blocks the main thread until queue_tasks.terminate() is called
+    if (!managed) {
+        auto serial = std::make_shared<std::mutex>();
+        server_argus_inference::set_backend(
+            [model_name] { return nlohmann::json::array({{{"id", model_name}}}); },
+            [&routes, model_name, serial](const std::string & model, const nlohmann::json & input,
+                    const server_argus_inference::stop_fn & stop, const server_argus_inference::progress_fn & progress) {
+                std::lock_guard<std::mutex> lock(*serial);
+                if (model != model_name) throw std::runtime_error("model is not loaded on this server");
+                if (stop && stop()) throw std::runtime_error("chat cancelled");
+                nlohmann::json body = input;
+                body["model"] = model;
+                if (!body.contains("stream")) body["stream"] = true;
+                if (body.at("stream").get<bool>()) body["stream_options"]["include_usage"] = true;
+                else body.erase("stream_options");
+                auto req = server_argus_inference::chat_request(body, stop);
+                return server_argus_inference::consume_chat(routes.post_chat_completions(req), stop, progress);
+            });
+    }
     ctx_server.start_loop();
 
     clean_up();
@@ -1064,6 +1133,15 @@ static int server_run(common_params & params, int argc, char ** argv, server_rol
 
     if (!server_prepare_params(params, role_type)) {
         return 1;
+    }
+
+    // Extended-tool standalone launches use the existing router supervisor for
+    // the Round Table. Router children and embedded CLI instances stay single-model.
+    if (role_type == SERVER_ROLE_INSTANCE && !role.is_managed_by_router() &&
+            opts.install_signal_handlers && opts.resolve_model && params.server_runtime_extended_tools &&
+            !params.model.path.empty() && params.model.url.empty() && params.model.hf_repo.empty()) {
+        params.models_max = 1;
+        return server_run_router(params, argc, argv, opts, true);
     }
 
     switch (role_type) {

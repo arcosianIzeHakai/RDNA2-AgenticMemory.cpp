@@ -208,6 +208,9 @@ struct mission {
     std::string  stop_reason;
     // 1190 - campaign link: the sweep run that opened this mission.
     std::string  run_id;
+    // The mission and its Round Table are one durable workflow. Contains the
+    // explicitly selected members and their actual execution/review records.
+    nlohmann::json round_table = nlohmann::json::object();
     // 1190 - submission tree. Empty parent_id is a root mission; root_id is
     // empty only for a root (a child always names its root).
     std::string  parent_id;
@@ -612,7 +615,9 @@ public:
 
     // Mission lifecycle (manager).
     action_result start_mission(role actor, const std::string & goal, const budgets & bounds,
-            const std::string & run_id = std::string());
+            const std::string & run_id = std::string(),
+            const nlohmann::json & round_table = nlohmann::json::object());
+    bool pause_round_table(role actor, const std::string & mission_id, bool paused, std::string & error);
     action_result abort_mission(role actor, const std::string & mission_id, const std::string & reason);
     // Spawn one bounded sub-mission under `parent_id`. `requested_id` is
     // optional (the runtime generates one when empty); `narrow` may only
@@ -680,6 +685,8 @@ public:
 
     // Read-only views.
     bool get_mission(const std::string & id, mission & out) const;
+    bool commit_round_table(const std::string & mission_id, const nlohmann::json & state,
+            const std::optional<step_record> & step, bool complete, std::string & error);
     bool get_proposal(const std::string & id, proposal & out) const;
     // Only admitted artifacts are reachable here; a staged proposal is invisible.
     bool find_artifact(proposal_kind kind, const std::string & name, artifact & out) const;

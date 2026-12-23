@@ -51,6 +51,21 @@ int main(int argc,char **argv) {
   CHECK(live_prefix.outcome==restore_outcome::live_reuse);CHECK(!live_prefix.fail_closed);
   auto shorter_live=decide_restore(true,27013,0,183,"shorter live prefix cannot cover known candidate");
   CHECK(shorter_live.outcome==restore_outcome::restore_failed);CHECK(shorter_live.fail_closed);
+  for (int task : {11, 12, 13}) {
+   // Dense, hybrid and owned-draft restores share the same attempt markers.
+   int owner=task;bool retry=true,committed=true;
+   const size_t required=27013;
+   for (int attempt=0;attempt<3;++attempt) {
+    CHECK(!retire_restore_attempt(task+100,owner,retry,committed));
+    CHECK(owner==task && retry && committed);
+    CHECK(retire_restore_attempt(task,owner,retry,committed));
+    CHECK(owner==-1 && !retry && !committed);
+    CHECK(!exact_prefix(30000,required,183));
+    const auto short_restore=decide_restore(true,required,0,183,"short prefix remains required");
+    CHECK(short_restore.outcome==restore_outcome::restore_failed && short_restore.fail_closed);
+    owner=task;retry=true;committed=true;
+   }
+  }
   auto exact_live=decide_restore(true,27013,0,27013,"live cache covers known candidate");
   CHECK(exact_live.outcome==restore_outcome::live_reuse);CHECK(!exact_live.fail_closed);
   auto changed_prefix=decide_restore(true,0,0,0,"saved prefix differs from request");

@@ -141,6 +141,9 @@ add_library(${TARGET} STATIC
     server-trigger-worker.cpp
     server-trigger-worker.h
     server-argus.cpp
+    server-argus-inference.cpp
+    server-argus-inference.h
+    server-argus-workflow.cpp
     server-argus.h
     server-activity.cpp
     server-activity.h

@@ -4,6 +4,8 @@
 #include <atomic>
 #include <thread>
 #include "base64.hpp"
+#include "server-auto-ssd-restore-attempt.h"
+#include "server-uncertainty-checkpoint.h"
 #include "server-chat.h"
 #include "server-adaptive-dm.h"
 #include "server-common.h"
@@ -3982,7 +3984,7 @@ archive_state = archive_and_retrieve(body, req, chat_params, continuation);
             archive_state.setup_boundary_token_sha256 = rendered_setup.token_prefix_sha256;
         } else if (rendered_setup.tokens < archive_state.setup_boundary_tokens ||
                 rendered_setup.token_prefix_sha256.empty()) {
-            SRV_WRN("pinned setup-token boundary exceeds the renderer-attributed static prefix; retaining the exact archived boundary\n");
+            SRV_WRN("%s", "pinned setup-token boundary exceeds the renderer-attributed static prefix; retaining the exact archived boundary\n");
         }
         if (archive_state.setup_boundary_tokens > 0 && archive_state.setup_boundary_event_key.size() > 0 &&
                 parsed.contains("prompt") && parsed.at("prompt").is_string() && mctx == nullptr && files.empty()) {
@@ -4206,7 +4208,7 @@ archive_state = archive_and_retrieve(body, req, chat_params, continuation);
                     // The exact token gate is authoritative: the RAMPART render is an
                     // audit note, not critical prompt content. Retry without it; the
                     // registry and the archive still keep the selected blocks.
-                    SRV_WRN("RAMPART note does not fit the exact prompt budget; attaching the working-state view without it\n");
+                    SRV_WRN("%s", "RAMPART note does not fit the exact prompt budget; attaching the working-state view without it\n");
                     rampart_note.clear();
                 }
                 for(const size_t bytes:{size_t(6144),size_t(3072),size_t(1536),size_t(768)}) {
@@ -4247,7 +4249,7 @@ archive_state = archive_and_retrieve(body, req, chat_params, continuation);
                 files=std::move(candidate_files);session=std::move(candidate_session);
                 archive_state.working_tail_attachment={{"schema",1},{"source_id",original_source},{"note",tail_note.note}};
                 attached=true;
-                SRV_WRN("RAMPART accepted a critical-block overflow into the working-state tail; the projection token-exact check remains authoritative\n");
+                SRV_WRN("%s", "RAMPART accepted a critical-block overflow into the working-state tail; the projection token-exact check remains authoritative\n");
             }
             if(!attached)throw std::runtime_error("minimal exact working-state references cannot fit beside the pinned setup and active turn (context="+
                     std::to_string(context_tokens)+", reserve="+std::to_string(reserve)+", last_candidate="+std::to_string(last_count)+
@@ -4961,6 +4963,8 @@ struct server_slot {
         std::string query;
         int64_t target_position = -1;
         std::shared_ptr<const common_prompt_checkpoint> checkpoint;
+        std::shared_ptr<common_sampler> sampler;
+        server_uncertainty_checkpoint_accounting<server_loop_guard, server_loop_guard_telemetry> accounting;
         int attempts = 0;
     } uncertainty_rollback;
     struct held_output_entry {
@@ -4973,8 +4977,12 @@ struct server_slot {
     int64_t uncertainty_checkpoint_interval = 0;
     uint64_t uncertainty_evidence_cap = 512;
     struct decode_checkpoint_entry {
-        int64_t token_position = 0;
-        std::shared_ptr<const common_prompt_checkpoint> state; // null = truncation
+        int64_t token_position = 0; // includes the sampled token to replay
+        llama_token replay_token = LLAMA_TOKEN_NULL;
+        bool output_ready = false;
+        server_uncertainty_checkpoint_accounting<server_loop_guard, server_loop_guard_telemetry> accounting;
+        std::shared_ptr<const common_prompt_checkpoint> state;
+        std::shared_ptr<common_sampler> sampler;
     };
     std::deque<decode_checkpoint_entry> decode_checkpoints;
 
@@ -5450,7 +5458,7 @@ struct server_slot {
         n_flushed_text = 0;
         held_output.clear();
         decode_checkpoints.clear();
-        uncertainty_rollback = {};
+        uncertainty_rollback = server_slot::uncertainty_rollback_state();
         replay_memo_capture = {};
         replay_memo_capture_active = false;
         replay_memo_restore_result = {};
@@ -6081,7 +6089,7 @@ static void apply_active_steering(server_slot & slot) {
         if (slot.steering_generation_applied != 0) {
             llama_clear_activation_steering(slot.ctx_tgt);
             slot.steering_generation_applied = 0;
-            SRV_INF("activation steering cleared\n");
+            SRV_INF("%s", "activation steering cleared\n");
         }
         return;
     }
@@ -7428,7 +7436,7 @@ private:
             SRV_INF("archive suffix build: admission=%d branch=%s\n",int(result),task.trace_archive_identity.branch_id.c_str());
         } catch (const std::exception & e) {
             SRV_WRN("optional archive suffix build unavailable: %s\n",e.what());
-        } catch (...) { SRV_WRN("optional archive suffix build unavailable\n"); }
+        } catch (...) { SRV_WRN("%s", "optional archive suffix build unavailable\n"); }
     }
 
     void archive_index_install(server_slot & slot) noexcept {
@@ -8978,7 +8986,7 @@ private:
             slot.uncertainty_evidence_cap = uint64_t(gate_config.evidence_token_cap);
             slot.held_output.clear();
             slot.decode_checkpoints.clear();
-            slot.uncertainty_rollback = {};
+            slot.uncertainty_rollback = server_slot::uncertainty_rollback_state();
 
             // 1209 - the ETA estimator and the progress throttle read the
             // eta_progress feature so its advertised config is live per task.
@@ -9308,6 +9316,18 @@ private:
             }
 
             slot.add_token(result);
+            if (!slot.decode_checkpoints.empty() && slot.n_sent_text == slot.generated.text.size()) {
+                auto & checkpoint = slot.decode_checkpoints.back();
+                if (checkpoint.token_position == int64_t(slot.prompt.tokens.size()) + 1 &&
+                        checkpoint.replay_token == result.tok) {
+                    checkpoint.sampler = std::shared_ptr<common_sampler>(common_sampler_clone(slot.smpl.get()), common_sampler_deleter{});
+                    checkpoint.output_ready = checkpoint.sampler != nullptr;
+                    checkpoint.accounting.capture(slot.loop_guard, slot.loop_guard_event,
+                            slot.loop_guard_interventions, slot.reasoning_output_tokens, slot.visible_output_tokens,
+                            slot.generated.text.size(), slot.generated_tokens.size(), slot.generated_token_probs.size(),
+                            slot.suffix_turn_output.size(), slot.stats.n_gen);
+                }
+            }
             if (slot.task->params.stream || slot.task->params.archive_partial_delivery) {
                 // 1130 - hold the newest tokens back so an automatic rollback
                 // can discard them instead of retracting visible output.
@@ -11816,7 +11836,7 @@ private:
                         cache.chain_restore_prior = std::move(sibling);
                         chain_found = cache.cached_chain_metadata(m, false, nullptr);
                         if (!chain_found) throw std::runtime_error("discovered choice checkpoint disappeared before verification");
-                        SRV_INF("auto_ssd found a durable sibling choice for rolling snapshot lookup\n");
+                        SRV_INF("%s", "auto_ssd found a durable sibling choice for rolling snapshot lookup\n");
                     }
                 }
                 if (!chain_found) {
@@ -13941,6 +13961,7 @@ private:
                 const auto pos_min = llama_memory_seq_pos_min(memory, target->id);
                 const auto pos_max = llama_memory_seq_pos_max_any(memory, target->id);
                 std::shared_ptr<const common_prompt_checkpoint> checkpoint;
+        std::shared_ptr<common_sampler> sampler;
                 if (pos_min >= 0 && pos_max >= pos_min &&
                         create_checkpoint(*target, 0, pos_min, pos_max, &checkpoint) && checkpoint) {
                     target->preempt_checkpoint = std::move(checkpoint);
@@ -14238,6 +14259,11 @@ private:
         });
     }
 
+    bool accept_special_token(const server_slot & slot, llama_token token) const {
+        return params_base.special ||
+            slot.task->params.sampling.preserved_tokens.find(token) != slot.task->params.sampling.preserved_tokens.end();
+    }
+
     // 1130 - resolve a pending uncertainty rollback before the next batch:
     // restore or truncate to the checkpoint, discard held (unseen) output,
     // ground the tail with archive evidence and resample. A failure either
@@ -14252,23 +14278,33 @@ private:
             SLT_WRN(slot, "uncertainty rollback skipped: invalid target %" PRId64 " (current %zu)\n", target, current);
             return;
         }
+        // The last sampled token may have flushed buffered text after the
+        // rollback was scheduled. Never restore behind bytes already delivered.
+        if (request.accounting.output_bytes < slot.n_flushed_text || request.accounting.output_bytes > slot.generated.text.size()) {
+            SLT_WRN(slot, "%s", "uncertainty rollback skipped: output boundary is no longer available\n");
+            return;
+        }
         if ((spec || draft_owns_state) && !request.checkpoint) {
             SLT_WRN(slot, "%s", "uncertainty rollback skipped: this model needs a checkpoint snapshot\n");
             return;
         }
         const size_t discarded = current - size_t(target);
 
+        // A replay memo cannot describe the original causal sequence after
+        // rollback or insertion of archive evidence, including a failed restore.
+        slot.replay_memo_capture_active = false;
+        slot.replay_memo_capture = {};
         const bool restore_path = request.checkpoint != nullptr;
         try {
             // 1. Restore-first: a captured checkpoint is authoritative state.
             //    Only a successful restore may be followed by the bounded
-            //    truncation below; a rejected restore is a full reprocess.
+            //    truncation below; a rejected restore ends the task safely.
             if (restore_path) {
                 if (!restore_checkpoint_transaction(slot, *request.checkpoint, ctx_tgt,
                             draft_owns_state ? ctx_dft : nullptr, true, draft_owns_state, true)) {
-                    SLT_WRN(slot, "%s", "uncertainty rollback: checkpoint restore was rejected; scheduling full reprocess\n");
-                    slot.prompt_clear();
-                    slot.state = SLOT_STATE_STARTED;
+                    SLT_WRN(slot, "%s", "uncertainty rollback: checkpoint restore was rejected; stopping unsafe continuation\n");
+                    send_error(slot, "uncertainty rollback failed; native state cannot be continued safely", ERROR_TYPE_SERVER);
+                    slot.release();
                     return;
                 }
             } else if (ctx_tgt_seq_rm_type != COMMON_CONTEXT_SEQ_RM_TYPE_FULL) {
@@ -14284,34 +14320,49 @@ private:
             const llama_pos last_pos = llama_memory_seq_pos_max_any(llama_get_memory(ctx_tgt), slot.id);
             if (last_pos >= llama_pos(target - 1) &&
                     !llama_memory_seq_rm(llama_get_memory(ctx_tgt), slot.id, llama_pos(target - 1), -1)) {
-                SLT_WRN(slot, "%s", "uncertainty rollback: sequence truncation failed; scheduling full reprocess\n");
-                slot.prompt_clear();
-                slot.state = SLOT_STATE_STARTED;
+                SLT_WRN(slot, "%s", "uncertainty rollback: sequence truncation failed; stopping unsafe continuation\n");
+                send_error(slot, "uncertainty rollback failed; native state cannot be continued safely", ERROR_TYPE_SERVER);
+                    slot.release();
                 return;
             }
             llama_synchronize(ctx_tgt);
             slot.prompt.tokens.keep_first(size_t(target));
 
-            // 3. Discard everything after the checkpoint. Held text was never
-            //    sent, so this retracts nothing from the client.
-            slot.held_output.clear();
-            slot.generated.truncate(slot.n_flushed_text);
-            slot.n_sent_text = slot.n_flushed_text;
-            if (slot.generated_tokens.size() >= discarded) {
-                slot.generated_tokens.resize(slot.generated_tokens.size() - discarded);
+            // Preserve the retained output, including any still-buffered prefix.
+            // A checkpoint is admitted only when it does not precede flushed text.
+            const auto & rollback = slot.uncertainty_rollback;
+            size_t held_bytes = 0;
+            for (const auto & held : slot.held_output) held_bytes += held.content.size();
+            const size_t retained_held = rollback.accounting.output_bytes - slot.n_flushed_text;
+            while (!slot.held_output.empty() && held_bytes > retained_held) {
+                held_bytes -= slot.held_output.back().content.size();
+                slot.held_output.pop_back();
             }
-            if (slot.suffix_draft_active() && slot.suffix_turn_output.size() >= discarded) {
-                slot.suffix_turn_output.resize(slot.suffix_turn_output.size() - discarded);
+            slot.generated.truncate(rollback.accounting.output_bytes);
+            slot.n_sent_text = rollback.accounting.output_bytes;
+            if (slot.generated_tokens.size() >= rollback.accounting.output_tokens) {
+                slot.generated_tokens.resize(rollback.accounting.output_tokens);
             }
-            if (slot.generated_token_probs.size() >= discarded) {
-                slot.generated_token_probs.resize(slot.generated_token_probs.size() - discarded);
+            if (slot.suffix_draft_active() && slot.suffix_turn_output.size() >= rollback.accounting.suffix_tokens) {
+                slot.suffix_turn_output.resize(rollback.accounting.suffix_tokens);
             }
-            slot.stats.n_gen = int32_t(std::max<int64_t>(0, int64_t(slot.stats.n_gen) - int64_t(discarded)));
+            if (slot.generated_token_probs.size() >= rollback.accounting.output_probs) {
+                slot.generated_token_probs.resize(rollback.accounting.output_probs);
+            }
+            slot.stats.n_gen = rollback.accounting.generated_count;
+            rollback.accounting.restore(slot.loop_guard, slot.loop_guard_event, slot.loop_guard_interventions,
+                    slot.reasoning_output_tokens, slot.visible_output_tokens);
             const std::string generated_text = slot.generated.text;
             slot.live_output_tail = generated_text.size() > 1024
                     ? generated_text.substr(generated_text.size() - 1024)
                     : generated_text;
-            slot.init_sampler();
+            // Restore the accepted sampler including grammar and phase state.
+            slot.smpl.reset(common_sampler_clone(request.sampler.get()));
+            if (!slot.smpl) {
+                send_error(slot, "uncertainty sampler restore failed", ERROR_TYPE_SERVER);
+                slot.release();
+                return;
+            }
 
             // 4. Ground: archive search, bounded evidence.
             std::string retrieval_error;
@@ -14337,13 +14388,31 @@ private:
                 slot.prompt.tokens.push_back(evidence_tokens[i]);
             }
             if (llama_process(ctx_tgt, LLAMA_PROCESS_TYPE_DECODE, prefill.get()) != 0) {
-                SLT_WRN(slot, "%s", "uncertainty rollback: evidence prefill failed; scheduling full reprocess\n");
-                slot.prompt_clear();
-                slot.state = SLOT_STATE_STARTED;
+                SLT_WRN(slot, "%s", "uncertainty rollback: evidence prefill failed; stopping unsafe continuation\n");
+                send_error(slot, "uncertainty rollback failed; native state cannot be continued safely", ERROR_TYPE_SERVER);
+                    slot.release();
                 return;
             }
-            slot.sampled = common_sampler_sample(slot.smpl.get(), ctx_tgt, -1);
+            const llama_token sampled = common_sampler_sample(slot.smpl.get(), ctx_tgt, -1);
+            const auto accept_info = common_sampler_accept_with_info(slot.smpl.get(), sampled, true);
+            (void) handle_loop_guard_accept(slot, accept_info);
             slot.i_batch = -1;
+            slot.stats.n_gen += 1;
+            slot.stats.update_gen_last();
+            completion_token_output result;
+            result.tok = sampled;
+            result.text_to_send = common_token_to_piece(ctx_tgt, sampled, accept_special_token(slot, sampled));
+            result.prob = 1.0f;
+            // This sample is the next output token, just as in the ordinary
+            // decode path. Do not queue it into KV without delivering it.
+            if (!process_token(result, slot)) {
+                if (!try_continue_final_response(slot, slot.task->params.n_cmpl > 1
+                        ? server_final_response_guard::final_path::multi_choice_turn
+                        : server_final_response_guard::final_path::ordinary_completion)) {
+                    send_final_response(slot);
+                    slot.release();
+                }
+            }
 
             server_runtime_hub::RuntimeHub::instance().features().record_event("uncertainty_retrieval",
                     "rollback_resampled",
@@ -14352,7 +14421,17 @@ private:
             SLT_INF(slot, "uncertainty rollback: path=%s target=%" PRId64 " discarded=%zu evidence_tokens=%zu sources=%zu\n",
                     restore_path ? "restore" : "truncate", target, discarded, evidence_tokens.size(), n_sources);
         } catch (const std::exception & e) {
-            SLT_WRN(slot, "uncertainty rollback failed: %s\n", e.what());
+            SLT_ERR(slot, "uncertainty rollback failed: %s\n", e.what());
+            if (slot.task) {
+                send_error(slot, "uncertainty rollback failed; native state cannot be continued safely", ERROR_TYPE_SERVER);
+                slot.release();
+            }
+        } catch (...) {
+            SLT_ERR(slot, "%s", "uncertainty rollback failed with an unknown exception\n");
+            if (slot.task) {
+                send_error(slot, "uncertainty rollback failed; native state cannot be continued safely", ERROR_TYPE_SERVER);
+                slot.release();
+            }
         }
     }
 
@@ -16364,11 +16443,6 @@ private:
             }
         });
 
-        auto accept_special_token = [&](server_slot & slot, llama_token token) {
-            return params_base.special ||
-                slot.task->params.sampling.preserved_tokens.find(token) != slot.task->params.sampling.preserved_tokens.end();
-        };
-
         iterate(slots, [&](server_slot & slot) {
             // optionally send prompt processing progress
             if (slot.state == SLOT_STATE_PROCESSING_PROMPT || slot.state == SLOT_STATE_DONE_PROMPT) {
@@ -16453,7 +16527,7 @@ private:
                             server_auto_ssd::hex64(auto_ssd.fingerprint) && task.trace_archive_identity &&
                             !task.trace_prefix_hash.empty() && !task.archive_draft_source_ids.empty()) {
                         if (params_base.debug_disable_archive_drafts) {
-                            SRV_INF("archive draft lookup: installed_sources=0 lookup_ms=0.000 disabled=true\n");
+                            SRV_INF("%s", "archive draft lookup: installed_sources=0 lookup_ms=0.000 disabled=true\n");
                         } else {
                             auto lookup_started = std::chrono::steady_clock::now();
                             double lookup_ms = 0.0;
@@ -16635,7 +16709,10 @@ private:
                         int64_t target = -1;
                         std::shared_ptr<const common_prompt_checkpoint> checkpoint_state;
                         for (auto it = slot.decode_checkpoints.rbegin(); it != slot.decode_checkpoints.rend(); ++it) {
-                            if (it->token_position <= int64_t(slot.prompt.tokens.size())) {
+                            if (it->state && it->sampler && it->output_ready && it->accounting.output_bytes >= slot.n_flushed_text &&
+                                    it->token_position > 0 &&
+                                    it->token_position <= int64_t(slot.prompt.tokens.size()) &&
+                                    slot.prompt.tokens[it->token_position - 1] == it->replay_token) {
                                 target = it->token_position;
                                 checkpoint_state = it->state;
                                 break;
@@ -16654,6 +16731,13 @@ private:
                             slot.uncertainty_rollback.query = query;
                             slot.uncertainty_rollback.target_position = target;
                             slot.uncertainty_rollback.checkpoint = checkpoint_state;
+                            for (auto it = slot.decode_checkpoints.rbegin(); it != slot.decode_checkpoints.rend(); ++it) {
+                                if (it->state == checkpoint_state && it->token_position == target) {
+                                    slot.uncertainty_rollback.accounting = it->accounting;
+                                    slot.uncertainty_rollback.sampler = it->sampler;
+                                    break;
+                                }
+                            }
                             slot.uncertainty_gate.note_retrieval();
                             runtime_hub.features().record_event("uncertainty_retrieval", "rollback_scheduled",
                                     {{"entropy_nats", step_report.entropy_nats},
@@ -16697,34 +16781,35 @@ private:
             // truncation); hybrid/recurrent models snapshot the state.
             if (slot.uncertainty_checkpoint_interval > 0 &&
                     slot.stats.n_gen % slot.uncertainty_checkpoint_interval == 0) {
-                server_slot::decode_checkpoint_entry entry;
-                entry.token_position = int64_t(slot.prompt.tokens.size());
-                // Capture the state even when the memory advertises full-clear
-                // only: a hybrid memory reports FULL when its recurrent child
-                // has no rollback snapshots, yet refuses partial seq_rm. The
-                // resolver then restores this checkpoint instead of truncating.
-                {
+                // Native state covers the decoded prompt. The token sampled
+                // from its logits is queued for the next decode and can be replayed
+                // after restore without a recurrent suffix removal.
+                const size_t decoded = slot.prompt.tokens.size();
+                const auto memory = llama_get_memory(ctx_tgt);
+                const auto pos_min = llama_memory_seq_pos_min(memory, slot.id);
+                const auto pos_max = llama_memory_seq_pos_max_any(memory, slot.id);
+                if (decoded > 0 && slot.prompt.tokens.pos_next() == llama_pos(decoded) &&
+                        pos_max == llama_pos(decoded - 1) && id != LLAMA_TOKEN_NULL) {
                     common_prompt_checkpoint state;
                     state.id_task = slot.task->id;
-                    const auto memory = llama_get_memory(ctx_tgt);
-                    const auto pos_min = llama_memory_seq_pos_min(memory, slot.id);
-                    const auto pos_max = llama_memory_seq_pos_max_any(memory, slot.id);
-                    state.update_pos(entry.token_position, pos_min, pos_max);
-                    const auto capture = state.update_tgt(ctx_tgt, slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
-                    if (capture.ok()) {
+                    state.update_pos(int64_t(decoded), pos_min, pos_max);
+                    const auto target = state.update_tgt(ctx_tgt, slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
+                    const auto draft = state.update_dft(draft_owns_state ? ctx_dft : nullptr,
+                            slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
+                    if (target.ok() && draft.ok() && !state.empty()) {
+                        // Speculative implementations may have no durable state.
+                        common_speculative_get_state(spec.get(), slot.id, state.data_spec);
+                        server_slot::decode_checkpoint_entry entry;
+                        entry.token_position = int64_t(decoded) + 1;
+                        entry.replay_token = id;
                         entry.state = std::make_shared<const common_prompt_checkpoint>(std::move(state));
+                        slot.decode_checkpoints.push_back(std::move(entry));
+                        while (slot.decode_checkpoints.size() > 2) slot.decode_checkpoints.pop_front();
                     } else {
-                        const auto capability = llama_memory_get_seq_rm_capability(memory);
-                        SLT_WRN(slot, "uncertainty checkpoint at %" PRId64 " not captured: status=%d bytes=%zu "
-                                "seq_rm_type=%d full_clear=%d arbitrary_ranges=%d suffix_rollback=%u pos_min=%d pos_max=%d\n",
-                                entry.token_position, (int) capture.status, capture.bytes,
-                                (int) ctx_tgt_seq_rm_type, (int) capability.full_clear,
-                                (int) capability.arbitrary_ranges, capability.suffix_rollback_tokens,
-                                (int) pos_min, (int) pos_max);
+                        SLT_WRN(slot, "uncertainty checkpoint at %zu not captured: target_status=%d draft_status=%d\n",
+                                decoded, int(target.status), int(draft.status));
                     }
                 }
-                slot.decode_checkpoints.push_back(std::move(entry));
-                while (slot.decode_checkpoints.size() > 2) slot.decode_checkpoints.pop_front();
             }
 
             if (slot.stats.n_gen == 1) {
@@ -17788,7 +17873,7 @@ std::unique_ptr<server_res_generator> server_routes::prepare_completion_turn(
                                             server_auto_ssd_prefix_hash(task.tokens, pinned_setup, hash) &&
                                             hash == archive_state.setup_boundary_token_sha256;
                                     if (!setup_hash_valid) {
-                                        SRV_WRN("pinned setup boundary does not match final rendered tokens; omitting setup capture for this request\n");
+                                        SRV_WRN("%s", "pinned setup boundary does not match final rendered tokens; omitting setup capture for this request\n");
                                         pinned_setup = 0;
                                     } else {
                                         SRV_INF("auto_ssd setup boundary uses durable chat-prefix pin: tokens=%zu\n", pinned_setup);
@@ -18698,6 +18783,9 @@ std::unique_ptr<server_res_generator> server_routes::handle_chat_archive(
     const std::string outer_id = gen_chatcmplid();
 
     struct stream_state {
+        json argus_pending_receipts = json::array();
+        json argus_pending_diagnostics = json::array();
+        bool argus_receipts = false;
         json raw_body;
         json projected_body;
         std::vector<json> projected_bodies;
@@ -18733,6 +18821,11 @@ std::unique_ptr<server_res_generator> server_routes::handle_chat_archive(
         std::string bounded_stop_reason;
     };
     auto state = std::make_shared<stream_state>();
+    for (const auto & header : req.headers) {
+        std::string key = header.first;
+        std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        if (key == "x-argus-tool-receipts" && header.second == "1") state->argus_receipts = true;
+    }
     state->raw_body = std::move(raw_body);
     state->choices.assign(count, initial_archive);
     state->visible_saved.assign(count, false);
@@ -18926,7 +19019,7 @@ std::unique_ptr<server_res_generator> server_routes::handle_chat_archive(
             return true;
         } catch (const std::exception & e) { error = chat500_stage_error(e); return false; }
     };
-    callbacks.next_event = [state, res_type](server_archive_stream_flow::event & event, std::string & error) {
+    callbacks.next_event = [state, res_type, context_size = meta->slot_n_ctx, default_predict = params.n_predict](server_archive_stream_flow::event & event, std::string & error) {
         CHAT500_STAGE("entry:next_event");
         // The outer headers are already on the wire for streamed responses.
         // Announce the durable receipt before forwarding this turn's output.
@@ -18968,6 +19061,29 @@ std::unique_ptr<server_res_generator> server_routes::handle_chat_archive(
                 : res_type == TASK_RESPONSE_TYPE_ANTHROPIC ? server_archive_response::protocol::anthropic
                 : server_archive_response::protocol::chat;
         if (const auto * final = dynamic_cast<const server_task_result_cmpl_final *>(result.get())) {
+            if (state->argus_receipts) {
+                json diagnostic = {
+                    {"choice", state->choice}, {"round", state->round},
+                    {"stop_detail", final->stop_detail.substr(0, 256)},
+                    {"stop_type", final->stop == STOP_TYPE_EOS ? "eos" :
+                            final->stop == STOP_TYPE_WORD ? "word" :
+                            final->stop == STOP_TYPE_LIMIT ? "limit" : "none"},
+                    {"n_decoded", final->n_decoded}, {"n_ctx", context_size},
+                    {"n_predict", final->generation_params.n_predict != -1
+                            ? final->generation_params.n_predict : default_predict},
+                    {"reasoning_tokens", final->reasoning_output_tokens},
+                    {"visible_tokens", final->visible_output_tokens},
+                    {"truncated", final->truncated}
+                };
+                if (final->loop_guard_event.triggered) {
+                    const auto & guard = final->loop_guard_event;
+                    diagnostic["loop_guard"] = {{"region", guard.region}, {"detector", guard.detector},
+                        {"action", guard.action}, {"decoded_token_index", guard.decoded_token_index},
+                        {"interventions", guard.interventions}};
+                }
+                if (final->stats.is_set()) diagnostic["timings"] = final->stats.to_json();
+                state->argus_pending_diagnostics.push_back(std::move(diagnostic));
+            }
             event.kind = server_archive_stream_flow::event_kind::final;
             event.final_message = final->oaicompat_msg;
             event.diffs = final->oaicompat_msg_diffs;
@@ -19243,6 +19359,7 @@ std::unique_ptr<server_res_generator> server_routes::handle_chat_archive(
                 tool_messages.push_back({{"role", "tool"}, {"name", call.name}, {"tool_call_id", call_id},
                         {"content", result.dump()}, {"isError", json_value(result, "isError", false)}});
                 results.push_back({{"source_id", saved_call}, {"call", raw_call}, {"result", result}});
+                if (state->argus_receipts) state->argus_pending_receipts.push_back(results.back());
 
                 // 1166 - state deltas for this step, then the combined loop
                 // verdict. A repeated signature alone never stops: the verdict
@@ -19455,8 +19572,23 @@ std::unique_ptr<server_res_generator> server_routes::handle_chat_archive(
     outer->status = 200;
     if (stream_requested) {
         outer->content_type = "text/event-stream";
-        outer->set_next([flow, early_scope](std::string & output) {
+        outer->set_next([flow, early_scope, state](std::string & output) {
             const bool more = flow->next(output);
+            if (!state->argus_pending_diagnostics.empty()) {
+                std::string diagnostics;
+                for (const auto & diagnostic : state->argus_pending_diagnostics)
+                    diagnostics += "data: " + json({{"argus_diagnostics", diagnostic}}).dump() + "\n\n";
+                state->argus_pending_diagnostics = json::array();
+                output = diagnostics + output;
+            }
+            if (!state->argus_pending_receipts.empty()) {
+                std::string receipts;
+                for (const auto & receipt : state->argus_pending_receipts)
+                    receipts += "data: " + json({{"argus_tool_activity", receipt}}).dump() + "\n\n";
+                state->argus_pending_receipts = json::array();
+                output = receipts + output;
+                if (!more) { early_scope->close(); return true; }
+            }
             if (!more) early_scope->close();
             return more;
         });
@@ -19487,6 +19619,42 @@ std::unique_ptr<server_res_generator> server_routes::handle_chat_archive(
                 already_json = parsed_out.is_object() || parsed_out.is_array();
             } catch (...) {}
             if (!already_json) {
+                if (state->argus_receipts) {
+                    // Keep structured formatting on the ordinary chat path,
+                    // with the same archive identity and full model settings.
+                    // tool_choice=none prevents another formatting pass.
+                    json p2 = state->raw_body;
+                    p2["stream"] = false;
+                    p2["tool_choice"] = "none";
+                    p2["messages"].push_back(msg.to_json_oaicompat());
+                    p2["messages"].push_back({{"role", "user"}, {"content",
+                            "Format the preceding findings strictly as JSON matching the requested schema."}});
+                    server_http_req format_req = req;
+                    format_req.body = p2.dump();
+                    for (auto it = format_req.headers.begin(); it != format_req.headers.end();) {
+                        std::string key = it->first;
+                        std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+                        if (key == "x-llama-branch-id") it = format_req.headers.erase(it);
+                        else ++it;
+                    }
+                    format_req.headers["X-Llama-Branch-Id"] = state->choices.at(i).branch_id;
+                    auto formatted = post_chat_completions(format_req);
+                    try {
+                        if (!formatted || formatted->status != 200 || formatted->is_stream())
+                            throw std::runtime_error("structured chat formatting failed");
+                        const json value = json::parse(formatted->data);
+                        const std::string content = json_value(value.at("choices").at(0).at("message"), "content", std::string());
+                        const json parsed = json::parse(content);
+                        if (!parsed.is_object() && !parsed.is_array())
+                            throw std::runtime_error("structured chat returned no JSON object");
+                        msg.content = content;
+                        msg.content_parts.clear();
+                    } catch (const std::exception & e) {
+                        outer->error(format_error_response(e.what(), ERROR_TYPE_SERVER));
+                        return outer;
+                    }
+                    continue;
+                }
                 try {
                     const int64_t t_p2_start = ggml_time_us();
                     json p2_body = {
@@ -19543,6 +19711,10 @@ std::unique_ptr<server_res_generator> server_routes::handle_chat_archive(
     }
     outer->headers["X-Llama-Native-Metadata-Scope"] = "final_engine_turn_per_choice";
     outer->headers["Access-Control-Expose-Headers"] += ", X-Llama-Native-Metadata-Scope";
+    if (state->argus_receipts && response_protocol == server_archive_response::protocol::chat) {
+        response["argus_tool_activity"] = state->argus_pending_receipts;
+        response["argus_diagnostics"] = state->argus_pending_diagnostics;
+    }
     outer->ok(response);
     return outer;
 }
