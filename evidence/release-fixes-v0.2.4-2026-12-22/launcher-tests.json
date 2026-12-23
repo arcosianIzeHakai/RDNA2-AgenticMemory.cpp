@@ -1,9 +1,0 @@
-﻿{
-    "job_created":  false,
-    "work_directory":  "D:\\Codex\\work\\RDNA2-16GB-Runtime\\source\\main\\evidence\\release-fixes-v0.2.4-2026-12-22\\launcher-tests",
-    "pass":  true,
-    "assertions":  704,
-    "server_or_model_started":  false,
-    "fixture_scope":  "tiny synthetic headers and Jinja text only",
-    "GPU_calls":  false
-}
