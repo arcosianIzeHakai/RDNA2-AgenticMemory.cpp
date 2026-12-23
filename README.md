@@ -10,7 +10,9 @@ Download the [latest published Windows HIP release](https://github.com/arcosianI
 
 Use the browser chat or connect an OpenAI-compatible Chat Completions client to the server. Native cache/archive/compaction behavior does not require Msty or an app adapter. Optional **Setup-Msty.cmd** adds Msty chat identity, model-selection auto-load and the MCP tool guard; Python 3.10+ is required only for the tool guard. [Installation](docs/install.md) · [Application guides](docs/app-integration.md) · [Build from source](docs/build-windows-hip.md).
 
-**v0.2.4 source review** includes the consolidated runtime dispatcher, browser chat and optional Msty integration. The [v0.2.4 notes](docs/releases/v0.2.4-windows-hip.md) describe qualification scope. The release remains pending owner publication.
+**v0.2.4 is released** as [v0.2.4 RDNA2 Runtime](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/tag/v0.2.4-RDNA2-Runtime): the consolidated `/v1/runtime` dispatcher (84 ops), the in-app Logs panel, end-to-end vision and video, real GGUF LoRA adapters with adapter-aware SSD identity, the ReMoE router delta, the Argus HUD overlay, and the browser chat with optional Msty integration. The [v0.2.4 notes](docs/releases/v0.2.4-windows-hip.md) carry the full changelog and qualification scope.
+
+**Use it from your phone (or another device):** start the launcher with `-Lan -ApiKey <key>`, then open `http://<PC-IP>:<port>/` on the device and type the key in **Settings -> General -> API Key**. The desktop itself needs no key. The chat is a PWA, so it can be added to the home screen, and the same server serves it over the LAN - keep both devices on the same network and allow the port through the firewall if Windows asks.
 
 ## Current build and measured results
 
@@ -69,6 +71,29 @@ The chart and linked report retain earlier cohorts: build 14420 measured **2.887
 Each model has an independent **80 GB** snapshot allowance; this is a ceiling, not reserved disk space. Snapshot admission retains **20 GB** free SSD space and uses up to **192 MiB** I/O workspace with a **512 MiB** physical-RAM reserve. Archive originals and KV snapshots are separate stores. The current qualification guard limits runtime resident memory to **14 GB decimal**, retaining **2 GiB** Windows available memory and separate commit headroom. Model-specific context, NGL and projector requirements are recorded in the [preset catalog](packaging/windows/presets/models.json) and [qualification report](benchmarks/rx6800xt/all-model-qualification-2026-12-10.md).
 
 **Mandatory follow-up:** model training with Unsloth Studio will follow the completed tests, including tool use and the failures recorded here, when requested by the owner. It is not included in this runtime release. The remaining master-plan phases remain separately tracked; this release does not claim they are complete.
+
+## What the runtime includes
+
+Grouped by what you would use it for. Every runtime feature is one op on `/v1/runtime` (84 ops); `GET /v1/runtime` lists them all with their arguments and summaries. The full per-op specification is in [features explained](docs/rdna2/features-explained.md).
+
+| Area | What is there |
+| --- | --- |
+| Chat and UI | Browser chat (PWA) with the models manager, MCP/Skills import, Glass box runtime panels, Library search and Settings; voice input and transcription; Markdown, PDFs as images, image and video inputs. |
+| Memory and archive | Durable archive of originals with exact source IDs and hash-verified citations; automatic retrieval; 85% compaction with frozen summaries; working state; branch isolation and restart continuity; `POST /v1/memory/search` and `/v1/memory/get` for exact manual recall. |
+| SSD and checkpoints | Automatic SSD prefix cache, the KV checkpoint registry, rewind, durable game mode (real unload/reload) and the preemptive scheduler. |
+| KV and attention | KVarN compression presets, standard low-bit KV types, precision tails, activation steering, cascade advisory and Whiflash routing state. |
+| Speculation | SSSD suffix-automaton decoding (opt-in), MTP trials, DFlash adaptive draft-max, best-of-n and the Spork planner. |
+| MoE | MoE expert cache, the fingerprinted placement planner, the ReMoE router delta and routing statistics. |
+| Computer use | Screen capture, UIA glance, element search, HID input and browser control over CDP, with the on-screen border and agent cursor. |
+| Tools and skills | Native tools, the MCP host, workspace skills with progressive disclosure, personas/adapters, capability packs, hooks, triggers and guarded tool evolution. |
+| Agents | Argus missions with bounded sub-missions, Round Table multi-role review, the Definition of Done gate and the model board. |
+| Safety | The two-key rule for destructive actions, taint tracking, standing orders, Springdrift normative checks, the approval queue and hidden probes. |
+| Observability | The bounded per-feature/per-level log ring, the activity counter and SSE events, telemetry, the dashboard, receipts, the agent ledger and OpenTelemetry export. |
+| Training | Trajectory recording, output-origin tagging, PIVOT refinement and the idle self-training loop (the shipped trainer is a stub - no weights are produced). |
+| CPU helpers | Embedding (bge-small), reranking (jina) and small reasoning - all CPU-only beside the GPU model, with each slot configurable in Settings -> CPU models. |
+| Clients | Any OpenAI-compatible Chat Completions client; an opencode provider; Msty hooks; the browser extension; VS Code and other editors through a custom base URL. |
+
+The Argus HUD (`RDNA2.Hud.ps1`, started by the launchers or the `Argus HUD` shortcut) is a native always-on-top overlay with two bubbles - missions/DoD/board and the Library - that works over any client, since it reads the runtime's own activity stream. The browser extension and the HUD's Library search connect to the same `/v1/runtime` surface.
 
 ## Project goals and to-do
 
