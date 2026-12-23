@@ -2,6 +2,7 @@
 #include "llama-storage-integrity.h"
 #include "llama-storage-status.h"
 #include "llama-storage-standalone.h"
+#include <cstdlib>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -27,7 +28,18 @@
 namespace llama_storage {
 namespace {
 constexpr uint64_t mib=1024ull*1024;
-constexpr uint64_t physical_floor=512*mib,resident_ceiling=14000000000ull;
+uint64_t read_limit_env(const char * name, uint64_t fallback = 0ull) noexcept {
+    const char * raw = std::getenv(name);
+    if (!raw || !*raw) return fallback;
+    uint64_t val = 0;
+    for (const unsigned char * p = reinterpret_cast<const unsigned char *>(raw); *p; ++p) {
+        if (*p < '0' || *p > '9') return fallback;
+        const uint64_t digit = uint64_t(*p - '0');
+        if (val > (UINT64_MAX - digit) / 10ull) return fallback;
+        val = val * 10ull + digit;
+    }
+    return val;
+}
 std::mutex budget_mutex;
 std::condition_variable budget_changed;
 #ifdef LLAMA_STORAGE_TESTING
@@ -61,7 +73,8 @@ bool memory_allows(uint64_t reservation) noexcept {
     PERFORMANCE_INFORMATION commit={};commit.cb=sizeof(commit);
     return GlobalMemoryStatusEx(&memory) && GetProcessMemoryInfo(GetCurrentProcess(),&process,sizeof(process)) &&
         GetPerformanceInfo(&commit,sizeof(commit)) && reservation<=workspace_limit_bytes &&
-        memory.ullAvailPhys>=physical_floor+reservation && process.WorkingSetSize<=resident_ceiling-reservation &&
+        (read_limit_env("LLAMA_RAM_FLOOR_BYTES")==0 || memory.ullAvailPhys>=read_limit_env("LLAMA_RAM_FLOOR_BYTES")+reservation) &&
+        (read_limit_env("LLAMA_RAM_CEILING_BYTES")==0 || (read_limit_env("LLAMA_RAM_CEILING_BYTES")>=reservation && process.WorkingSetSize<=read_limit_env("LLAMA_RAM_CEILING_BYTES")-reservation)) &&
         commit.CommitLimit>=commit.CommitTotal && (commit.CommitLimit-commit.CommitTotal)*uint64_t(commit.PageSize)>=reservation;
 #else
     (void)reservation;return true;

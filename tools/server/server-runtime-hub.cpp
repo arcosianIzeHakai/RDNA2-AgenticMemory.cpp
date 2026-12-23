@@ -387,8 +387,9 @@ server_media_cache::config make_media_cache_config() {
 
     // Counted inside the existing runtime RAM ceiling: the in-memory tier sits
     // under the same reserve and I/O workspace as the rest of the runtime.
-    cfg.ram_floor_bytes = server_auto_ssd::ram_reserve + server_auto_ssd::stream_workspace;
-    cfg.process_limit_bytes = server_auto_ssd::process_ram_limit;
+    const uint64_t eff_floor = server_auto_ssd::effective_ram_floor();
+    cfg.ram_floor_bytes = eff_floor > 0 ? eff_floor + server_auto_ssd::stream_workspace : 0;
+    cfg.process_limit_bytes = server_auto_ssd::effective_ram_ceiling();
     cfg.available_ram = []() { return server_auto_ssd::available_ram(); };
     cfg.process_ram = []() { return server_auto_ssd::process_ram(); };
     cfg.available_disk = [dir = cfg.ssd_dir]() {

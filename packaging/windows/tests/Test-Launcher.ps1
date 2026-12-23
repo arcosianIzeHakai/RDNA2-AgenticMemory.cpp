@@ -89,16 +89,19 @@ Check ($keyedArgs -notcontains '--allow-unauthenticated-tools') 'API-key LAN nee
 $optOutLanArgs=New-Rdna2Arguments $aux $auxPaths 8080 $work (Join-Path $work 'aux-ui.json') $work '0.0.0.0' '' -AllowNoKey -NoTools
 Check ($optOutLanArgs -notcontains '--allow-unauthenticated-tools') 'opt-out LAN start needs no unauthenticated acknowledgement'
 $auxPaths.ple=Join-Path $auxRoot 'missing.gguf_file';Reject {New-Rdna2Arguments $aux $auxPaths 8080 $work (Join-Path $work 'aux-ui.json')} 'missing PLE companion rejected'
-$settings=New-Rdna2Settings;Check ($settings.schema -eq 2) 'version 2 settings';Check ($settings.limits.MaxSystemRamBytes -eq 14000000000) 'exact decimal 14 GB RAM default';Check (Test-Rdna2Limits $settings.limits) 'default limits'
-Check ((Test-Rdna2Budget 3000 5000 $settings.limits) -eq '') 'safe budget'
-Check ((Test-Rdna2Budget 2047 1000 $settings.limits) -ne '') 'free RAM early stop'
-Check ((Test-Rdna2Budget 2048 (14000000000/1MB) $settings.limits) -eq '') 'exact 14 GB safe boundary'
-Check ((Test-Rdna2Budget 6000 ((14000000000/1MB)+0.001) $settings.limits) -ne '') 'aggregate stop'
+$settings=New-Rdna2Settings;Check ($settings.schema -eq 2) 'version 2 settings';Check ($settings.limits.MaxSystemRamBytes -eq 0 -and $settings.limits.MinFreeRamMiB -eq 0) 'unlocked RAM defaults (0 = disabled)';Check (Test-Rdna2Limits $settings.limits) 'default limits'
+Check ((Test-Rdna2Budget 500 32000 $settings.limits) -eq '') 'unlocked defaults allow >14 GB and <2 GiB free'
 Check ((Test-Rdna2Budget ([double]::NaN) 0 $settings.limits) -ne '') 'telemetry failure'
 Check ((Test-Rdna2Budget 6000 1000 $settings.limits 191) -ne '') 'commit reserve independent of resident RSS'
 Check ((Test-Rdna2Budget 6000 1000 $settings.limits 192) -eq '') '192 MiB commit headroom boundary'
-Reject {Test-Rdna2Limits @{MaxSystemRamBytes=14000000001;MinFreeRamMiB=2048}} 'cannot loosen usage cap'
-Reject {Test-Rdna2Limits @{MaxSystemRamBytes=14000000000;MinFreeRamMiB=2047}} 'cannot lower free reserve'
+$capped=@{MaxSystemRamBytes=14000000000;MinFreeRamMiB=2048}
+Check ((Test-Rdna2Budget 3000 5000 $capped) -eq '') 'opt-in safe budget'
+Check ((Test-Rdna2Budget 2047 1000 $capped) -ne '') 'opt-in free RAM early stop'
+Check ((Test-Rdna2Budget 2048 (14000000000/1MB) $capped) -eq '') 'opt-in exact 14 GB safe boundary'
+Check ((Test-Rdna2Budget 6000 ((14000000000/1MB)+0.001) $capped) -ne '') 'opt-in aggregate stop'
+Check (Test-Rdna2Limits @{MaxSystemRamBytes=64000000000;MinFreeRamMiB=512}) 'can configure larger RAM cap and smaller floor'
+Reject {Test-Rdna2Limits @{MaxSystemRamBytes=-1;MinFreeRamMiB=0}} 'negative usage cap rejected'
+Reject {Test-Rdna2Limits @{MaxSystemRamBytes=0;MinFreeRamMiB=-1}} 'negative free reserve rejected'
 foreach($preset in $presets){
  $dir=Join-Path $work ([string][array]::IndexOf($presets,$preset));New-Item -ItemType Directory -Force -Path $dir|Out-Null
  $model=Join-Path $dir $preset.model_id;Write-ModelFixture $model ([bool](Get-Rdna2CacheValue $preset 'preserve_historical_reasoning' $false))
@@ -115,7 +118,7 @@ foreach($preset in $presets){
  if($preset.model_id -like 'glm-*'){$old=$paths.template;$paths.template='';Reject {Test-Rdna2ModelPaths $preset $paths} 'missing GLM template refused';$paths.template=$old}
  $settings.models[$preset.model_id]=$paths
 }
-$file=Join-Path $work 'settings.json';Write-Rdna2Settings $file $settings;$loaded=Read-Rdna2Settings $file;Check ($loaded.models.Count -eq $presets.Count) 'local path persistence';Check ($loaded.limits.MinFreeRamMiB -eq 2048) 'limit persistence'
+$file=Join-Path $work 'settings.json';Write-Rdna2Settings $file $settings;$loaded=Read-Rdna2Settings $file;Check ($loaded.models.Count -eq $presets.Count) 'local path persistence';Check ($loaded.limits.MinFreeRamMiB -eq 0) 'limit persistence'
 $legacyFile=Join-Path $work 'settings-v1.json';@{schema=1;lastPreset='';models=@{};limits=@{MaxSystemRamMiB=6144;MinFreeRamMiB=2048};GpuIndex='0';Port=8080}|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $legacyFile -Encoding UTF8;$migrated=Read-Rdna2Settings $legacyFile;Check ($migrated.schema -eq 2 -and $migrated.limits.MaxSystemRamBytes -eq 14000000000) 'v1 default migrates to exact 14 GB';Check ((Get-Content $legacyFile -Raw|ConvertFrom-Json).schema -eq 2) 'versioned migration persists'
 $customLegacy=Join-Path $work 'settings-v1-custom.json';@{schema=1;lastPreset='';models=@{};limits=@{MaxSystemRamMiB=4096;MinFreeRamMiB=2048};GpuIndex='0';Port=8080}|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $customLegacy -Encoding UTF8;$migratedCustom=Read-Rdna2Settings $customLegacy;Check ($migratedCustom.limits.MaxSystemRamBytes -eq (4096*1MB)) 'custom v1 limit preserved'
 Reject {ConvertTo-Rdna2Argument "bad`nargument"} 'argument control characters refused'

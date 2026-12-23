@@ -9,15 +9,18 @@ int main(int argc,char**argv){try{
 #if !defined(_WIN32)
  throw std::runtime_error("Windows native SSD generation test");
 #else
- CHECK(process_ram_limit==14000000000ull);
+ CHECK(process_ram_limit==0ull);
  CHECK(stream_workspace==96ull*1024*1024);CHECK(ram_reserve==512ull*1024*1024);
+ constexpr uint64_t opt_in_ceiling=14000000000ull;
+ CHECK(admit(1,0,UINT64_MAX)); // unlocked default (0 = uncapped/no floor)
+ CHECK(post_save_admit(0,UINT64_MAX));
  const auto sufficient_free=ram_reserve+stream_workspace;
- CHECK(admit(1,sufficient_free,11000000000ull));
- CHECK(admit(1,sufficient_free,process_ram_limit-stream_workspace));
- CHECK(!admit(1,sufficient_free,process_ram_limit-stream_workspace+1));
- CHECK(!admit(1,sufficient_free-1,11000000000ull));
- CHECK(post_save_admit(ram_reserve,process_ram_limit));
- CHECK(!post_save_admit(ram_reserve,process_ram_limit+1));
+ CHECK(admit(1,sufficient_free,11000000000ull,opt_in_ceiling,ram_reserve));
+ CHECK(admit(1,sufficient_free,opt_in_ceiling-stream_workspace,opt_in_ceiling,ram_reserve));
+ CHECK(!admit(1,sufficient_free,opt_in_ceiling-stream_workspace+1,opt_in_ceiling,ram_reserve));
+ CHECK(!admit(1,sufficient_free-1,11000000000ull,opt_in_ceiling,ram_reserve));
+ CHECK(post_save_admit(ram_reserve,opt_in_ceiling,opt_in_ceiling,ram_reserve));
+ CHECK(!post_save_admit(ram_reserve,opt_in_ceiling+1,opt_in_ceiling,ram_reserve));
  // 1124 - auto-SSD restore suppression used to isolate the RAM prompt cache
  // for the residency A/B. Default behavior is unchanged.
  CHECK(restore_enabled_from_env(nullptr));

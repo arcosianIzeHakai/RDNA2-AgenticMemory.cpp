@@ -25,12 +25,22 @@ constexpr uint64_t GiB = 1024ULL * 1024ULL * 1024ULL;
 constexpr uint64_t MiB = 1024ULL * 1024ULL;
 
 void test_phase3_guard_budget_and_dedup() {
+    GuardConfig unlocked;
+    // v0.2.5 defaults: unlocked (0 = disabled/uncapped; opt-in via env or GuardConfig).
+    assert(unlocked.configured_ceiling_bytes == 0ULL);
+    assert(unlocked.windows_floor_bytes == 0ULL);
+    assert(unlocked.commit_floor_bytes == 0ULL);
+    assert(unlocked.non_runtime_advisory_quota_bytes == 0ULL);
+    assert(unlocked.hysteresis_bytes == 256ULL * MiB);
+    DynamicRamGuard unlocked_guard(unlocked);
+    assert(unlocked_guard.compute_runtime_budget(20ULL * GiB) == 20ULL * GiB);
+
+    // Opt-in 16 GB profile limits still work identically.
     GuardConfig cfg;
-    // Defaults: 14 GB ceiling, 2 GiB floor, 256 MiB hysteresis, 512 MiB commit floor.
-    assert(cfg.configured_ceiling_bytes == 14000000000ULL);
-    assert(cfg.windows_floor_bytes == 2ULL * GiB);
-    assert(cfg.hysteresis_bytes == 256ULL * MiB);
-    assert(cfg.non_runtime_advisory_quota_bytes == 2ULL * GiB);
+    cfg.configured_ceiling_bytes = 14000000000ULL;
+    cfg.windows_floor_bytes = 2ULL * GiB;
+    cfg.commit_floor_bytes = 512ULL * MiB;
+    cfg.non_runtime_advisory_quota_bytes = 2ULL * GiB;
 
     DynamicRamGuard guard(cfg);
 

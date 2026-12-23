@@ -4,6 +4,7 @@
 #include "server-slot-sched.h"
 #include "server-frozen-checkpoint-policy.h"
 #include "../../src/llama-storage-workspace.h"
+#include <cstdlib>
 #include <array>
 #include <cstring>
 #include <functional>
@@ -32,16 +33,30 @@ struct manifest {
     size_t prompt_tokens=0;
 };
 inline void require(bool ok,const char *message){if(!ok)throw std::runtime_error(message);}
+inline uint64_t read_limit_env(const char * name, uint64_t fallback = 0ull) noexcept {
+    const char * raw = std::getenv(name);
+    if (!raw || !*raw) return fallback;
+    uint64_t val = 0;
+    for (const unsigned char * p = reinterpret_cast<const unsigned char *>(raw); *p; ++p) {
+        if (*p < '0' || *p > '9') return fallback;
+        const uint64_t digit = uint64_t(*p - '0');
+        if (val > (UINT64_MAX - digit) / 10ull) return fallback;
+        val = val * 10ull + digit;
+    }
+    return val;
+}
 inline bool resident_admit(uint64_t incoming) noexcept {
 #if defined(_WIN32)
-    constexpr uint64_t ceiling=14000000000ull,floor=512ull*1024*1024,commit_floor=192ull*1024*1024;
+    const uint64_t ceiling = read_limit_env("LLAMA_RAM_CEILING_BYTES", 0ull);
+    const uint64_t floor = read_limit_env("LLAMA_RAM_FLOOR_BYTES", 0ull);
+    const uint64_t commit_floor = read_limit_env("LLAMA_COMMIT_FLOOR_BYTES", 0ull);
     MEMORYSTATUSEX memory={};memory.dwLength=sizeof(memory);
     PROCESS_MEMORY_COUNTERS process={};process.cb=sizeof(process);
     PERFORMANCE_INFORMATION commit={};commit.cb=sizeof(commit);
     if(!GlobalMemoryStatusEx(&memory) || !GetProcessMemoryInfo(GetCurrentProcess(),&process,sizeof(process)) ||
-       !GetPerformanceInfo(&commit,sizeof(commit)) || process.WorkingSetSize>ceiling ||
-       incoming>ceiling-process.WorkingSetSize || memory.ullAvailPhys<floor || incoming>memory.ullAvailPhys-floor ||
-       commit.CommitLimit<commit.CommitTotal)return false;
+       !GetPerformanceInfo(&commit,sizeof(commit)) || commit.CommitLimit<commit.CommitTotal)return false;
+    if(ceiling>0 && (process.WorkingSetSize>ceiling || incoming>ceiling-process.WorkingSetSize))return false;
+    if(floor>0 && (memory.ullAvailPhys<floor || incoming>memory.ullAvailPhys-floor))return false;
     const uint64_t pages=commit.CommitLimit-commit.CommitTotal;
     if(commit.PageSize && pages>UINT64_MAX/commit.PageSize)return false;
     const uint64_t headroom=pages*uint64_t(commit.PageSize);

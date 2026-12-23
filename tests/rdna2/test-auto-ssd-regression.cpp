@@ -21,7 +21,8 @@ int main(int argc,char **argv) {
    entry["cache_dir"]=canonical(model_dir.u8string());
   }
   const auto policy_path=base/"policy.json";write_json(policy_path,policy_json);
-  CHECK(!admit(0,UINT64_MAX));CHECK(!admit(max_file_limit+1,UINT64_MAX));CHECK(admit(64,stream_workspace+ram_reserve));CHECK(!admit(64,stream_workspace+ram_reserve-1));
+  constexpr uint64_t opt_in_ceiling=14000000000ull;
+  CHECK(!admit(0,UINT64_MAX));CHECK(!admit(max_file_limit+1,UINT64_MAX));CHECK(admit(64,0,UINT64_MAX));CHECK(admit(64,stream_workspace+ram_reserve,0,opt_in_ceiling,ram_reserve));CHECK(!admit(64,stream_workspace+ram_reserve-1,0,opt_in_ceiling,ram_reserve));
   CHECK(max_file_limit==llama_storage::maximum_file_offset);CHECK(disk_admitted_limit(0,UINT64_MAX)==UINT64_MAX);
   CHECK(bounded_add_fits(UINT64_MAX-4,4,UINT64_MAX));CHECK(!bounded_add_fits(UINT64_MAX-4,5,UINT64_MAX));
   CHECK(!disk_admit(1,disk_commit_margin+1-1,0));CHECK(disk_admit(1,disk_commit_margin+1,0));
@@ -30,7 +31,7 @@ int main(int argc,char **argv) {
   CHECK(has_disk_floor(disk_commit_margin,0));CHECK(!has_disk_floor(disk_commit_margin-1,0));
   CHECK(!has_disk_floor(UINT64_MAX,UINT64_MAX));
   CHECK(admit(64,2304ull*1024*1024)); // Observed 2.25 GiB free-RAM case must remain cache-eligible.
-  CHECK(admit(max_file_limit,stream_workspace+ram_reserve,process_ram_limit-stream_workspace));CHECK(!admit(max_file_limit,stream_workspace+ram_reserve,process_ram_limit-stream_workspace+1));
+  CHECK(admit(max_file_limit,stream_workspace+ram_reserve,opt_in_ceiling-stream_workspace,opt_in_ceiling,ram_reserve));CHECK(!admit(max_file_limit,stream_workspace+ram_reserve,opt_in_ceiling-stream_workspace+1,opt_in_ceiling,ram_reserve));
   CHECK(uncached_tokens(100000,28704)==71296);CHECK(uncached_tokens(200000,28704)==171296);CHECK(uncached_tokens(200000,0)==200000);
   CHECK(!exact_prefix(24575,24576,24575));CHECK(!exact_prefix(24576,24576,24576));CHECK(exact_prefix(24577,24576,24576));CHECK(!exact_prefix(25000,24576,24575));
   CHECK(should_split(true,24576,24576));CHECK(!should_split(false,24576,24576));CHECK(!should_split(true,24575,24576));

@@ -75,7 +75,21 @@ constexpr uint64_t legacy_ram_reserve = 2560ull*1024*1024;
 // and parser headroom. Keep this separate from the 512 MiB emergency floor.
 constexpr uint64_t stream_workspace = 96ull*1024*1024;
 constexpr uint64_t max_token_envelope_bytes = 16ull*1024*1024;
-constexpr uint64_t process_ram_limit = 14000000000ull;
+constexpr uint64_t process_ram_limit = 0ull; // 0 = uncapped (opt-in via LLAMA_RAM_CEILING_BYTES)
+inline uint64_t ram_env_u64(const char * name, uint64_t fallback = 0ull) noexcept {
+ const char * raw = std::getenv(name);
+ if (!raw || !*raw) return fallback;
+ uint64_t val = 0;
+ for (const unsigned char * p = reinterpret_cast<const unsigned char *>(raw); *p; ++p) {
+  if (*p < '0' || *p > '9') return fallback;
+  const uint64_t digit = uint64_t(*p - '0');
+  if (val > (UINT64_MAX - digit) / 10ull) return fallback;
+  val = val * 10ull + digit;
+ }
+ return val;
+}
+inline uint64_t effective_ram_ceiling() noexcept { return ram_env_u64("LLAMA_RAM_CEILING_BYTES", process_ram_limit); }
+inline uint64_t effective_ram_floor() noexcept { return ram_env_u64("LLAMA_RAM_FLOOR_BYTES", 0ull); }
 constexpr size_t max_policy_entries = 256;
 constexpr uint64_t policy_schema = 4;
 constexpr size_t max_prefix_count = 1000000;
@@ -188,23 +202,31 @@ inline std::string runtime_policy_path(std::string &reason) {
  if(configured && *configured){reason.clear();return configured;}
  return default_policy_file(reason).u8string();
 }
-inline const char * admission_reason(uint64_t bytes,uint64_t free_ram,uint64_t resident=0) {
+inline const char * admission_reason(uint64_t bytes,uint64_t free_ram,uint64_t resident=0,
+  uint64_t ceiling=effective_ram_ceiling(),uint64_t floor=effective_ram_floor()) {
  if(bytes==0 || bytes>max_file_limit)return "snapshot exceeds the signed file-offset bound or is empty";
- if(free_ram<stream_workspace+ram_reserve)return "bounded SSD workspace would violate the available-RAM reserve";
- if(resident>process_ram_limit-stream_workspace)return "bounded SSD workspace would exceed the process RAM allowance";
+ if(floor>0 && free_ram<stream_workspace+floor)return "bounded SSD workspace would violate the available-RAM reserve";
+ if(ceiling>0 && (ceiling<=stream_workspace || resident>ceiling-stream_workspace))return "bounded SSD workspace would exceed the process RAM allowance";
  return nullptr;
 }
-inline std::string admission_detail(uint64_t bytes,uint64_t free_ram,uint64_t resident=0) {
- const auto *reason=admission_reason(bytes,free_ram,resident);if(!reason)return {};
+inline std::string admission_detail(uint64_t bytes,uint64_t free_ram,uint64_t resident=0,
+  uint64_t ceiling=effective_ram_ceiling(),uint64_t floor=effective_ram_floor()) {
+ const auto *reason=admission_reason(bytes,free_ram,resident,ceiling,floor);if(!reason)return {};
+ const uint64_t req_free=floor>0?floor+stream_workspace:0;
+ const uint64_t proc_allow=(ceiling>stream_workspace)?(ceiling-stream_workspace):0;
  return std::string(reason)+" (snapshot_bytes="+std::to_string(bytes)+
   ", available_ram_bytes="+std::to_string(free_ram)+
-  ", required_available_ram_bytes="+std::to_string(ram_reserve+stream_workspace)+
+  ", required_available_ram_bytes="+std::to_string(req_free)+
   ", process_working_set_bytes="+std::to_string(resident)+
-  ", process_allowance_bytes="+std::to_string(process_ram_limit-stream_workspace)+")";
+  ", process_allowance_bytes="+std::to_string(proc_allow)+")";
 }
-inline bool admit(uint64_t bytes,uint64_t free_ram,uint64_t resident=0) { return admission_reason(bytes,free_ram,resident)==nullptr; }
+inline bool admit(uint64_t bytes,uint64_t free_ram,uint64_t resident=0,
+  uint64_t ceiling=effective_ram_ceiling(),uint64_t floor=effective_ram_floor()) { return admission_reason(bytes,free_ram,resident,ceiling,floor)==nullptr; }
 inline bool saved_size_matches(uint64_t wrote,uint64_t bytes,uint64_t estimated) { return wrote>0 && bytes==wrote && bytes<=estimated && bytes<=max_file_limit; }
-inline bool post_save_admit(uint64_t free_ram,uint64_t resident=0) { return free_ram>=ram_reserve && resident<=process_ram_limit; }
+inline bool post_save_admit(uint64_t free_ram,uint64_t resident=0,
+  uint64_t ceiling=effective_ram_ceiling(),uint64_t floor=effective_ram_floor()) {
+ return (floor==0 || free_ram>=floor) && (ceiling==0 || resident<=ceiling);
+}
 inline bool valid_policy_ram_reserve(uint64_t configured) { return configured==ram_reserve || configured==legacy_ram_reserve; }
 inline size_t uncached_tokens(size_t incoming,size_t reused) { return reused<=incoming?incoming-reused:incoming; }
 inline bool exact_prefix(size_t incoming,size_t saved,size_t common) { return saved>0 && saved<=max_prefix_count && incoming>saved && common==saved; }
