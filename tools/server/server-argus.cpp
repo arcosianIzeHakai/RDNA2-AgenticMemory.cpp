@@ -2178,7 +2178,12 @@ bool runtime::commit_round_table(const std::string & mission_id, const nlohmann:
         if (error.empty()) error = "mission completion requires a verified definition of done";
         return false;
     }
-    nlohmann::json payload = {{"mission_id", mission_id}, {"round_table", state}, {"complete", complete}};
+    auto next_state = state;
+    // Preserve concurrent control state (pause/resume) owned by pause_round_table().
+    if (it->second.round_table.is_object() && it->second.round_table.contains("paused")) {
+        next_state["paused"] = it->second.round_table.at("paused");
+    }
+    nlohmann::json payload = {{"mission_id", mission_id}, {"round_table", std::move(next_state)}, {"complete", complete}};
     if (step) {
         auto recorded = *step;
         recorded.index = static_cast<int>(it->second.steps.size());

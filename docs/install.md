@@ -9,7 +9,7 @@
 
 ## Portable Release (Recommended)
 
-1. Download **`RDNA2-16GB-Windows-HIP-gfx1030-v0.2.4-updated.zip`** from the [v0.2.4 release](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/download/v0.2.4-RDNA2-Runtime/RDNA2-16GB-Windows-HIP-gfx1030-v0.2.4-updated.zip).
+1. Download **`RDNA2-16GB-Windows-HIP-gfx1030-v0.2.5.zip`** from the [v0.2.5 release](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/download/v0.2.5-RDNA2-Runtime/RDNA2-16GB-Windows-HIP-gfx1030-v0.2.5.zip).
 2. Extract the **entire archive** into a writable folder (do not mix DLLs from older ROCm 7.x releases).
 3. Run **`Start-RDNA2.cmd`**, select a preset, and point it at your local GGUF file(s).
 4. Wait for `Ready:` — the local web chat opens automatically and the API URL is printed.
@@ -30,7 +30,7 @@ No ROCm SDK or compiler installation is needed to run the portable package. See 
 ### Verify checksum
 
 ```powershell
-Get-FileHash .\RDNA2-16GB-Windows-HIP-gfx1030-v0.2.4-updated.zip -Algorithm SHA256
+Get-FileHash .\RDNA2-16GB-Windows-HIP-gfx1030-v0.2.5.zip -Algorithm SHA256
 ```
 
 Compare against the `.sha256` asset published alongside the release ZIP.
