@@ -1,0 +1,246 @@
+{
+  "schema_version": 1,
+  "status": "EVALUATED_REJECTED_FOR_DEFAULT",
+  "hardware": {
+    "gpu": "AMD Radeon RX 6800 XT",
+    "architecture": "gfx1030"
+  },
+  "official_source": {
+    "repository": "https://github.com/ROCm/rocm-libraries",
+    "commit": "8faffed0f978198ccf6fcfbd57e8db6afc83f35f",
+    "SDK": "TheRock ROCm10.2.0 gfx103x",
+    "hipblaslt_version": "1.5.0",
+    "isolated_source_adaptations": true,
+    "current_SDK_replaced": false
+  },
+  "workload_scope": {
+    "capture_model": "Qwen4-35B-A3B",
+    "capture_source_snapshot": "0745953c36a14e646d4e44d7d7ea1525d3946dfd",
+    "capture_context": 500000,
+    "KV_types": [
+      "q8_0",
+      "q8_0"
+    ],
+    "actual_vendor_GEMM_shapes": 15,
+    "F32_shapes": 12,
+    "BF16_input_F32_output_shapes": 3,
+    "K": 2048,
+    "vendor_N1_GEMM_observed": false,
+    "new_model_A_B_performed": false
+  },
+  "candidate_validation": {
+    "real_GPU_Tensile_client": true,
+    "all_output_elements_checked": true,
+    "F32_comparisons_passed": 48,
+    "BF16_F32_comparisons_passed": 12,
+    "failed_initial_BF16_candidates_rejected": true,
+    "measured_winner_solutions": 6,
+    "upstream_logic_validation_kept": 6,
+    "upstream_logic_validation_rejected": 0,
+    "device_assets_compiled": true
+  },
+  "matched_existing_API_comparison": {
+    "same_binary_shapes_inputs": true,
+    "baseline_ROCBLAS_USE_HIPBLASLT": "0",
+    "candidate_ROCBLAS_USE_HIPBLASLT": "1",
+    "warmups_per_shape": 3,
+    "timed_iterations_per_shape": 20,
+    "numeric_checks_passed": 30,
+    "guard_clean": true,
+    "instrumentation": "Vendor log masks disabled in both timing arms",
+    "interpretation": "All15forced-selector rows were slower in this short ordered component comparison. These timings do not establish a statistically qualified model-level speed change.",
+    "rows": [
+      {
+        "dtype": "F32",
+        "M": "512",
+        "N": "64",
+        "K": "2048",
+        "rocblas_us": 58.569996,
+        "forced_selector_us": 59.629997,
+        "selector_time_change_percent": 1.8098020699881978
+      },
+      {
+        "dtype": "F32",
+        "M": "2048",
+        "N": "64",
+        "K": "2048",
+        "rocblas_us": 98.982498,
+        "forced_selector_us": 122.972496,
+        "selector_time_change_percent": 24.236605950276168
+      },
+      {
+        "dtype": "F32",
+        "M": "8192",
+        "N": "64",
+        "K": "2048",
+        "rocblas_us": 167.3685,
+        "forced_selector_us": 192.035492,
+        "selector_time_change_percent": 14.738132922264334
+      },
+      {
+        "dtype": "F32",
+        "M": "512",
+        "N": "61",
+        "K": "2048",
+        "rocblas_us": 60.538502,
+        "forced_selector_us": 81.801498,
+        "selector_time_change_percent": 35.123095711882655
+      },
+      {
+        "dtype": "F32",
+        "M": "2048",
+        "N": "61",
+        "K": "2048",
+        "rocblas_us": 100.043503,
+        "forced_selector_us": 118.9105,
+        "selector_time_change_percent": 18.8587928593424
+      },
+      {
+        "dtype": "F32",
+        "M": "8192",
+        "N": "61",
+        "K": "2048",
+        "rocblas_us": 172.894501,
+        "forced_selector_us": 194.020996,
+        "selector_time_change_percent": 12.21929840324998
+      },
+      {
+        "dtype": "F32",
+        "M": "512",
+        "N": "58",
+        "K": "2048",
+        "rocblas_us": 62.818501,
+        "forced_selector_us": 81.5495,
+        "selector_time_change_percent": 29.817647192823003
+      },
+      {
+        "dtype": "F32",
+        "M": "2048",
+        "N": "58",
+        "K": "2048",
+        "rocblas_us": 100.467003,
+        "forced_selector_us": 120.265488,
+        "selector_time_change_percent": 19.706455262729385
+      },
+      {
+        "dtype": "F32",
+        "M": "8192",
+        "N": "58",
+        "K": "2048",
+        "rocblas_us": 172.615997,
+        "forced_selector_us": 195.696503,
+        "selector_time_change_percent": 13.371012189559695
+      },
+      {
+        "dtype": "F32",
+        "M": "512",
+        "N": "43",
+        "K": "2048",
+        "rocblas_us": 53.592003,
+        "forced_selector_us": 76.941002,
+        "selector_time_change_percent": 43.568065556348024
+      },
+      {
+        "dtype": "F32",
+        "M": "2048",
+        "N": "43",
+        "K": "2048",
+        "rocblas_us": 109.002991,
+        "forced_selector_us": 132.033005,
+        "selector_time_change_percent": 21.127873454408252
+      },
+      {
+        "dtype": "F32",
+        "M": "8192",
+        "N": "43",
+        "K": "2048",
+        "rocblas_us": 171.542999,
+        "forced_selector_us": 192.382507,
+        "selector_time_change_percent": 12.148270766794745
+      },
+      {
+        "dtype": "BF16",
+        "M": "512",
+        "N": "18",
+        "K": "2048",
+        "rocblas_us": 97.934502,
+        "forced_selector_us": 115.945496,
+        "selector_time_change_percent": 18.390856778952134
+      },
+      {
+        "dtype": "BF16",
+        "M": "2048",
+        "N": "18",
+        "K": "2048",
+        "rocblas_us": 126.584496,
+        "forced_selector_us": 151.868988,
+        "selector_time_change_percent": 19.97439876049276
+      },
+      {
+        "dtype": "BF16",
+        "M": "8192",
+        "N": "18",
+        "K": "2048",
+        "rocblas_us": 294.957977,
+        "forced_selector_us": 312.192474,
+        "selector_time_change_percent": 5.843034718128659
+      }
+    ]
+  },
+  "final_actual_route_proof": {
+    "supported_cache_mode": "cache",
+    "cache_load": "not-found",
+    "loaded_cache_entries": 0,
+    "distinct_shapes": 15,
+    "heuristic_requests_returning_zero_algorithms": 345,
+    "actual_Lt_matmul_dispatches": 0,
+    "cache_summary": {
+      "shapes": 15,
+      "matched": 0,
+      "fellback": 15,
+      "invalidated": 0
+    },
+    "numeric_checks_passed": 15,
+    "guard_clean": true,
+    "interpretation": "The modified Lt host library initialized, but no candidate algorithm was eligible through the captured rocBLAS API. Valid results came from fallback; initialization and compiled assets are not a tuned-route success."
+  },
+  "pinned_environment_semantics": {
+    "supported_runtime_modes": [
+      "off",
+      "cache"
+    ],
+    "unrecognized_mode_tune": "Ignored; leaves runtime mode Off",
+    "offline_winner_generation": "hipblaslt-bench with HIPBLASLT_TUNING_FILE",
+    "runtime_winner_consumption": "HIPBLASLT_TUNING_MODE=cache with HIPBLASLT_TUNING_CACHE_PATH"
+  },
+  "decision": {
+    "ROCBLAS_USE_HIPBLASLT": "0",
+    "adopted": false,
+    "attributable_decode_speedup_percent": null,
+    "model_A_B_not_needed_after_negative_component_result": true,
+    "scope_limit": "This rejects the exact evaluated candidate/route, not all possible future gfx1030 Lt implementations."
+  },
+  "artifact_hashes": [
+    {
+      "artifact": "libhipblaslt.dll",
+      "sha256": "faec0601c03928208431e6eb12fbc8534ff83bc7dcafe095f3e819c2d013a10c"
+    },
+    {
+      "artifact": "libtensilelite-host.dll",
+      "sha256": "ae6ef50498e1051d992ed37332e1a2f55dcbdd1c7e2a60cb60358415b23dcfc2"
+    },
+    {
+      "artifact": "hipblaslt-bench.exe",
+      "sha256": "0c85877f0acc245b8ad2393e831768be37d4c30a854425554bb16df31bb56744"
+    },
+    {
+      "artifact": "tensilelite-client.exe",
+      "sha256": "36dd2a5876556e9f9b5eeae7819288dbde366be744cf603fa9a300d125234c2b"
+    },
+    {
+      "artifact": "matched-route-bench.exe",
+      "sha256": "4cb0c1a341c736953cd0d6782b22bae3423d9f7f6ea6ba771adf2c6cc471ac91"
+    }
+  ],
+  "private_receipt_sha256": "749ef63dbc281d90cb814aac3e55602fe6cab2128b6d8420ee9721dca1560eb0"
+}

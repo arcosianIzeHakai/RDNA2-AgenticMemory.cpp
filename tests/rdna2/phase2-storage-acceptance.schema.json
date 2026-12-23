@@ -1,0 +1,1008 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Phase 2 storage acceptance v2: independent raw receipt validation; schema alone is not a pass",
+  "description": "Prepared only; requires actual native snapshot/archive path and independent matched raw receipts, no synthetic copy-engine substitution. Native emergency floor512MiB, native14GBRSS and shared192MiB workspace are separate from externally measured acceptance2GiBAvailable+192MiBcommit-headroom guards. CPU storage fixtures are not GPU/model throughput. Version 2 supersedes version 1 for future acceptance; historical version 1 measurements/fixtures are not rewritten. Profile hashes bind stable effective geometry, not mutable last-transfer metrics.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": 2
+    },
+    "status": {
+      "enum": [
+        "PREPARED_NOT_RUN",
+        "INCOMPLETE",
+        "FAIL",
+        "PASS"
+      ]
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "head": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "dirty": {
+          "type": "boolean"
+        },
+        "diff_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "binary_manifest_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "core_binary_hashes": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      },
+      "required": [
+        "head",
+        "dirty",
+        "diff_sha256",
+        "binary_manifest_sha256",
+        "core_binary_hashes"
+      ],
+      "additionalProperties": false
+    },
+    "profile": {
+      "type": "object",
+      "properties": {
+        "volume_identity_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "alignment_bytes": {
+          "type": "integer",
+          "minimum": 512
+        },
+        "logical_sector_bytes": {
+          "type": "integer",
+          "minimum": 512
+        },
+        "physical_sector_bytes": {
+          "type": "integer",
+          "minimum": 512
+        },
+        "directions": {
+          "type": "object",
+          "properties": {
+            "save": {
+              "type": "object",
+              "properties": {
+                "block_bytes": {
+                  "type": "integer",
+                  "minimum": 512
+                },
+                "queue_depth": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 64
+                },
+                "threads": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "mode": {
+                  "enum": [
+                    "buffered",
+                    "unbuffered"
+                  ]
+                },
+                "io_priority": {
+                  "const": "normal"
+                },
+                "durability": {
+                  "enum": [
+                    "final_flush",
+                    "write_through_final_flush",
+                    "read_only"
+                  ]
+                }
+              },
+              "required": [
+                "block_bytes",
+                "queue_depth",
+                "threads",
+                "mode",
+                "io_priority",
+                "durability"
+              ],
+              "additionalProperties": false
+            },
+            "restore": {
+              "type": "object",
+              "properties": {
+                "block_bytes": {
+                  "type": "integer",
+                  "minimum": 512
+                },
+                "queue_depth": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 64
+                },
+                "threads": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "mode": {
+                  "enum": [
+                    "buffered",
+                    "unbuffered"
+                  ]
+                },
+                "io_priority": {
+                  "const": "normal"
+                },
+                "durability": {
+                  "enum": [
+                    "final_flush",
+                    "write_through_final_flush",
+                    "read_only"
+                  ]
+                }
+              },
+              "required": [
+                "block_bytes",
+                "queue_depth",
+                "threads",
+                "mode",
+                "io_priority",
+                "durability"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "save",
+            "restore"
+          ],
+          "additionalProperties": false
+        },
+        "profile_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "calibration_source_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "volume_identity_sha256",
+        "revision",
+        "alignment_bytes",
+        "logical_sector_bytes",
+        "physical_sector_bytes",
+        "directions",
+        "profile_sha256",
+        "calibration_source_sha256"
+      ],
+      "additionalProperties": false
+    },
+    "fixture": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "native_snapshot",
+            "native_document_archive",
+            "native_cache_blob"
+          ]
+        },
+        "native_serializer_path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_payload_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "content_verification": {
+          "type": "boolean"
+        },
+        "speculative_state": {
+          "enum": [
+            "none",
+            "ngram",
+            "owned_mtp",
+            "shared_draft"
+          ]
+        },
+        "protected_unchanged_presets": {
+          "type": "boolean"
+        },
+        "measurement_scope": {
+          "enum": [
+            "synthetic_native_storage_component",
+            "real_model_gpu_snapshot"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "native_serializer_path",
+        "source_payload_sha256",
+        "content_verification",
+        "speculative_state",
+        "protected_unchanged_presets",
+        "measurement_scope"
+      ],
+      "additionalProperties": false
+    },
+    "samples": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "size_id": {
+            "enum": [
+              "small",
+              "medium",
+              "large"
+            ]
+          },
+          "direction": {
+            "enum": [
+              "save",
+              "restore"
+            ]
+          },
+          "repeat": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3
+          },
+          "actual_payload_bytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "actual_framed_bytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "runtime_wall_seconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "runtime_decimal_MBps": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "raw_matched_receipt_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "raw_matched_file_bytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "raw_matched_profile_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "raw_matched_decimal_MBps": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "ratio": {
+            "type": "number",
+            "minimum": 0
+          },
+          "stage_seconds": {
+            "type": "object",
+            "properties": {
+              "export": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "hash": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "write": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "verify": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "commit": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "read": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "deserialize": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "device_copy": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "durable_flush": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            },
+            "required": [
+              "export",
+              "hash",
+              "write",
+              "verify",
+              "commit",
+              "read",
+              "deserialize",
+              "device_copy",
+              "durable_flush"
+            ],
+            "additionalProperties": false
+          },
+          "stage_scope": {
+            "const": "exclusive_stage_durations_and_overlapped_wall_intervals_recorded_separately"
+          },
+          "stage_intervals_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "integrity_passed": {
+            "type": "boolean"
+          },
+          "workspace_peak_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "owned_resident_peak_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minimum_windows_available_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "guard_triggered": {
+            "type": "boolean"
+          },
+          "device_copy_ceiling_decimal_MBps": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0
+          },
+          "source_artifact_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "guard_scope": {
+            "const": "external_acceptance_process_tree"
+          },
+          "outer_guard_receipt_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "minimum_system_commit_headroom_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "stage_not_applicable_reasons": {
+            "type": "object",
+            "properties": {
+              "export": {
+                "type": "string",
+                "minLength": 1
+              },
+              "hash": {
+                "type": "string",
+                "minLength": 1
+              },
+              "write": {
+                "type": "string",
+                "minLength": 1
+              },
+              "verify": {
+                "type": "string",
+                "minLength": 1
+              },
+              "commit": {
+                "type": "string",
+                "minLength": 1
+              },
+              "read": {
+                "type": "string",
+                "minLength": 1
+              },
+              "deserialize": {
+                "type": "string",
+                "minLength": 1
+              },
+              "device_copy": {
+                "type": "string",
+                "minLength": 1
+              },
+              "durable_flush": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "additionalProperties": false
+          },
+          "raw_matched_receipt_path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "runtime_io_contract": {
+            "$ref": "#/$defs/io_contract"
+          }
+        },
+        "required": [
+          "size_id",
+          "direction",
+          "repeat",
+          "actual_payload_bytes",
+          "actual_framed_bytes",
+          "runtime_wall_seconds",
+          "runtime_decimal_MBps",
+          "raw_matched_receipt_sha256",
+          "raw_matched_file_bytes",
+          "raw_matched_profile_sha256",
+          "raw_matched_decimal_MBps",
+          "ratio",
+          "stage_seconds",
+          "stage_scope",
+          "stage_intervals_sha256",
+          "integrity_passed",
+          "workspace_peak_bytes",
+          "owned_resident_peak_bytes",
+          "minimum_windows_available_bytes",
+          "guard_triggered",
+          "device_copy_ceiling_decimal_MBps",
+          "source_artifact_sha256",
+          "guard_scope",
+          "outer_guard_receipt_sha256",
+          "minimum_system_commit_headroom_bytes",
+          "stage_not_applicable_reasons",
+          "raw_matched_receipt_path",
+          "runtime_io_contract"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 18,
+      "minItems": 18
+    },
+    "fault_cancel_checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "enum": [
+              "truncated_frame",
+              "payload_byte_flip",
+              "merkle_digest_mismatch",
+              "generation_mismatch",
+              "cancel_before_publish",
+              "cancel_restore_prepare"
+            ]
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "corrupt_input_rejected": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "live_state_unchanged": {
+            "type": "boolean"
+          },
+          "previous_published_generation_preserved": {
+            "type": "boolean"
+          },
+          "source_artifact_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "id",
+          "passed",
+          "corrupt_input_rejected",
+          "live_state_unchanged",
+          "previous_published_generation_preserved",
+          "source_artifact_sha256"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 6,
+      "minItems": 6
+    },
+    "sustained_thermal_scope": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "unmeasured",
+            "burst_only",
+            "sustained_measured"
+          ]
+        },
+        "source_artifact_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "limitation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "source_artifact_sha256",
+        "limitation"
+      ],
+      "additionalProperties": false
+    },
+    "second_drive_type": {
+      "type": "object",
+      "properties": {
+        "available_different_type": {
+          "type": "boolean"
+        },
+        "authorized": {
+          "type": "boolean"
+        },
+        "status": {
+          "enum": [
+            "unavailable",
+            "not_authorized",
+            "measured"
+          ]
+        },
+        "limitation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_artifact_sha256": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "available_different_type",
+        "authorized",
+        "status",
+        "limitation",
+        "source_artifact_sha256"
+      ],
+      "additionalProperties": false
+    },
+    "status_endpoint_receipt_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "every_transfer_logging_verified": {
+      "type": "boolean"
+    },
+    "acceptance_threshold": {
+      "const": 0.95
+    }
+  },
+  "required": [
+    "schema",
+    "status",
+    "source",
+    "profile",
+    "fixture",
+    "samples",
+    "fault_cancel_checks",
+    "sustained_thermal_scope",
+    "second_drive_type",
+    "status_endpoint_receipt_sha256",
+    "every_transfer_logging_verified",
+    "acceptance_threshold"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "geometry": {
+      "type": "object",
+      "properties": {
+        "block_bytes": {
+          "type": "integer",
+          "minimum": 512
+        },
+        "queue_depth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "threads": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "mode": {
+          "enum": [
+            "buffered",
+            "unbuffered"
+          ]
+        },
+        "io_priority": {
+          "const": "normal"
+        },
+        "durability": {
+          "enum": [
+            "final_flush",
+            "write_through_final_flush",
+            "read_only"
+          ]
+        }
+      },
+      "required": [
+        "block_bytes",
+        "queue_depth",
+        "threads",
+        "mode",
+        "io_priority",
+        "durability"
+      ],
+      "additionalProperties": false
+    },
+    "io_contract": {
+      "type": "object",
+      "properties": {
+        "file_lifecycle": {
+          "enum": [
+            "fresh_create_new",
+            "initialized_overwrite",
+            "existing_initialized_generation"
+          ]
+        },
+        "access_pattern": {
+          "enum": [
+            "finite_single_pass",
+            "repeated_window"
+          ]
+        },
+        "initialization_scope": {
+          "enum": [
+            "none_before_timer",
+            "preinitialized_before_timer"
+          ]
+        },
+        "initialization_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "initialization_seconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "timing_scope": {
+          "const": "end_to_end_finite_transfer"
+        },
+        "includes_open_create_setup": {
+          "type": "boolean"
+        },
+        "includes_final_flush": {
+          "type": "boolean"
+        },
+        "cache_state": {
+          "enum": [
+            "unbuffered",
+            "buffered_cold",
+            "buffered_warm"
+          ]
+        },
+        "data_pattern": {
+          "enum": [
+            "incompressible_seeded",
+            "actual_framed_payload"
+          ]
+        },
+        "data_pattern_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "file_lifecycle",
+        "access_pattern",
+        "initialization_scope",
+        "initialization_bytes",
+        "initialization_seconds",
+        "timing_scope",
+        "includes_open_create_setup",
+        "includes_final_flush",
+        "cache_state",
+        "data_pattern",
+        "data_pattern_sha256"
+      ],
+      "additionalProperties": false
+    },
+    "independent_raw_receipt": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "kind": {
+          "const": "independent_raw_storage"
+        },
+        "implementation_family": {
+          "enum": [
+            "microsoft_diskspd",
+            "independent_win32_fileio"
+          ]
+        },
+        "independent_from_runtime_engine": {
+          "const": true
+        },
+        "tool_binary_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "tool_source_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "volume_identity_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "profile_revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "alignment_bytes": {
+          "type": "integer",
+          "minimum": 512
+        },
+        "logical_sector_bytes": {
+          "type": "integer",
+          "minimum": 512
+        },
+        "physical_sector_bytes": {
+          "type": "integer",
+          "minimum": 512
+        },
+        "direction": {
+          "enum": [
+            "save",
+            "restore"
+          ]
+        },
+        "geometry": {
+          "type": "object",
+          "properties": {
+            "block_bytes": {
+              "type": "integer",
+              "minimum": 512
+            },
+            "queue_depth": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64
+            },
+            "threads": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "mode": {
+              "enum": [
+                "buffered",
+                "unbuffered"
+              ]
+            },
+            "io_priority": {
+              "const": "normal"
+            },
+            "durability": {
+              "enum": [
+                "final_flush",
+                "write_through_final_flush",
+                "read_only"
+              ]
+            }
+          },
+          "required": [
+            "block_bytes",
+            "queue_depth",
+            "threads",
+            "mode",
+            "io_priority",
+            "durability"
+          ],
+          "additionalProperties": false
+        },
+        "physical_file_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "transferred_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "wall_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "decimal_MBps": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "io_contract": {
+          "type": "object",
+          "properties": {
+            "file_lifecycle": {
+              "enum": [
+                "fresh_create_new",
+                "initialized_overwrite",
+                "existing_initialized_generation"
+              ]
+            },
+            "access_pattern": {
+              "enum": [
+                "finite_single_pass",
+                "repeated_window"
+              ]
+            },
+            "initialization_scope": {
+              "enum": [
+                "none_before_timer",
+                "preinitialized_before_timer"
+              ]
+            },
+            "initialization_bytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "initialization_seconds": {
+              "type": "number",
+              "minimum": 0
+            },
+            "timing_scope": {
+              "const": "end_to_end_finite_transfer"
+            },
+            "includes_open_create_setup": {
+              "type": "boolean"
+            },
+            "includes_final_flush": {
+              "type": "boolean"
+            },
+            "cache_state": {
+              "enum": [
+                "unbuffered",
+                "buffered_cold",
+                "buffered_warm"
+              ]
+            },
+            "data_pattern": {
+              "enum": [
+                "incompressible_seeded",
+                "actual_framed_payload"
+              ]
+            },
+            "data_pattern_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "required": [
+            "file_lifecycle",
+            "access_pattern",
+            "initialization_scope",
+            "initialization_bytes",
+            "initialization_seconds",
+            "timing_scope",
+            "includes_open_create_setup",
+            "includes_final_flush",
+            "cache_state",
+            "data_pattern",
+            "data_pattern_sha256"
+          ],
+          "additionalProperties": false
+        },
+        "command_receipt_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "outer_guard_receipt_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "minimum_windows_available_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "minimum_system_commit_headroom_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "owned_resident_peak_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "guard_triggered": {
+          "const": false
+        }
+      },
+      "required": [
+        "schema",
+        "kind",
+        "implementation_family",
+        "independent_from_runtime_engine",
+        "tool_binary_sha256",
+        "tool_source_sha256",
+        "volume_identity_sha256",
+        "profile_revision",
+        "alignment_bytes",
+        "logical_sector_bytes",
+        "physical_sector_bytes",
+        "direction",
+        "geometry",
+        "physical_file_bytes",
+        "transferred_bytes",
+        "wall_seconds",
+        "decimal_MBps",
+        "io_contract",
+        "command_receipt_sha256",
+        "outer_guard_receipt_sha256",
+        "minimum_windows_available_bytes",
+        "minimum_system_commit_headroom_bytes",
+        "owned_resident_peak_bytes",
+        "guard_triggered"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

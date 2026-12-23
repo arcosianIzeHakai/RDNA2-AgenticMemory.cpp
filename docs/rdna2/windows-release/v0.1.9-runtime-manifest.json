@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "release": "v0.1.9-HIP-Runtime",
+  "architecture": "Windows x64 / AMD gfx1030",
+  "source_base_commit": "b9f27ac3d988114e78f0acc34b1ef6c66850125a",
+  "native_artifacts": [
+    {"path": "bin/ggml-base.dll", "sha256": "40651d4400aa0aa02986db33a57b78c76bccffd93f90bd0407c0417833cabde7"},
+    {"path": "bin/ggml.dll", "sha256": "77af681bae2fc1e8ef1b0ecf74dd2d8779f8075f2671649b79e291e2499d35d8"},
+    {"path": "bin/llama-common.dll", "sha256": "fe82890502b532118fa5015e095ebb705cb1dc1d18a92a8ace0a0be7f42dfe30"},
+    {"path": "bin/llama-server-impl.dll", "sha256": "8231ee72ca2f1f0c30e8b1a7eb965a92fe89e94e93f72e7f3a2c10d2ba5a1e60"},
+    {"path": "bin/llama-server.exe", "sha256": "e89cd8088212e8aeb8a3a328b69de2620ac4d760776f2fc797e50853c2affce3"},
+    {"path": "bin/llama.dll", "sha256": "e1902c391b3ab65316abeb653dc4bfcf820937644ffabe0f690228c733e14804"},
+    {"path": "bin/mtmd.dll", "sha256": "8db7edd8ce05718df3f71d1f4dc957a5e4fd2e1e7bac8baf39f1cf2ca770f02d"}
+  ],
+  "retained_provider": {
+    "path": "bin/ggml-hip.dll",
+    "sha256": "5c321cd6cab52803b84cb9eaabf4dabf64992a51af67b0105ece51a42645151c",
+    "origin": "unchanged from the v0.1.8 Windows HIP package"
+  },
+  "scope": "The seven listed artifacts were SHA-256 matched to the active launcher runtime. The HIP provider and supporting runtime files are retained from v0.1.8. Packaging did not perform a clean full rebuild or GPU rerun; these hashes identify the release artifacts and are not a reproducible-build claim."
+}

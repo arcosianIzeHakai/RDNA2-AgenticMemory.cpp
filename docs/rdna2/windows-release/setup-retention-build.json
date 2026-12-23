@@ -1,0 +1,44 @@
+{
+  "compile_jobs": 1,
+  "affinity_mask": 255,
+  "priority": "BelowNormal",
+  "source_plan": "D:\\Codex\\work\\rdna2-setup-retention-2026-12-04\\compile-plan.json",
+  "minimum_free_ram_bytes": 4939841536,
+  "scope": "Server-only setup snapshot retention fix; current streamed core and HIP/common unchanged",
+  "new_model_or_server_runs": 0,
+  "process_ram_limit_bytes": 6000000000,
+  "peak_owned_build_working_bytes": 589508608,
+  "status": "compiled_and_linked",
+  "modules": [
+    {
+      "sha256": "e3e1895af1d2859f38b0f8eb09fc4511228ae8e7ce371c0a9814e04742400af2",
+      "file": "llama-server-impl.dll",
+      "bytes": 5480960
+    }
+  ],
+  "source_files": [
+    {
+      "sha256": "7d05ce10a009d4a1293c8879a837c27050a5b228d5809b2d54d8363543b19a06",
+      "path": "tools/server/server-context.cpp"
+    },
+    {
+      "sha256": "26c0f0a86bc4caa10aada1ad59ed0f4bd2d7e61dab9811195b00df00eabf8155",
+      "path": "tools/server/server-models.cpp"
+    },
+    {
+      "sha256": "222cd0bc235ccc0aa681ce78ac0547aac23b21626e0234c58a673511a3f9a27c",
+      "path": "tools/server/server-auto-ssd.h"
+    },
+    {
+      "sha256": "7a1dde50b2b6d24dd785e00988d4777abe0d462c7b94249056c3464f95b0071c",
+      "path": "tools/server/server-auto-ssd-readiness.h"
+    }
+  ],
+  "preserved_core_dll_sha256": "259811a7fa00903d21bd43b0c6737d4bac7c48c8376d5dd0e5fd9c7f4ad98399",
+  "source_overlay_matches_public_repo": true,
+  "new_app_or_model_process_actions": 0,
+  "release": "v0.1.6-windows-hip-preview",
+  "small_retention_checks_passed": 20,
+  "native_state_format_unchanged": true,
+  "model_presets_unchanged": true
+}

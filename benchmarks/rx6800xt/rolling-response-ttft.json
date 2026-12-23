@@ -1,0 +1,1139 @@
+{
+  "schema": 1,
+  "scope": "three user prompts and five actual API responses per model; native Msty setup and tools",
+  "complex_workload_qualification_unchanged": "zero of six qualified in the separate complex run",
+  "latency_units": "seconds from client monotonic timestamps",
+  "speed_units": "tokens per second",
+  "cases": [
+    {
+      "model_id": "Huihui-Qwythos-9B-Claude-Mythos-5-1M-abliterated-Q4_K.gguf",
+      "label": "Huihui Qwythos",
+      "K": "q4_0",
+      "V": "q4_0",
+      "passed": true,
+      "context": 750000,
+      "threads": 8,
+      "full_tool_count": 123,
+      "enabled_skills": 9,
+      "model_prepare_load_seconds": 8.729459599999245,
+      "model_reload_seconds": 6.603034600004321,
+      "peak_owned_system_RAM_GB": 3.45812992,
+      "minimum_free_system_RAM_GB": 4.00961536,
+      "responses": [
+        {
+          "ordinal": 1,
+          "label": "tool_request",
+          "category": "initial",
+          "cache_source": "ssd",
+          "prompt_tokens": 28930,
+          "cached_tokens": 28875,
+          "new_tokens": 55,
+          "generated_tokens": 123,
+          "prefill_t_s": 282.6310380267215,
+          "decode_t_s": 70.19942390439991,
+          "wall_seconds": 3.3552104999980656,
+          "client_latency": {
+            "http_open_seconds": 1.4232516000047326,
+            "http_to_first_sse_event_seconds": 1.615326900006039,
+            "http_to_first_generated_delta_seconds": 1.6155724999989616,
+            "http_to_first_reasoning_seconds": 1.6155724999989616,
+            "http_to_first_visible_text_seconds": null,
+            "http_to_first_tool_call_seconds": 2.812841399994795,
+            "selection_to_first_generated_delta_seconds": 10.35291600000346,
+            "request_wall_seconds": 3.3552104999980656
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 1,
+            "CPU_peak_percent": 5.0,
+            "CPU_mean_percent": 5.0,
+            "peak_owned_system_RAM_GB": 3.4239152128000003,
+            "minimum_free_system_RAM_GB": 4.138729472
+          }
+        },
+        {
+          "ordinal": 2,
+          "label": "tool_result_answer",
+          "category": "tool_continuation",
+          "cache_source": "live",
+          "prompt_tokens": 29107,
+          "cached_tokens": 29052,
+          "new_tokens": 55,
+          "generated_tokens": 62,
+          "prefill_t_s": 57.22401119509746,
+          "decode_t_s": 70.09625019535021,
+          "wall_seconds": 2.101607699994929,
+          "client_latency": {
+            "http_open_seconds": 0.2719576999952551,
+            "http_to_first_sse_event_seconds": 1.2299853000004077,
+            "http_to_first_generated_delta_seconds": 1.230095099992468,
+            "http_to_first_reasoning_seconds": 1.230095099992468,
+            "http_to_first_visible_text_seconds": 1.8736213999945903,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": null,
+            "request_wall_seconds": 2.101607699994929
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 1,
+            "CPU_peak_percent": 7.0,
+            "CPU_mean_percent": 7.0,
+            "peak_owned_system_RAM_GB": 3.4114371584,
+            "minimum_free_system_RAM_GB": 4.12614656
+          }
+        },
+        {
+          "ordinal": 3,
+          "label": "live_followup",
+          "category": "live_history",
+          "cache_source": "live",
+          "prompt_tokens": 29194,
+          "cached_tokens": 29168,
+          "new_tokens": 26,
+          "generated_tokens": 76,
+          "prefill_t_s": 15.523416775678866,
+          "decode_t_s": 70.19100375943017,
+          "wall_seconds": 3.0963322000025073,
+          "client_latency": {
+            "http_open_seconds": 0.3534663000027649,
+            "http_to_first_sse_event_seconds": 2.0258381000021473,
+            "http_to_first_generated_delta_seconds": 2.0259865000116406,
+            "http_to_first_reasoning_seconds": 2.0259865000116406,
+            "http_to_first_visible_text_seconds": 2.8597348000039347,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": null,
+            "request_wall_seconds": 3.0963322000025073
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 1,
+            "CPU_peak_percent": 5.0,
+            "CPU_mean_percent": 5.0,
+            "peak_owned_system_RAM_GB": 3.4341912575999998,
+            "minimum_free_system_RAM_GB": 4.111466496
+          }
+        },
+        {
+          "ordinal": 4,
+          "label": "title",
+          "category": "auxiliary",
+          "cache_source": "none",
+          "prompt_tokens": 23,
+          "cached_tokens": 0,
+          "new_tokens": 23,
+          "generated_tokens": 130,
+          "prefill_t_s": 63.29845496727745,
+          "decode_t_s": 77.29785860963324,
+          "wall_seconds": 2.0712360000034096,
+          "client_latency": {
+            "http_open_seconds": 0.040595799990114756,
+            "http_to_first_sse_event_seconds": 0.40058509999653324,
+            "http_to_first_generated_delta_seconds": 0.40070169999671634,
+            "http_to_first_reasoning_seconds": 0.40070169999671634,
+            "http_to_first_visible_text_seconds": 2.043434099992737,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": null,
+            "request_wall_seconds": 2.0712360000034096
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 1,
+            "CPU_peak_percent": 7.0,
+            "CPU_mean_percent": 7.0,
+            "peak_owned_system_RAM_GB": 3.4001125376,
+            "minimum_free_system_RAM_GB": 4.137680896
+          }
+        },
+        {
+          "ordinal": 5,
+          "label": "fresh_rolling_followup",
+          "category": "ssd_history",
+          "cache_source": "ssd",
+          "prompt_tokens": 29292,
+          "cached_tokens": 29187,
+          "new_tokens": 105,
+          "generated_tokens": 72,
+          "prefill_t_s": 54.00953962782797,
+          "decode_t_s": 70.49371414501054,
+          "wall_seconds": 4.241506899998058,
+          "client_latency": {
+            "http_open_seconds": 1.2914594000030775,
+            "http_to_first_sse_event_seconds": 3.2328394999931334,
+            "http_to_first_generated_delta_seconds": 3.232935499996529,
+            "http_to_first_reasoning_seconds": 3.232935499996529,
+            "http_to_first_visible_text_seconds": 4.014391699995031,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": 9.84231720000389,
+            "request_wall_seconds": 4.241506899998058
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 2,
+            "CPU_peak_percent": 6.0,
+            "CPU_mean_percent": 3.5,
+            "peak_owned_system_RAM_GB": 3.346530304,
+            "minimum_free_system_RAM_GB": 4.077912064
+          }
+        }
+      ]
+    },
+    {
+      "model_id": "PINQWEN-3.5-9B-1M-BF16.i1-Q4_K_S.gguf",
+      "label": "PINQWEN",
+      "K": "q4_0",
+      "V": "q4_0",
+      "passed": true,
+      "context": 750000,
+      "threads": 8,
+      "full_tool_count": 123,
+      "enabled_skills": 9,
+      "model_prepare_load_seconds": 8.177066099990043,
+      "model_reload_seconds": 6.335505299997749,
+      "peak_owned_system_RAM_GB": 3.3581694976,
+      "minimum_free_system_RAM_GB": 3.940401152,
+      "responses": [
+        {
+          "ordinal": 1,
+          "label": "tool_request",
+          "category": "initial",
+          "cache_source": "ssd",
+          "prompt_tokens": 28929,
+          "cached_tokens": 28875,
+          "new_tokens": 54,
+          "generated_tokens": 101,
+          "prefill_t_s": 287.6027247695184,
+          "decode_t_s": 73.43561935968546,
+          "wall_seconds": 2.762243400007719,
+          "client_latency": {
+            "http_open_seconds": 1.2133348000061233,
+            "http_to_first_sse_event_seconds": 1.3986302999983309,
+            "http_to_first_generated_delta_seconds": 1.3987377000012202,
+            "http_to_first_reasoning_seconds": 1.3987377000012202,
+            "http_to_first_visible_text_seconds": null,
+            "http_to_first_tool_call_seconds": 2.2591928000038024,
+            "selection_to_first_generated_delta_seconds": 9.581225899994024,
+            "request_wall_seconds": 2.762243400007719
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 1,
+            "CPU_peak_percent": 0.0,
+            "CPU_mean_percent": 0.0,
+            "peak_owned_system_RAM_GB": 3.3581694976,
+            "minimum_free_system_RAM_GB": 4.163895296
+          }
+        },
+        {
+          "ordinal": 2,
+          "label": "tool_result_answer",
+          "category": "tool_continuation",
+          "cache_source": "live",
+          "prompt_tokens": 29083,
+          "cached_tokens": 29029,
+          "new_tokens": 54,
+          "generated_tokens": 80,
+          "prefill_t_s": 57.088366448109845,
+          "decode_t_s": 73.63708475442033,
+          "wall_seconds": 2.32234349999635,
+          "client_latency": {
+            "http_open_seconds": 0.3047299000027124,
+            "http_to_first_sse_event_seconds": 1.2479231999896,
+            "http_to_first_generated_delta_seconds": 1.2480600999988383,
+            "http_to_first_reasoning_seconds": 1.2480600999988383,
+            "http_to_first_visible_text_seconds": 2.1555322999920463,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": null,
+            "request_wall_seconds": 2.32234349999635
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 2,
+            "CPU_peak_percent": 7.0,
+            "CPU_mean_percent": 6.5,
+            "peak_owned_system_RAM_GB": 3.3516683264,
+            "minimum_free_system_RAM_GB": 4.067426304
+          }
+        },
+        {
+          "ordinal": 3,
+          "label": "live_followup",
+          "category": "live_history",
+          "cache_source": "live",
+          "prompt_tokens": 29188,
+          "cached_tokens": 29162,
+          "new_tokens": 26,
+          "generated_tokens": 110,
+          "prefill_t_s": 14.967284969046501,
+          "decode_t_s": 73.1882058213496,
+          "wall_seconds": 3.5918684000062058,
+          "client_latency": {
+            "http_open_seconds": 0.3661819000117248,
+            "http_to_first_sse_event_seconds": 2.100644400008605,
+            "http_to_first_generated_delta_seconds": 2.1007654999993974,
+            "http_to_first_reasoning_seconds": 2.1007654999993974,
+            "http_to_first_visible_text_seconds": 3.425638800006709,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": null,
+            "request_wall_seconds": 3.5918684000062058
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 1,
+            "CPU_peak_percent": 5.0,
+            "CPU_mean_percent": 5.0,
+            "peak_owned_system_RAM_GB": 3.3485225984,
+            "minimum_free_system_RAM_GB": 4.049600512
+          }
+        },
+        {
+          "ordinal": 4,
+          "label": "title",
+          "category": "auxiliary",
+          "cache_source": "none",
+          "prompt_tokens": 23,
+          "cached_tokens": 0,
+          "new_tokens": 23,
+          "generated_tokens": 104,
+          "prefill_t_s": 55.2883286338254,
+          "decode_t_s": 79.88013326798156,
+          "wall_seconds": 1.7101684999943245,
+          "client_latency": {
+            "http_open_seconds": 0.007014399991021492,
+            "http_to_first_sse_event_seconds": 0.41964559999178164,
+            "http_to_first_generated_delta_seconds": 0.4197929999936605,
+            "http_to_first_reasoning_seconds": 0.4197929999936605,
+            "http_to_first_visible_text_seconds": 1.6716586999973515,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": null,
+            "request_wall_seconds": 1.7101684999943245
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 1,
+            "CPU_peak_percent": 7.0,
+            "CPU_mean_percent": 7.0,
+            "peak_owned_system_RAM_GB": 3.3479983104,
+            "minimum_free_system_RAM_GB": 4.194304
+          }
+        },
+        {
+          "ordinal": 5,
+          "label": "fresh_rolling_followup",
+          "category": "ssd_history",
+          "cache_source": "ssd",
+          "prompt_tokens": 29320,
+          "cached_tokens": 29181,
+          "new_tokens": 139,
+          "generated_tokens": 57,
+          "prefill_t_s": 66.71107672637707,
+          "decode_t_s": 73.02220657460653,
+          "wall_seconds": 4.0737649999937275,
+          "client_latency": {
+            "http_open_seconds": 1.2243845999910263,
+            "http_to_first_sse_event_seconds": 3.3051227999967523,
+            "http_to_first_generated_delta_seconds": 3.3052462999912677,
+            "http_to_first_reasoning_seconds": 3.3052462999912677,
+            "http_to_first_visible_text_seconds": 3.9081578999903286,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": 9.648777499998687,
+            "request_wall_seconds": 4.0737649999937275
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 2,
+            "CPU_peak_percent": 6.0,
+            "CPU_mean_percent": 3.0,
+            "peak_owned_system_RAM_GB": 3.3226227712,
+            "minimum_free_system_RAM_GB": 4.217372672
+          }
+        }
+      ]
+    },
+    {
+      "model_id": "Qwen2.5-7B-Instruct-1M-Q4_K_S.gguf",
+      "label": "Qwen2.5 Instruct",
+      "K": "kvarn4",
+      "V": "kvarn4",
+      "passed": true,
+      "context": 750000,
+      "threads": 8,
+      "full_tool_count": 123,
+      "enabled_skills": 9,
+      "model_prepare_load_seconds": 6.333376099995803,
+      "model_reload_seconds": 5.796521299998858,
+      "peak_owned_system_RAM_GB": 5.7997787136,
+      "minimum_free_system_RAM_GB": 3.084681216,
+      "responses": [
+        {
+          "ordinal": 1,
+          "label": "tool_request",
+          "category": "initial",
+          "cache_source": "ssd",
+          "prompt_tokens": 28666,
+          "cached_tokens": 28616,
+          "new_tokens": 50,
+          "generated_tokens": 38,
+          "prefill_t_s": 72.71859938160104,
+          "decode_t_s": 25.149332659059336,
+          "wall_seconds": 5.799870599992573,
+          "client_latency": {
+            "http_open_seconds": 4.117542199994205,
+            "http_to_first_sse_event_seconds": 4.326882299996214,
+            "http_to_first_generated_delta_seconds": 4.699961599995731,
+            "http_to_first_reasoning_seconds": null,
+            "http_to_first_visible_text_seconds": null,
+            "http_to_first_tool_call_seconds": 4.699961599995731,
+            "selection_to_first_generated_delta_seconds": 11.040737200004514,
+            "request_wall_seconds": 5.799870599992573
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 3,
+            "CPU_peak_percent": 10.0,
+            "CPU_mean_percent": 5.333333333333333,
+            "peak_owned_system_RAM_GB": 5.7997787136,
+            "minimum_free_system_RAM_GB": 3.13524224
+          }
+        },
+        {
+          "ordinal": 2,
+          "label": "tool_result_answer",
+          "category": "tool_continuation",
+          "cache_source": "live",
+          "prompt_tokens": 28756,
+          "cached_tokens": 28703,
+          "new_tokens": 53,
+          "generated_tokens": 16,
+          "prefill_t_s": 20.77089816890816,
+          "decode_t_s": 25.2072032103894,
+          "wall_seconds": 3.443380699987756,
+          "client_latency": {
+            "http_open_seconds": 0.3039554999995744,
+            "http_to_first_sse_event_seconds": 2.8472555999906035,
+            "http_to_first_generated_delta_seconds": 2.847404499989352,
+            "http_to_first_reasoning_seconds": null,
+            "http_to_first_visible_text_seconds": 2.847404499989352,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": null,
+            "request_wall_seconds": 3.443380699987756
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 2,
+            "CPU_peak_percent": 7.0,
+            "CPU_mean_percent": 7.0,
+            "peak_owned_system_RAM_GB": 5.7696845824,
+            "minimum_free_system_RAM_GB": 3.185573888
+          }
+        },
+        {
+          "ordinal": 3,
+          "label": "live_followup",
+          "category": "live_history",
+          "cache_source": "live",
+          "prompt_tokens": 28795,
+          "cached_tokens": 28771,
+          "new_tokens": 24,
+          "generated_tokens": 16,
+          "prefill_t_s": 4.8260189988302935,
+          "decode_t_s": 24.608196498089583,
+          "wall_seconds": 5.93102240000735,
+          "client_latency": {
+            "http_open_seconds": 0.3505757000093581,
+            "http_to_first_sse_event_seconds": 5.320469000012963,
+            "http_to_first_generated_delta_seconds": 5.32059190000291,
+            "http_to_first_reasoning_seconds": null,
+            "http_to_first_visible_text_seconds": 5.32059190000291,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": null,
+            "request_wall_seconds": 5.93102240000735
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 2,
+            "CPU_peak_percent": 10.0,
+            "CPU_mean_percent": 9.5,
+            "peak_owned_system_RAM_GB": 5.771991449600001,
+            "minimum_free_system_RAM_GB": 3.204448256
+          }
+        },
+        {
+          "ordinal": 4,
+          "label": "title",
+          "category": "auxiliary",
+          "cache_source": "none",
+          "prompt_tokens": 21,
+          "cached_tokens": 0,
+          "new_tokens": 21,
+          "generated_tokens": 3,
+          "prefill_t_s": 9.996858130301906,
+          "decode_t_s": 71.97092374680629,
+          "wall_seconds": 2.1577330000000075,
+          "client_latency": {
+            "http_open_seconds": 1.5923560000082944,
+            "http_to_first_sse_event_seconds": 2.1297654999943916,
+            "http_to_first_generated_delta_seconds": 2.1298988000053214,
+            "http_to_first_reasoning_seconds": null,
+            "http_to_first_visible_text_seconds": 2.1298988000053214,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": null,
+            "request_wall_seconds": 2.1577330000000075
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 1,
+            "CPU_peak_percent": 7.0,
+            "CPU_mean_percent": 7.0,
+            "peak_owned_system_RAM_GB": 5.7522782208,
+            "minimum_free_system_RAM_GB": 3.21912832
+          }
+        },
+        {
+          "ordinal": 5,
+          "label": "fresh_rolling_followup",
+          "category": "ssd_history",
+          "cache_source": "ssd",
+          "prompt_tokens": 28831,
+          "cached_tokens": 28790,
+          "new_tokens": 41,
+          "generated_tokens": 16,
+          "prefill_t_s": 9.019221280434648,
+          "decode_t_s": 25.388357237882136,
+          "wall_seconds": 8.351203500002157,
+          "client_latency": {
+            "http_open_seconds": 3.217067699995823,
+            "http_to_first_sse_event_seconds": 7.759498300001724,
+            "http_to_first_generated_delta_seconds": 7.759676300003775,
+            "http_to_first_reasoning_seconds": null,
+            "http_to_first_visible_text_seconds": 7.759676300003775,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": 13.564804599998752,
+            "request_wall_seconds": 8.351203500002157
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 4,
+            "CPU_peak_percent": 9.0,
+            "CPU_mean_percent": 5.75,
+            "peak_owned_system_RAM_GB": 5.7955844096,
+            "minimum_free_system_RAM_GB": 3.17718528
+          }
+        }
+      ]
+    },
+    {
+      "model_id": "Qwythos-9B-Claude-Mythos-5-1M-Q4_K_M.gguf",
+      "label": "Qwythos standard",
+      "K": "q4_0",
+      "V": "q4_0",
+      "passed": true,
+      "context": 750000,
+      "threads": 8,
+      "full_tool_count": 123,
+      "enabled_skills": 9,
+      "model_prepare_load_seconds": 9.486916800000472,
+      "model_reload_seconds": 7.64211780000187,
+      "peak_owned_system_RAM_GB": 3.350224896,
+      "minimum_free_system_RAM_GB": 3.97129728,
+      "responses": [
+        {
+          "ordinal": 1,
+          "label": "tool_request",
+          "category": "initial",
+          "cache_source": "ssd",
+          "prompt_tokens": 28953,
+          "cached_tokens": 28901,
+          "new_tokens": 52,
+          "generated_tokens": 89,
+          "prefill_t_s": 285.2597509462944,
+          "decode_t_s": 70.62628662233799,
+          "wall_seconds": 2.749408099989523,
+          "client_latency": {
+            "http_open_seconds": 1.3216625999921234,
+            "http_to_first_sse_event_seconds": 1.501507999986643,
+            "http_to_first_generated_delta_seconds": 1.5016639999957988,
+            "http_to_first_reasoning_seconds": 1.5016639999957988,
+            "http_to_first_visible_text_seconds": null,
+            "http_to_first_tool_call_seconds": 2.251782399995136,
+            "selection_to_first_generated_delta_seconds": 10.994099200004712,
+            "request_wall_seconds": 2.749408099989523
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 1,
+            "CPU_peak_percent": 3.0,
+            "CPU_mean_percent": 3.0,
+            "peak_owned_system_RAM_GB": 3.3326891008,
+            "minimum_free_system_RAM_GB": 4.328521728
+          }
+        },
+        {
+          "ordinal": 2,
+          "label": "tool_result_answer",
+          "category": "tool_continuation",
+          "cache_source": "live",
+          "prompt_tokens": 29093,
+          "cached_tokens": 29041,
+          "new_tokens": 52,
+          "generated_tokens": 117,
+          "prefill_t_s": 45.008473710723614,
+          "decode_t_s": 70.80743673416568,
+          "wall_seconds": 3.044064300003811,
+          "client_latency": {
+            "http_open_seconds": 0.25116780000098515,
+            "http_to_first_sse_event_seconds": 1.403489799995441,
+            "http_to_first_generated_delta_seconds": 1.4035986999952001,
+            "http_to_first_reasoning_seconds": 1.4035986999952001,
+            "http_to_first_visible_text_seconds": 2.857796500000404,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": null,
+            "request_wall_seconds": 3.044064300003811
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 2,
+            "CPU_peak_percent": 7.0,
+            "CPU_mean_percent": 7.0,
+            "peak_owned_system_RAM_GB": 3.3442234368,
+            "minimum_free_system_RAM_GB": 4.21527552
+          }
+        },
+        {
+          "ordinal": 3,
+          "label": "live_followup",
+          "category": "live_history",
+          "cache_source": "live",
+          "prompt_tokens": 29235,
+          "cached_tokens": 29209,
+          "new_tokens": 26,
+          "generated_tokens": 64,
+          "prefill_t_s": 15.319557123387838,
+          "decode_t_s": 70.29382820188387,
+          "wall_seconds": 2.9464162000076612,
+          "client_latency": {
+            "http_open_seconds": 0.353765799998655,
+            "http_to_first_sse_event_seconds": 2.0484697000065353,
+            "http_to_first_generated_delta_seconds": 2.0485844000068028,
+            "http_to_first_reasoning_seconds": 2.0485844000068028,
+            "http_to_first_visible_text_seconds": 2.759751400008099,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": null,
+            "request_wall_seconds": 2.9464162000076612
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 1,
+            "CPU_peak_percent": 5.0,
+            "CPU_mean_percent": 5.0,
+            "peak_owned_system_RAM_GB": 3.3432797184000003,
+            "minimum_free_system_RAM_GB": 4.202692608
+          }
+        },
+        {
+          "ordinal": 4,
+          "label": "title",
+          "category": "auxiliary",
+          "cache_source": "none",
+          "prompt_tokens": 49,
+          "cached_tokens": 0,
+          "new_tokens": 49,
+          "generated_tokens": 231,
+          "prefill_t_s": 118.92944086172875,
+          "decode_t_s": 76.53943261651382,
+          "wall_seconds": 3.456717799999751,
+          "client_latency": {
+            "http_open_seconds": 0.03977479999593925,
+            "http_to_first_sse_event_seconds": 0.44829509999544825,
+            "http_to_first_generated_delta_seconds": 0.4484222999890335,
+            "http_to_first_reasoning_seconds": 0.4484222999890335,
+            "http_to_first_visible_text_seconds": 2.8815054000006057,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": null,
+            "request_wall_seconds": 3.456717799999751
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 2,
+            "CPU_peak_percent": 7.0,
+            "CPU_mean_percent": 7.0,
+            "peak_owned_system_RAM_GB": 3.3367785472,
+            "minimum_free_system_RAM_GB": 4.093640704
+          }
+        },
+        {
+          "ordinal": 5,
+          "label": "fresh_rolling_followup",
+          "category": "ssd_history",
+          "cache_source": "ssd",
+          "prompt_tokens": 29321,
+          "cached_tokens": 29228,
+          "new_tokens": 93,
+          "generated_tokens": 66,
+          "prefill_t_s": 49.433639325788945,
+          "decode_t_s": 70.38189214678847,
+          "wall_seconds": 4.022896199996467,
+          "client_latency": {
+            "http_open_seconds": 1.2198457999911625,
+            "http_to_first_sse_event_seconds": 3.097884199989494,
+            "http_to_first_generated_delta_seconds": 3.0979911999893375,
+            "http_to_first_reasoning_seconds": 3.0979911999893375,
+            "http_to_first_visible_text_seconds": 3.8394069999922067,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": 10.74575809999078,
+            "request_wall_seconds": 4.022896199996467
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 2,
+            "CPU_peak_percent": 7.0,
+            "CPU_mean_percent": 6.5,
+            "peak_owned_system_RAM_GB": 3.3280753664000002,
+            "minimum_free_system_RAM_GB": 4.024434688
+          }
+        }
+      ]
+    },
+    {
+      "model_id": "Qwythos-9B-Claude-Mythos-5-1M-heretic-abliterated.i1-Q4_K_S.gguf",
+      "label": "Qwythos Heretic",
+      "K": "q4_0",
+      "V": "q4_0",
+      "passed": true,
+      "context": 750000,
+      "threads": 8,
+      "full_tool_count": 123,
+      "enabled_skills": 9,
+      "model_prepare_load_seconds": 8.424290299997665,
+      "model_reload_seconds": 6.332551499988767,
+      "peak_owned_system_RAM_GB": 3.3378271232,
+      "minimum_free_system_RAM_GB": 3.940663296,
+      "responses": [
+        {
+          "ordinal": 1,
+          "label": "tool_request",
+          "category": "initial",
+          "cache_source": "ssd",
+          "prompt_tokens": 29006,
+          "cached_tokens": 28952,
+          "new_tokens": 54,
+          "generated_tokens": 121,
+          "prefill_t_s": 302.5820333512641,
+          "decode_t_s": 74.90655407379293,
+          "wall_seconds": 3.0070519000000786,
+          "client_latency": {
+            "http_open_seconds": 1.2275681999890367,
+            "http_to_first_sse_event_seconds": 1.403229999996256,
+            "http_to_first_generated_delta_seconds": 1.4033689999923809,
+            "http_to_first_reasoning_seconds": 1.4033689999923809,
+            "http_to_first_visible_text_seconds": null,
+            "http_to_first_tool_call_seconds": 2.5124243999889586,
+            "selection_to_first_generated_delta_seconds": 9.83347369999683,
+            "request_wall_seconds": 3.0070519000000786
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 2,
+            "CPU_peak_percent": 6.0,
+            "CPU_mean_percent": 3.0,
+            "peak_owned_system_RAM_GB": 3.3284947968000003,
+            "minimum_free_system_RAM_GB": 4.050649088
+          }
+        },
+        {
+          "ordinal": 2,
+          "label": "tool_result_answer",
+          "category": "tool_continuation",
+          "cache_source": "live",
+          "prompt_tokens": 29180,
+          "cached_tokens": 29126,
+          "new_tokens": 54,
+          "generated_tokens": 84,
+          "prefill_t_s": 59.74885564344538,
+          "decode_t_s": 75.1231839196562,
+          "wall_seconds": 2.26313009999285,
+          "client_latency": {
+            "http_open_seconds": 0.25622480000311043,
+            "http_to_first_sse_event_seconds": 1.1568551999953343,
+            "http_to_first_generated_delta_seconds": 1.1569774999952642,
+            "http_to_first_reasoning_seconds": 1.1569774999952642,
+            "http_to_first_visible_text_seconds": 2.1024652999913087,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": null,
+            "request_wall_seconds": 2.26313009999285
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 1,
+            "CPU_peak_percent": 6.0,
+            "CPU_mean_percent": 6.0,
+            "peak_owned_system_RAM_GB": 3.3378271232,
+            "minimum_free_system_RAM_GB": 4.060086272
+          }
+        },
+        {
+          "ordinal": 3,
+          "label": "live_followup",
+          "category": "live_history",
+          "cache_source": "live",
+          "prompt_tokens": 29289,
+          "cached_tokens": 29263,
+          "new_tokens": 26,
+          "generated_tokens": 88,
+          "prefill_t_s": 16.24071234262906,
+          "decode_t_s": 75.09509887952935,
+          "wall_seconds": 3.066791400007787,
+          "client_latency": {
+            "http_open_seconds": 0.3083045000093989,
+            "http_to_first_sse_event_seconds": 1.9066108000115491,
+            "http_to_first_generated_delta_seconds": 1.9067297000001417,
+            "http_to_first_reasoning_seconds": 1.9067297000001417,
+            "http_to_first_visible_text_seconds": 2.9050915999978315,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": null,
+            "request_wall_seconds": 3.066791400007787
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 1,
+            "CPU_peak_percent": 7.0,
+            "CPU_mean_percent": 7.0,
+            "peak_owned_system_RAM_GB": 3.3347862528000003,
+            "minimum_free_system_RAM_GB": 4.055891968
+          }
+        },
+        {
+          "ordinal": 4,
+          "label": "title",
+          "category": "auxiliary",
+          "cache_source": "none",
+          "prompt_tokens": 100,
+          "cached_tokens": 0,
+          "new_tokens": 100,
+          "generated_tokens": 435,
+          "prefill_t_s": 209.83672604346557,
+          "decode_t_s": 81.90516702709344,
+          "wall_seconds": 5.818794799997704,
+          "client_latency": {
+            "http_open_seconds": 0.04082399999606423,
+            "http_to_first_sse_event_seconds": 0.5138251999887871,
+            "http_to_first_generated_delta_seconds": 0.5139307999925222,
+            "http_to_first_reasoning_seconds": 0.5139307999925222,
+            "http_to_first_visible_text_seconds": 5.787935799991828,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": null,
+            "request_wall_seconds": 5.818794799997704
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 3,
+            "CPU_peak_percent": 8.0,
+            "CPU_mean_percent": 7.0,
+            "peak_owned_system_RAM_GB": 3.3353105408,
+            "minimum_free_system_RAM_GB": 4.022337536
+          }
+        },
+        {
+          "ordinal": 5,
+          "label": "fresh_rolling_followup",
+          "category": "ssd_history",
+          "cache_source": "ssd",
+          "prompt_tokens": 29399,
+          "cached_tokens": 29282,
+          "new_tokens": 117,
+          "generated_tokens": 59,
+          "prefill_t_s": 61.098137185684024,
+          "decode_t_s": 74.29725048933706,
+          "wall_seconds": 3.843295099999523,
+          "client_latency": {
+            "http_open_seconds": 1.1489276999927824,
+            "http_to_first_sse_event_seconds": 3.0612905000016326,
+            "http_to_first_generated_delta_seconds": 3.0613984999945387,
+            "http_to_first_reasoning_seconds": 3.0613984999945387,
+            "http_to_first_visible_text_seconds": 3.682049299997743,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": 9.40002819999063,
+            "request_wall_seconds": 3.843295099999523
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 2,
+            "CPU_peak_percent": 6.0,
+            "CPU_mean_percent": 3.0,
+            "peak_owned_system_RAM_GB": 3.1626100736,
+            "minimum_free_system_RAM_GB": 4.306501632
+          }
+        }
+      ]
+    },
+    {
+      "model_id": "glm-4-9b-chat-1m.i1-Q4_K_S.gguf",
+      "label": "GLM Q4_K_S",
+      "K": "kvarn2",
+      "V": "kvarn2",
+      "passed": true,
+      "context": 750000,
+      "threads": 8,
+      "full_tool_count": 123,
+      "enabled_skills": 9,
+      "model_prepare_load_seconds": 7.655657399998745,
+      "model_reload_seconds": 9.237513700005366,
+      "peak_owned_system_RAM_GB": 3.1113347071999997,
+      "minimum_free_system_RAM_GB": 3.711279104,
+      "responses": [
+        {
+          "ordinal": 1,
+          "label": "tool_request",
+          "category": "initial",
+          "cache_source": "ssd",
+          "prompt_tokens": 35674,
+          "cached_tokens": 34480,
+          "new_tokens": 1194,
+          "generated_tokens": 27,
+          "prefill_t_s": 148.838461653528,
+          "decode_t_s": 19.267637113322607,
+          "wall_seconds": 14.232917300003464,
+          "client_latency": {
+            "http_open_seconds": 5.882420599999023,
+            "http_to_first_sse_event_seconds": 12.881130499998108,
+            "http_to_first_generated_delta_seconds": 14.17905590000737,
+            "http_to_first_reasoning_seconds": null,
+            "http_to_first_visible_text_seconds": null,
+            "http_to_first_tool_call_seconds": 14.17905590000737,
+            "selection_to_first_generated_delta_seconds": 21.840526800006046,
+            "request_wall_seconds": 14.232917300003464
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 6,
+            "CPU_peak_percent": 29.0,
+            "CPU_mean_percent": 14.0,
+            "peak_owned_system_RAM_GB": 3.1113347071999997,
+            "minimum_free_system_RAM_GB": 4.359979008
+          }
+        },
+        {
+          "ordinal": 2,
+          "label": "tool_result_answer",
+          "category": "tool_continuation",
+          "cache_source": "live",
+          "prompt_tokens": 35736,
+          "cached_tokens": 35700,
+          "new_tokens": 36,
+          "generated_tokens": 17,
+          "prefill_t_s": 12.151357306611148,
+          "decode_t_s": 19.25910233324025,
+          "wall_seconds": 4.075337699992815,
+          "client_latency": {
+            "http_open_seconds": 0.2852458999986993,
+            "http_to_first_sse_event_seconds": 3.243242700002156,
+            "http_to_first_generated_delta_seconds": 3.296104299995932,
+            "http_to_first_reasoning_seconds": null,
+            "http_to_first_visible_text_seconds": 3.296104299995932,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": null,
+            "request_wall_seconds": 4.075337699992815
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 1,
+            "CPU_peak_percent": 8.0,
+            "CPU_mean_percent": 8.0,
+            "peak_owned_system_RAM_GB": 0.415236096,
+            "minimum_free_system_RAM_GB": 6.85244416
+          }
+        },
+        {
+          "ordinal": 3,
+          "label": "live_followup",
+          "category": "live_history",
+          "cache_source": "live",
+          "prompt_tokens": 35769,
+          "cached_tokens": 35752,
+          "new_tokens": 17,
+          "generated_tokens": 15,
+          "prefill_t_s": 2.795526171469353,
+          "decode_t_s": 19.33381207534663,
+          "wall_seconds": 7.131661899999017,
+          "client_latency": {
+            "http_open_seconds": 0.3290597000013804,
+            "http_to_first_sse_event_seconds": 6.406318800000008,
+            "http_to_first_generated_delta_seconds": 6.458449600002496,
+            "http_to_first_reasoning_seconds": null,
+            "http_to_first_visible_text_seconds": 6.458449600002496,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": null,
+            "request_wall_seconds": 7.131661899999017
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 4,
+            "CPU_peak_percent": 10.0,
+            "CPU_mean_percent": 7.75,
+            "peak_owned_system_RAM_GB": 0.4208984064,
+            "minimum_free_system_RAM_GB": 6.730809344
+          }
+        },
+        {
+          "ordinal": 4,
+          "label": "title",
+          "category": "auxiliary",
+          "cache_source": "none",
+          "prompt_tokens": 15,
+          "cached_tokens": 0,
+          "new_tokens": 15,
+          "generated_tokens": 6,
+          "prefill_t_s": 6.365769475116843,
+          "decode_t_s": 45.0223310762138,
+          "wall_seconds": 2.4876404000096954,
+          "client_latency": {
+            "http_open_seconds": 1.7306322000076761,
+            "http_to_first_sse_event_seconds": 2.376338800007943,
+            "http_to_first_generated_delta_seconds": 2.376475400000345,
+            "http_to_first_reasoning_seconds": null,
+            "http_to_first_visible_text_seconds": 2.376475400000345,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": null,
+            "request_wall_seconds": 2.4876404000096954
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 1,
+            "CPU_peak_percent": 6.0,
+            "CPU_mean_percent": 6.0,
+            "peak_owned_system_RAM_GB": 0.41712353280000003,
+            "minimum_free_system_RAM_GB": 6.73185792
+          }
+        },
+        {
+          "ordinal": 5,
+          "label": "fresh_rolling_followup",
+          "category": "ssd_history",
+          "cache_source": "ssd",
+          "prompt_tokens": 35797,
+          "cached_tokens": 35768,
+          "new_tokens": 29,
+          "generated_tokens": 15,
+          "prefill_t_s": 4.291360278340587,
+          "decode_t_s": 19.31364812740386,
+          "wall_seconds": 11.80382329999702,
+          "client_latency": {
+            "http_open_seconds": 4.324432199995499,
+            "http_to_first_sse_event_seconds": 11.077682200004347,
+            "http_to_first_generated_delta_seconds": 11.129735900001833,
+            "http_to_first_reasoning_seconds": null,
+            "http_to_first_visible_text_seconds": 11.129735900001833,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": 20.377190600003814,
+            "request_wall_seconds": 11.80382329999702
+          },
+          "resources": {
+            "dedicated_VRAM_measured": false,
+            "observed_peak_dedicated_VRAM_GB": null,
+            "CPU_RAM_samples": 5,
+            "CPU_peak_percent": 10.0,
+            "CPU_mean_percent": 8.6,
+            "peak_owned_system_RAM_GB": 0.9946791936,
+            "minimum_free_system_RAM_GB": 5.451546624
+          }
+        }
+      ]
+    }
+  ],
+  "all_six_sequences_passed": true,
+  "response_count": 30,
+  "summary": {
+    "live_followup": "Live rolling-cache follow-up TTFT: Huihui Qwythos 2.026 s, PINQWEN 2.101 s, Qwen2.5 Instruct 5.321 s, Qwythos standard 2.049 s, Qwythos Heretic 1.907 s, GLM Q4_K_S 6.458 s.",
+    "after_reload": "After reload, SSD rolling-cache follow-up TTFT: Huihui Qwythos 3.233 s, PINQWEN 3.305 s, Qwen2.5 Instruct 7.760 s, Qwythos standard 3.098 s, Qwythos Heretic 3.061 s, GLM Q4_K_S 11.130 s."
+  },
+  "historical_original_zero_cached": [
+    {
+      "model": "Huihui Qwythos",
+      "new_tokens_prefilled": 29161,
+      "prefill_t_s": 429.29,
+      "generated_tokens": 94,
+      "decode_t_s": 69.83,
+      "cached_tokens": 0,
+      "scope": "historical first request; snapshot construction enabled; mixed KV presets"
+    },
+    {
+      "model": "PINQWEN",
+      "new_tokens_prefilled": 29162,
+      "prefill_t_s": 439.45,
+      "generated_tokens": 104,
+      "decode_t_s": 72.64,
+      "cached_tokens": 0,
+      "scope": "historical first request; snapshot construction enabled; mixed KV presets"
+    },
+    {
+      "model": "Qwen2.5 Instruct",
+      "new_tokens_prefilled": 28483,
+      "prefill_t_s": 401.75,
+      "generated_tokens": 14,
+      "decode_t_s": 29.76,
+      "cached_tokens": 0,
+      "scope": "historical first request; snapshot construction enabled; mixed KV presets"
+    },
+    {
+      "model": "Qwythos standard",
+      "new_tokens_prefilled": 29187,
+      "prefill_t_s": 423.72,
+      "generated_tokens": 98,
+      "decode_t_s": 69.96,
+      "cached_tokens": 0,
+      "scope": "historical first request; snapshot construction enabled; mixed KV presets"
+    },
+    {
+      "model": "Qwythos Heretic",
+      "new_tokens_prefilled": 29237,
+      "prefill_t_s": 455.6,
+      "generated_tokens": 117,
+      "decode_t_s": 73.4,
+      "cached_tokens": 0,
+      "scope": "historical first request; snapshot construction enabled; mixed KV presets"
+    },
+    {
+      "model": "GLM Q4_K_S",
+      "new_tokens_prefilled": 35490,
+      "prefill_t_s": 299.87,
+      "generated_tokens": 12,
+      "decode_t_s": 21.39,
+      "cached_tokens": 0,
+      "scope": "historical first request; snapshot construction enabled; mixed KV presets"
+    }
+  ],
+  "current_disk_policy": {
+    "max_file_bytes": 80000000000,
+    "max_model_total_bytes": 80000000000,
+    "global_quota": null,
+    "minimum_free_SSD_bytes": 20000000000
+  }
+}

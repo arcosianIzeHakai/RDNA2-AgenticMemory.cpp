@@ -1,0 +1,311 @@
+{
+  "files": [
+    {
+      "path": "docs/argus-roundtable.md",
+      "bytes": 2381,
+      "sha256": "8c85a49cc1c7e4d213e31280096bed11d77abccf348f77235c6f38bb4bc77a65",
+      "origin": "recorded UI patches and direct edits, LF normalized"
+    },
+    {
+      "path": "ggml/src/CMakeLists.txt",
+      "bytes": 27651,
+      "sha256": "adea5b06ed635cd26404074e15243d08f3636132ae1862cf943664d58b7a7a51",
+      "origin": "Build wiring repair; see header-wiring-recovery/repair-manifest.json"
+    },
+    {
+      "path": "packaging/windows/create_portable_release.py",
+      "bytes": 21958,
+      "sha256": "9b842f0688ed2573ff1b99b5452e47009e8f13096cdaa1e8a3000019d7b759ac",
+      "origin": "Recorded final packaging edits replayed; Windows system DLL allowlist extended as a source repair."
+    },
+    {
+      "path": "packaging/windows/openmp_contract.py",
+      "bytes": 1519,
+      "sha256": "18b42d89e791bd900c4bf118300c65420adab79e90dba35751a1c1f3cdf8e026",
+      "origin": "Recorded final packaging edits replayed; Windows system DLL allowlist extended as a source repair."
+    },
+    {
+      "path": "packaging/windows/prepare_reviewed_release.py",
+      "bytes": 14664,
+      "sha256": "5f3df9c0ea9239f4fda5a8ed06d5448979743b870e3214da9c8428bf61194ef6",
+      "origin": "Recorded final packaging edits replayed; Windows system DLL allowlist extended as a source repair."
+    },
+    {
+      "path": "packaging/windows/release_webui.py",
+      "bytes": 2716,
+      "sha256": "5646724f0bda12a57f500122c63931bd4859f39348aeaa92dd3e857d61604df1",
+      "origin": "Recorded final packaging edits replayed; Windows system DLL allowlist extended as a source repair."
+    },
+    {
+      "path": "packaging/windows/validate_portable_release.py",
+      "bytes": 16724,
+      "sha256": "a1a9635ef5f8462db92f3da958afa9accaf092551ba72fe26b617b081c28c436",
+      "origin": "Recorded final packaging edits replayed; Windows system DLL allowlist extended as a source repair."
+    },
+    {
+      "path": "tests/CMakeLists.txt",
+      "bytes": 198917,
+      "sha256": "39486e7e029cff3854e31ace12a707ffbcfd11db21b73a3a8b729214f455f022",
+      "origin": "Build wiring repair; see header-wiring-recovery/repair-manifest.json"
+    },
+    {
+      "path": "tests/rdna2/test-argus-inference.cpp",
+      "bytes": 7754,
+      "sha256": "7b54c96ee1a56dba95ccc156fca22e6155e1a1f1098da4210434b54a8ff6f673",
+      "origin": "Original captured full file plus ordered recorded patches; LF normalized"
+    },
+    {
+      "path": "tests/rdna2/test-argus-workflow.cpp",
+      "bytes": 10210,
+      "sha256": "62e614e3a82e69ce077cab6755024a568d4e97f1252e055cb9024b95d8844ee8",
+      "origin": "Public v0.2.4 base plus recorded patches and bounded direct edits; LF normalized"
+    },
+    {
+      "path": "tests/rdna2/test-auto-ssd-regression.cpp",
+      "bytes": 16559,
+      "sha256": "7fc8b80fc410642f5255ce52474809fd4fb68bacd768e4ee76b83982324ec8f4",
+      "origin": "Public v0.2.4 base plus recorded patches and bounded direct edits; LF normalized"
+    },
+    {
+      "path": "tests/rdna2/test-auto-ssd-restore-attempt.cpp",
+      "bytes": 2208,
+      "sha256": "1d096b00b8a7c983343c30f89ef7ae51c4e8140dc17b3b065762ea41eb6db2b1",
+      "origin": "Public v0.2.4 base plus recorded patches and bounded direct edits; LF normalized"
+    },
+    {
+      "path": "tests/rdna2/test-uncertainty-checkpoint-accounting.cpp",
+      "bytes": 2939,
+      "sha256": "8acb5ea4aa1e2239fc3747d80430b59270ddaff77d1cc25843187579642398c3",
+      "origin": "Public v0.2.4 base plus recorded patches and bounded direct edits; LF normalized"
+    },
+    {
+      "path": "tools/server/CMakeLists.txt",
+      "bytes": 10090,
+      "sha256": "b4854cf837c1ae03abb34703ed536c9b44909a36d023495e356774b525230e39",
+      "origin": "Header and build wiring recovery; see header-wiring-recovery/repair-manifest.json"
+    },
+    {
+      "path": "tools/server/server-argus-inference.cpp",
+      "bytes": 25668,
+      "sha256": "c1f58618f47268e1aa8670425471adc59dc57021c16e29d2f2416c459b6a9cf7",
+      "origin": "Public v0.2.4 base plus recorded patches and bounded direct edits; LF normalized"
+    },
+    {
+      "path": "tools/server/server-argus-inference.h",
+      "bytes": 1378,
+      "sha256": "4a47b7f6c92739e8d2733c61e0987bcf114464dc0bb11283ba7e3e1ba897375e",
+      "origin": "Public v0.2.4 base plus recorded patches and bounded direct edits; LF normalized"
+    },
+    {
+      "path": "tools/server/server-argus-workflow.cpp",
+      "bytes": 23417,
+      "sha256": "e79d2b03f37a22661bbc46ab5f5f6cedabcb86983d21baa1256763f7ae9ab02f",
+      "origin": "Public v0.2.4 base plus recorded patches and bounded direct edits; LF normalized"
+    },
+    {
+      "path": "tools/server/server-argus.cpp",
+      "bytes": 193227,
+      "sha256": "86421c69a0fb6c370f244ffaf3efbd2db9871c0219c46a1323c4ff5c655e898d",
+      "origin": "Public v0.2.4 base plus recorded patches and bounded direct edits; LF normalized; private round-table baseline fragments recovered from original stdout with surrounding wiring restored"
+    },
+    {
+      "path": "tools/server/server-argus.h",
+      "bytes": 34966,
+      "sha256": "790ceb1b28bf289f438c238b526747c3654bb341d94fdd47ef01c72c9a09c918",
+      "origin": "Header and build wiring recovery; see header-wiring-recovery/repair-manifest.json",
+      "additional_repair": "Recovered interface declarations completed against compiler-checked definitions, including the optional Round Table configuration and pause method."
+    },
+    {
+      "path": "tools/server/server-auto-ssd-restore-attempt.h",
+      "bytes": 454,
+      "sha256": "c1294b1f8945f8b727ad9b4d882fa5866c7abd033b257e152cd9b572caeb9f2e",
+      "origin": "Public v0.2.4 base plus recorded patches and bounded direct edits; LF normalized"
+    },
+    {
+      "path": "tools/server/server-auto-ssd.h",
+      "bytes": 111207,
+      "sha256": "21753937b4479fca51c1b8b5bfa7f3be11a6f8d40e19fb46749873b0c0ebd75f",
+      "origin": "Public v0.2.4 base plus recorded patches and bounded direct edits; LF normalized"
+    },
+    {
+      "path": "tools/server/server-context.cpp",
+      "bytes": 1227997,
+      "sha256": "1d1f420d11281a738618a3cf86a9851d420ddbf35089247d96d6b94836bcbb3f",
+      "origin": "Public v0.2.4 base plus recorded patches and bounded direct edits; LF normalized",
+      "additional_repair": "Shared accept_special_token helper restored from the original local lambda. Eight diagnostic log calls made MSVC-compatible. Trailing comment whitespace removed."
+    },
+    {
+      "path": "tools/server/server-definition-of-done.cpp",
+      "bytes": 40286,
+      "sha256": "b278b928320186ae9dbb28b28de414be2ce924973a3b44396cb1c36f4053e60c",
+      "origin": "Public v0.2.4 base plus recorded patches and bounded direct edits; LF normalized"
+    },
+    {
+      "path": "tools/server/server-models.cpp",
+      "bytes": 151001,
+      "sha256": "5fecfbfa57a0de62d41dfcc590d0b5714953e48ac5e1fabefcb9d39a26a29d97",
+      "origin": "Public v0.2.4 base plus recorded patches and bounded direct edits; LF normalized",
+      "additional_repair": "One diagnostic log call made MSVC-compatible."
+    },
+    {
+      "path": "tools/server/server-models.h",
+      "bytes": 22124,
+      "sha256": "9ae3cd337cd75187c272cd8776d2e1b8114fd7e05961577391cc9d6cfab0957d",
+      "origin": "Public v0.2.4 base plus recorded patches and bounded direct edits; LF normalized"
+    },
+    {
+      "path": "tools/server/server-runtime-hub.cpp",
+      "bytes": 884624,
+      "sha256": "d8f621f6214a87ee63c6e40c097ddb38640062cbfb38a61d82ce10c2b966e564",
+      "origin": "Public v0.2.4 base plus recorded patches and bounded direct edits; LF normalized",
+      "additional_repair": "Two diagnostic log calls made MSVC-compatible."
+    },
+    {
+      "path": "tools/server/server-runtime-hub.h",
+      "bytes": 68256,
+      "sha256": "755d1768a27bbb34306bee6139fa8e4c990f573c74b1796ef596c5031b9ead7b",
+      "origin": "Header and build wiring recovery; see header-wiring-recovery/repair-manifest.json"
+    },
+    {
+      "path": "tools/server/server-uncertainty-checkpoint.h",
+      "bytes": 1190,
+      "sha256": "286d1141b5b5a387e7e886e8f5a0d989f828e50ba35509c93e0f6ffbd8147304",
+      "origin": "Original Python creation record; CRLF"
+    },
+    {
+      "path": "tools/server/server.cpp",
+      "bytes": 55220,
+      "sha256": "775c098262a99663b080cd2f4fce6309d018fefe9ae4a48c5ce7f663ec2b7d66",
+      "origin": "Public v0.2.4 base plus recorded patches and bounded direct edits; LF normalized"
+    },
+    {
+      "path": "ui/apps/chat/src/lib/components/app/chat/ChatMissions/ChatMissionsDrawer.svelte",
+      "bytes": 9078,
+      "sha256": "40c5d6abd0c06dba60e88e125f39e17118d58f8fc9263ed70f33dc7f8f14550c",
+      "origin": "recorded UI patches and direct edits, LF normalized"
+    },
+    {
+      "path": "ui/apps/chat/src/lib/components/app/chat/ChatMissions/MissionCard.svelte",
+      "bytes": 7272,
+      "sha256": "b6fceb731cf44d1121af249a02e2a9b5e277788a884ee33b99bc591914e8718e",
+      "origin": "recorded UI patches and direct edits, LF normalized"
+    },
+    {
+      "path": "ui/apps/chat/src/lib/components/app/chat/ChatMissions/MissionDraftDialog.svelte",
+      "bytes": 5464,
+      "sha256": "55368544c863bc6e91d18f282f18f5a5af4fe8d03d5f9edfa51f17eb01edcc18",
+      "origin": "recorded UI patches and direct edits, LF normalized"
+    },
+    {
+      "path": "ui/apps/chat/src/lib/components/app/chat/ChatMissions/MissionMembers.svelte",
+      "bytes": 3312,
+      "sha256": "6f614dc1d378887d2b0feef534456f0842291d7661fff8deab8e42960ff18399",
+      "origin": "recorded UI patches and direct edits, LF normalized"
+    },
+    {
+      "path": "ui/apps/chat/src/lib/components/app/chat/ChatMissions/MissionOutcomeActions.svelte",
+      "bytes": 1563,
+      "sha256": "5f36c6b74a4e398f36663ad2454b47f9a3c245f2f519a932b9a98c6243d9e117",
+      "origin": "recorded UI patches and direct edits, LF normalized"
+    },
+    {
+      "path": "ui/apps/chat/src/lib/components/app/dialogs/DialogConfirmation.svelte",
+      "bytes": 1778,
+      "sha256": "ac50fb685bd8a3eb8edbaa7c2c485c59157ea313f9781b53849615559e460b54",
+      "origin": "recorded UI patches and direct edits, LF normalized"
+    },
+    {
+      "path": "ui/apps/chat/src/lib/services/mission-context.ts",
+      "bytes": 2589,
+      "sha256": "02a7d1efde09e5b98da8b42d7f641e8dcfa77b1b45f6fb9ad04ec8c351bd8244",
+      "origin": "recorded UI patches and direct edits, LF normalized"
+    },
+    {
+      "path": "ui/apps/chat/src/lib/services/missions.service.ts",
+      "bytes": 4941,
+      "sha256": "7f31452bf6e37ca32bb8231509875ff7fd5e365f7f0dcba5af920e57702e629e",
+      "origin": "recorded UI patches and direct edits, LF normalized"
+    },
+    {
+      "path": "ui/apps/chat/src/lib/stores/missions.svelte.ts",
+      "bytes": 19841,
+      "sha256": "221b1e568a33eb7fe3d2e23efd1b21dad876c9289a97c903c6a2515f1f0baddf",
+      "origin": "recorded UI patches and direct edits, LF normalized"
+    },
+    {
+      "path": "ui/apps/chat/src/lib/types/index.ts",
+      "bytes": 5215,
+      "sha256": "2b32cd819d1a900c0f012a4f7203c92f2db485f1ac1912f0cf8b52d6c72a0f7a",
+      "origin": "recorded UI patches and direct edits, LF normalized"
+    },
+    {
+      "path": "ui/apps/chat/src/lib/types/missions.d.ts",
+      "bytes": 5099,
+      "sha256": "856e0c088b5c19d1207b093d392e3065cffe173cdfe62038befbab82b050c826",
+      "origin": "recorded UI patches and direct edits, LF normalized"
+    },
+    {
+      "path": "ui/apps/chat/src/lib/utils/mission-models.ts",
+      "bytes": 1890,
+      "sha256": "3627bb1d5aa99a299d9fa96c9a1c76ac0f464e089405f3d141cd93ea0ded4e97",
+      "origin": "recorded UI patches and direct edits, LF normalized"
+    },
+    {
+      "path": "ui/apps/chat/src/lib/utils/mission-outcome.ts",
+      "bytes": 2620,
+      "sha256": "bef3cb51eef5d1389f6d08e1952bbfe5591341561835b723c9c45fd706be6cae",
+      "origin": "recorded UI patches and direct edits, LF normalized"
+    },
+    {
+      "path": "ui/apps/chat/src/lib/utils/missions.ts",
+      "bytes": 27091,
+      "sha256": "73108ba08cc647ced0498e1cdd0a9867ef876ad5a2ae1978997d54df84cfce83",
+      "origin": "recorded UI patches and direct edits, LF normalized"
+    },
+    {
+      "path": "ui/apps/chat/tests/client/argus-missions.svelte.test.ts",
+      "bytes": 6947,
+      "sha256": "ed5dea4d5d69143c6e996ea6f098d981f6f2c0329b87c8029924e630a8e851a9",
+      "origin": "recorded UI patches and direct edits, LF normalized"
+    },
+    {
+      "path": "ui/apps/chat/tests/client/argus.vitest.config.ts",
+      "bytes": 839,
+      "sha256": "5b422d8d53e818cfc9da69ca0ea8c678d4b9657e1e4cd922c50ae565a805c0ba",
+      "origin": "recorded UI patches and direct edits, LF normalized"
+    },
+    {
+      "path": "ui/apps/chat/tests/unit/argus-context.test.ts",
+      "bytes": 1830,
+      "sha256": "5719224f73207738b1142ed3c59ff8cd632ed192eb525ad4fd9047ab8671fbcc",
+      "origin": "recorded UI patches and direct edits, LF normalized"
+    },
+    {
+      "path": "ui/apps/chat/tests/unit/missions.test.ts",
+      "bytes": 23072,
+      "sha256": "4c1c58317c11c27db310c193f9759418c819a48e1f62dc1c83c1e3452e1fa9da",
+      "origin": "recorded UI patches and direct edits, LF normalized"
+    }
+  ],
+  "scope": "Recovered source plus explicitly labelled wiring repairs. No new runtime binary was produced.",
+  "schema": 1,
+  "public_base_commit": "51e699855eed1d081dd9b7d83607fbf6d71dbfdc",
+  "verification": {
+    "cmake_cpu_configure_exit": 0,
+    "native_syntax_files": [
+      "server-argus-workflow.cpp",
+      "server-argus.cpp",
+      "server-runtime-hub.cpp",
+      "server-context.cpp",
+      "server-models.cpp",
+      "server.cpp"
+    ],
+    "native_syntax_all_pass": true,
+    "inference_component_checks": 42,
+    "inference_component_exit": 0,
+    "gpu_models_loaded": false,
+    "fresh_rocm_build": false,
+    "packaging_python_syntax_and_imports_pass": true
+  },
+  "qualification": "Source recovered from recorded edits and captured file output, with explicitly identified interface, CMake and portability repairs. The published runtime payload is unchanged. This is not a claim of a byte-identical clean rebuild."
+}

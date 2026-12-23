@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="184" viewBox="0 0 780 184" role="img" aria-label="SSD throughput: raw versus restore path">
+<style>text{font-family:'Segoe UI',Arial,sans-serif;font-size:13px;fill:#1f2328}.t{font-size:16px;font-weight:600}.v{font-weight:600}.u{fill:#57606a;font-size:12px}</style>
+<rect width="780" height="184" fill="#ffffff"/>
+<text class="t" x="16" y="26">SSD throughput: raw versus restore path <tspan class="u">(MB/s)</tspan></text>
+<text x="16" y="63">Raw QD8 sequential read</text>
+<rect x="340" y="51" width="289.0" height="18" rx="3" fill="#1f77b4"/>
+<text class="v" x="637.0" y="65">2941.0</text>
+<text x="16" y="93">Native component restore (3.2 GB)</text>
+<rect x="340" y="81" width="300.0" height="18" rx="3" fill="#4c9be8"/>
+<text class="v" x="648.0" y="95">3053.0</text>
+<text x="16" y="123">Production cohort restore</text>
+<rect x="340" y="111" width="282.9" height="18" rx="3" fill="#1f77b4"/>
+<text class="v" x="630.9" y="125">2879.0</text>
+<text x="16" y="153">Final cohort restore</text>
+<rect x="340" y="141" width="281.1" height="18" rx="3" fill="#4c9be8"/>
+<text class="v" x="629.1" y="155">2860.5</text>
+</svg>

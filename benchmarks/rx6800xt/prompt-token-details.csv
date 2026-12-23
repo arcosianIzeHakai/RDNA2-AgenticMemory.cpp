@@ -1,0 +1,42 @@
+evidence_id,model,scope,stage,request,total_prompt_tokens,cached_prompt_tokens,new_prompt_tokens,evaluated_prompt_tokens,generated_tokens,reasoning_tokens,visible_tokens,cache_source,request_seconds
+huihui-qwythos-9b-baseline-initial-build-request-1,huihui-qwythos-9b,tools_only_baseline,Initial build,1,27843,0,27843,27843,192,173,19,none,65.48436059999949
+huihui-qwythos-9b-baseline-cold-restore-request-1,huihui-qwythos-9b,tools_only_baseline,Cold restore,1,27845,27371,474,474,208,175,33,ssd,6.430069499998353
+huihui-qwythos-9b-baseline-actual-four-tool-chain-request-1,huihui-qwythos-9b,tools_only_baseline,Actual four-tool chain,1,27986,27371,615,615,231,152,79,ssd,6.316215200000443
+huihui-qwythos-9b-baseline-actual-four-tool-chain-request-2,huihui-qwythos-9b,tools_only_baseline,Actual four-tool chain,2,28315,28216,99,99,168,89,79,live,2.8403261999992537
+huihui-qwythos-9b-baseline-actual-four-tool-chain-request-3,huihui-qwythos-9b,tools_only_baseline,Actual four-tool chain,3,28558,28482,76,76,109,71,38,live,1.9499167000030866
+huihui-qwythos-9b-baseline-actual-four-tool-chain-request-4,huihui-qwythos-9b,tools_only_baseline,Actual four-tool chain,4,28708,28666,42,42,89,47,42,live,1.5911263000016334
+huihui-qwythos-9b-baseline-actual-four-tool-chain-request-5,huihui-qwythos-9b,tools_only_baseline,Actual four-tool chain,5,28926,28796,130,130,232,181,51,live,3.845130399997288
+pinqwen-9b-baseline-initial-build-request-1,pinqwen-9b,tools_only_baseline,Initial build,1,27846,0,27846,27846,183,160,23,none,65.23697630000242
+pinqwen-9b-baseline-cold-restore-request-1,pinqwen-9b,tools_only_baseline,Cold restore,1,27845,27371,474,474,112,90,22,ssd,5.360190300001705
+pinqwen-9b-baseline-actual-four-tool-chain-request-1,pinqwen-9b,tools_only_baseline,Actual four-tool chain,1,27981,27371,610,610,436,362,74,ssd,8.981896800003597
+pinqwen-9b-baseline-actual-four-tool-chain-request-2,pinqwen-9b,tools_only_baseline,Actual four-tool chain,2,28510,28416,94,94,146,72,74,live,2.4292815000007977
+pinqwen-9b-baseline-actual-four-tool-chain-request-3,pinqwen-9b,tools_only_baseline,Actual four-tool chain,3,28731,28655,76,76,157,119,38,live,2.546462500002235
+pinqwen-9b-baseline-actual-four-tool-chain-request-4,pinqwen-9b,tools_only_baseline,Actual four-tool chain,4,28929,28887,42,42,71,29,42,live,1.2894348999980139
+pinqwen-9b-baseline-actual-four-tool-chain-request-5,pinqwen-9b,tools_only_baseline,Actual four-tool chain,5,29129,28999,130,130,766,627,139,live,11.06221270000242
+qwen25-instruct-7b-baseline-initial-build-request-1,qwen25-instruct-7b,tools_only_baseline,Initial build,1,27219,0,27219,27219,14,0,14,none,81.61643170000025
+qwen25-instruct-7b-baseline-cold-restore-request-1,qwen25-instruct-7b,tools_only_baseline,Cold restore,1,27218,27173,45,45,13,0,13,ssd,4.609617499998421
+qwen25-instruct-7b-baseline-actual-four-tool-chain-request-1,qwen25-instruct-7b,tools_only_baseline,Actual four-tool chain,1,27359,27173,186,186,73,0,73,live,3.0907506000003195
+qwen25-instruct-7b-baseline-actual-four-tool-chain-request-2,qwen25-instruct-7b,tools_only_baseline,Actual four-tool chain,2,27530,27430,100,100,72,0,72,live,2.854801999994379
+qwen25-instruct-7b-baseline-actual-four-tool-chain-request-3,qwen25-instruct-7b,tools_only_baseline,Actual four-tool chain,3,27679,27601,78,78,29,0,29,live,1.3766877999951248
+qwen25-instruct-7b-baseline-actual-four-tool-chain-request-4,qwen25-instruct-7b,tools_only_baseline,Actual four-tool chain,4,27751,27707,44,44,29,0,29,live,1.317796899995301
+qwen25-instruct-7b-baseline-actual-four-tool-chain-request-5,qwen25-instruct-7b,tools_only_baseline,Actual four-tool chain,5,27911,27779,132,132,80,0,80,live,3.2803599999970174
+qwythos-standard-9b-baseline-initial-build-request-1,qwythos-standard-9b,tools_only_baseline,Initial build,1,27871,0,27871,27871,179,158,21,none,70.59149990000151
+qwythos-standard-9b-baseline-cold-restore-request-1,qwythos-standard-9b,tools_only_baseline,Cold restore,1,27872,27397,475,475,141,119,22,ssd,5.485798699999577
+qwythos-standard-9b-baseline-actual-four-tool-chain-request-1,qwythos-standard-9b,tools_only_baseline,Actual four-tool chain,1,28011,27397,614,614,127,49,78,ssd,4.81362960000115
+qwythos-standard-9b-baseline-actual-four-tool-chain-request-2,qwythos-standard-9b,tools_only_baseline,Actual four-tool chain,2,28235,28137,98,98,112,34,78,live,2.043239899998298
+qwythos-standard-9b-baseline-actual-four-tool-chain-request-3,qwythos-standard-9b,tools_only_baseline,Actual four-tool chain,3,28423,28346,77,77,95,57,38,live,1.7363400000031106
+qwythos-standard-9b-baseline-actual-four-tool-chain-request-4,qwythos-standard-9b,tools_only_baseline,Actual four-tool chain,4,28560,28517,43,43,69,27,42,live,1.313159600002109
+qwythos-standard-9b-baseline-actual-four-tool-chain-request-5,qwythos-standard-9b,tools_only_baseline,Actual four-tool chain,5,28758,28628,130,130,108,67,41,live,2.065393299999414
+qwythos-heretic-9b-baseline-initial-build-request-1,qwythos-heretic-9b,tools_only_baseline,Initial build,1,27897,0,27897,27897,109,89,20,none,64.1830770000015
+qwythos-heretic-9b-baseline-cold-restore-request-1,qwythos-heretic-9b,tools_only_baseline,Cold restore,1,27898,27448,450,450,208,182,26,ssd,6.7428981000048225
+qwythos-heretic-9b-baseline-actual-four-tool-chain-request-1,qwythos-heretic-9b,tools_only_baseline,Actual four-tool chain,1,28063,27448,615,615,407,328,79,ssd,8.92606290000549
+qwythos-heretic-9b-baseline-actual-four-tool-chain-request-2,qwythos-heretic-9b,tools_only_baseline,Actual four-tool chain,2,28568,28469,99,99,167,88,79,live,2.839806799995131
+qwythos-heretic-9b-baseline-actual-four-tool-chain-request-3,qwythos-heretic-9b,tools_only_baseline,Actual four-tool chain,3,28811,28734,77,77,125,87,38,live,2.1359035999994376
+qwythos-heretic-9b-baseline-actual-four-tool-chain-request-4,qwythos-heretic-9b,tools_only_baseline,Actual four-tool chain,4,28977,28935,42,42,84,42,42,live,1.5067924999966635
+qwythos-heretic-9b-baseline-actual-four-tool-chain-request-5,qwythos-heretic-9b,tools_only_baseline,Actual four-tool chain,5,29190,29060,130,130,299,263,36,live,4.638687200000277
+glm-9b-q4ks-baseline-cold-restore-request-1,glm-9b-q4ks,tools_only_baseline,Cold restore,1,34161,34122,39,39,12,0,12,ssd,6.260890500001551
+glm-9b-q4ks-baseline-actual-four-tool-chain-request-1,glm-9b-q4ks,tools_only_baseline,Actual four-tool chain,1,34291,34122,169,169,49,0,49,live,3.0871796999999788
+glm-9b-q4ks-baseline-actual-four-tool-chain-request-2,glm-9b-q4ks,tools_only_baseline,Actual four-tool chain,2,34409,34339,70,70,49,0,49,live,2.72479469999962
+glm-9b-q4ks-baseline-actual-four-tool-chain-request-3,glm-9b-q4ks,tools_only_baseline,Actual four-tool chain,3,34515,34457,58,58,16,0,16,live,1.1021764999968582
+glm-9b-q4ks-baseline-actual-four-tool-chain-request-4,glm-9b-q4ks,tools_only_baseline,Actual four-tool chain,4,34556,34530,26,26,19,0,19,live,1.2008181999990484
+glm-9b-q4ks-baseline-actual-four-tool-chain-request-5,glm-9b-q4ks,tools_only_baseline,Actual four-tool chain,5,34684,34574,110,110,27,0,27,live,1.8168974000000162

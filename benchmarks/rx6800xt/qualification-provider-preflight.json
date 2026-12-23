@@ -1,0 +1,29 @@
+{
+  "scope": "Offline independent provider arithmetic validation only; no model calls, no oracle answers fed to model",
+  "checked_utc": "2026-12-10T14:40:59.330880+00:00",
+  "provider_result_sha256": "e3ca3f5673059dba36cc171c0b935825352d8cdec37e46bcffcf73174e517427",
+  "oracle_script_sha256": "cd5c68167ae3def7a02c1aa166b730039d793221354de5942e6be0ea1173354d",
+  "transport_is_error": false,
+  "checks": {
+    "baseline": {
+      "fields_passed": 13,
+      "fields_total": 13,
+      "passed": true,
+      "extra_field_count": 0
+    },
+    "final": {
+      "fields_passed": 13,
+      "fields_total": 13,
+      "passed": true,
+      "extra_field_count": 0
+    },
+    "audit": {
+      "fields_passed": 6,
+      "fields_total": 6,
+      "passed": true,
+      "extra_field_count": 0
+    }
+  },
+  "audit_rows": 8184,
+  "passed": true
+}

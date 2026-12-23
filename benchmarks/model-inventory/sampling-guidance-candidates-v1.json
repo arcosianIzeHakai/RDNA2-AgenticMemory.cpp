@@ -1,0 +1,175 @@
+{
+  "schema": "rdna2-sampling-guidance-candidates/v1",
+  "captured_on": "2026-12-05",
+  "purpose": "Primary-source sampler candidates for controlled coherence qualification. These are not verified runtime presets and must not be applied automatically until tested on the exact checkpoint and workload.",
+  "profile_candidates": [
+    {
+      "profile_id": "qwythos-thinking-recommended",
+      "models": [
+        "Huihui Qwythos",
+        "Qwythos Standard",
+        "Qwythos Heretic"
+      ],
+      "source_type": "exact-family-author-recommendation",
+      "candidate_parameters": {
+        "temperature": 0.6,
+        "top_p": 0.95,
+        "top_k": 20,
+        "repeat_penalty": 1.05
+      },
+      "parameters_not_specified": ["presence_penalty", "min_p"],
+      "source": "https://huggingface.co/empero-ai/Qwythos-9B-Claude-Mythos-5-1M#sampling-recommendations",
+      "evidence": "The author identifies Qwythos as a Qwen3.5-derived reasoning model and reports these settings for its controlled retest; greedy and T<=0.3 repeated on those factual-recall prompts.",
+      "scope_limit": "The retest was not the repository's complex agent workload. This is a candidate, not a local coherence pass."
+    },
+    {
+      "profile_id": "qwen35-thinking-general",
+      "models": ["Huihui Qwen3.5 9B"],
+      "source_type": "base-model-author-recommendation-inherited-by-derivative",
+      "candidate_parameters": {
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "top_k": 20,
+        "min_p": 0.0,
+        "presence_penalty": 1.5,
+        "repeat_penalty": 1.0
+      },
+      "source": "https://huggingface.co/Qwen/Qwen3.5-9B#using-qwen35-via-the-chat-completions-api",
+      "evidence": "The Qwen3.5 author lists separate sampling profiles by thinking mode and task type.",
+      "scope_limit": "Inherited guidance only; the Huihui derivative has no exact-checkpoint sampler recommendation recorded here."
+    },
+    {
+      "profile_id": "qwen35-thinking-precise-coding",
+      "models": ["PINQWEN"],
+      "source_type": "base-model-author-recommendation-inherited-by-derivative",
+      "candidate_parameters": {
+        "temperature": 0.6,
+        "top_p": 0.95,
+        "top_k": 20,
+        "min_p": 0.0,
+        "presence_penalty": 0.0,
+        "repeat_penalty": 1.0
+      },
+      "isolated_presence_penalty_arms": [0.5, 1.0],
+      "source": "https://huggingface.co/Qwen/Qwen3.5-9B#using-qwen35-via-the-chat-completions-api",
+      "checkpoint_source": "https://huggingface.co/Blackfrost-AI/PINQWEN-3.5-9B-1M-GGUF",
+      "evidence": "Qwen recommends these settings for precise coding in thinking mode. The PINQWEN author card describes its Qwen3.5 base and reasoning behavior but does not publish sampler values; presence-penalty arms are an isolated test, not an author recommendation.",
+      "scope_limit": "Inherited guidance only; no exact-checkpoint sampler recommendation or local candidate result is recorded."
+    },
+    {
+      "profile_id": "qwen25-generation-config-default",
+      "models": ["Qwen2.5 Instruct"],
+      "source_type": "exact-family-generation-config-default",
+      "candidate_parameters": {
+        "temperature": 0.7,
+        "top_p": 0.8,
+        "top_k": 20,
+        "repeat_penalty": 1.05
+      },
+      "parameters_not_specified": ["presence_penalty", "min_p"],
+      "source": "https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/blob/main/generation_config.json",
+      "evidence": "The official generation_config.json specifies do_sample, temperature, top-p, top-k and repetition penalty.",
+      "scope_limit": "This is the model's published generation default, not a task-specific agent-coherence evaluation."
+    },
+    {
+      "profile_id": "glm4-chat1m-generation-config-default",
+      "models": ["GLM Q4_K_S"],
+      "source_type": "exact-family-generation-config-default",
+      "candidate_parameters": {
+        "temperature": 0.8,
+        "top_p": 0.8
+      },
+      "parameters_not_specified": ["top_k", "min_p", "presence_penalty", "repeat_penalty"],
+      "source": "https://huggingface.co/zai-org/glm-4-9b-chat-1m/blob/main/generation_config.json",
+      "evidence": "The official GLM-4-9B-Chat-1M generation_config.json sets do_sample, temperature 0.8 and top-p 0.8.",
+      "scope_limit": "This Transformers generation default is not a task-specific agent-coherence evaluation. Unspecified values remain inherited from the current runtime until a controlled test says otherwise."
+    },
+    {
+      "profile_id": "mellum21-generation-recommendation",
+      "models": ["Mellum2.1-12B-A2.5B-Instruct", "Mellum2.1-12B-A2.5B-Thinking"],
+      "source_type": "exact-family-GGUF-author-recommendation",
+      "candidate_parameters": {"temperature": 0.6, "top_p": 0.95, "top_k": 20},
+      "parameters_not_specified": ["min_p", "presence_penalty", "repeat_penalty"],
+      "sources": [
+        "https://huggingface.co/JetBrains/Mellum2.1-12B-A2.5B-Instruct-GGUF",
+        "https://huggingface.co/JetBrains/Mellum2.1-12B-A2.5B-Thinking-GGUF"
+      ],
+      "evidence": "The exact-family GGUF cards recommend temperature 0.6, top-p 0.95 and top-k 20. The Thinking checkpoint card reports a 131,072-token native context.",
+      "scope_limit": "Published recommendations are candidates only; neither checkpoint has passed the repository's cache, rolling, coherence and complex-workload qualification."
+    },
+    {
+      "profile_id": "moon-beam-2-reasoning-settings",
+      "models": [
+        "Moon-Beam-2-8B-A1B-GGUF-Research",
+        "Moon-Beam-2-8B-A1B",
+        "Moon-Beam-2-8B-A1B-GGUF-Preview-Checkpoint-1"
+      ],
+      "source_type": "exact-family-GGUF-author-recommendation",
+      "candidate_parameters": {"temperature": 1.0, "top_p": 0.95, "top_k": 20},
+      "parameters_not_specified": ["min_p", "presence_penalty", "repeat_penalty"],
+      "source": "https://huggingface.co/tablinum/Moon-Beam-2-8B-A1B-GGUF#recommended-settings",
+      "evidence": "The exact GGUF card recommends these settings for reasoning and distinguishes single-pass files from two-pass -LOOP files. The supplied Preview Checkpoint 1 GGUF is single-pass and does not establish loop-runtime support.",
+      "scope_limit": "The 3M context and long-conversation results belong to particular model builds and/or terrabeam's session ledger. They do not establish stock single-pass GGUF recall or agent-tool coherence. Test the exact downloaded variant and serving path."
+    },
+    {
+      "profile_id": "moon-beam-8b-a1b-unqualified",
+      "models": ["Moon-Beam-8B-A1B"],
+      "source_type": "no-verified-checkpoint-sampler-guidance",
+      "candidate_parameters": {},
+      "source": "https://huggingface.co/tablinum/Moon-Beam-2-8B-A1B",
+      "evidence": "The full-weight card points users to the distinct Moon-Beam-2 GGUF family and does not provide a sampler profile for this downloaded artifact.",
+      "scope_limit": "Keep the current preset values for this model until the exact checkpoint's provenance and sampling guidance are established; it is not covered by the Moon-Beam 2 override."
+    },
+    {
+      "profile_id": "lfm25-generation-defaults",
+      "models": [
+        "LFM2.5-8B-A1B",
+        "LFM2.5-8B-A1B-Hermes-Agentic-Coder-Abliterated-v2",
+        "LFM2.5-8B-A1B-Hermes-Agentic-Coder-Abliterated-v3"
+      ],
+      "source_type": "base-model-generation-config-inherited-by-derivatives",
+      "candidate_parameters": {"temperature": 0.2, "top_k": 80, "repeat_penalty": 1.05},
+      "parameters_not_specified": ["top_p", "min_p", "presence_penalty"],
+      "sources": [
+        "https://huggingface.co/LiquidAI/LFM2.5-8B-A1B",
+        "https://huggingface.co/LiquidAI/LFM2.5-8B-A1B/blob/main/generation_config.json",
+        "https://huggingface.co/DuoNeural/LFM2.5-8B-A1B-Hermes-Agentic-Coder-Abliterated-v3"
+      ],
+      "evidence": "LiquidAI publishes temperature 0.2, top-k 80 and repeat penalty 1.05. The derivatives' values are inherited candidates, not exact derivative author guidance. The v3 card advertises a 3,072-token expanded context, conflicting with inherited 128K GGUF metadata; the full setup prompt cannot fit within that advertised limit.",
+      "scope_limit": "Do not qualify derivative v2/v3 based only on base-model sampler defaults. Verify the actual context support and exact author card, especially the v3 3,072-token limitation."
+    },
+    {
+      "profile_id": "lfm25-turbo-brilliance-author-settings",
+      "models": ["LFM2.5-8B-A1B-Qwen3.8-Turbo-Brilliance-Power-X12-NEO-MAX"],
+      "source_type": "exact-derivative-author-settings-with-range",
+      "candidate_parameters": {"temperature": 0.2, "top_p": 0.95, "top_k": 64, "min_p": 0.05, "repeat_penalty": 1.05},
+      "source": "https://huggingface.co/DavidAU/LFM2.5-8B-A1B-Qwen3.8-Turbo-Brilliance-Power-X12-NEO-MAX-GGUF",
+      "evidence": "The derivative card lists top-p 0.95, top-k 64 and min-p 0.05 in its tested settings, gives a temperature range rather than one value, and separately cites the LFM suggestion of temperature 0.2 and repeat penalty 1.05. The candidate chooses the base model's 0.2 starting point; this is not an exact single author-prescribed tuple.",
+      "scope_limit": "Treat the selected tuple as an experimental candidate and test against the unchanged preset with fixed seeds. No workload, cache or coherence pass is implied."
+    },
+    {
+      "profile_id": "qwen36-fablevibes-generation-config",
+      "models": ["Qwen3.6-14B-A3B-FableVibes"],
+      "source_type": "exact-checkpoint-generation-config-default",
+      "candidate_parameters": {"temperature": 1.0, "top_p": 0.95, "top_k": 20},
+      "parameters_not_specified": ["min_p", "presence_penalty", "repeat_penalty"],
+      "sources": [
+        "https://huggingface.co/tvall43/Qwen3.6-14B-A3B-FableVibes",
+        "https://huggingface.co/tvall43/Qwen3.6-14B-A3B-FableVibes/blob/main/generation_config.json"
+      ],
+      "evidence": "The exact checkpoint generation_config.json specifies temperature 1.0, top-k 20 and top-p 0.95. Its card describes a thinking model and requires adequate generation budget.",
+      "scope_limit": "The candidate does not establish visual capability, tool behavior, occupied-context fit or coherent completion on this runtime; preserve the configured output maximum and qualify vision separately."
+    }
+  ],
+  "qualification_policy": {
+    "baseline": "A1 with full tool error delivery, same 24-row CSV and unchanged strict 13-field rubric",
+    "comparison": "Change one sampler profile/parameter arm at a time; fixed seeds; three seeds per sampled arm; one deterministic baseline",
+    "required_observations": [
+      "effective sampler values and source actually received/applied by runtime",
+      "completion, structure correctness, value correctness and recovery reported separately",
+      "tool attempts and repeated-failure counts",
+      "actual response TTFT, cache/new/generated token counts, and sampled resources when available"
+    ],
+    "activation_rule": "Do not promote a candidate to automatic runtime defaults without exact-checkpoint results and the applicable quality, context, capability, and resource gates. Preserve the v0.1.8 profile as a regression control."
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "date": "2026-12-04",
+  "gpu_discovery": {
+    "pass": true,
+    "device": "ROCm0: AMD Radeon RX 6800 XT",
+    "path_contains_only_package_bin_and_windows_system": true,
+    "model_loaded": false
+  },
+  "native_http_static_smoke": {
+    "pass": true,
+    "checks": ["health", "root_html", "static_javascript", "launcher_config", "empty_models_catalog"],
+    "models_loaded": 0,
+    "inference_requests": 0,
+    "server_stopped_after_check": true
+  },
+  "launcher": {
+    "powershell_and_helper_checks": 96,
+    "mocked_browser_checks": 35,
+    "javascript_syntax_pass": true,
+    "models_loaded": 0
+  },
+  "scope": "Packaging and startup checks only; no new six-model inference qualification or populated 750k context benchmark."
+}

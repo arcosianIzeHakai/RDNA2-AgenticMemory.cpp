@@ -1,0 +1,5 @@
+"Model","KV","GPULayers","Context","Result","Response","Details"
+"Huihui Qwythos","q8_0/q8_0","18","750000","LOADED + GENERATED","READY",""
+"Qwythos Standard","q8_0/q8_0","17","750000","LOADED + GENERATED","READY",""
+"Qwen2.5 Instruct","q8_0/q8_0","14","750000","LOADED + GENERATED","READY",""
+"GLM Q4_K_S","q8_0/q8_0","14","750000","FAILED","","server exited -1073740791"

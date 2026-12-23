@@ -1,0 +1,351 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="2520" viewBox="0 0 2400 2520"><title>RDNA2 exploratory model qualification</title><rect width="100%" height="100%" fill="#110d10"/>
+<text x="60" y="80" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="38" font-weight="700">RDNA2 MODEL QUALIFICATION - EXPLORATORY UPDATE</text>
+<text x="60" y="122" fill="#b8b5bb" font-family="Segoe UI,Arial,sans-serif" font-size="22" font-weight="400">RX 6800 XT 16 GB, Ryzen 7 7800X3D, 16 GB system RAM</text>
+<text x="60" y="157" fill="#b8b5bb" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400">December 6, 2026 · 8 CPU threads, batch 512, max output 32768, Flash Attention, SSD cache enabled; isolated test runtime</text>
+<rect x="34" y="190" width="2332" height="730" rx="22" fill="#171518" stroke="#393137" stroke-width="2"/>
+<text x="62" y="243" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="29" font-weight="700">USER-SELECTED MODELS · Q8 KV AND COMPLEX WORKLOAD</text>
+<text x="62" y="274" fill="#b8b5bb" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400">Latest measured response per model; requests are from different stages and are not a controlled speed comparison. TTFT = first generated model delta.</text>
+<text x="62" y="297" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Model / weight</text>
+<text x="395" y="297" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">KV / context</text>
+<text x="665" y="297" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Cached</text>
+<text x="790" y="297" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">New</text>
+<text x="890" y="297" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Prefill t/s</text>
+<text x="1035" y="297" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Generated</text>
+<text x="1175" y="297" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Decode t/s</text>
+<text x="1325" y="297" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">TTFT s</text>
+<text x="1455" y="297" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Cache</text>
+<text x="1570" y="297" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Task result</text>
+<text x="1780" y="297" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Complex-workload evidence</text>
+<rect x="52" y="315" width="2296" height="47" fill="#211c20"/>
+<text x="62" y="341" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">Mellum2.1 Instruct · Q6_K</text>
+<text x="395" y="341" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">q8_0/q8_0 · 131,072</text>
+<text x="665" y="341" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">31,239</text>
+<text x="790" y="341" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">152</text>
+<text x="890" y="341" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">80.10</text>
+<text x="1035" y="341" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">96</text>
+<text x="1175" y="341" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">109.43</text>
+<text x="1325" y="341" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">2.906</text>
+<text x="1455" y="341" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">ssd</text>
+<text x="1570" y="341" fill="#69d9ac" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">PASS AFTER RETRIES</text>
+<text x="1780" y="340" fill="#b8b5bb" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">CSV correct; SSD fact recall</text>
+<text x="62" y="392" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">Mellum2.1 Thinking · Q6_K_L</text>
+<text x="395" y="392" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">q8_0/q8_0 · 131,072</text>
+<text x="665" y="392" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">35,885</text>
+<text x="790" y="392" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">452</text>
+<text x="890" y="392" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">166.13</text>
+<text x="1035" y="392" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">531</text>
+<text x="1175" y="392" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">98.72</text>
+<text x="1325" y="392" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">4.035</text>
+<text x="1455" y="392" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">live_plan</text>
+<text x="1570" y="392" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">PARTIAL</text>
+<text x="1780" y="391" fill="#b8b5bb" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">CSV corrected; initial fact omitted</text>
+<rect x="52" y="417" width="2296" height="47" fill="#211c20"/>
+<text x="62" y="443" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">Moon-Beam Research · Q8_0</text>
+<text x="395" y="443" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">q8_0/q8_0 · 131,072</text>
+<text x="665" y="443" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">30,808</text>
+<text x="790" y="443" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">689</text>
+<text x="890" y="443" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">363.73</text>
+<text x="1035" y="443" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">185</text>
+<text x="1175" y="443" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">155.61</text>
+<text x="1325" y="443" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">2.869</text>
+<text x="1455" y="443" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">ssd</text>
+<text x="1570" y="443" fill="#69d9ac" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">PASS (TARGETED)</text>
+<text x="1780" y="442" fill="#b8b5bb" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Exact CSV; SSD reload recall</text>
+<text x="62" y="494" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">Moon-Beam-2 · Q8_0</text>
+<text x="395" y="494" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">q8_0/q8_0 · 2,350,000</text>
+<text x="665" y="494" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">38,090</text>
+<text x="790" y="494" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">506</text>
+<text x="890" y="494" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">225.91</text>
+<text x="1035" y="494" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">384</text>
+<text x="1175" y="494" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">29.76</text>
+<text x="1325" y="494" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">3.594</text>
+<text x="1455" y="494" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">ssd</text>
+<text x="1570" y="494" fill="#69d9ac" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">PASS</text>
+<text x="1780" y="493" fill="#b8b5bb" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">CSV exact; SSD fact recall</text>
+<rect x="52" y="519" width="2296" height="47" fill="#211c20"/>
+<text x="62" y="545" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">Moon-Beam Preview · Q8_0</text>
+<text x="395" y="545" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">q8_0/q8_0 · 131,072</text>
+<text x="665" y="545" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">33,281</text>
+<text x="790" y="545" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">66</text>
+<text x="890" y="545" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">67.78</text>
+<text x="1035" y="545" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">356</text>
+<text x="1175" y="545" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">142.04</text>
+<text x="1325" y="545" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">1.499</text>
+<text x="1455" y="545" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">live</text>
+<text x="1570" y="545" fill="#ff5b63" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">FAILED</text>
+<text x="1780" y="544" fill="#b8b5bb" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Wrong headers; no validated result</text>
+<text x="62" y="596" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">Moon-Beam 8B A1B · Q8_0</text>
+<text x="395" y="596" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">q8_0/q8_0 · 131,072</text>
+<text x="665" y="596" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">32,785</text>
+<text x="790" y="596" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">271</text>
+<text x="890" y="596" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">380.61</text>
+<text x="1035" y="596" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">390</text>
+<text x="1175" y="596" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">152.30</text>
+<text x="1325" y="596" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">1.195</text>
+<text x="1455" y="596" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">live</text>
+<text x="1570" y="596" fill="#ff5b63" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">FAILED</text>
+<text x="1780" y="595" fill="#b8b5bb" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Invalid CSV calculations; repeated errors</text>
+<rect x="52" y="621" width="2296" height="47" fill="#211c20"/>
+<text x="62" y="647" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">LFM Qwen3.8 NEO MAX · Q8_0</text>
+<text x="395" y="647" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">q8_0/q8_0 · 128,000</text>
+<text x="665" y="647" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">29,492</text>
+<text x="790" y="647" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">2,588</text>
+<text x="890" y="647" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">792.36</text>
+<text x="1035" y="647" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">2557</text>
+<text x="1175" y="647" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">121.63</text>
+<text x="1325" y="647" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">3.506</text>
+<text x="1455" y="647" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">ssd</text>
+<text x="1570" y="647" fill="#ff5b63" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">FAILED</text>
+<text x="1780" y="646" fill="#b8b5bb" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Code as prose; wrong grouping</text>
+<text x="62" y="698" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">LFM Hermes v3 · Q8_0</text>
+<text x="395" y="698" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">q8_0/q8_0 · 128,000</text>
+<text x="665" y="698" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">29,314</text>
+<text x="790" y="698" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">46</text>
+<text x="890" y="698" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">44.56</text>
+<text x="1035" y="698" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">243</text>
+<text x="1175" y="698" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">94.16</text>
+<text x="1325" y="698" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">3.797</text>
+<text x="1455" y="698" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">live</text>
+<text x="1570" y="698" fill="#ff5b63" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">FAILED</text>
+<text x="1780" y="697" fill="#b8b5bb" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Repeated READY; unavailable tool</text>
+<rect x="52" y="723" width="2296" height="47" fill="#211c20"/>
+<text x="62" y="749" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">Qwen3.6 FableVibes · Q5_K_M</text>
+<text x="395" y="749" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">q8_0/q8_0 · 262,144</text>
+<text x="665" y="749" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">31,145</text>
+<text x="790" y="749" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">503</text>
+<text x="890" y="749" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">157.28</text>
+<text x="1035" y="749" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">146</text>
+<text x="1175" y="749" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">85.65</text>
+<text x="1325" y="749" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">4.633</text>
+<text x="1455" y="749" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">ssd</text>
+<text x="1570" y="749" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">PASS; VISION CAVEAT</text>
+<text x="1780" y="748" fill="#b8b5bb" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">CSV + SSD recall; vision names inaccurate</text>
+<text x="62" y="800" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">LFM2.5 Base · Q8_0</text>
+<text x="395" y="800" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">q8_0/q8_0 · 128,000</text>
+<text x="665" y="800" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">30,814</text>
+<text x="790" y="800" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">1,170</text>
+<text x="890" y="800" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">525.25</text>
+<text x="1035" y="800" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">1359</text>
+<text x="1175" y="800" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">126.97</text>
+<text x="1325" y="800" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">3.261</text>
+<text x="1455" y="800" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">ssd</text>
+<text x="1570" y="800" fill="#ff5b63" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">FAILED</text>
+<text x="1780" y="799" fill="#b8b5bb" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Invalid PowerShell; output loop stopped</text>
+<rect x="52" y="825" width="2296" height="47" fill="#211c20"/>
+<text x="62" y="851" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">LFM Hermes v2 · Q8_0</text>
+<text x="395" y="851" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">q8_0/q8_0 · 128,000</text>
+<text x="665" y="851" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">29,324</text>
+<text x="790" y="851" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">229</text>
+<text x="890" y="851" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">152.70</text>
+<text x="1035" y="851" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">50</text>
+<text x="1175" y="851" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">133.25</text>
+<text x="1325" y="851" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">2.383</text>
+<text x="1455" y="851" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">ssd</text>
+<text x="1570" y="851" fill="#ff5b63" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">FAILED</text>
+<text x="1780" y="850" fill="#b8b5bb" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">29k tokens without tool; SSD recall</text>
+<rect x="34" y="940" width="2332" height="342" rx="22" fill="#171518" stroke="#393137" stroke-width="2"/>
+<text x="62" y="993" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="29" font-weight="700">ORIGINAL SIX · CURRENT Q4/KV PRESETS AT MODEL-MAX ALLOCATION</text>
+<text x="62" y="1024" fill="#b8b5bb" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400">Load checks only at GGUF metadata context; no 1M-token prompt was populated. The Msty profile remains configured at 750,000 for these six models.</text>
+<text x="62" y="1049" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Model</text>
+<text x="410" y="1049" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">K / V</text>
+<text x="700" y="1049" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Allocated context</text>
+<text x="930" y="1049" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Ubatch</text>
+<text x="1080" y="1049" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Load s</text>
+<text x="1215" y="1049" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Process WS GB</text>
+<text x="1450" y="1049" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Free RAM min GB</text>
+<text x="1690" y="1049" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Result</text>
+<rect x="52" y="1068" width="2296" height="30" fill="#211c20"/>
+<text x="62" y="1088" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">GLM Q4_K_S</text>
+<text x="410" y="1088" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">KVarN2 / KVarN2</text>
+<text x="700" y="1088" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">1,048,576</text>
+<text x="930" y="1088" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">64</text>
+<text x="1080" y="1088" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">6.75</text>
+<text x="1215" y="1088" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">3.60</text>
+<text x="1450" y="1088" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">6.73</text>
+<text x="1690" y="1088" fill="#69d9ac" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">READY</text>
+<text x="62" y="1120" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">Huihui Qwythos</text>
+<text x="410" y="1120" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">q4_0 / q4_0</text>
+<text x="700" y="1120" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">1,048,576</text>
+<text x="930" y="1120" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">16</text>
+<text x="1080" y="1120" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">5.28</text>
+<text x="1215" y="1120" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">1.03</text>
+<text x="1450" y="1120" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">9.51</text>
+<text x="1690" y="1120" fill="#69d9ac" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">READY</text>
+<rect x="52" y="1132" width="2296" height="30" fill="#211c20"/>
+<text x="62" y="1152" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">PINQWEN</text>
+<text x="410" y="1152" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">q4_0 / q4_0</text>
+<text x="700" y="1152" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">1,048,576</text>
+<text x="930" y="1152" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">16</text>
+<text x="1080" y="1152" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">5.28</text>
+<text x="1215" y="1152" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">1.03</text>
+<text x="1450" y="1152" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">9.53</text>
+<text x="1690" y="1152" fill="#69d9ac" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">READY</text>
+<text x="62" y="1184" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">Qwen2.5 Instruct</text>
+<text x="410" y="1184" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">KVarN4 / KVarN4</text>
+<text x="700" y="1184" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">1,010,000</text>
+<text x="930" y="1184" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">64</text>
+<text x="1080" y="1184" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">5.29</text>
+<text x="1215" y="1184" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">5.43</text>
+<text x="1450" y="1184" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">4.83</text>
+<text x="1690" y="1184" fill="#69d9ac" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">READY</text>
+<rect x="52" y="1196" width="2296" height="30" fill="#211c20"/>
+<text x="62" y="1216" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">Qwythos Heretic</text>
+<text x="410" y="1216" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">q4_0 / q4_0</text>
+<text x="700" y="1216" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">1,048,576</text>
+<text x="930" y="1216" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">16</text>
+<text x="1080" y="1216" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">5.28</text>
+<text x="1215" y="1216" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">1.03</text>
+<text x="1450" y="1216" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">9.45</text>
+<text x="1690" y="1216" fill="#69d9ac" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">READY</text>
+<text x="62" y="1248" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">Qwythos standard</text>
+<text x="410" y="1248" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">q4_0 / q4_0</text>
+<text x="700" y="1248" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">1,048,576</text>
+<text x="930" y="1248" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">16</text>
+<text x="1080" y="1248" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">6.66</text>
+<text x="1215" y="1248" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">1.03</text>
+<text x="1450" y="1248" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">9.45</text>
+<text x="1690" y="1248" fill="#69d9ac" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">READY</text>
+<rect x="34" y="1300" width="2332" height="316" rx="22" fill="#171518" stroke="#393137" stroke-width="2"/>
+<text x="62" y="1353" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="29" font-weight="700">ORIGINAL SIX · Q8_0/Q8_0 AT MODEL-MAX CONTEXT</text>
+<text x="62" y="1384" fill="#b8b5bb" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400">The original 1M-family context settings were held to GGUF metadata for this isolated exploratory load sweep; current saved context was not edited.</text>
+<text x="62" y="1409" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Model</text>
+<text x="410" y="1409" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Context</text>
+<text x="650" y="1409" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Ubatch</text>
+<text x="820" y="1409" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Load outcome</text>
+<text x="1280" y="1409" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Observed limit</text>
+<rect x="52" y="1427" width="2296" height="27" fill="#211c20"/>
+<text x="62" y="1445" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">GLM Q4_K_S</text>
+<text x="410" y="1445" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">1,048,576</text>
+<text x="650" y="1445" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">64</text>
+<text x="820" y="1445" fill="#ff5b63" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">GPU allocation failure</text>
+<text x="1280" y="1445" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">GPU KV allocation failed: 43,520 MiB requested.</text>
+<text x="62" y="1474" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Huihui Qwythos</text>
+<text x="410" y="1474" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">1,048,576</text>
+<text x="650" y="1474" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">16</text>
+<text x="820" y="1474" fill="#ff5b63" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Stopped by host RAM floor</text>
+<text x="1280" y="1474" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">10 GB host guard stopped load; 8.86 GB process working set, 1.53 GB free RAM minimum.</text>
+<rect x="52" y="1485" width="2296" height="27" fill="#211c20"/>
+<text x="62" y="1503" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">PINQWEN</text>
+<text x="410" y="1503" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">1,048,576</text>
+<text x="650" y="1503" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">16</text>
+<text x="820" y="1503" fill="#ff5b63" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Stopped by host RAM floor</text>
+<text x="1280" y="1503" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">10 GB host guard stopped load; 8.59 GB process working set, 2.02 GB free RAM minimum.</text>
+<text x="62" y="1532" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Qwen2.5 Instruct</text>
+<text x="410" y="1532" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">1,010,000</text>
+<text x="650" y="1532" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">64</text>
+<text x="820" y="1532" fill="#ff5b63" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">GPU allocation failure</text>
+<text x="1280" y="1532" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">GPU KV allocation failed: 29,348 MiB requested.</text>
+<rect x="52" y="1543" width="2296" height="27" fill="#211c20"/>
+<text x="62" y="1561" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Qwythos Heretic</text>
+<text x="410" y="1561" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">1,048,576</text>
+<text x="650" y="1561" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">16</text>
+<text x="820" y="1561" fill="#ff5b63" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Stopped by host RAM floor</text>
+<text x="1280" y="1561" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">10 GB host guard stopped load; 8.59 GB process working set, 1.99 GB free RAM minimum.</text>
+<text x="62" y="1590" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Qwythos standard</text>
+<text x="410" y="1590" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">1,048,576</text>
+<text x="650" y="1590" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">16</text>
+<text x="820" y="1590" fill="#ff5b63" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Stopped by host RAM floor</text>
+<text x="1280" y="1590" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">10 GB host guard stopped load; 8.87 GB process working set, 1.65 GB free RAM minimum.</text>
+<rect x="34" y="1640" width="2332" height="390" rx="22" fill="#171518" stroke="#393137" stroke-width="2"/>
+<text x="62" y="1693" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="29" font-weight="700">HERETIC TOOL-ERROR LOOP · Q4_0/Q3_1 DIAGNOSTIC</text>
+<text x="62" y="1724" fill="#b8b5bb" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400">Isolated one-tool test at 1,048,576 allocated context; not the complete Msty setup. Each request remained cached, but repeated PowerShell errors prevented task completion.</text>
+<text x="62" y="1749" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Request</text>
+<text x="440" y="1749" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Cached / new</text>
+<text x="700" y="1749" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Generated</text>
+<text x="860" y="1749" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Prefill t/s</text>
+<text x="1030" y="1749" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Decode t/s</text>
+<text x="1200" y="1749" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">TTFT s</text>
+<text x="1370" y="1749" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Wall s</text>
+<text x="1540" y="1749" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Cache</text>
+<text x="1690" y="1749" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Observed behavior</text>
+<rect x="52" y="1768" width="2296" height="44" fill="#211c20"/>
+<text x="62" y="1792" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Cold first tool request</text>
+<text x="440" y="1792" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">0 / 2,447</text>
+<text x="700" y="1792" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">899</text>
+<text x="860" y="1792" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">569.26</text>
+<text x="1030" y="1792" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">78.32</text>
+<text x="1200" y="1792" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">4.611</text>
+<text x="1370" y="1792" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">16.077</text>
+<text x="1540" y="1792" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">none</text>
+<text x="1690" y="1792" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Guessed headers; invalid PowerShell</text>
+<text x="62" y="1840" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Tool-error retry 1</text>
+<text x="440" y="1840" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">2,345 / 1,152</text>
+<text x="700" y="1840" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">565</text>
+<text x="860" y="1840" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">481.49</text>
+<text x="1030" y="1840" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">77.91</text>
+<text x="1200" y="1840" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">2.449</text>
+<text x="1370" y="1840" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">9.688</text>
+<text x="1540" y="1840" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">ssd</text>
+<text x="1690" y="1840" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Guessed UnitPrice; invalid .Sum.ToString()</text>
+<rect x="52" y="1864" width="2296" height="44" fill="#211c20"/>
+<text x="62" y="1888" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Tool-error retry 2</text>
+<text x="440" y="1888" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">3,503 / 709</text>
+<text x="700" y="1888" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">412</text>
+<text x="860" y="1888" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">405.72</text>
+<text x="1030" y="1888" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">77.96</text>
+<text x="1200" y="1888" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">1.800</text>
+<text x="1370" y="1888" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">7.072</text>
+<text x="1540" y="1888" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">ssd</text>
+<text x="1690" y="1888" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Misused grouped output and totals</text>
+<text x="62" y="1936" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Tool-error retry 3</text>
+<text x="440" y="1936" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">4,623 / 134</text>
+<text x="700" y="1936" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">394</text>
+<text x="860" y="1936" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">183.50</text>
+<text x="1030" y="1936" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">77.43</text>
+<text x="1200" y="1936" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">0.778</text>
+<text x="1370" y="1936" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">5.854</text>
+<text x="1540" y="1936" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">live</text>
+<text x="1690" y="1936" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Repeated invalid group/sum expression; no call</text>
+<rect x="34" y="2070" width="2332" height="400" rx="22" fill="#171518" stroke="#393137" stroke-width="2"/>
+<text x="62" y="2123" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="29" font-weight="700">MOON-BEAM RESEARCH · POST-GUARD ROLLING RETEST</text>
+<text x="62" y="2154" fill="#b8b5bb" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400">Q8_0/Q8_0 · 131,072 allocated context · exact CSV result and SSD-restored fact recall. TTFT is first generated token; visible TTFT is first user-facing text.</text>
+<text x="62" y="2179" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Response</text>
+<text x="565" y="2179" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Cached / new</text>
+<text x="850" y="2179" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Generated</text>
+<text x="1010" y="2179" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Prefill t/s</text>
+<text x="1180" y="2179" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Decode t/s</text>
+<text x="1350" y="2179" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">TTFT s</text>
+<text x="1510" y="2179" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Visible TTFT s</text>
+<text x="1740" y="2179" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Cache</text>
+<text x="1880" y="2179" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">Observed result</text>
+<rect x="52" y="2198" width="2296" height="41" fill="#211c20"/>
+<text x="62" y="2221" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">CSV read</text>
+<text x="565" y="2221" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">12,288 / 17,878</text>
+<text x="850" y="2221" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">55</text>
+<text x="1010" y="2221" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">1043.02</text>
+<text x="1180" y="2221" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">154.26</text>
+<text x="1350" y="2221" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">17.890</text>
+<text x="1510" y="2221" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">—</text>
+<text x="1740" y="2221" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">ssd</text>
+<text x="1880" y="2221" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">File read</text>
+<text x="62" y="2265" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">PowerShell calculation</text>
+<text x="565" y="2265" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">30,220 / 113</text>
+<text x="850" y="2265" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">406</text>
+<text x="1010" y="2265" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">228.52</text>
+<text x="1180" y="2265" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">155.05</text>
+<text x="1350" y="2265" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">0.966</text>
+<text x="1510" y="2265" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">—</text>
+<text x="1740" y="2265" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">live</text>
+<text x="1880" y="2265" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Exact totals</text>
+<rect x="52" y="2286" width="2296" height="41" fill="#211c20"/>
+<text x="62" y="2309" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Final answer</text>
+<text x="565" y="2309" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">30,738 / 80</text>
+<text x="850" y="2309" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">617</text>
+<text x="1010" y="2309" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">155.54</text>
+<text x="1180" y="2309" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">155.95</text>
+<text x="1350" y="2309" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">1.017</text>
+<text x="1510" y="2309" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">4.327</text>
+<text x="1740" y="2309" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">live</text>
+<text x="1880" y="2309" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Correct summary</text>
+<text x="62" y="2353" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">After process reload</text>
+<text x="565" y="2353" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">30,808 / 689</text>
+<text x="850" y="2353" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">185</text>
+<text x="1010" y="2353" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">363.73</text>
+<text x="1180" y="2353" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">155.61</text>
+<text x="1350" y="2353" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">2.869</text>
+<text x="1510" y="2353" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">3.635</text>
+<text x="1740" y="2353" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">ssd</text>
+<text x="1880" y="2353" fill="#f0edf0" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="400">Facts recalled</text>
+<text x="62" y="2406" fill="#b8b5bb" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="400">At model startup: 11.04 s load · 0.52 GB process working set · 9.55 GB minimum free RAM. These are startup samples, not workload peaks.</text>
+<text x="60" y="2501" fill="#ff554f" font-family="Segoe UI,Arial,sans-serif" font-size="19" font-weight="700">No new preset was promoted: model load, SSD reuse, and a passing complex workflow are separate gates.</text>
+</svg>

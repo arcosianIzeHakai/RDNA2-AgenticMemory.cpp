@@ -1,0 +1,1115 @@
+{
+  "schema": 1,
+  "captured_utc": "2026-12-10T21:25:12.753926+00:00",
+  "model": "Qwen4-35B-A3B-10GB-REAP25-UD-Q4_K_XL.gguf",
+  "scope": "New-source Qwen4-only component sample; independent of the retained 38-model/447-request baseline and supplemental B1 component.",
+  "status": "COMPONENTS_RECORDED_NOT_DEFAULT_QUALIFICATION",
+  "default_profile_promotion_qualified": false,
+  "limits": [
+    "No private prompts, raw response text, tool arguments, environment values or local paths are exported.",
+    "No full-workflow/semantic-quality pass follows from HTTP completion or identical request payloads.",
+    "Missing draft counters stay null; they are not invented zeros.",
+    "Prefix/restart data is a separate focused component and does not enter throughput case totals.",
+    "No model inference, API request, process control or heavy rendering is performed by this postprocessor."
+  ],
+  "modes": [
+    {
+      "mode": "off",
+      "status": "COMPONENT_COMPLETED",
+      "requests": [
+        {
+          "index_within_component": 1,
+          "http_status": 200,
+          "wall_seconds": 154.85855639999863,
+          "prompt_tokens": 33076,
+          "cached_prompt_tokens": 0,
+          "new_prompt_tokens": 33076,
+          "generated_tokens": 3548,
+          "prefill_tokens_per_second": 391.19580002651657,
+          "decode_tokens_per_second": 52.080490802316625,
+          "done": true,
+          "timing_seconds": {
+            "first_sse_s": 85.08186369999748,
+            "first_model_delta_s": 85.08242319999772,
+            "first_model_text_s": 85.08242319999772,
+            "first_reasoning_s": 85.08242319999772,
+            "first_visible_s": 97.3632723999981,
+            "first_tool_s": null
+          },
+          "usage": {
+            "completion_tokens": 3548,
+            "prompt_tokens": 33076,
+            "total_tokens": 36624,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 641,
+              "visible_tokens": 2907
+            }
+          },
+          "server_timings": {
+            "cache_n": 0,
+            "cache_lcp_n": 0,
+            "cache_planned_n": 0,
+            "cache_reprocessed_n": 33076,
+            "cache_slot_ms": 0.015,
+            "cache_ram_save_ms": 0.0,
+            "cache_ram_load_ms": 0.0,
+            "cache_ram_restore_prepare_ms": 0.0,
+            "cache_ram_restore_commit_ms": 0.0,
+            "cache_ram_update_ms": 0.0,
+            "cache_checkpoint_restore_ms": 0.0,
+            "cache_checkpoint_prepare_ms": 0.0,
+            "cache_checkpoint_commit_ms": 0.0,
+            "prompt_n": 33076,
+            "prompt_ms": 84551.01,
+            "prompt_per_token_ms": 2.556264663199903,
+            "prompt_per_second": 391.19580002651657,
+            "predicted_n": 3548,
+            "predicted_ms": 68106.117,
+            "predicted_per_token_ms": 19.20104792782633,
+            "predicted_per_second": 52.080490802316625
+          },
+          "draft_tokens_generated": null,
+          "draft_tokens_accepted": null,
+          "draft_acceptance_ratio": null,
+          "counter_scope": "Per-request final native timing counters; absent fields remain unmeasured. Native timing JSON emits draft counters only when drafts were generated.",
+          "generated_tokens_per_wall_second": 22.91122997966957,
+          "stream_error_present": false,
+          "request_sha256": "1e5f22b8afc48d3b8deb81222b6f6882a970b7fdeeac453ee5203cf80a69842b"
+        },
+        {
+          "index_within_component": 2,
+          "http_status": 200,
+          "wall_seconds": 6.033632599999692,
+          "prompt_tokens": 32059,
+          "cached_prompt_tokens": 32034,
+          "new_prompt_tokens": 25,
+          "generated_tokens": 116,
+          "prefill_tokens_per_second": 16.233049449764554,
+          "decode_tokens_per_second": 43.5843298037606,
+          "done": true,
+          "timing_seconds": {
+            "first_sse_s": 1.8486578999982157,
+            "first_model_delta_s": 1.848749400000088,
+            "first_model_text_s": 1.848749400000088,
+            "first_reasoning_s": 1.848749400000088,
+            "first_visible_s": null,
+            "first_tool_s": 2.436328899999353
+          },
+          "usage": {
+            "completion_tokens": 116,
+            "prompt_tokens": 32059,
+            "total_tokens": 32175,
+            "prompt_tokens_details": {
+              "cached_tokens": 32034
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 18,
+              "visible_tokens": 98
+            }
+          },
+          "server_timings": {
+            "cache_n": 32034,
+            "cache_lcp_n": 32036,
+            "cache_planned_n": 32034,
+            "cache_reprocessed_n": 25,
+            "cache_slot_ms": 0.018,
+            "cache_ram_save_ms": 0.0,
+            "cache_ram_load_ms": 0.0,
+            "cache_ram_restore_prepare_ms": 0.0,
+            "cache_ram_restore_commit_ms": 0.0,
+            "cache_ram_update_ms": 0.0,
+            "cache_checkpoint_restore_ms": 9.285,
+            "cache_checkpoint_prepare_ms": 0.048,
+            "cache_checkpoint_commit_ms": 9.231,
+            "prompt_n": 25,
+            "prompt_ms": 1540.068,
+            "prompt_per_token_ms": 61.60272,
+            "prompt_per_second": 16.233049449764554,
+            "predicted_n": 116,
+            "predicted_ms": 2638.563,
+            "predicted_per_token_ms": 22.944026086956523,
+            "predicted_per_second": 43.5843298037606
+          },
+          "draft_tokens_generated": null,
+          "draft_tokens_accepted": null,
+          "draft_acceptance_ratio": null,
+          "counter_scope": "Per-request final native timing counters; absent fields remain unmeasured. Native timing JSON emits draft counters only when drafts were generated.",
+          "generated_tokens_per_wall_second": 19.225565706471077,
+          "stream_error_present": false,
+          "request_sha256": "9b13ff62318ed649e4e955543b4a6a2fdc4e2662af018ef77d42d5c2b822f491"
+        },
+        {
+          "index_within_component": 3,
+          "http_status": 200,
+          "wall_seconds": 35.574938000001566,
+          "prompt_tokens": 33135,
+          "cached_prompt_tokens": 32034,
+          "new_prompt_tokens": 1101,
+          "generated_tokens": 1506,
+          "prefill_tokens_per_second": 227.7580130068236,
+          "decode_tokens_per_second": 52.23431682858495,
+          "done": true,
+          "timing_seconds": {
+            "first_sse_s": 5.124783100000059,
+            "first_model_delta_s": 5.124867200000153,
+            "first_model_text_s": 5.124867200000153,
+            "first_reasoning_s": 5.124867200000153,
+            "first_visible_s": 20.422939000000042,
+            "first_tool_s": null
+          },
+          "usage": {
+            "completion_tokens": 1506,
+            "prompt_tokens": 33135,
+            "total_tokens": 34641,
+            "prompt_tokens_details": {
+              "cached_tokens": 32034
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 798,
+              "visible_tokens": 708
+            }
+          },
+          "server_timings": {
+            "cache_n": 32034,
+            "cache_lcp_n": 32036,
+            "cache_planned_n": 32034,
+            "cache_reprocessed_n": 1101,
+            "cache_slot_ms": 0.014,
+            "cache_ram_save_ms": 0.0,
+            "cache_ram_load_ms": 0.0,
+            "cache_ram_restore_prepare_ms": 0.0,
+            "cache_ram_restore_commit_ms": 0.0,
+            "cache_ram_update_ms": 0.0,
+            "cache_checkpoint_restore_ms": 9.175,
+            "cache_checkpoint_prepare_ms": 0.044,
+            "cache_checkpoint_commit_ms": 9.129,
+            "prompt_n": 1101,
+            "prompt_ms": 4834.078,
+            "prompt_per_token_ms": 4.390624886466849,
+            "prompt_per_second": 227.7580130068236,
+            "predicted_n": 1506,
+            "predicted_ms": 28812.476,
+            "predicted_per_token_ms": 19.144502325581396,
+            "predicted_per_second": 52.23431682858495
+          },
+          "draft_tokens_generated": null,
+          "draft_tokens_accepted": null,
+          "draft_acceptance_ratio": null,
+          "counter_scope": "Per-request final native timing counters; absent fields remain unmeasured. Native timing JSON emits draft counters only when drafts were generated.",
+          "generated_tokens_per_wall_second": 42.333172864558016,
+          "stream_error_present": false,
+          "request_sha256": "543164d7360b92d21e5c61537cff1ee59ce622137b80f5f79843f8c7a9e1fa68"
+        }
+      ],
+      "model_quality_scored": false,
+      "scope": "Focused component sample, not a full SPEED-Bench result or model-workflow pass.",
+      "resources": {
+        "samples": 1030,
+        "peak_resident_bytes": 1298182144,
+        "peak_private_commit_bytes": 15125643264,
+        "minimum_windows_available_bytes": 6249947136,
+        "guard_stop_samples": 0,
+        "private_commit_is_not_resident_RAM": true
+      },
+      "runtime_files": [
+        {
+          "name": "llama-server.exe",
+          "sha256": "345950a3ac686bb8d038f40e3d86e33869d946d2d3556a5374c4ef9b5bde0027",
+          "bytes": 9728
+        },
+        {
+          "name": "amd_comgr.dll",
+          "sha256": "40c7140c856b4f8a496022be1dee0c7207007b63e3b6f4128257e57fbd860125",
+          "bytes": 127259600
+        },
+        {
+          "name": "rocsolver.dll",
+          "sha256": "029b40779ce0eb014b91dda2dc25723f69a303a5a029d6c25550ee2787b85c58",
+          "bytes": 29413840
+        },
+        {
+          "name": "ggml-hip.dll",
+          "sha256": "6d77ce0b2dcde6811d72d71ac7d948e69c25b6fff8451fad755a22172389c703",
+          "bytes": 105215488
+        },
+        {
+          "name": "rocblas.dll",
+          "sha256": "4b81e1f965345dffe05d6f459b712f3e7911b1dd61af84de5f2912643987ccaf",
+          "bytes": 21097424
+        },
+        {
+          "name": "amdhip64_7.dll",
+          "sha256": "88b123ef499b39cae2593df15940e086e745f3e782d2b04c09bba2e9872a6cc1",
+          "bytes": 17362896
+        },
+        {
+          "name": "llama-server-impl.dll",
+          "sha256": "9bf480335bed5795c479fa561dd4b36026adbb16d3e2b2d3cc5b73ce8cbbad91",
+          "bytes": 10799616
+        },
+        {
+          "name": "llama-common.dll",
+          "sha256": "508d11d2baeacfbae1b7e9f0081fe6d1f40a8521d7d3fa7f178271595f63eac0",
+          "bytes": 6750208
+        },
+        {
+          "name": "libtensilelite-host.dll",
+          "sha256": "8688fadcab56eec40a6d149014ac4f652f22a54405b6a4a6eb9d42eb3ad4908a",
+          "bytes": 4195280
+        },
+        {
+          "name": "llama.dll",
+          "sha256": "d8cc070e09f9348d892aa4f1aded38414ad57d97b187966fc3c2deebf80b5836",
+          "bytes": 5771264
+        },
+        {
+          "name": "ggml-cpu.dll",
+          "sha256": "aaae57160bd2b02886e33d31b089add90591e0783c0c9cb1e5ceba07c8bf46ac",
+          "bytes": 2008576
+        },
+        {
+          "name": "libhipblaslt.dll",
+          "sha256": "13a3e4b39be61312710bcde83a12a50b044d06843fd3f96aeeab443e4452e363",
+          "bytes": 2653136
+        },
+        {
+          "name": "mtmd.dll",
+          "sha256": "70bc2003c8bccb8cb254aa984e29af920a6c13c91d02f78c81e1d96e6872cd28",
+          "bytes": 3124224
+        },
+        {
+          "name": "ggml-base.dll",
+          "sha256": "948f6aed5c84ba410067f68c80e3e65ed0cf3bedd9252d5f86335205cc1f1688",
+          "bytes": 924160
+        },
+        {
+          "name": "hipblas.dll",
+          "sha256": "aa2f9e35be480574e124fd8b217ad892b896970fbdde0deb612338acb482ddf6",
+          "bytes": 820176
+        },
+        {
+          "name": "origami.dll",
+          "sha256": "ede5ab3213437fbdb8c9b8cd58e2211e639659c3385987391f3749d01ce67b7b",
+          "bytes": 442832
+        },
+        {
+          "name": "rocm_kpack.dll",
+          "sha256": "83e48ad7cc08bae2971f814fdef49d19b6f698a4b7acd3ce9e022982f4a3fbfd",
+          "bytes": 193488
+        },
+        {
+          "name": "ggml.dll",
+          "sha256": "eb3996d1531e27a855aac35b9b293f972abb757cad76072e0c036c7ddba29a16",
+          "bytes": 79872
+        }
+      ],
+      "native_numeric_log": {
+        "log_sha256": "862362f9a4f1a93a01da92e358e2a85433f994343d6daacb0ef8bb1ee9530b05",
+        "force_close_log_records": 1,
+        "force_close_guard_token_counts": [
+          640
+        ],
+        "native_draft_summaries": [],
+        "scope": "Numeric log fields only; guard token-count values are not substituted for generated-token usage."
+      },
+      "source_receipt_sha256": "e223e244a8aa5d5aa88e3e19300583a02c2b4f188bc33e20567df3016c821347",
+      "source_head": "1a1299ce65b29a43defeb23b5a6ae096f049f080",
+      "server_sha256": "345950a3ac686bb8d038f40e3d86e33869d946d2d3556a5374c4ef9b5bde0027",
+      "runtime_env_sha256": "a9ec33acb7e31afa20044697499fcc776a9becb7ae706fe5cfc7993a68624582",
+      "actual_context": 500224,
+      "focused_prefix_restart": {
+        "passed": true,
+        "ssd_restore_log_observed": true,
+        "cached_tokens_positive": true,
+        "server_sha256": "345950a3ac686bb8d038f40e3d86e33869d946d2d3556a5374c4ef9b5bde0027",
+        "MTP_pending_state_path_required_by_native_mode": false,
+        "request": {
+          "http_status": 200,
+          "wall_seconds": 76.97267229999852,
+          "prompt_tokens": 33076,
+          "cached_prompt_tokens": 33072,
+          "new_prompt_tokens": 4,
+          "generated_tokens": 3548,
+          "prefill_tokens_per_second": 2.4186136506554443,
+          "decode_tokens_per_second": 51.96771877244834,
+          "done": true,
+          "timing_seconds": {
+            "first_sse_s": 6.346221899999364,
+            "first_model_delta_s": 6.346302099998866,
+            "first_model_text_s": 6.346302099998866,
+            "first_reasoning_s": 6.346302099998866,
+            "first_visible_s": 18.862664699998277,
+            "first_tool_s": null
+          },
+          "usage": {
+            "completion_tokens": 3548,
+            "prompt_tokens": 33076,
+            "total_tokens": 36624,
+            "prompt_tokens_details": {
+              "cached_tokens": 33072
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 641,
+              "visible_tokens": 2907
+            }
+          },
+          "server_timings": {
+            "cache_n": 33072,
+            "cache_lcp_n": 33076,
+            "cache_planned_n": 33072,
+            "cache_reprocessed_n": 4,
+            "cache_slot_ms": 0.02,
+            "cache_ram_save_ms": 0.0,
+            "cache_ram_load_ms": 0.0,
+            "cache_ram_restore_prepare_ms": 0.0,
+            "cache_ram_restore_commit_ms": 0.0,
+            "cache_ram_update_ms": 0.0,
+            "cache_checkpoint_restore_ms": 8.641,
+            "cache_checkpoint_prepare_ms": 0.043,
+            "cache_checkpoint_commit_ms": 8.592,
+            "prompt_n": 4,
+            "prompt_ms": 1653.84,
+            "prompt_per_token_ms": 413.46,
+            "prompt_per_second": 2.4186136506554443,
+            "predicted_n": 3548,
+            "predicted_ms": 68253.91,
+            "predicted_per_token_ms": 19.24271497039752,
+            "predicted_per_second": 51.96771877244834
+          },
+          "draft_tokens_generated": null,
+          "draft_tokens_accepted": null,
+          "draft_acceptance_ratio": null,
+          "counter_scope": "Per-request final native timing counters; absent fields remain unmeasured. Native timing JSON emits draft counters only when drafts were generated.",
+          "generated_tokens_per_wall_second": 46.09428117776376,
+          "stream_error_present": false,
+          "request_sha256": "1e5f22b8afc48d3b8deb81222b6f6882a970b7fdeeac453ee5203cf80a69842b"
+        },
+        "scope": "Separate one-request restart/prefix component; not added to throughput case totals."
+      },
+      "error_type": null,
+      "resource_guard_triggered": false,
+      "draft_totals": {
+        "requests_with_emitted_counters": 0,
+        "generated": null,
+        "accepted": null,
+        "acceptance_ratio": null
+      },
+      "throughput_cases_generated_tokens_per_wall_second": 26.314834847663867,
+      "throughput_scope": "Completed throughput cases only; partial/stalled components have no aggregate throughput or speedup claim.",
+      "recorded_payloads_match_control_prefix": true,
+      "complete_case_set_matches_control": true
+    },
+    {
+      "mode": "ngram-mod",
+      "status": "RUNTIME_NEW_MODE_STALL",
+      "requests": [
+        {
+          "index_within_component": 1,
+          "http_status": 200,
+          "wall_seconds": 247.43786360000013,
+          "prompt_tokens": null,
+          "cached_prompt_tokens": null,
+          "new_prompt_tokens": null,
+          "generated_tokens": null,
+          "prefill_tokens_per_second": null,
+          "decode_tokens_per_second": null,
+          "done": false,
+          "timing_seconds": {
+            "first_sse_s": 84.57591400000092,
+            "first_model_delta_s": 84.57630190000054,
+            "first_model_text_s": 84.57630190000054,
+            "first_reasoning_s": 84.57630190000054,
+            "first_visible_s": null,
+            "first_tool_s": null
+          },
+          "usage": null,
+          "server_timings": {},
+          "draft_tokens_generated": null,
+          "draft_tokens_accepted": null,
+          "draft_acceptance_ratio": null,
+          "counter_scope": "Per-request final native timing counters; absent fields remain unmeasured. Native timing JSON emits draft counters only when drafts were generated.",
+          "generated_tokens_per_wall_second": null,
+          "stream_error_present": true,
+          "request_sha256": "1e5f22b8afc48d3b8deb81222b6f6882a970b7fdeeac453ee5203cf80a69842b"
+        }
+      ],
+      "model_quality_scored": false,
+      "scope": "Focused component sample, not a full SPEED-Bench result or model-workflow pass.",
+      "resources": {
+        "samples": 1232,
+        "peak_resident_bytes": 1684471808,
+        "peak_private_commit_bytes": 15253856256,
+        "minimum_windows_available_bytes": 4767457280,
+        "guard_stop_samples": 0,
+        "private_commit_is_not_resident_RAM": true
+      },
+      "runtime_files": [
+        {
+          "name": "llama-server.exe",
+          "sha256": "345950a3ac686bb8d038f40e3d86e33869d946d2d3556a5374c4ef9b5bde0027",
+          "bytes": 9728
+        },
+        {
+          "name": "amd_comgr.dll",
+          "sha256": "40c7140c856b4f8a496022be1dee0c7207007b63e3b6f4128257e57fbd860125",
+          "bytes": 127259600
+        },
+        {
+          "name": "rocsolver.dll",
+          "sha256": "029b40779ce0eb014b91dda2dc25723f69a303a5a029d6c25550ee2787b85c58",
+          "bytes": 29413840
+        },
+        {
+          "name": "ggml-hip.dll",
+          "sha256": "6d77ce0b2dcde6811d72d71ac7d948e69c25b6fff8451fad755a22172389c703",
+          "bytes": 105215488
+        },
+        {
+          "name": "rocblas.dll",
+          "sha256": "4b81e1f965345dffe05d6f459b712f3e7911b1dd61af84de5f2912643987ccaf",
+          "bytes": 21097424
+        },
+        {
+          "name": "amdhip64_7.dll",
+          "sha256": "88b123ef499b39cae2593df15940e086e745f3e782d2b04c09bba2e9872a6cc1",
+          "bytes": 17362896
+        },
+        {
+          "name": "llama-server-impl.dll",
+          "sha256": "9bf480335bed5795c479fa561dd4b36026adbb16d3e2b2d3cc5b73ce8cbbad91",
+          "bytes": 10799616
+        },
+        {
+          "name": "llama-common.dll",
+          "sha256": "508d11d2baeacfbae1b7e9f0081fe6d1f40a8521d7d3fa7f178271595f63eac0",
+          "bytes": 6750208
+        },
+        {
+          "name": "libtensilelite-host.dll",
+          "sha256": "8688fadcab56eec40a6d149014ac4f652f22a54405b6a4a6eb9d42eb3ad4908a",
+          "bytes": 4195280
+        },
+        {
+          "name": "llama.dll",
+          "sha256": "d8cc070e09f9348d892aa4f1aded38414ad57d97b187966fc3c2deebf80b5836",
+          "bytes": 5771264
+        },
+        {
+          "name": "libhipblaslt.dll",
+          "sha256": "13a3e4b39be61312710bcde83a12a50b044d06843fd3f96aeeab443e4452e363",
+          "bytes": 2653136
+        },
+        {
+          "name": "ggml-cpu.dll",
+          "sha256": "aaae57160bd2b02886e33d31b089add90591e0783c0c9cb1e5ceba07c8bf46ac",
+          "bytes": 2008576
+        },
+        {
+          "name": "mtmd.dll",
+          "sha256": "70bc2003c8bccb8cb254aa984e29af920a6c13c91d02f78c81e1d96e6872cd28",
+          "bytes": 3124224
+        },
+        {
+          "name": "ggml-base.dll",
+          "sha256": "948f6aed5c84ba410067f68c80e3e65ed0cf3bedd9252d5f86335205cc1f1688",
+          "bytes": 924160
+        },
+        {
+          "name": "hipblas.dll",
+          "sha256": "aa2f9e35be480574e124fd8b217ad892b896970fbdde0deb612338acb482ddf6",
+          "bytes": 820176
+        },
+        {
+          "name": "origami.dll",
+          "sha256": "ede5ab3213437fbdb8c9b8cd58e2211e639659c3385987391f3749d01ce67b7b",
+          "bytes": 442832
+        },
+        {
+          "name": "rocm_kpack.dll",
+          "sha256": "83e48ad7cc08bae2971f814fdef49d19b6f698a4b7acd3ce9e022982f4a3fbfd",
+          "bytes": 193488
+        },
+        {
+          "name": "ggml.dll",
+          "sha256": "eb3996d1531e27a855aac35b9b293f972abb757cad76072e0c036c7ddba29a16",
+          "bytes": 79872
+        }
+      ],
+      "native_numeric_log": {
+        "log_sha256": "9032742c6bccb40ef3015cb304307a0e4fb16de79c8ab821cc46820ed45e0d60",
+        "force_close_log_records": 2815,
+        "force_close_guard_token_counts": [
+          960
+        ],
+        "native_draft_summaries": [],
+        "scope": "Numeric log fields only; guard token-count values are not substituted for generated-token usage."
+      },
+      "interruption_classification": "Owner-confirmed new-mode runtime stall; verified owned server stopped to bound the run.",
+      "speedup_or_finish_claimed": false,
+      "source_receipt_sha256": "2469798afa8f38600f10e6b3663aac675f4450e9788b1a81464e89be3e7528ad",
+      "source_head": "1a1299ce65b29a43defeb23b5a6ae096f049f080",
+      "server_sha256": "345950a3ac686bb8d038f40e3d86e33869d946d2d3556a5374c4ef9b5bde0027",
+      "runtime_env_sha256": "a9ec33acb7e31afa20044697499fcc776a9becb7ae706fe5cfc7993a68624582",
+      "actual_context": 500224,
+      "error_type": "RuntimeError",
+      "resource_guard_triggered": false,
+      "draft_totals": {
+        "requests_with_emitted_counters": 0,
+        "generated": null,
+        "accepted": null,
+        "acceptance_ratio": null
+      },
+      "throughput_cases_generated_tokens_per_wall_second": null,
+      "throughput_scope": "Completed throughput cases only; partial/stalled components have no aggregate throughput or speedup claim.",
+      "recorded_payloads_match_control_prefix": true,
+      "complete_case_set_matches_control": false
+    }
+  ],
+  "postfix_focused_ngram_cache_proof": {
+    "mode": "ngram-mod",
+    "status": "FOCUSED_SSD_RESTART_PROOF",
+    "requests": [
+      {
+        "index_within_component": 1,
+        "http_status": 200,
+        "wall_seconds": 92.98093499999959,
+        "prompt_tokens": 32048,
+        "cached_prompt_tokens": 0,
+        "new_prompt_tokens": 32048,
+        "generated_tokens": 54,
+        "prefill_tokens_per_second": 357.93409882400977,
+        "decode_tokens_per_second": 43.22659626440649,
+        "done": true,
+        "timing_seconds": {
+          "first_sse_s": 90.08010869999998,
+          "first_model_delta_s": 90.08330099999876,
+          "first_model_text_s": 90.08330099999876,
+          "first_reasoning_s": 90.08330099999876,
+          "first_visible_s": 91.26944189999995,
+          "first_tool_s": null
+        },
+        "usage": {
+          "completion_tokens": 54,
+          "prompt_tokens": 32048,
+          "total_tokens": 32102,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 52,
+            "visible_tokens": 2
+          }
+        },
+        "server_timings": {
+          "cache_n": 0,
+          "cache_lcp_n": 0,
+          "cache_planned_n": 0,
+          "cache_reprocessed_n": 32048,
+          "cache_slot_ms": 0.015,
+          "cache_ram_save_ms": 0.0,
+          "cache_ram_load_ms": 0.0,
+          "cache_ram_restore_prepare_ms": 0.0,
+          "cache_ram_restore_commit_ms": 0.0,
+          "cache_ram_update_ms": 0.0,
+          "cache_checkpoint_restore_ms": 0.0,
+          "cache_checkpoint_prepare_ms": 0.0,
+          "cache_checkpoint_commit_ms": 0.0,
+          "prompt_n": 32048,
+          "prompt_ms": 89536.035,
+          "prompt_per_token_ms": 2.793810378182726,
+          "prompt_per_second": 357.93409882400977,
+          "predicted_n": 54,
+          "predicted_ms": 1226.097,
+          "predicted_per_token_ms": 23.13390566037736,
+          "predicted_per_second": 43.22659626440649
+        },
+        "draft_tokens_generated": null,
+        "draft_tokens_accepted": null,
+        "draft_acceptance_ratio": null,
+        "counter_scope": "Per-request final native timing counters; absent fields remain unmeasured. Native timing JSON emits draft counters only when drafts were generated.",
+        "generated_tokens_per_wall_second": 0.5807642179550059,
+        "stream_error_present": false,
+        "request_sha256": "392544b504823f70c780e1d038a5b520737e09774a388e1b23df7ac697e121ef"
+      }
+    ],
+    "model_quality_scored": false,
+    "scope": "One READY response and identical-payload restart with full setup; cache eligibility/restore only, not semantic quality or performance adoption.",
+    "resources": {
+      "samples": 530,
+      "peak_resident_bytes": 1635725312,
+      "peak_private_commit_bytes": 15200620544,
+      "minimum_windows_available_bytes": 6195761152,
+      "guard_stop_samples": 0,
+      "private_commit_is_not_resident_RAM": true
+    },
+    "runtime_files": [
+      {
+        "name": "llama-server.exe",
+        "sha256": "7a31197d4c14bae1ad64da1f7cd75b0523dd9054a46a357918521dab73d5669f",
+        "bytes": 9728
+      },
+      {
+        "name": "amd_comgr.dll",
+        "sha256": "40c7140c856b4f8a496022be1dee0c7207007b63e3b6f4128257e57fbd860125",
+        "bytes": 127259600
+      },
+      {
+        "name": "rocsolver.dll",
+        "sha256": "029b40779ce0eb014b91dda2dc25723f69a303a5a029d6c25550ee2787b85c58",
+        "bytes": 29413840
+      },
+      {
+        "name": "rocblas.dll",
+        "sha256": "4b81e1f965345dffe05d6f459b712f3e7911b1dd61af84de5f2912643987ccaf",
+        "bytes": 21097424
+      },
+      {
+        "name": "ggml-hip.dll",
+        "sha256": "ad3f2454b236d1f45946d2e2a4f9b3e2e4cd71924e93148b4ffe11bf48e7b828",
+        "bytes": 105215488
+      },
+      {
+        "name": "amdhip64_7.dll",
+        "sha256": "88b123ef499b39cae2593df15940e086e745f3e782d2b04c09bba2e9872a6cc1",
+        "bytes": 17362896
+      },
+      {
+        "name": "ggml-cpu.dll",
+        "sha256": "ea29997aa113df48220ad789a32a87779603851f433ffa93abc9c64a23ef2a90",
+        "bytes": 2008576
+      },
+      {
+        "name": "llama-server-impl.dll",
+        "sha256": "1fc7a377433cda16c0c547f26427072cff08181fdae043048b4fd2a81674b367",
+        "bytes": 10802176
+      },
+      {
+        "name": "llama-common.dll",
+        "sha256": "b0216fa0384ee2f640a264cc1e5cf05b0412b0adea02d74b7f1f0a1a6d02135e",
+        "bytes": 6750208
+      },
+      {
+        "name": "libtensilelite-host.dll",
+        "sha256": "8688fadcab56eec40a6d149014ac4f652f22a54405b6a4a6eb9d42eb3ad4908a",
+        "bytes": 4195280
+      },
+      {
+        "name": "libhipblaslt.dll",
+        "sha256": "13a3e4b39be61312710bcde83a12a50b044d06843fd3f96aeeab443e4452e363",
+        "bytes": 2653136
+      },
+      {
+        "name": "llama.dll",
+        "sha256": "3c9b733a0cb6e46a3206ba3c992522bf5ffd35114434ab0f83c290650265e7f7",
+        "bytes": 5771264
+      },
+      {
+        "name": "mtmd.dll",
+        "sha256": "841ca1f05c4059ee27a78e228f7d8227ad69cf44c9229002a3fe89077a915870",
+        "bytes": 3124224
+      },
+      {
+        "name": "hipblas.dll",
+        "sha256": "aa2f9e35be480574e124fd8b217ad892b896970fbdde0deb612338acb482ddf6",
+        "bytes": 820176
+      },
+      {
+        "name": "ggml-base.dll",
+        "sha256": "4a7fe20e63e4071193efd81c8d04976b8a12ee98dc6762bc668179a6d36e12c5",
+        "bytes": 924160
+      },
+      {
+        "name": "origami.dll",
+        "sha256": "ede5ab3213437fbdb8c9b8cd58e2211e639659c3385987391f3749d01ce67b7b",
+        "bytes": 442832
+      },
+      {
+        "name": "rocm_kpack.dll",
+        "sha256": "83e48ad7cc08bae2971f814fdef49d19b6f698a4b7acd3ce9e022982f4a3fbfd",
+        "bytes": 193488
+      },
+      {
+        "name": "ggml.dll",
+        "sha256": "f57d8ce37ee25093f678c22c95210354e49a135f0023c0309d45fd2762c0d3ff",
+        "bytes": 79872
+      }
+    ],
+    "native_numeric_log": {
+      "log_sha256": "c71ba81b8cab5d96e5d03676d0aaba4039db0fbfa8470c92bb4f1ca01f51e3f8",
+      "force_close_log_records": 0,
+      "force_close_guard_token_counts": [],
+      "native_draft_summaries": [],
+      "scope": "Numeric log fields only; guard token-count values are not substituted for generated-token usage."
+    },
+    "source_receipt_sha256": "85c8b53467ed8e45e2ab5c37ecb131eafb422ea03e528f14ae48039c6c532d60",
+    "source_head": "1be5e9c3b0ef9dd99e8e63689e38dc7551fe8f8e",
+    "server_sha256": "7a31197d4c14bae1ad64da1f7cd75b0523dd9054a46a357918521dab73d5669f",
+    "runtime_env_sha256": "a9ec33acb7e31afa20044697499fcc776a9becb7ae706fe5cfc7993a68624582",
+    "actual_context": 500224,
+    "focused_prefix_restart": {
+      "passed": true,
+      "ssd_restore_log_observed": true,
+      "cached_tokens_positive": true,
+      "server_sha256": "7a31197d4c14bae1ad64da1f7cd75b0523dd9054a46a357918521dab73d5669f",
+      "MTP_pending_state_path_required_by_native_mode": false,
+      "request": {
+        "http_status": 200,
+        "wall_seconds": 8.398725300001388,
+        "prompt_tokens": 32048,
+        "cached_prompt_tokens": 32044,
+        "new_prompt_tokens": 4,
+        "generated_tokens": 54,
+        "prefill_tokens_per_second": 2.452158389814715,
+        "decode_tokens_per_second": 42.49055587267584,
+        "done": true,
+        "timing_seconds": {
+          "first_sse_s": 4.830729600002087,
+          "first_model_delta_s": 4.830835000000661,
+          "first_model_text_s": 4.830835000000661,
+          "first_reasoning_s": 4.830835000000661,
+          "first_visible_s": 6.054850299999089,
+          "first_tool_s": null
+        },
+        "usage": {
+          "completion_tokens": 54,
+          "prompt_tokens": 32048,
+          "total_tokens": 32102,
+          "prompt_tokens_details": {
+            "cached_tokens": 32044
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 52,
+            "visible_tokens": 2
+          }
+        },
+        "server_timings": {
+          "cache_n": 32044,
+          "cache_lcp_n": 32048,
+          "cache_planned_n": 32044,
+          "cache_reprocessed_n": 4,
+          "cache_slot_ms": 0.022,
+          "cache_ram_save_ms": 0.0,
+          "cache_ram_load_ms": 0.0,
+          "cache_ram_restore_prepare_ms": 0.0,
+          "cache_ram_restore_commit_ms": 0.0,
+          "cache_ram_update_ms": 0.0,
+          "cache_checkpoint_restore_ms": 9.122,
+          "cache_checkpoint_prepare_ms": 0.039,
+          "cache_checkpoint_commit_ms": 9.081,
+          "prompt_n": 4,
+          "prompt_ms": 1631.216,
+          "prompt_per_token_ms": 407.804,
+          "prompt_per_second": 2.452158389814715,
+          "predicted_n": 54,
+          "predicted_ms": 1247.336,
+          "predicted_per_token_ms": 23.534641509433964,
+          "predicted_per_second": 42.49055587267584
+        },
+        "draft_tokens_generated": null,
+        "draft_tokens_accepted": null,
+        "draft_acceptance_ratio": null,
+        "counter_scope": "Per-request final native timing counters; absent fields remain unmeasured. Native timing JSON emits draft counters only when drafts were generated.",
+        "generated_tokens_per_wall_second": 6.429547112344665,
+        "stream_error_present": false,
+        "request_sha256": "392544b504823f70c780e1d038a5b520737e09774a388e1b23df7ac697e121ef"
+      },
+      "scope": "Separate one-request restart/prefix component; not added to throughput case totals."
+    },
+    "error_type": null,
+    "resource_guard_triggered": false,
+    "draft_totals": {
+      "requests_with_emitted_counters": 0,
+      "generated": null,
+      "accepted": null,
+      "acceptance_ratio": null
+    },
+    "throughput_cases_generated_tokens_per_wall_second": null,
+    "throughput_scope": "No aggregate throughput or speedup claim from this focused cache proof.",
+    "recorded_payloads_match_control_prefix": false,
+    "complete_case_set_matches_control": false,
+    "default_profile_promotion_qualified": false,
+    "ssd_cache_source_reported": true,
+    "cache_commit_reported": true
+  },
+  "postfix_focused_mtp_cache_proof": {
+    "mode": "draft-mtp",
+    "status": "FOCUSED_SSD_RESTART_PROOF",
+    "requests": [
+      {
+        "index_within_component": 1,
+        "http_status": 200,
+        "wall_seconds": 118.10993950000193,
+        "prompt_tokens": 32048,
+        "cached_prompt_tokens": 0,
+        "new_prompt_tokens": 32048,
+        "generated_tokens": 60,
+        "prefill_tokens_per_second": 283.93030740656326,
+        "decode_tokens_per_second": 24.372672203256517,
+        "done": true,
+        "timing_seconds": {
+          "first_sse_s": 113.43098520000058,
+          "first_model_delta_s": 114.04765490000136,
+          "first_model_text_s": null,
+          "first_reasoning_s": null,
+          "first_visible_s": null,
+          "first_tool_s": 114.04765490000136
+        },
+        "usage": {
+          "completion_tokens": 60,
+          "prompt_tokens": 32048,
+          "total_tokens": 32108,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 1,
+            "visible_tokens": 59
+          }
+        },
+        "server_timings": {
+          "cache_n": 0,
+          "cache_lcp_n": 0,
+          "cache_planned_n": 0,
+          "cache_reprocessed_n": 32048,
+          "cache_slot_ms": 0.022,
+          "cache_ram_save_ms": 0.0,
+          "cache_ram_load_ms": 0.0,
+          "cache_ram_restore_prepare_ms": 0.0,
+          "cache_ram_restore_commit_ms": 0.0,
+          "cache_ram_update_ms": 0.0,
+          "cache_checkpoint_restore_ms": 0.9130000000000005,
+          "cache_checkpoint_prepare_ms": 0.7430000000000003,
+          "cache_checkpoint_commit_ms": 0.0,
+          "prompt_n": 32048,
+          "prompt_ms": 112872.769,
+          "prompt_per_token_ms": 3.5219910446829754,
+          "prompt_per_second": 283.93030740656326,
+          "predicted_n": 60,
+          "predicted_ms": 2420.744,
+          "predicted_per_token_ms": 41.0295593220339,
+          "predicted_per_second": 24.372672203256517,
+          "draft_n": 57,
+          "draft_n_accepted": 40
+        },
+        "draft_tokens_generated": 57,
+        "draft_tokens_accepted": 40,
+        "draft_acceptance_ratio": 0.7017543859649122,
+        "counter_scope": "Per-request final native timing counters; absent fields remain unmeasured. Native timing JSON emits draft counters only when drafts were generated.",
+        "generated_tokens_per_wall_second": 0.5080012762177312,
+        "stream_error_present": false,
+        "request_sha256": "392544b504823f70c780e1d038a5b520737e09774a388e1b23df7ac697e121ef"
+      }
+    ],
+    "model_quality_scored": false,
+    "scope": "One READY response and identical-payload restart with full setup; cache eligibility/restore only, not semantic quality or performance adoption.",
+    "resources": {
+      "samples": 666,
+      "peak_resident_bytes": 2202353664,
+      "peak_private_commit_bytes": 16117927936,
+      "minimum_windows_available_bytes": 2557771776,
+      "guard_stop_samples": 0,
+      "private_commit_is_not_resident_RAM": true
+    },
+    "runtime_files": [
+      {
+        "name": "llama-server.exe",
+        "sha256": "7a31197d4c14bae1ad64da1f7cd75b0523dd9054a46a357918521dab73d5669f",
+        "bytes": 9728
+      },
+      {
+        "name": "amd_comgr.dll",
+        "sha256": "40c7140c856b4f8a496022be1dee0c7207007b63e3b6f4128257e57fbd860125",
+        "bytes": 127259600
+      },
+      {
+        "name": "rocsolver.dll",
+        "sha256": "029b40779ce0eb014b91dda2dc25723f69a303a5a029d6c25550ee2787b85c58",
+        "bytes": 29413840
+      },
+      {
+        "name": "ggml-hip.dll",
+        "sha256": "ad3f2454b236d1f45946d2e2a4f9b3e2e4cd71924e93148b4ffe11bf48e7b828",
+        "bytes": 105215488
+      },
+      {
+        "name": "rocblas.dll",
+        "sha256": "4b81e1f965345dffe05d6f459b712f3e7911b1dd61af84de5f2912643987ccaf",
+        "bytes": 21097424
+      },
+      {
+        "name": "amdhip64_7.dll",
+        "sha256": "88b123ef499b39cae2593df15940e086e745f3e782d2b04c09bba2e9872a6cc1",
+        "bytes": 17362896
+      },
+      {
+        "name": "llama-server-impl.dll",
+        "sha256": "1fc7a377433cda16c0c547f26427072cff08181fdae043048b4fd2a81674b367",
+        "bytes": 10802176
+      },
+      {
+        "name": "llama-common.dll",
+        "sha256": "b0216fa0384ee2f640a264cc1e5cf05b0412b0adea02d74b7f1f0a1a6d02135e",
+        "bytes": 6750208
+      },
+      {
+        "name": "libtensilelite-host.dll",
+        "sha256": "8688fadcab56eec40a6d149014ac4f652f22a54405b6a4a6eb9d42eb3ad4908a",
+        "bytes": 4195280
+      },
+      {
+        "name": "libhipblaslt.dll",
+        "sha256": "13a3e4b39be61312710bcde83a12a50b044d06843fd3f96aeeab443e4452e363",
+        "bytes": 2653136
+      },
+      {
+        "name": "ggml-cpu.dll",
+        "sha256": "ea29997aa113df48220ad789a32a87779603851f433ffa93abc9c64a23ef2a90",
+        "bytes": 2008576
+      },
+      {
+        "name": "llama.dll",
+        "sha256": "3c9b733a0cb6e46a3206ba3c992522bf5ffd35114434ab0f83c290650265e7f7",
+        "bytes": 5771264
+      },
+      {
+        "name": "mtmd.dll",
+        "sha256": "841ca1f05c4059ee27a78e228f7d8227ad69cf44c9229002a3fe89077a915870",
+        "bytes": 3124224
+      },
+      {
+        "name": "hipblas.dll",
+        "sha256": "aa2f9e35be480574e124fd8b217ad892b896970fbdde0deb612338acb482ddf6",
+        "bytes": 820176
+      },
+      {
+        "name": "ggml-base.dll",
+        "sha256": "4a7fe20e63e4071193efd81c8d04976b8a12ee98dc6762bc668179a6d36e12c5",
+        "bytes": 924160
+      },
+      {
+        "name": "origami.dll",
+        "sha256": "ede5ab3213437fbdb8c9b8cd58e2211e639659c3385987391f3749d01ce67b7b",
+        "bytes": 442832
+      },
+      {
+        "name": "rocm_kpack.dll",
+        "sha256": "83e48ad7cc08bae2971f814fdef49d19b6f698a4b7acd3ce9e022982f4a3fbfd",
+        "bytes": 193488
+      },
+      {
+        "name": "ggml.dll",
+        "sha256": "f57d8ce37ee25093f678c22c95210354e49a135f0023c0309d45fd2762c0d3ff",
+        "bytes": 79872
+      }
+    ],
+    "native_numeric_log": {
+      "log_sha256": "b4205c8bfc42625055c21f197a04f29e318e473bf5189bf0c85ac188695e9200",
+      "force_close_log_records": 0,
+      "force_close_guard_token_counts": [],
+      "native_draft_summaries": [
+        {
+          "acceptance_ratio_printed": 0.70175,
+          "accepted": 40,
+          "generated": 57,
+          "mean_accepted_length_printed": 3.11
+        }
+      ],
+      "scope": "Numeric log fields only; guard token-count values are not substituted for generated-token usage."
+    },
+    "source_receipt_sha256": "26d443830427b8ee91fe7b08cd9cdbcf368a661cb80ed49adf535efab3821397",
+    "source_head": "1be5e9c3b0ef9dd99e8e63689e38dc7551fe8f8e",
+    "server_sha256": "7a31197d4c14bae1ad64da1f7cd75b0523dd9054a46a357918521dab73d5669f",
+    "runtime_env_sha256": "a9ec33acb7e31afa20044697499fcc776a9becb7ae706fe5cfc7993a68624582",
+    "actual_context": 500224,
+    "focused_prefix_restart": {
+      "passed": true,
+      "ssd_restore_log_observed": true,
+      "cached_tokens_positive": true,
+      "server_sha256": "7a31197d4c14bae1ad64da1f7cd75b0523dd9054a46a357918521dab73d5669f",
+      "MTP_pending_state_path_required_by_native_mode": true,
+      "request": {
+        "http_status": 200,
+        "wall_seconds": 10.101248899998609,
+        "prompt_tokens": 32048,
+        "cached_prompt_tokens": 32037,
+        "new_prompt_tokens": 11,
+        "generated_tokens": 60,
+        "prefill_tokens_per_second": 4.386589319133545,
+        "decode_tokens_per_second": 24.34508623318384,
+        "done": true,
+        "timing_seconds": {
+          "first_sse_s": 5.385015599997132,
+          "first_model_delta_s": 5.987488699996902,
+          "first_model_text_s": null,
+          "first_reasoning_s": null,
+          "first_visible_s": null,
+          "first_tool_s": 5.987488699996902
+        },
+        "usage": {
+          "completion_tokens": 60,
+          "prompt_tokens": 32048,
+          "total_tokens": 32108,
+          "prompt_tokens_details": {
+            "cached_tokens": 32037
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 1,
+            "visible_tokens": 59
+          }
+        },
+        "server_timings": {
+          "cache_n": 32037,
+          "cache_lcp_n": 0,
+          "cache_planned_n": 32037,
+          "cache_reprocessed_n": 11,
+          "cache_slot_ms": 0.022,
+          "cache_ram_save_ms": 0.0,
+          "cache_ram_load_ms": 0.0,
+          "cache_ram_restore_prepare_ms": 0.0,
+          "cache_ram_restore_commit_ms": 0.0,
+          "cache_ram_update_ms": 0.0,
+          "cache_checkpoint_restore_ms": 16.48599999999999,
+          "cache_checkpoint_prepare_ms": 0.6550000000000004,
+          "cache_checkpoint_commit_ms": 15.799999999999999,
+          "prompt_n": 11,
+          "prompt_ms": 2507.643,
+          "prompt_per_token_ms": 227.96754545454544,
+          "prompt_per_second": 4.386589319133545,
+          "predicted_n": 60,
+          "predicted_ms": 2423.487,
+          "predicted_per_token_ms": 41.07605084745763,
+          "predicted_per_second": 24.34508623318384,
+          "draft_n": 57,
+          "draft_n_accepted": 40
+        },
+        "draft_tokens_generated": 57,
+        "draft_tokens_accepted": 40,
+        "draft_acceptance_ratio": 0.7017543859649122,
+        "counter_scope": "Per-request final native timing counters; absent fields remain unmeasured. Native timing JSON emits draft counters only when drafts were generated.",
+        "generated_tokens_per_wall_second": 5.939859575186615,
+        "stream_error_present": false,
+        "request_sha256": "392544b504823f70c780e1d038a5b520737e09774a388e1b23df7ac697e121ef"
+      },
+      "scope": "Separate one-request restart/prefix component; not added to throughput case totals."
+    },
+    "error_type": null,
+    "resource_guard_triggered": false,
+    "draft_totals": {
+      "requests_with_emitted_counters": 1,
+      "generated": 57,
+      "accepted": 40,
+      "acceptance_ratio": 0.7017543859649122
+    },
+    "throughput_cases_generated_tokens_per_wall_second": null,
+    "throughput_scope": "No aggregate throughput or speedup claim from this focused cache proof.",
+    "recorded_payloads_match_control_prefix": false,
+    "complete_case_set_matches_control": false,
+    "default_profile_promotion_qualified": false,
+    "ssd_cache_source_reported": true,
+    "cache_commit_reported": true
+  },
+  "prefixed_retry_quality_inspection": "qwen4-ngram-prefixed-quality-inspection-2026-12-10.json"
+}

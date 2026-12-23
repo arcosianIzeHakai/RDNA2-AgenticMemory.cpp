@@ -1,0 +1,64 @@
+name: Publish prepared Windows HIP runtime
+
+# Native binaries are owner-tested artifacts. This workflow never rebuilds or
+# downloads the old v0.2.1 runtime. Root stages the exact prepared ZIP first.
+on:
+  workflow_dispatch:
+    inputs:
+      staging_tag:
+        description: Draft staging release containing the prepared v0.2.3 ZIP and checksum
+        required: true
+        type: string
+      source_commit:
+        description: Full final packaging source commit
+        required: true
+        type: string
+permissions:
+  contents: write
+jobs:
+  portable-windows:
+    runs-on: windows-2022
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      STAGING_TAG: ${{ inputs.staging_tag }}
+      SOURCE_COMMIT: ${{ inputs.source_commit }}
+      RELEASE_TAG: v0.2.3-HIP-Runtime
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_commit }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Download exact owner-prepared artifacts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:SOURCE_COMMIT -notmatch '^[a-fA-F0-9]{40}$') { throw 'Full source SHA required' }
+          if ((git rev-parse HEAD).Trim() -ine $env:SOURCE_COMMIT) { throw 'Checkout does not match source SHA' }
+          $destination = Join-Path $env:RUNNER_TEMP 'prepared-runtime'
+          New-Item -ItemType Directory -Path $destination | Out-Null
+          gh release download "$env:STAGING_TAG" --repo "$env:GITHUB_REPOSITORY" --pattern 'RDNA2-16GB-Windows-HIP-gfx1030-v0.2.3.zip*' --dir "$destination"
+          if ($LASTEXITCODE) { throw 'Prepared artifact download failed' }
+      - name: Validate every byte and require a passed or explicitly owner-accepted gate
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'prepared-runtime/RDNA2-16GB-Windows-HIP-gfx1030-v0.2.3.zip'
+          python -B packaging/windows/validate_portable_release.py "$zip" --source-commit "$env:SOURCE_COMMIT"
+          if ($LASTEXITCODE) { throw 'Prepared release is not publishable' }
+      - name: Publish reviewed prepared package
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.2.3-HIP-Runtime
+          name: RDNA2 Windows HIP v0.2.3 - Qwen4 Support and Decode Optimizations
+          target_commitish: ${{ inputs.source_commit }}
+          body_path: docs/releases/v0.2.3-windows-hip.md
+          files: |
+            ${{ runner.temp }}/prepared-runtime/RDNA2-16GB-Windows-HIP-gfx1030-v0.2.3.zip
+            ${{ runner.temp }}/prepared-runtime/RDNA2-16GB-Windows-HIP-gfx1030-v0.2.3.zip.sha256
+          draft: false
+          prerelease: false
+          make_latest: true
+          overwrite_files: false
+          fail_on_unmatched_files: true

@@ -1,0 +1,14 @@
+{
+  "cpu_assertions_passed": 460,
+  "online_merge_cases": 16,
+  "max_abs": 1.7136335372924805e-07,
+  "relative_rms": 1.9048997046411387e-07,
+  "codec_reference": "actual existing ggml-base.dll q4_0/q3_0 CPU to_float",
+  "gpu_executed": false,
+  "publication_date": "2026-12-04",
+  "model_loaded": false,
+  "source_file": "tests/rdna2/test-standard-window-cpu.py",
+  "source_sha256": "c83f6132b069191c11d5e7a38933a5eea273d2161d28fed84927d70d467d979c",
+  "runtime_component": "existing measured ggml-base.dll",
+  "clean_unified_build_performed": false
+}

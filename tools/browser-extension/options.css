@@ -1,0 +1,96 @@
+:root {
+  --bg: #f7f5f0;
+  --card: #ffffff;
+  --ink: #241c12;
+  --muted: #6d6355;
+  --line: #e4ded2;
+  --accent: #b4711e;
+  --ok: #1d7a3d;
+  --err: #b3261e;
+  --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 14px;
+}
+
+main {
+  max-width: 620px;
+  margin: 32px auto;
+  padding: 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.head { display: flex; align-items: center; gap: 12px; }
+h1 { font-size: 18px; margin: 0 0 2px; }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+label { font-weight: 600; font-size: 13px; }
+
+input[type="text"], input[type="password"] {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+  background: #fffdf9;
+  color: inherit;
+}
+
+.token-row { display: flex; gap: 8px; }
+.token-row input { flex: 1; }
+
+button {
+  padding: 7px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+button.secondary { background: transparent; color: var(--accent); }
+button:disabled { opacity: 0.55; cursor: progress; }
+
+.actions { display: flex; gap: 8px; margin-top: 4px; }
+
+.hint { margin: 0; color: var(--muted); font-size: 12.5px; }
+.hint code { font-family: var(--mono); font-size: 12px; }
+
+.status { font-size: 13px; color: var(--muted); }
+.status.error { color: var(--err); }
+.status.ok { color: var(--ok); }
+
+details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+
+.result {
+  margin: 8px 0 0;
+  padding: 10px;
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--mono);
+  font-size: 12px;
+  background: #fbf8f2;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}

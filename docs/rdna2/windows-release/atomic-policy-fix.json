@@ -1,0 +1,19 @@
+{
+  "release": "v0.1.5-windows-hip-preview",
+  "change": "Pass System.Management.Automation.Language.NullString.Value to File.Replace instead of PowerShell null, avoiding an empty backup-path string in Windows PowerShell 5.1.",
+  "public_file": "packaging/windows/RDNA2.Cache.ps1",
+  "regression_test": "tests/rdna2/test-cache-atomic.ps1",
+  "checks_passed": 4,
+  "explicit_test_host": "Windows PowerShell 5.1.26100.9818",
+  "cases": [
+    "initial creation",
+    "replacement of existing policy",
+    "complete replacement content",
+    "temporary-file cleanup"
+  ],
+  "native_binaries_unchanged_from_v0_1_4": true,
+  "model_presets_unchanged": true,
+  "new_model_or_server_runs": 0,
+  "actual_policy_create_and_update_enabled": true,
+  "six_unique_model_ids_both_runs": true
+}

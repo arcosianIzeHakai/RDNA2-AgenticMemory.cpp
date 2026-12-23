@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1400">
+<rect width="2000" height="1400" fill="#101217"/>
+<text x="65" y="75" fill="#f3f1ef" font-family="Segoe UI,Arial,sans-serif" font-size="40" font-weight="700">QWEN4  /  MEASURED REQUEST EVIDENCE</text>
+<text x="65" y="119" fill="#efac78" font-family="Segoe UI,Arial,sans-serif" font-size="26" font-weight="400">Observed status: PASS  |  Single completed run; no controlled speedup attribution.</text>
+<text x="65" y="168" fill="#f3f1ef" font-family="Segoe UI,Arial,sans-serif" font-size="25" font-weight="400">Requested 500,000 / allocated 500,224 context; actual q8_0 K/V.</text>
+<text x="65" y="212" fill="#aeb4bf" font-family="Segoe UI,Arial,sans-serif" font-size="24" font-weight="400">Prior model/tokenizer/template/PLE compatibility and reasoning; NOT complex tool workflow</text>
+<text x="65" y="257" fill="#aeb4bf" font-family="Segoe UI,Arial,sans-serif" font-size="24" font-weight="400">Raw input size, evaluated tokens and projected prompt size are separate measurements.</text>
+<rect x="65" y="285" width="1870" height="90" rx="5" fill="#191d24"/>
+<text x="90" y="328" fill="#f3f1ef" font-family="Segoe UI,Arial,sans-serif" font-size="26" font-weight="700">REQUEST METRICS</text>
+<text x="90" y="361" fill="#aeb4bf" font-family="Segoe UI,Arial,sans-serif" font-size="22" font-weight="400">Bars use per-column scales; unavailable values are labeled, never replaced with zero.</text>
+<text x="90" y="421" fill="#aeb4bf" font-family="Segoe UI,Arial,sans-serif" font-size="21" font-weight="400">Request / raw -&gt; projected / cache / new / generated</text>
+<text x="650" y="422" fill="#aeb4bf" font-family="Segoe UI,Arial,sans-serif" font-size="22" font-weight="400">Prefill tokens/s</text>
+<text x="1110" y="422" fill="#aeb4bf" font-family="Segoe UI,Arial,sans-serif" font-size="22" font-weight="400">Decode tokens/s</text>
+<text x="1550" y="422" fill="#aeb4bf" font-family="Segoe UI,Arial,sans-serif" font-size="22" font-weight="400">Streaming TTFT seconds</text>
+<rect x="65" y="442" width="1870" height="180" rx="5" fill="#191d24"/>
+<text x="90" y="472" fill="#f3f1ef" font-family="Segoe UI,Arial,sans-serif" font-size="25" font-weight="700">01  prior compatibility; non-complex</text>
+<text x="90" y="506" fill="#aeb4bf" font-family="Segoe UI,Arial,sans-serif" font-size="19" font-weight="400">n/r / 32,099 / 0 / 32,099 / 150</text>
+<text x="90" y="550" fill="#aeb4bf" font-family="Segoe UI,Arial,sans-serif" font-size="20" font-weight="400">HTTP 200 / actual tool calls 0</text>
+<rect x="650" y="512" width="300" height="22" rx="5" fill="#343a45"/>
+<rect x="650" y="512" width="280.37383177570086" height="22" rx="5" fill="#e26761"/>
+<text x="650" y="483" fill="#f3f1ef" font-family="Segoe UI,Arial,sans-serif" font-size="28" font-weight="700">341.2138</text>
+<rect x="1110" y="512" width="300" height="22" rx="5" fill="#343a45"/>
+<rect x="1110" y="512" width="280.37383177570086" height="22" rx="5" fill="#efac78"/>
+<text x="1110" y="483" fill="#f3f1ef" font-family="Segoe UI,Arial,sans-serif" font-size="28" font-weight="700">42.6024</text>
+<text x="1550" y="466" fill="#aeb4bf" font-family="Segoe UI,Arial,sans-serif" font-size="19" font-weight="400">SSE</text>
+<text x="1710" y="466" fill="#f3f1ef" font-family="Segoe UI,Arial,sans-serif" font-size="19" font-weight="400">94.821334</text>
+<text x="1550" y="491" fill="#aeb4bf" font-family="Segoe UI,Arial,sans-serif" font-size="19" font-weight="400">Model delta</text>
+<text x="1710" y="491" fill="#f3f1ef" font-family="Segoe UI,Arial,sans-serif" font-size="19" font-weight="400">94.821649</text>
+<text x="1550" y="516" fill="#aeb4bf" font-family="Segoe UI,Arial,sans-serif" font-size="19" font-weight="400">Model text</text>
+<text x="1710" y="516" fill="#f3f1ef" font-family="Segoe UI,Arial,sans-serif" font-size="19" font-weight="400">94.821649</text>
+<text x="1550" y="541" fill="#aeb4bf" font-family="Segoe UI,Arial,sans-serif" font-size="19" font-weight="400">Reasoning</text>
+<text x="1710" y="541" fill="#f3f1ef" font-family="Segoe UI,Arial,sans-serif" font-size="19" font-weight="400">94.821649</text>
+<text x="1550" y="566" fill="#aeb4bf" font-family="Segoe UI,Arial,sans-serif" font-size="19" font-weight="400">Visible</text>
+<text x="1710" y="566" fill="#f3f1ef" font-family="Segoe UI,Arial,sans-serif" font-size="19" font-weight="400">96.616046</text>
+<text x="1550" y="591" fill="#aeb4bf" font-family="Segoe UI,Arial,sans-serif" font-size="19" font-weight="400">Tool</text>
+<text x="1710" y="591" fill="#f3f1ef" font-family="Segoe UI,Arial,sans-serif" font-size="19" font-weight="400">not observed</text>
+<text x="65" y="680" fill="#aeb4bf" font-family="Segoe UI,Arial,sans-serif" font-size="23" font-weight="400">Verification: 14 / 14 explicit checks passed; complete checks are in the report.</text>
+<rect x="65" y="712" width="905" height="245" rx="5" fill="#191d24"/>
+<text x="90" y="752" fill="#f3f1ef" font-family="Segoe UI,Arial,sans-serif" font-size="25" font-weight="700">COMPACTION / RAW VS PROJECTED TOKENS</text>
+<text x="90" y="799" fill="#f3f1ef" font-family="Segoe UI,Arial,sans-serif" font-size="23" font-weight="400">Before: not recorded</text>
+<rect x="90" y="812" width="845" height="18" rx="5" fill="#343a45"/>
+<text x="90" y="875" fill="#f3f1ef" font-family="Segoe UI,Arial,sans-serif" font-size="23" font-weight="400">After: not recorded</text>
+<rect x="90" y="888" width="845" height="18" rx="5" fill="#343a45"/>
+<rect x="1000" y="712" width="935" height="245" rx="5" fill="#191d24"/>
+<text x="1025" y="752" fill="#f3f1ef" font-family="Segoe UI,Arial,sans-serif" font-size="25" font-weight="700">MEASURED HOST RESOURCES</text>
+<text x="1025" y="793" fill="#f3f1ef" font-family="Segoe UI,Arial,sans-serif" font-size="23" font-weight="400">Guard peak resident: 1.877 GiB</text>
+<text x="1025" y="829" fill="#f3f1ef" font-family="Segoe UI,Arial,sans-serif" font-size="23" font-weight="400">Minimum system available: 3.081 GiB</text>
+<text x="1025" y="865" fill="#f3f1ef" font-family="Segoe UI,Arial,sans-serif" font-size="23" font-weight="400">Process peak resident: 1.434 GiB</text>
+<text x="1025" y="901" fill="#f3f1ef" font-family="Segoe UI,Arial,sans-serif" font-size="23" font-weight="400">Process private commit: 14.076 GiB</text>
+<text x="65" y="1010" fill="#aeb4bf" font-family="Segoe UI,Arial,sans-serif" font-size="23" font-weight="400">Memory sampler scopes differ. Private commit includes GPU backing store; it is not resident CPU RAM.</text>
+<text x="65" y="1053" fill="#aeb4bf" font-family="Segoe UI,Arial,sans-serif" font-size="21" font-weight="400">Completed prior compatibility run only; no complex-tool or mid-tool compaction acceptance claim.</text>
+<text x="65" y="1087" fill="#aeb4bf" font-family="Segoe UI,Arial,sans-serif" font-size="21" font-weight="400">750k attempt not accepted; physical-memory admission fell below the required reserve.</text>
+<text x="65" y="1121" fill="#aeb4bf" font-family="Segoe UI,Arial,sans-serif" font-size="21" font-weight="400">One observation; no matched patch-only performance attribution or broad numerical claim.</text>
+<text x="65" y="1155" fill="#aeb4bf" font-family="Segoe UI,Arial,sans-serif" font-size="21" font-weight="400">Resident guard 14 GB + available reserve 2 GiB; systemwide other-process quota remains Phase 3.</text>
+<text x="65" y="1366" fill="#aeb4bf" font-family="Segoe UI,Arial,sans-serif" font-size="21" font-weight="400">Source: sanitized metrics JSON; prompts, persona, tool bodies, credentials and local paths are excluded.</text>
+</svg>

@@ -1,0 +1,226 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="2780" viewBox="0 0 1200 2780" font-family="Segoe UI,Arial,sans-serif"><title>Measured Windows HIP runtime and rolling SSD cache performance</title><defs><linearGradient id="bg" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#0B0B0D"/><stop offset="1" stop-color="#19080C"/></linearGradient><linearGradient id="red"><stop stop-color="#ED1C24"/><stop offset="1" stop-color="#FF6A3D"/></linearGradient>
+<symbol id="icon-text" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v13H9l-6 4Z"/><path d="M7 8h10M7 12h7"/></g></symbol>
+<symbol id="icon-tools" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 3a6 6 0 0 1-7.4 8.8l-7.1 7.1a2.5 2.5 0 0 1-3.5-3.5l7.1-7.1A6 6 0 0 1 18 1l-4 4 3 3Z"/></g></symbol>
+<symbol id="icon-vision" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 11C7 3 17 3 22 11C17 19 7 19 2 11Z"/><circle cx="12" cy="11" r="3"/><circle cx="19" cy="19" r="4" fill="#141417"/><path d="m17 19 1.4 1.4 2.3-2.7"/></g></symbol>
+<symbol id="icon-reasoning" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 18V5M12 5C10 1 5 2 5 6C1 6 1 11 4 12C1 16 4 20 8 19C9 23 12 21 12 18M12 5C14 1 19 2 19 6C23 6 23 11 20 12C23 16 20 20 16 19C15 23 12 21 12 18M7 7c3 0 3 3 0 3M5 14c3-1 4 1 3 3M17 7c-3 0-3 3 0 3M19 14c-3-1-4 1-3 3"/></g></symbol>
+</defs><rect width="1200" height="2780" fill="url(#bg)"/>
+<path d="M0 0H1200V61H175L136 29H0Z" fill="url(#red)"/>
+<text x="1020" y="44" font-size="36" fill="#F8F7F8" font-weight="700">750K</text>
+<text x="40" y="123" font-size="44" fill="#F8F7F8" font-weight="700">Msty Studio</text>
+<text x="40" y="160" font-size="28" fill="#F8F7F8" font-weight="700">RX 6800 XT 16 GB  /  Windows HIP</text>
+<text x="40" y="194" font-size="17" fill="#B8B4BA" font-weight="400">Ryzen 7 7800X3D   |   16 GB DDR5   |   8 CPU threads   |   6 measured model presets</text>
+<rect x="28" y="220" width="1144" height="548" rx="16" fill="#16161B" stroke="#38313A"/>
+<use href="#icon-text" x="48" y="242" width="25" height="25" color="#FF4D42"/>
+<text x="86" y="262" font-size="25" fill="#F8F7F8" font-weight="700">Decode after an SSD rolling-cache restore</text>
+<text x="48" y="291" font-size="15" fill="#B8B4BA" font-weight="400">Response 5, after worker reload. Higher t/s is better; TTFT measures the first generated delta.</text>
+<text x="49" y="331" font-size="19" fill="#F8F7F8" font-weight="700">Huihui Qwythos</text>
+<text x="49" y="351" font-size="13" fill="#B8B4BA" font-weight="400">Q4_K  |  K q4_0 / V q4_0</text>
+<rect x="325" y="314" width="555" height="21" rx="4" fill="#2A282F"/>
+<rect x="325" y="314" width="489.05" height="21" rx="4" fill="url(#red)"/>
+<text x="900" y="332" font-size="22" fill="#F8F7F8" font-weight="700">70.49 t/s</text>
+<text x="325" y="356" font-size="14" fill="#B8B4BA" font-weight="400">29,187 cached  +  105 new  -&gt;  72 generated</text>
+<text x="900" y="357" font-size="15" fill="#F8F7F8" font-weight="400">TTFT 3.233 s</text>
+<text x="49" y="401" font-size="19" fill="#F8F7F8" font-weight="700">PINQWEN</text>
+<text x="49" y="421" font-size="13" fill="#B8B4BA" font-weight="400">Q4_K_S  |  K q4_0 / V q4_0</text>
+<rect x="325" y="384" width="555" height="21" rx="4" fill="#2A282F"/>
+<rect x="325" y="384" width="506.59" height="21" rx="4" fill="url(#red)"/>
+<text x="900" y="402" font-size="22" fill="#F8F7F8" font-weight="700">73.02 t/s</text>
+<text x="325" y="426" font-size="14" fill="#B8B4BA" font-weight="400">29,181 cached  +  139 new  -&gt;  57 generated</text>
+<text x="900" y="427" font-size="15" fill="#F8F7F8" font-weight="400">TTFT 3.305 s</text>
+<text x="49" y="471" font-size="19" fill="#F8F7F8" font-weight="700">Qwen2.5 Instruct</text>
+<text x="49" y="491" font-size="13" fill="#B8B4BA" font-weight="400">Q4_K_S  |  K kvarn4 / V kvarn4</text>
+<rect x="325" y="454" width="555" height="21" rx="4" fill="#2A282F"/>
+<rect x="325" y="454" width="176.13" height="21" rx="4" fill="url(#red)"/>
+<text x="900" y="472" font-size="22" fill="#F8F7F8" font-weight="700">25.39 t/s</text>
+<text x="325" y="496" font-size="14" fill="#B8B4BA" font-weight="400">28,790 cached  +  41 new  -&gt;  16 generated</text>
+<text x="900" y="497" font-size="15" fill="#F8F7F8" font-weight="400">TTFT 7.760 s</text>
+<text x="49" y="541" font-size="19" fill="#F8F7F8" font-weight="700">Qwythos standard</text>
+<text x="49" y="561" font-size="13" fill="#B8B4BA" font-weight="400">Q4_K_M  |  K q4_0 / V q4_0</text>
+<rect x="325" y="524" width="555" height="21" rx="4" fill="#2A282F"/>
+<rect x="325" y="524" width="488.27" height="21" rx="4" fill="url(#red)"/>
+<text x="900" y="542" font-size="22" fill="#F8F7F8" font-weight="700">70.38 t/s</text>
+<text x="325" y="566" font-size="14" fill="#B8B4BA" font-weight="400">29,228 cached  +  93 new  -&gt;  66 generated</text>
+<text x="900" y="567" font-size="15" fill="#F8F7F8" font-weight="400">TTFT 3.098 s</text>
+<text x="49" y="611" font-size="19" fill="#F8F7F8" font-weight="700">Qwythos Heretic</text>
+<text x="49" y="631" font-size="13" fill="#B8B4BA" font-weight="400">Q4_K_S  |  K q4_0 / V q4_0</text>
+<rect x="325" y="594" width="555" height="21" rx="4" fill="#2A282F"/>
+<rect x="325" y="594" width="515.44" height="21" rx="4" fill="url(#red)"/>
+<text x="900" y="612" font-size="22" fill="#F8F7F8" font-weight="700">74.30 t/s</text>
+<text x="325" y="636" font-size="14" fill="#B8B4BA" font-weight="400">29,282 cached  +  117 new  -&gt;  59 generated</text>
+<text x="900" y="637" font-size="15" fill="#F8F7F8" font-weight="400">TTFT 3.061 s</text>
+<text x="49" y="681" font-size="19" fill="#F8F7F8" font-weight="700">GLM Q4_K_S</text>
+<text x="49" y="701" font-size="13" fill="#B8B4BA" font-weight="400">Q4_K_S  |  K kvarn2 / V kvarn2</text>
+<rect x="325" y="664" width="555" height="21" rx="4" fill="#2A282F"/>
+<rect x="325" y="664" width="133.99" height="21" rx="4" fill="url(#red)"/>
+<text x="900" y="682" font-size="22" fill="#F8F7F8" font-weight="700">19.31 t/s</text>
+<text x="325" y="706" font-size="14" fill="#B8B4BA" font-weight="400">35,768 cached  +  29 new  -&gt;  15 generated</text>
+<text x="900" y="707" font-size="15" fill="#F8F7F8" font-weight="400">TTFT 11.130 s</text>
+<rect x="28" y="786" width="1144" height="552" rx="16" fill="#16161B" stroke="#38313A"/>
+<use href="#icon-tools" x="48" y="808" width="25" height="25" color="#FF4D42"/>
+<text x="86" y="828" font-size="25" fill="#F8F7F8" font-weight="700">Prefill: historical first request and current SSD restore</text>
+<text x="48" y="857" font-size="15" fill="#B8B4BA" font-weight="400">Gray: original first request, zero cached tokens. Red: current after-reload response.</text>
+<text x="49" y="897" font-size="18" fill="#F8F7F8" font-weight="700">Huihui Qwythos</text>
+<rect x="325" y="879" width="518" height="13" rx="4" fill="#2A282F"/>
+<rect x="325" y="879" width="444.74444" height="13" rx="4" fill="#666570"/>
+<text x="860" y="891" font-size="17" fill="#B8B4BA" font-weight="400">429.29 t/s</text>
+<rect x="325" y="901" width="518" height="13" rx="4" fill="#2A282F"/>
+<rect x="325" y="901" width="55.95" height="13" rx="4" fill="url(#red)"/>
+<text x="860" y="913" font-size="17" fill="#F8F7F8" font-weight="400">54.01 t/s</text>
+<text x="49" y="917" font-size="12" fill="#B8B4BA" font-weight="400">29,161 new / 0 cached</text>
+<text x="325" y="932" font-size="13" fill="#B8B4BA" font-weight="400">Current: 105 new / 29,187 cached</text>
+<text x="49" y="962" font-size="18" fill="#F8F7F8" font-weight="700">PINQWEN</text>
+<rect x="325" y="944" width="518" height="13" rx="4" fill="#2A282F"/>
+<rect x="325" y="944" width="455.2702" height="13" rx="4" fill="#666570"/>
+<text x="860" y="956" font-size="17" fill="#B8B4BA" font-weight="400">439.45 t/s</text>
+<rect x="325" y="966" width="518" height="13" rx="4" fill="#2A282F"/>
+<rect x="325" y="966" width="69.11" height="13" rx="4" fill="url(#red)"/>
+<text x="860" y="978" font-size="17" fill="#F8F7F8" font-weight="400">66.71 t/s</text>
+<text x="49" y="982" font-size="12" fill="#B8B4BA" font-weight="400">29,162 new / 0 cached</text>
+<text x="325" y="997" font-size="13" fill="#B8B4BA" font-weight="400">Current: 139 new / 29,181 cached</text>
+<text x="49" y="1027" font-size="18" fill="#F8F7F8" font-weight="700">Qwen2.5 Instruct</text>
+<rect x="325" y="1009" width="518" height="13" rx="4" fill="#2A282F"/>
+<rect x="325" y="1009" width="416.213" height="13" rx="4" fill="#666570"/>
+<text x="860" y="1021" font-size="17" fill="#B8B4BA" font-weight="400">401.75 t/s</text>
+<rect x="325" y="1031" width="518" height="13" rx="4" fill="#2A282F"/>
+<rect x="325" y="1031" width="9.34" height="13" rx="4" fill="url(#red)"/>
+<text x="860" y="1043" font-size="17" fill="#F8F7F8" font-weight="400">9.02 t/s</text>
+<text x="49" y="1047" font-size="12" fill="#B8B4BA" font-weight="400">28,483 new / 0 cached</text>
+<text x="325" y="1062" font-size="13" fill="#B8B4BA" font-weight="400">Current: 41 new / 28,790 cached</text>
+<text x="49" y="1092" font-size="18" fill="#F8F7F8" font-weight="700">Qwythos standard</text>
+<rect x="325" y="1074" width="518" height="13" rx="4" fill="#2A282F"/>
+<rect x="325" y="1074" width="438.97392" height="13" rx="4" fill="#666570"/>
+<text x="860" y="1086" font-size="17" fill="#B8B4BA" font-weight="400">423.72 t/s</text>
+<rect x="325" y="1096" width="518" height="13" rx="4" fill="#2A282F"/>
+<rect x="325" y="1096" width="51.21" height="13" rx="4" fill="url(#red)"/>
+<text x="860" y="1108" font-size="17" fill="#F8F7F8" font-weight="400">49.43 t/s</text>
+<text x="49" y="1112" font-size="12" fill="#B8B4BA" font-weight="400">29,187 new / 0 cached</text>
+<text x="325" y="1127" font-size="13" fill="#B8B4BA" font-weight="400">Current: 93 new / 29,228 cached</text>
+<text x="49" y="1157" font-size="18" fill="#F8F7F8" font-weight="700">Qwythos Heretic</text>
+<rect x="325" y="1139" width="518" height="13" rx="4" fill="#2A282F"/>
+<rect x="325" y="1139" width="472.00160000000005" height="13" rx="4" fill="#666570"/>
+<text x="860" y="1151" font-size="17" fill="#B8B4BA" font-weight="400">455.60 t/s</text>
+<rect x="325" y="1161" width="518" height="13" rx="4" fill="#2A282F"/>
+<rect x="325" y="1161" width="63.30" height="13" rx="4" fill="url(#red)"/>
+<text x="860" y="1173" font-size="17" fill="#F8F7F8" font-weight="400">61.10 t/s</text>
+<text x="49" y="1177" font-size="12" fill="#B8B4BA" font-weight="400">29,237 new / 0 cached</text>
+<text x="325" y="1192" font-size="13" fill="#B8B4BA" font-weight="400">Current: 117 new / 29,282 cached</text>
+<text x="49" y="1222" font-size="18" fill="#F8F7F8" font-weight="700">GLM Q4_K_S</text>
+<rect x="325" y="1204" width="518" height="13" rx="4" fill="#2A282F"/>
+<rect x="325" y="1204" width="310.66532" height="13" rx="4" fill="#666570"/>
+<text x="860" y="1216" font-size="17" fill="#B8B4BA" font-weight="400">299.87 t/s</text>
+<rect x="325" y="1226" width="518" height="13" rx="4" fill="#2A282F"/>
+<rect x="325" y="1226" width="4.45" height="13" rx="4" fill="url(#red)"/>
+<text x="860" y="1238" font-size="17" fill="#F8F7F8" font-weight="400">4.29 t/s</text>
+<text x="49" y="1242" font-size="12" fill="#B8B4BA" font-weight="400">35,490 new / 0 cached</text>
+<text x="325" y="1257" font-size="13" fill="#B8B4BA" font-weight="400">Current: 29 new / 35,768 cached</text>
+<text x="49" y="1297" font-size="14" fill="#B8B4BA" font-weight="400">Different KV generations and input lengths; these are not an isolated same-KV before/after comparison.</text>
+<text x="49" y="1319" font-size="14" fill="#B8B4BA" font-weight="400">Original snapshot creation was enabled. Current prompt timing includes synchronous snapshot I/O.</text>
+<rect x="28" y="1356" width="1144" height="536" rx="16" fill="#16161B" stroke="#38313A"/>
+<use href="#icon-text" x="48" y="1378" width="25" height="25" color="#FF4D42"/>
+<text x="86" y="1398" font-size="25" fill="#F8F7F8" font-weight="700">TTFT: live rolling cache and SSD restore after reload</text>
+<text x="48" y="1427" font-size="15" fill="#B8B4BA" font-weight="400">Time from HTTP request to first generated delta. Lower seconds are better.</text>
+<text x="325" y="1448" font-size="13" fill="#B8B4BA" font-weight="700">LIVE CACHE</text>
+<text x="647" y="1448" font-size="13" fill="#FF4D42" font-weight="700">SSD AFTER RELOAD</text>
+<text x="49" y="1495" font-size="18" fill="#F8F7F8" font-weight="700">Huihui Qwythos</text>
+<rect x="325" y="1474" width="555" height="16" rx="4" fill="#2A282F"/>
+<rect x="325" y="1474" width="93.70187562553838" height="16" rx="4" fill="#666570"/>
+<text x="900" y="1487" font-size="18" fill="#B8B4BA" font-weight="400">2.026 s</text>
+<rect x="325" y="1499" width="555" height="16" rx="4" fill="#2A282F"/>
+<rect x="325" y="1499" width="149.52" height="16" rx="4" fill="url(#red)"/>
+<text x="900" y="1513" font-size="20" fill="#F8F7F8" font-weight="700">3.233 s</text>
+<text x="49" y="1556" font-size="18" fill="#F8F7F8" font-weight="700">PINQWEN</text>
+<rect x="325" y="1535" width="555" height="16" rx="4" fill="#2A282F"/>
+<rect x="325" y="1535" width="97.16040437497213" height="16" rx="4" fill="#666570"/>
+<text x="900" y="1548" font-size="18" fill="#B8B4BA" font-weight="400">2.101 s</text>
+<rect x="325" y="1560" width="555" height="16" rx="4" fill="#2A282F"/>
+<rect x="325" y="1560" width="152.87" height="16" rx="4" fill="url(#red)"/>
+<text x="900" y="1574" font-size="20" fill="#F8F7F8" font-weight="700">3.305 s</text>
+<text x="49" y="1617" font-size="18" fill="#F8F7F8" font-weight="700">Qwen2.5 Instruct</text>
+<rect x="325" y="1596" width="555" height="16" rx="4" fill="#2A282F"/>
+<rect x="325" y="1596" width="246.07737537513458" height="16" rx="4" fill="#666570"/>
+<text x="900" y="1609" font-size="18" fill="#B8B4BA" font-weight="400">5.321 s</text>
+<rect x="325" y="1621" width="555" height="16" rx="4" fill="#2A282F"/>
+<rect x="325" y="1621" width="358.89" height="16" rx="4" fill="url(#red)"/>
+<text x="900" y="1635" font-size="20" fill="#F8F7F8" font-weight="700">7.760 s</text>
+<text x="49" y="1678" font-size="18" fill="#F8F7F8" font-weight="700">Qwythos standard</text>
+<rect x="325" y="1657" width="555" height="16" rx="4" fill="#2A282F"/>
+<rect x="325" y="1657" width="94.74702850031463" height="16" rx="4" fill="#666570"/>
+<text x="900" y="1670" font-size="18" fill="#B8B4BA" font-weight="400">2.049 s</text>
+<rect x="325" y="1682" width="555" height="16" rx="4" fill="#2A282F"/>
+<rect x="325" y="1682" width="143.28" height="16" rx="4" fill="url(#red)"/>
+<text x="900" y="1696" font-size="20" fill="#F8F7F8" font-weight="700">3.098 s</text>
+<text x="49" y="1739" font-size="18" fill="#F8F7F8" font-weight="700">Qwythos Heretic</text>
+<rect x="325" y="1718" width="555" height="16" rx="4" fill="#2A282F"/>
+<rect x="325" y="1718" width="88.18624862500656" height="16" rx="4" fill="#666570"/>
+<text x="900" y="1731" font-size="18" fill="#B8B4BA" font-weight="400">1.907 s</text>
+<rect x="325" y="1743" width="555" height="16" rx="4" fill="#2A282F"/>
+<rect x="325" y="1743" width="141.59" height="16" rx="4" fill="url(#red)"/>
+<text x="900" y="1757" font-size="20" fill="#F8F7F8" font-weight="700">3.061 s</text>
+<text x="49" y="1800" font-size="18" fill="#F8F7F8" font-weight="700">GLM Q4_K_S</text>
+<rect x="325" y="1779" width="555" height="16" rx="4" fill="#2A282F"/>
+<rect x="325" y="1779" width="298.7032940001154" height="16" rx="4" fill="#666570"/>
+<text x="900" y="1792" font-size="18" fill="#B8B4BA" font-weight="400">6.458 s</text>
+<rect x="325" y="1804" width="555" height="16" rx="4" fill="#2A282F"/>
+<rect x="325" y="1804" width="514.75" height="16" rx="4" fill="url(#red)"/>
+<text x="900" y="1818" font-size="20" fill="#F8F7F8" font-weight="700">11.130 s</text>
+<text x="49" y="1864" font-size="14" fill="#B8B4BA" font-weight="400">Live and SSD values above map every model explicitly; native model load/reload is timed separately.</text>
+<rect x="28" y="1910" width="1144" height="350" rx="16" fill="#16161B" stroke="#38313A"/>
+<use href="#icon-tools" x="48" y="1932" width="25" height="25" color="#FF4D42"/>
+<text x="86" y="1952" font-size="25" fill="#F8F7F8" font-weight="700">Verified presets and measured CPU / system RAM</text>
+<text x="48" y="1981" font-size="15" fill="#B8B4BA" font-weight="400">Full GPU offload  |  Flash Attention  |  batch 512  |  output limit 32,768  |  requested context 750,000</text>
+<text x="49" y="2002" font-size="12" fill="#B8B4BA" font-weight="700">MODEL / WEIGHTS</text>
+<text x="350" y="2002" font-size="12" fill="#B8B4BA" font-weight="700">K / V</text>
+<text x="610" y="2002" font-size="12" fill="#B8B4BA" font-weight="700">MICRO-BATCH</text>
+<text x="766" y="2002" font-size="12" fill="#B8B4BA" font-weight="700">CPU PEAK</text>
+<text x="916" y="2002" font-size="12" fill="#B8B4BA" font-weight="700">OWNED / FREE RAM</text>
+<text x="49" y="2035" font-size="15" fill="#F8F7F8" font-weight="400">Huihui Qwythos  |  Q4_K</text>
+<text x="350" y="2035" font-size="15" fill="#F8F7F8" font-weight="400">q4_0 / q4_0</text>
+<text x="640" y="2035" font-size="15" fill="#F8F7F8" font-weight="400">16</text>
+<text x="790" y="2035" font-size="15" fill="#F8F7F8" font-weight="400">7%</text>
+<text x="921" y="2034" font-size="14" fill="#F8F7F8" font-weight="400">3.458 / 4.010 GB</text>
+<text x="49" y="2065" font-size="15" fill="#F8F7F8" font-weight="400">PINQWEN  |  Q4_K_S</text>
+<text x="350" y="2065" font-size="15" fill="#F8F7F8" font-weight="400">q4_0 / q4_0</text>
+<text x="640" y="2065" font-size="15" fill="#F8F7F8" font-weight="400">16</text>
+<text x="790" y="2065" font-size="15" fill="#F8F7F8" font-weight="400">7%</text>
+<text x="921" y="2064" font-size="14" fill="#F8F7F8" font-weight="400">3.358 / 3.940 GB</text>
+<text x="49" y="2095" font-size="15" fill="#F8F7F8" font-weight="400">Qwen2.5 Instruct  |  Q4_K_S</text>
+<text x="350" y="2095" font-size="15" fill="#F8F7F8" font-weight="400">kvarn4 / kvarn4</text>
+<text x="640" y="2095" font-size="15" fill="#F8F7F8" font-weight="400">64</text>
+<text x="790" y="2095" font-size="15" fill="#F8F7F8" font-weight="400">10%</text>
+<text x="921" y="2094" font-size="14" fill="#F8F7F8" font-weight="400">5.800 / 3.085 GB</text>
+<text x="49" y="2125" font-size="15" fill="#F8F7F8" font-weight="400">Qwythos standard  |  Q4_K_M</text>
+<text x="350" y="2125" font-size="15" fill="#F8F7F8" font-weight="400">q4_0 / q4_0</text>
+<text x="640" y="2125" font-size="15" fill="#F8F7F8" font-weight="400">16</text>
+<text x="790" y="2125" font-size="15" fill="#F8F7F8" font-weight="400">7%</text>
+<text x="921" y="2124" font-size="14" fill="#F8F7F8" font-weight="400">3.350 / 3.971 GB</text>
+<text x="49" y="2155" font-size="15" fill="#F8F7F8" font-weight="400">Qwythos Heretic  |  Q4_K_S</text>
+<text x="350" y="2155" font-size="15" fill="#F8F7F8" font-weight="400">q4_0 / q4_0</text>
+<text x="640" y="2155" font-size="15" fill="#F8F7F8" font-weight="400">16</text>
+<text x="790" y="2155" font-size="15" fill="#F8F7F8" font-weight="400">8%</text>
+<text x="921" y="2154" font-size="14" fill="#F8F7F8" font-weight="400">3.338 / 3.941 GB</text>
+<text x="49" y="2185" font-size="15" fill="#F8F7F8" font-weight="400">GLM Q4_K_S  |  Q4_K_S</text>
+<text x="350" y="2185" font-size="15" fill="#F8F7F8" font-weight="400">kvarn2 / kvarn2</text>
+<text x="640" y="2185" font-size="15" fill="#F8F7F8" font-weight="400">64</text>
+<text x="790" y="2185" font-size="15" fill="#F8F7F8" font-weight="400">29%</text>
+<text x="921" y="2184" font-size="14" fill="#F8F7F8" font-weight="400">3.111 / 3.711 GB</text>
+<text x="49" y="2231" font-size="13" fill="#B8B4BA" font-weight="400">CPU peak is sampled across measured response windows; RAM is the sequence peak / minimum free.</text>
+<rect x="28" y="2278" width="1144" height="402" rx="16" fill="#16161B" stroke="#38313A"/>
+<use href="#icon-tools" x="48" y="2300" width="25" height="25" color="#FF4D42"/>
+<text x="86" y="2320" font-size="25" fill="#F8F7F8" font-weight="700">Task adherence and accuracy</text>
+<text x="48" y="2349" font-size="15" fill="#B8B4BA" font-weight="400">Measured cache-function tests passed; the separate complex agent challenge did not.</text>
+<text x="49" y="2385" font-size="21" fill="#F8F7F8" font-weight="700">6 / 6 cache sequences passed  |  30 actual responses  |  3 user prompts per model</text>
+<text x="49" y="2415" font-size="15" fill="#B8B4BA" font-weight="400">One real filesystem read, tool-result answer, live fact follow-up, title retention and SSD fact recall.</text>
+<text x="49" y="2443" font-size="15" fill="#B8B4BA" font-weight="400">Active persona + 9 skill catalogue entries + 123 offered tools; not 123 executed tools.</text>
+<use href="#icon-vision" x="49" y="2460" width="25" height="25" color="#FF4D42"/>
+<text x="86" y="2474" font-size="16" fill="#F8F7F8" font-weight="400">Earlier four 9B checks: two dependent reads + image recognition passed.</text>
+<text x="49" y="2518" font-size="19" fill="#FF4D42" font-weight="700">Complex CSV stage 1: 0 / 6 passed. Stages 2 and 3 were not reached.</text>
+<text x="49" y="2551" font-size="14" fill="#B8B4BA" font-weight="400">Huihui Qwythos: 12-request loop; no final</text>
+<text x="604" y="2551" font-size="14" fill="#B8B4BA" font-weight="400">PINQWEN: reply 6/13  |  saved 4/13</text>
+<text x="49" y="2580" font-size="14" fill="#B8B4BA" font-weight="400">Qwen2.5 Instruct: 12-request loop; no final</text>
+<text x="604" y="2580" font-size="14" fill="#B8B4BA" font-weight="400">Qwythos standard: reply 5/13  |  saved 5/13</text>
+<text x="49" y="2609" font-size="14" fill="#B8B4BA" font-weight="400">Qwythos Heretic: 12-request loop; no final</text>
+<text x="604" y="2609" font-size="14" fill="#B8B4BA" font-weight="400">GLM Q4_K_S: reply 0/13  |  saved 1/13</text>
+<text x="49" y="2652" font-size="13" fill="#B8B4BA" font-weight="400">Field scores check required schema, nesting, types and values; they are not pure arithmetic scores.</text>
+<text x="40" y="2718" font-size="16" fill="#F8F7F8" font-weight="700">80 GB per-file / per-model SSD ceiling  |  20 GB free-disk reserve  |  bounded 8 MiB transfers</text>
+<text x="40" y="2745" font-size="13" fill="#B8B4BA" font-weight="400">750k context allocated; approximately 29k-36k tokens populated in these cache tests. Detailed tables and scope in README.</text>
+</svg>

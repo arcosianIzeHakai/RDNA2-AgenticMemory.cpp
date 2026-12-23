@@ -1,0 +1,219 @@
+{
+  "report_date": "2026-12-07",
+  "scope": "Local fork build and direct llama-server runs; installed Msty, launcher, and presets unchanged.",
+  "model": "Qwen3.8-9B-distill-heretic_nvfp4_q8_0.gguf",
+  "device": "AMD Radeon RX 6800 XT (ROCm0)",
+  "context_tokens": 262144,
+  "kv": {
+    "K": "q8_0",
+    "V": "q8_0"
+  },
+  "fresh_reboot_ram_baseline": {
+    "boot_local": "2026-12-07 18:12:03",
+    "installed_DIMM_GiB": 16.0,
+    "windows_visible_GiB": 15.114,
+    "samples": [
+      {
+        "time": "18:15:34",
+        "available_GiB": 9.509,
+        "commit_used_GiB": 11.68,
+        "commit_limit_GiB": 61.11,
+        "nonpaged_pool_GiB": 0.676,
+        "paged_pool_GiB": 0.477,
+        "cache_GiB": 0.149
+      },
+      {
+        "time": "18:17:24",
+        "available_GiB": 9.279,
+        "standby_GiB": 5.593,
+        "modified_GiB": 0.176
+      },
+      {
+        "time": "18:19:43",
+        "available_GiB": 9.71,
+        "commit_used_GiB": 11.782,
+        "commit_limit_GiB": 61.114
+      }
+    ],
+    "runtime_processes_present": false,
+    "limitations": [
+      "Hardware-reserved/UMA and driver-tag attribution were not measured."
+    ]
+  },
+  "patched_build": {
+    "build_target": "llama-server",
+    "build_exit_code": 0,
+    "fixtures": {
+      "rolling_namespace_policy_checks": {
+        "pass": 71
+      },
+      "common_json_rolling_checks": {
+        "pass": 28
+      }
+    },
+    "streamed_smoke": {
+      "ttft_definition": "request start to first non-empty client-visible content delta",
+      "steps": [
+        {
+          "stage": "Cold cache seed",
+          "prompt": 5000,
+          "cached": 0,
+          "new": 5000,
+          "generated": 4,
+          "ttft_s": 10.0389,
+          "total_s": 10.6405,
+          "source": "Empty isolated cache"
+        },
+        {
+          "stage": "Live follow-up",
+          "prompt": 5028,
+          "cached": 4996,
+          "new": 32,
+          "generated": 54,
+          "ttft_s": 1.2007,
+          "total_s": 2.7342,
+          "source": "Live prefix; exact recall"
+        },
+        {
+          "stage": "After server restart",
+          "prompt": 5106,
+          "cached": 5024,
+          "new": 82,
+          "generated": 54,
+          "ttft_s": 3.1061,
+          "total_s": 4.8476,
+          "source": "SSD; exact recall"
+        }
+      ],
+      "save_events": [
+        {
+          "tokens": 5003,
+          "save_seconds": 0.546827
+        },
+        {
+          "tokens": 5081,
+          "save_seconds": 0.786463
+        },
+        {
+          "tokens": 5159,
+          "save_seconds": 1.016893
+        }
+      ],
+      "post_restart_snapshot_bytes": 141284100,
+      "ram_reserve_fallbacks": 0,
+      "exact_recall": {
+        "code": "ORBIT-7316",
+        "path": "D:\\plant\\records\\orbit_7316.csv",
+        "caveat": "readings drift by 0.25 bar after a cold start",
+        "live_pass": true,
+        "restart_pass": true
+      }
+    }
+  },
+  "pre_patch_long_context_run": {
+    "status": "Repeated compaction and exact pre/post-restart recall completed, with two SSD restore admissions refused under the available-RAM reserve.",
+    "binary_hash": "not recorded; run predates the completion-snapshot patch",
+    "args": {
+      "context": 262144,
+      "kv": "q8_0/q8_0",
+      "ngl": 99,
+      "batch": 512,
+      "ubatch": 16,
+      "threads": 8,
+      "device": "ROCm0"
+    },
+    "requests": [
+      {
+        "stage": "Turn 1 cold",
+        "prompt": 27730,
+        "cached": 0,
+        "new": 27730,
+        "prompt_s": 55.548221,
+        "decode": 69.35,
+        "source": "None"
+      },
+      {
+        "stage": "Turn 2",
+        "prompt": 99426,
+        "cached": 190,
+        "new": 99236,
+        "prompt_s": 259.506647,
+        "decode": 55.24,
+        "source": "SSD setup"
+      },
+      {
+        "stage": "Turn 3",
+        "prompt": 170968,
+        "cached": 26663,
+        "new": 144305,
+        "prompt_s": 500.242924,
+        "decode": 44.92,
+        "source": "SSD turn"
+      },
+      {
+        "stage": "Turn 4",
+        "prompt": 172427,
+        "cached": 98213,
+        "new": 74214,
+        "prompt_s": 317.1273,
+        "decode": 44.4,
+        "source": "SSD turn"
+      },
+      {
+        "stage": "Turn 5 compacted",
+        "prompt": 76255,
+        "cached": 190,
+        "new": 76065,
+        "prompt_s": 197.011,
+        "decode": 57.66,
+        "source": "SSD setup"
+      },
+      {
+        "stage": "Recall before restart",
+        "prompt": 72933,
+        "cached": 187,
+        "new": 72746,
+        "prompt_s": 176.861036,
+        "decode": 59.48,
+        "source": "Live checkpoint"
+      },
+      {
+        "stage": "Recall after restart",
+        "prompt": 72490,
+        "cached": 71740,
+        "new": 750,
+        "prompt_s": 10.100453,
+        "decode": 59.26,
+        "source": "SSD"
+      }
+    ],
+    "compaction": {
+      "trigger": "85%",
+      "observed": true,
+      "projection_tokens": [
+        39929,
+        32882
+      ]
+    },
+    "ram_reserve_refusals": [
+      39937,
+      72933
+    ],
+    "refusal_action": "SSD restore refused; standard prefill/live-prefix fallback; full prompt preserved",
+    "exact_free_ram_at_refusal": "not recorded",
+    "fact": {
+      "code": "ZETA-9918",
+      "path": "C:\\plant\\valves_262k.json",
+      "caveat": "+/-0.4 bar cold drift",
+      "pre_restart_recall": true,
+      "post_restart_recall": true
+    },
+    "ttft": "not measured; engine prompt-processing times are not TTFT"
+  },
+  "limits": [
+    "Cold first use of an initially empty cache is expected.",
+    "Compaction rewrites text; changed suffix tokens must be evaluated.",
+    "The small patched-build test does not establish zero restore refusals at long context.",
+    "No Msty UI test, launcher update, preset change, stop-mid-generation test, or other-model qualification."
+  ]
+}

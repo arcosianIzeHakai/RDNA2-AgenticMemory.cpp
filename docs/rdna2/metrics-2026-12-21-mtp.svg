@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="124" viewBox="0 0 780 124" role="img" aria-label="MTP: draft acceptance versus decode speed">
+<style>text{font-family:'Segoe UI',Arial,sans-serif;font-size:13px;fill:#1f2328}.t{font-size:16px;font-weight:600}.v{font-weight:600}.u{fill:#57606a;font-size:12px}</style>
+<rect width="780" height="124" fill="#ffffff"/>
+<text class="t" x="16" y="26">MTP: draft acceptance versus decode speed <tspan class="u">(%)</tspan></text>
+<text x="16" y="63">Draft acceptance (352/561)</text>
+<rect x="340" y="51" width="300.0" height="18" rx="3" fill="#1f77b4"/>
+<text class="v" x="648.0" y="65">62.7</text>
+<text x="16" y="93">Decode speed vs off (0.535x)</text>
+<rect x="340" y="81" width="256.0" height="18" rx="3" fill="#4c9be8"/>
+<text class="v" x="604.0" y="95">53.5</text>
+</svg>

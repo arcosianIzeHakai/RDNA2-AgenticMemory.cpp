@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.pyo
+*.exe
+*.dll
+*.obj
+*.lib
+*.pdb
+*.bin
+*.gguf
+*.log
+output/
+build/

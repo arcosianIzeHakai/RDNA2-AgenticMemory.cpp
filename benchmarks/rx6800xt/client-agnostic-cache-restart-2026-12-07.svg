@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1160" viewBox="0 0 1800 1160">
+<rect width="1800" height="1160" fill="#0b0b0e"/><path d="M0 0H1800V18H0Z" fill="#ff513f"/><path d="M1460 18H1800V380Z" fill="#ff513f"/>
+<text x="90" y="108" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="54" font-weight="700">CLIENT-AGNOSTIC ROLLING CACHE</text>
+<text x="92" y="166" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="28">OpenAI Chat Completions without identity headers  |  Qwen3.8-9B  |  RX 6800 XT  |  32,768 context</text>
+<text x="92" y="211" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="21">No Msty process, identity headers, branch metadata, or app-provided cache policy</text>
+<text x="1630" y="120" fill="#fff" font-family="Segoe UI,Arial,sans-serif" font-size="46" font-weight="700" text-anchor="middle">NO</text>
+<text x="1630" y="174" fill="#fff" font-family="Segoe UI,Arial,sans-serif" font-size="23" font-weight="700" text-anchor="middle">APP ID</text>
+<text x="1630" y="214" fill="#fff" font-family="Segoe UI,Arial,sans-serif" font-size="20" font-weight="700" text-anchor="middle">REQUIRED</text>
+<rect x="72" y="270" width="1656" height="640" rx="26" fill="#15151b" stroke="#2c2d36" stroke-width="2"/>
+<text x="112" y="333" fill="#ff513f" font-family="Segoe UI,Arial,sans-serif" font-size="34" font-weight="700">OPENAI-COMPATIBLE CHAT COMPLETIONS — TWO-PROCESS SEQUENCE</text>
+<text x="112" y="377" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="21">TTFT is request start to first visible content delta. Each bar compares tokens in its own prompt.</text>
+<text x="130" y="445" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">REQUEST</text>
+<text x="430" y="445" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">PROMPT TOKENS</text>
+<text x="760" y="445" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">SAVED PREFIX</text>
+<text x="1075" y="445" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">TTFT</text>
+<text x="1320" y="445" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">CACHE SOURCE / OUTCOME</text>
+<path d="M115 466H1685" stroke="#2c2d36" stroke-width="2"/>
+<rect x="105" y="492" width="1590" height="150" rx="18" fill="#1b1b22"/>
+<text x="132" y="538" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="24" font-weight="700">Initial cache seed</text>
+<text x="132" y="581" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="18">621 new · 44 generated</text>
+<text x="430" y="541" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="23" font-weight="700">621 tokens</text>
+<rect x="430" y="562" width="280" height="18" rx="9" fill="#292a32"/><rect x="430" y="562" width="280" height="18" rx="9" fill="#ffb43b"/>
+<text x="760" y="541" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="23" font-weight="700">0 cached</text>
+<rect x="760" y="562" width="250" height="18" rx="9" fill="#292a32"/>
+<text x="1075" y="541" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="23" font-weight="700">1.977 s</text>
+<text x="1320" y="536" fill="#ffb43b" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">EXPECTED COLD SEED</text>
+<text x="1320" y="575" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="18">Exact ID, path, caveat returned</text>
+<rect x="105" y="666" width="1590" height="178" rx="18" fill="#1b1b22"/>
+<text x="132" y="714" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="24" font-weight="700">After full server restart</text>
+<text x="132" y="757" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="18">617 cached + 74 new · 44 generated</text>
+<text x="430" y="716" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="23" font-weight="700">691 tokens</text>
+<rect x="430" y="737" width="280" height="18" rx="9" fill="#292a32"/><rect x="430" y="737" width="280" height="18" rx="9" fill="#4aa9ff"/>
+<text x="760" y="716" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="23" font-weight="700">617 restored</text>
+<rect x="760" y="737" width="250" height="18" rx="9" fill="#292a32"/><rect x="760" y="737" width="223" height="18" rx="9" fill="#52e3a4"/>
+<text x="1075" y="716" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="23" font-weight="700">2.149 s</text>
+<text x="1320" y="712" fill="#52e3a4" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">SSD ROLLING RESTORE · PASS</text>
+<text x="1320" y="751" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="18">64.27 MB · 146.866 ms restore</text>
+<rect x="105" y="868" width="1590" height="1" fill="#2c2d36"/>
+<text x="112" y="935" fill="#ff513f" font-family="Segoe UI,Arial,sans-serif" font-size="25" font-weight="700">RUNTIME-GENERATED DEFAULT POLICY</text>
+<text x="112" y="978" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="21">The isolated cache began empty; the first prompt seeded it. The restarted follow-up restored 617 of 691 prompt tokens.</text>
+<text x="112" y="1022" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="19">Exact recall: ORBIT-7316  ·  D:\plant\records\orbit_7316.csv  ·  0.25 bar cold-start caveat</text>
+<text x="92" y="1110" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="17">Scope: one model, standard Chat Completions, full transcript resent. Arbitrary non-OpenAI protocols and stateless requests are not claimed.</text>
+</svg>

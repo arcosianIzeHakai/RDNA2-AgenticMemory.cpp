@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1110" viewBox="0 0 1400 1110"><rect width="100%" height="100%" fill="#101217"/>
+<text x="44" y="60" font-family="Segoe UI, sans-serif" font-size="34" font-weight="700" fill="#f3f1ef">Qwen4 speculative features: cache proof vs output quality</text>
+<text x="44" y="100" font-family="Segoe UI, sans-serif" font-size="22" font-weight="400" fill="#b0b5bf">RX 6800 XT | ROCm 10.x | full 134-tool setup | requested 500K / allocated 500,224</text>
+<text x="44" y="134" font-family="Segoe UI, sans-serif" font-size="21" font-weight="400" fill="#b0b5bf">Target Q4 weights + Q8 K/V; official Q8 MTP head + Q8 draft K/V, n-max 3. Spec remains OFF by default.</text>
+<rect x="32" y="166" width="1336" height="357" fill="#191d24"/>
+<text x="52" y="207" font-family="Segoe UI, sans-serif" font-size="26" font-weight="700" fill="#efac78">POST-FIX FOCUSED READY + SSD RESTART: BOTH COMPONENTS PASS</text>
+<text x="52" y="245" font-family="Segoe UI, sans-serif" font-size="21" font-weight="400" fill="#b0b5bf">Source 1be5e9c3b0ef | short probes only; measured decode bars do not establish a speed win.</text>
+<text x="52" y="295" font-family="Segoe UI, sans-serif" font-size="25" font-weight="700" fill="#f3f1ef">ngRAM-mod</text>
+<rect x="270" y="275" width="560" height="32" fill="#343a45"/>
+<rect x="270" y="275" width="403.4482318011272" height="32" fill="#e26761"/>
+<text x="850" y="293" font-family="Segoe UI, sans-serif" font-size="23" font-weight="400" fill="#f3f1ef">43.2266 tok/s | 54 generated</text>
+<text x="270" y="340" font-family="Segoe UI, sans-serif" font-size="22" font-weight="400" fill="#b0b5bf">Restart SSD: 32,044 cached + 4 new | 42.4906 decode tok/s</text>
+<text x="52" y="412" font-family="Segoe UI, sans-serif" font-size="25" font-weight="700" fill="#f3f1ef">External MTP</text>
+<rect x="270" y="392" width="560" height="32" fill="#343a45"/>
+<rect x="270" y="392" width="227.47827389706083" height="32" fill="#efac78"/>
+<text x="850" y="410" font-family="Segoe UI, sans-serif" font-size="23" font-weight="400" fill="#f3f1ef">24.3727 tok/s | 60 generated</text>
+<text x="270" y="457" font-family="Segoe UI, sans-serif" font-size="22" font-weight="400" fill="#b0b5bf">Restart SSD: 32,037 cached + 11 new | 24.3451 decode tok/s</text>
+<text x="52" y="514" font-family="Segoe UI, sans-serif" font-size="19" font-weight="400" fill="#b0b5bf">MTP cold draft counters: 40 accepted / 57 generated (70.1754%); short READY response only.</text>
+<rect x="32" y="547" width="1336" height="378" fill="#191d24"/>
+<text x="52" y="589" font-family="Segoe UI, sans-serif" font-size="26" font-weight="700" fill="#e26761">RETAINED FAILURE / QUALITY STAGES — NO DEFAULT ADOPTION</text>
+<text x="52" y="635" font-family="Segoe UI, sans-serif" font-size="23" font-weight="700" fill="#f3f1ef">Initial ngRAM native stall</text>
+<text x="70" y="666" font-family="Segoe UI, sans-serif" font-size="21" font-weight="400" fill="#f3f1ef">2,815 force-close log records at guard count 960; stream interrupted.</text>
+<text x="70" y="693" font-family="Segoe UI, sans-serif" font-size="20" font-weight="400" fill="#b0b5bf">RUNTIME_NEW_MODE_STALL; token guard counts are not generated-token usage.</text>
+<text x="52" y="733" font-family="Segoe UI, sans-serif" font-size="23" font-weight="700" fill="#f3f1ef">Guard-fix ngRAM code row</text>
+<text x="70" y="764" font-family="Segoe UI, sans-serif" font-size="21" font-weight="400" fill="#f3f1ef">32,768 generated; length stop; 142,368 hidden-reasoning characters; zero visible answer.</text>
+<text x="70" y="791" font-family="Segoe UI, sans-serif" font-size="20" font-weight="400" fill="#b0b5bf">Repeated paragraphs 36 times. High acceptance (30,879 / 31,005) coincided with repetition.</text>
+<text x="52" y="831" font-family="Segoe UI, sans-serif" font-size="23" font-weight="700" fill="#f3f1ef">Matched MTP code row</text>
+<text x="70" y="862" font-family="Segoe UI, sans-serif" font-size="21" font-weight="400" fill="#f3f1ef">2,281 reasoning + 23,805 visible characters; repeated class scaffolding four times.</text>
+<text x="70" y="889" font-family="Segoe UI, sans-serif" font-size="20" font-weight="400" fill="#b0b5bf">Root bounded quality stop after third regeneration; final token/rate counters unavailable.</text>
+<text x="44" y="975" font-family="Segoe UI, sans-serif" font-size="24" font-weight="700" fill="#efac78">Cache restoration works in the focused probes. Nontrivial useful-output quality did not qualify.</text>
+<text x="44" y="1016" font-family="Segoe UI, sans-serif" font-size="20" font-weight="400" fill="#b0b5bf">Exact native-versus-model cause remains unisolated. No compilation/correctness oracle or useful-output speedup claimed.</text>
+<text x="44" y="1051" font-family="Segoe UI, sans-serif" font-size="20" font-weight="400" fill="#b0b5bf">Earlier control book response also repeated; it is not a quality gold standard. Official row 1024 subset is not full SPEED-Bench.</text>
+<text x="44" y="1086" font-family="Segoe UI, sans-serif" font-size="20" font-weight="400" fill="#b0b5bf">All actual per-request TTFT, native timings, tokens, resource peaks and hashes: adjacent component JSON reports.</text>
+</svg>

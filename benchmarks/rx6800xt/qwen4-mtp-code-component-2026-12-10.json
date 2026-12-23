@@ -1,0 +1,195 @@
+{
+  "schema": 1,
+  "captured_utc": "2026-12-10T21:32:53.781639+00:00",
+  "model": "Qwen4-35B-A3B-10GB-REAP25-UD-Q4_K_XL.gguf",
+  "scope": "New-source Qwen4-only component sample; independent of the retained 38-model/447-request baseline and supplemental B1 component.",
+  "status": "COMPONENTS_RECORDED_NOT_DEFAULT_QUALIFICATION",
+  "default_profile_promotion_qualified": false,
+  "limits": [
+    "No private prompts, raw response text, tool arguments, environment values or local paths are exported.",
+    "No full-workflow/semantic-quality pass follows from HTTP completion or identical request payloads.",
+    "Missing draft counters stay null; they are not invented zeros.",
+    "Prefix/restart data is a separate focused component and does not enter throughput case totals.",
+    "No model inference, API request, process control or heavy rendering is performed by this postprocessor."
+  ],
+  "modes": [
+    {
+      "mode": "draft-mtp",
+      "status": "INCOMPLETE_UNSCORED",
+      "requests": [
+        {
+          "index_within_component": 1,
+          "http_status": 200,
+          "wall_seconds": 297.9683474000012,
+          "prompt_tokens": null,
+          "cached_prompt_tokens": null,
+          "new_prompt_tokens": null,
+          "generated_tokens": null,
+          "prefill_tokens_per_second": null,
+          "decode_tokens_per_second": null,
+          "done": false,
+          "timing_seconds": {
+            "first_sse_s": 106.54983559999891,
+            "first_model_delta_s": 106.54993560000003,
+            "first_model_text_s": 106.54993560000003,
+            "first_reasoning_s": 106.54993560000003,
+            "first_visible_s": 127.05277879999994,
+            "first_tool_s": null
+          },
+          "usage": null,
+          "server_timings": {},
+          "draft_tokens_generated": null,
+          "draft_tokens_accepted": null,
+          "draft_acceptance_ratio": null,
+          "counter_scope": "Per-request final native timing counters; absent fields remain unmeasured. Native timing JSON emits draft counters only when drafts were generated.",
+          "generated_tokens_per_wall_second": null,
+          "stream_error_present": true,
+          "request_sha256": "543164d7360b92d21e5c61537cff1ee59ce622137b80f5f79843f8c7a9e1fa68"
+        }
+      ],
+      "model_quality_scored": false,
+      "scope": "Focused component sample, not a full SPEED-Bench result or model-workflow pass.",
+      "resources": {
+        "samples": 1491,
+        "peak_resident_bytes": 2745843712,
+        "peak_private_commit_bytes": 16022290432,
+        "minimum_windows_available_bytes": 3083137024,
+        "guard_stop_samples": 0,
+        "private_commit_is_not_resident_RAM": true
+      },
+      "runtime_files": [
+        {
+          "name": "llama-server.exe",
+          "sha256": "7a31197d4c14bae1ad64da1f7cd75b0523dd9054a46a357918521dab73d5669f",
+          "bytes": 9728
+        },
+        {
+          "name": "amd_comgr.dll",
+          "sha256": "40c7140c856b4f8a496022be1dee0c7207007b63e3b6f4128257e57fbd860125",
+          "bytes": 127259600
+        },
+        {
+          "name": "rocsolver.dll",
+          "sha256": "029b40779ce0eb014b91dda2dc25723f69a303a5a029d6c25550ee2787b85c58",
+          "bytes": 29413840
+        },
+        {
+          "name": "ggml-hip.dll",
+          "sha256": "ad3f2454b236d1f45946d2e2a4f9b3e2e4cd71924e93148b4ffe11bf48e7b828",
+          "bytes": 105215488
+        },
+        {
+          "name": "rocblas.dll",
+          "sha256": "4b81e1f965345dffe05d6f459b712f3e7911b1dd61af84de5f2912643987ccaf",
+          "bytes": 21097424
+        },
+        {
+          "name": "amdhip64_7.dll",
+          "sha256": "88b123ef499b39cae2593df15940e086e745f3e782d2b04c09bba2e9872a6cc1",
+          "bytes": 17362896
+        },
+        {
+          "name": "llama-common.dll",
+          "sha256": "b0216fa0384ee2f640a264cc1e5cf05b0412b0adea02d74b7f1f0a1a6d02135e",
+          "bytes": 6750208
+        },
+        {
+          "name": "libtensilelite-host.dll",
+          "sha256": "8688fadcab56eec40a6d149014ac4f652f22a54405b6a4a6eb9d42eb3ad4908a",
+          "bytes": 4195280
+        },
+        {
+          "name": "llama-server-impl.dll",
+          "sha256": "1fc7a377433cda16c0c547f26427072cff08181fdae043048b4fd2a81674b367",
+          "bytes": 10802176
+        },
+        {
+          "name": "llama.dll",
+          "sha256": "3c9b733a0cb6e46a3206ba3c992522bf5ffd35114434ab0f83c290650265e7f7",
+          "bytes": 5771264
+        },
+        {
+          "name": "libhipblaslt.dll",
+          "sha256": "13a3e4b39be61312710bcde83a12a50b044d06843fd3f96aeeab443e4452e363",
+          "bytes": 2653136
+        },
+        {
+          "name": "ggml-cpu.dll",
+          "sha256": "ea29997aa113df48220ad789a32a87779603851f433ffa93abc9c64a23ef2a90",
+          "bytes": 2008576
+        },
+        {
+          "name": "mtmd.dll",
+          "sha256": "841ca1f05c4059ee27a78e228f7d8227ad69cf44c9229002a3fe89077a915870",
+          "bytes": 3124224
+        },
+        {
+          "name": "ggml-base.dll",
+          "sha256": "4a7fe20e63e4071193efd81c8d04976b8a12ee98dc6762bc668179a6d36e12c5",
+          "bytes": 924160
+        },
+        {
+          "name": "origami.dll",
+          "sha256": "ede5ab3213437fbdb8c9b8cd58e2211e639659c3385987391f3749d01ce67b7b",
+          "bytes": 442832
+        },
+        {
+          "name": "hipblas.dll",
+          "sha256": "aa2f9e35be480574e124fd8b217ad892b896970fbdde0deb612338acb482ddf6",
+          "bytes": 820176
+        },
+        {
+          "name": "rocm_kpack.dll",
+          "sha256": "83e48ad7cc08bae2971f814fdef49d19b6f698a4b7acd3ce9e022982f4a3fbfd",
+          "bytes": 193488
+        },
+        {
+          "name": "ggml.dll",
+          "sha256": "f57d8ce37ee25093f678c22c95210354e49a135f0023c0309d45fd2762c0d3ff",
+          "bytes": 79872
+        }
+      ],
+      "native_numeric_log": {
+        "log_sha256": "bbb2761b81ae39a2641e613b52e005975a29c014dc2473703d93e6bbf0d76e88",
+        "force_close_log_records": 0,
+        "force_close_guard_token_counts": [],
+        "native_draft_summaries": [],
+        "scope": "Numeric log fields only; guard token-count values are not substituted for generated-token usage."
+      },
+      "source_receipt_sha256": "6acf5f2182263aa0083aa99f6918f04a434ba21308d2071895bbb6a59977dea7",
+      "source_head": "1be5e9c3b0ef9dd99e8e63689e38dc7551fe8f8e",
+      "server_sha256": "7a31197d4c14bae1ad64da1f7cd75b0523dd9054a46a357918521dab73d5669f",
+      "runtime_env_sha256": "a9ec33acb7e31afa20044697499fcc776a9becb7ae706fe5cfc7993a68624582",
+      "actual_context": 500224,
+      "error_type": "RuntimeError",
+      "resource_guard_triggered": false,
+      "draft_totals": {
+        "requests_with_emitted_counters": 0,
+        "generated": null,
+        "accepted": null,
+        "acceptance_ratio": null
+      },
+      "throughput_cases_generated_tokens_per_wall_second": null,
+      "throughput_scope": "Completed throughput cases only; partial/stalled components have no aggregate throughput or speedup claim.",
+      "recorded_payloads_match_control_prefix": false,
+      "complete_case_set_matches_control": false
+    }
+  ],
+  "prefixed_retry_quality_inspection": "qwen4-ngram-prefixed-quality-inspection-2026-12-10.json",
+  "quality_inspection": {
+    "status": "INCOMPLETE_REPETITIVE_OUTPUT",
+    "generated_final_usage_recorded": false,
+    "reasoning_characters": 2281,
+    "visible_characters": 23805,
+    "max_identical_visible_paragraph_repeats": 4,
+    "task": "Existing official row1024 code completion plus short explanation; exact original control payload",
+    "observed": "Visible code and explanation appeared, followed by repeated class scaffold and redundant additional methods. Stream closed without a final finish marker.",
+    "exact_cause_isolated": false,
+    "control_case_generated_tokens": 1506,
+    "control_case_decode_tokens_per_second": 52.23431682858495,
+    "speedup_claimed": false,
+    "semantic_compilation_or_correctness_tested": false,
+    "model_quality_score_assigned": false,
+    "stop_classification": "Root-confirmed bounded quality stop after visible third class regeneration; final metrics unavailable."
+  }
+}

@@ -1,0 +1,428 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="3387" viewBox="0 0 1600 3387"><title>Verified rolling cache response timing</title><rect width="100%" height="100%" fill="#0B0B0D"/>
+<text x="44" y="69" fill="#FF424B" font-family="Segoe UI,Arial,sans-serif" font-size="44">ROLLING CACHE · EVERY RESPONSE MEASURED</text>
+<text x="44" y="110" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="26">6 models · 30 actual responses · 3 user prompts each · RX 6800 XT</text>
+<text x="44" y="145" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="21">750k allocated context; roughly 29k–36k input tokens populated. Full tool catalogue offered.</text>
+<text x="44" y="186" fill="#FF424B" font-family="Segoe UI,Arial,sans-serif" font-size="20">Live rolling-cache follow-up TTFT</text>
+<text x="44" y="208" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Huihui Qwythos 2.026 s · PINQWEN 2.101 s · Qwen2.5 Instruct 5.321 s</text>
+<text x="44" y="231" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Qwythos standard 2.049 s · Qwythos Heretic 1.907 s · GLM Q4_K_S 6.458 s</text>
+<text x="44" y="258" fill="#FF424B" font-family="Segoe UI,Arial,sans-serif" font-size="20">After reload: SSD rolling-cache follow-up TTFT</text>
+<text x="44" y="280" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Huihui Qwythos 3.233 s · PINQWEN 3.305 s · Qwen2.5 Instruct 7.760 s</text>
+<text x="44" y="303" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Qwythos standard 3.098 s · Qwythos Heretic 3.061 s · GLM Q4_K_S 11.130 s</text>
+<rect x="32" y="335" width="1536" height="328" rx="12" fill="#161216"/>
+<rect x="32" y="335" width="6" height="328" rx="0" fill="#FF424B"/>
+<text x="56" y="376" fill="#FF424B" font-family="Segoe UI,Arial,sans-serif" font-size="27">Initial tool request</text>
+<text x="58" y="413" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Model</text>
+<text x="448" y="413" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">New tokens prefilled</text>
+<text x="662" y="413" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Prefill</text>
+<text x="862" y="413" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Generated tokens</text>
+<text x="1078" y="413" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Decode</text>
+<text x="1245" y="413" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">TTFT</text>
+<text x="1400" y="413" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Cached tokens</text>
+<text x="58" y="453" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Huihui Qwythos</text>
+<text x="448" y="453" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">55</text>
+<text x="662" y="453" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">282.63 t/s</text>
+<text x="862" y="453" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">123</text>
+<text x="1078" y="453" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">70.20 t/s</text>
+<text x="1245" y="453" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">1.616 s</text>
+<text x="1400" y="453" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">28,875</text>
+<text x="58" y="484" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">PINQWEN</text>
+<text x="448" y="484" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">54</text>
+<text x="662" y="484" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">287.60 t/s</text>
+<text x="862" y="484" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">101</text>
+<text x="1078" y="484" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">73.44 t/s</text>
+<text x="1245" y="484" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">1.399 s</text>
+<text x="1400" y="484" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">28,875</text>
+<text x="58" y="515" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Qwen2.5 Instruct</text>
+<text x="448" y="515" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">50</text>
+<text x="662" y="515" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">72.72 t/s</text>
+<text x="862" y="515" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">38</text>
+<text x="1078" y="515" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">25.15 t/s</text>
+<text x="1245" y="515" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">4.700 s</text>
+<text x="1400" y="515" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">28,616</text>
+<text x="58" y="546" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Qwythos standard</text>
+<text x="448" y="546" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">52</text>
+<text x="662" y="546" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">285.26 t/s</text>
+<text x="862" y="546" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">89</text>
+<text x="1078" y="546" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">70.63 t/s</text>
+<text x="1245" y="546" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">1.502 s</text>
+<text x="1400" y="546" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">28,901</text>
+<text x="58" y="577" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Qwythos Heretic</text>
+<text x="448" y="577" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">54</text>
+<text x="662" y="577" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">302.58 t/s</text>
+<text x="862" y="577" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">121</text>
+<text x="1078" y="577" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">74.91 t/s</text>
+<text x="1245" y="577" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">1.403 s</text>
+<text x="1400" y="577" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">28,952</text>
+<text x="58" y="608" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">GLM Q4_K_S</text>
+<text x="448" y="608" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">1,194</text>
+<text x="662" y="608" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">148.84 t/s</text>
+<text x="862" y="608" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">27</text>
+<text x="1078" y="608" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">19.27 t/s</text>
+<text x="1245" y="608" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">14.179 s</text>
+<text x="1400" y="608" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">34,480</text>
+<text x="56" y="649" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="16">Measured source(s): ssd. Prefill includes durable snapshot I/O. TTFT is first generated delta.</text>
+<rect x="32" y="679" width="1536" height="328" rx="12" fill="#161216"/>
+<rect x="32" y="679" width="6" height="328" rx="0" fill="#FF424B"/>
+<text x="56" y="720" fill="#FF424B" font-family="Segoe UI,Arial,sans-serif" font-size="27">Answer after the real tool result</text>
+<text x="58" y="757" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Model</text>
+<text x="448" y="757" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">New tokens prefilled</text>
+<text x="662" y="757" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Prefill</text>
+<text x="862" y="757" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Generated tokens</text>
+<text x="1078" y="757" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Decode</text>
+<text x="1245" y="757" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">TTFT</text>
+<text x="1400" y="757" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Cached tokens</text>
+<text x="58" y="797" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Huihui Qwythos</text>
+<text x="448" y="797" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">55</text>
+<text x="662" y="797" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">57.22 t/s</text>
+<text x="862" y="797" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">62</text>
+<text x="1078" y="797" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">70.10 t/s</text>
+<text x="1245" y="797" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">1.230 s</text>
+<text x="1400" y="797" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">29,052</text>
+<text x="58" y="828" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">PINQWEN</text>
+<text x="448" y="828" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">54</text>
+<text x="662" y="828" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">57.09 t/s</text>
+<text x="862" y="828" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">80</text>
+<text x="1078" y="828" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">73.64 t/s</text>
+<text x="1245" y="828" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">1.248 s</text>
+<text x="1400" y="828" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">29,029</text>
+<text x="58" y="859" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Qwen2.5 Instruct</text>
+<text x="448" y="859" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">53</text>
+<text x="662" y="859" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">20.77 t/s</text>
+<text x="862" y="859" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">16</text>
+<text x="1078" y="859" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">25.21 t/s</text>
+<text x="1245" y="859" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">2.847 s</text>
+<text x="1400" y="859" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">28,703</text>
+<text x="58" y="890" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Qwythos standard</text>
+<text x="448" y="890" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">52</text>
+<text x="662" y="890" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">45.01 t/s</text>
+<text x="862" y="890" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">117</text>
+<text x="1078" y="890" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">70.81 t/s</text>
+<text x="1245" y="890" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">1.404 s</text>
+<text x="1400" y="890" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">29,041</text>
+<text x="58" y="921" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Qwythos Heretic</text>
+<text x="448" y="921" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">54</text>
+<text x="662" y="921" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">59.75 t/s</text>
+<text x="862" y="921" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">84</text>
+<text x="1078" y="921" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">75.12 t/s</text>
+<text x="1245" y="921" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">1.157 s</text>
+<text x="1400" y="921" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">29,126</text>
+<text x="58" y="952" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">GLM Q4_K_S</text>
+<text x="448" y="952" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">36</text>
+<text x="662" y="952" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">12.15 t/s</text>
+<text x="862" y="952" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">17</text>
+<text x="1078" y="952" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">19.26 t/s</text>
+<text x="1245" y="952" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">3.296 s</text>
+<text x="1400" y="952" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">35,700</text>
+<text x="56" y="993" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="16">Measured source(s): live. Prefill includes durable snapshot I/O. TTFT is first generated delta.</text>
+<rect x="32" y="1023" width="1536" height="328" rx="12" fill="#161216"/>
+<rect x="32" y="1023" width="6" height="328" rx="0" fill="#FF424B"/>
+<text x="56" y="1064" fill="#FF424B" font-family="Segoe UI,Arial,sans-serif" font-size="27">Live rolling-cache follow-up</text>
+<text x="58" y="1101" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Model</text>
+<text x="448" y="1101" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">New tokens prefilled</text>
+<text x="662" y="1101" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Prefill</text>
+<text x="862" y="1101" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Generated tokens</text>
+<text x="1078" y="1101" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Decode</text>
+<text x="1245" y="1101" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">TTFT</text>
+<text x="1400" y="1101" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Cached tokens</text>
+<text x="58" y="1141" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Huihui Qwythos</text>
+<text x="448" y="1141" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">26</text>
+<text x="662" y="1141" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">15.52 t/s</text>
+<text x="862" y="1141" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">76</text>
+<text x="1078" y="1141" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">70.19 t/s</text>
+<text x="1245" y="1141" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">2.026 s</text>
+<text x="1400" y="1141" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">29,168</text>
+<text x="58" y="1172" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">PINQWEN</text>
+<text x="448" y="1172" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">26</text>
+<text x="662" y="1172" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">14.97 t/s</text>
+<text x="862" y="1172" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">110</text>
+<text x="1078" y="1172" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">73.19 t/s</text>
+<text x="1245" y="1172" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">2.101 s</text>
+<text x="1400" y="1172" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">29,162</text>
+<text x="58" y="1203" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Qwen2.5 Instruct</text>
+<text x="448" y="1203" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">24</text>
+<text x="662" y="1203" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">4.83 t/s</text>
+<text x="862" y="1203" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">16</text>
+<text x="1078" y="1203" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">24.61 t/s</text>
+<text x="1245" y="1203" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">5.321 s</text>
+<text x="1400" y="1203" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">28,771</text>
+<text x="58" y="1234" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Qwythos standard</text>
+<text x="448" y="1234" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">26</text>
+<text x="662" y="1234" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">15.32 t/s</text>
+<text x="862" y="1234" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">64</text>
+<text x="1078" y="1234" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">70.29 t/s</text>
+<text x="1245" y="1234" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">2.049 s</text>
+<text x="1400" y="1234" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">29,209</text>
+<text x="58" y="1265" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Qwythos Heretic</text>
+<text x="448" y="1265" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">26</text>
+<text x="662" y="1265" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">16.24 t/s</text>
+<text x="862" y="1265" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">88</text>
+<text x="1078" y="1265" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">75.10 t/s</text>
+<text x="1245" y="1265" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">1.907 s</text>
+<text x="1400" y="1265" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">29,263</text>
+<text x="58" y="1296" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">GLM Q4_K_S</text>
+<text x="448" y="1296" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">17</text>
+<text x="662" y="1296" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">2.80 t/s</text>
+<text x="862" y="1296" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">15</text>
+<text x="1078" y="1296" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">19.33 t/s</text>
+<text x="1245" y="1296" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">6.458 s</text>
+<text x="1400" y="1296" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">35,752</text>
+<text x="56" y="1337" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="16">Measured source(s): live. Prefill includes durable snapshot I/O. TTFT is first generated delta.</text>
+<rect x="32" y="1367" width="1536" height="328" rx="12" fill="#161216"/>
+<rect x="32" y="1367" width="6" height="328" rx="0" fill="#FF424B"/>
+<text x="56" y="1408" fill="#FF424B" font-family="Segoe UI,Arial,sans-serif" font-size="27">Auxiliary chat-title response</text>
+<text x="58" y="1445" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Model</text>
+<text x="448" y="1445" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">New tokens prefilled</text>
+<text x="662" y="1445" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Prefill</text>
+<text x="862" y="1445" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Generated tokens</text>
+<text x="1078" y="1445" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Decode</text>
+<text x="1245" y="1445" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">TTFT</text>
+<text x="1400" y="1445" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Cached tokens</text>
+<text x="58" y="1485" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Huihui Qwythos</text>
+<text x="448" y="1485" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">23</text>
+<text x="662" y="1485" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">63.30 t/s</text>
+<text x="862" y="1485" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">130</text>
+<text x="1078" y="1485" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">77.30 t/s</text>
+<text x="1245" y="1485" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">0.401 s</text>
+<text x="1400" y="1485" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">0</text>
+<text x="58" y="1516" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">PINQWEN</text>
+<text x="448" y="1516" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">23</text>
+<text x="662" y="1516" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">55.29 t/s</text>
+<text x="862" y="1516" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">104</text>
+<text x="1078" y="1516" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">79.88 t/s</text>
+<text x="1245" y="1516" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">0.420 s</text>
+<text x="1400" y="1516" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">0</text>
+<text x="58" y="1547" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Qwen2.5 Instruct</text>
+<text x="448" y="1547" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">21</text>
+<text x="662" y="1547" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">10.00 t/s</text>
+<text x="862" y="1547" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">3</text>
+<text x="1078" y="1547" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">71.97 t/s</text>
+<text x="1245" y="1547" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">2.130 s</text>
+<text x="1400" y="1547" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">0</text>
+<text x="58" y="1578" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Qwythos standard</text>
+<text x="448" y="1578" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">49</text>
+<text x="662" y="1578" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">118.93 t/s</text>
+<text x="862" y="1578" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">231</text>
+<text x="1078" y="1578" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">76.54 t/s</text>
+<text x="1245" y="1578" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">0.448 s</text>
+<text x="1400" y="1578" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">0</text>
+<text x="58" y="1609" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Qwythos Heretic</text>
+<text x="448" y="1609" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">100</text>
+<text x="662" y="1609" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">209.84 t/s</text>
+<text x="862" y="1609" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">435</text>
+<text x="1078" y="1609" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">81.91 t/s</text>
+<text x="1245" y="1609" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">0.514 s</text>
+<text x="1400" y="1609" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">0</text>
+<text x="58" y="1640" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">GLM Q4_K_S</text>
+<text x="448" y="1640" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">15</text>
+<text x="662" y="1640" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">6.37 t/s</text>
+<text x="862" y="1640" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">6</text>
+<text x="1078" y="1640" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">45.02 t/s</text>
+<text x="1245" y="1640" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">2.376 s</text>
+<text x="1400" y="1640" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">0</text>
+<text x="56" y="1681" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="16">Measured source(s): none. Prefill includes durable snapshot I/O. TTFT is first generated delta.</text>
+<rect x="32" y="1711" width="1536" height="328" rx="12" fill="#161216"/>
+<rect x="32" y="1711" width="6" height="328" rx="0" fill="#FF424B"/>
+<text x="56" y="1752" fill="#FF424B" font-family="Segoe UI,Arial,sans-serif" font-size="27">SSD rolling-cache follow-up after reload</text>
+<text x="58" y="1789" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Model</text>
+<text x="448" y="1789" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">New tokens prefilled</text>
+<text x="662" y="1789" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Prefill</text>
+<text x="862" y="1789" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Generated tokens</text>
+<text x="1078" y="1789" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Decode</text>
+<text x="1245" y="1789" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">TTFT</text>
+<text x="1400" y="1789" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Cached tokens</text>
+<text x="58" y="1829" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Huihui Qwythos</text>
+<text x="448" y="1829" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">105</text>
+<text x="662" y="1829" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">54.01 t/s</text>
+<text x="862" y="1829" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">72</text>
+<text x="1078" y="1829" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">70.49 t/s</text>
+<text x="1245" y="1829" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">3.233 s</text>
+<text x="1400" y="1829" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">29,187</text>
+<text x="58" y="1860" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">PINQWEN</text>
+<text x="448" y="1860" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">139</text>
+<text x="662" y="1860" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">66.71 t/s</text>
+<text x="862" y="1860" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">57</text>
+<text x="1078" y="1860" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">73.02 t/s</text>
+<text x="1245" y="1860" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">3.305 s</text>
+<text x="1400" y="1860" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">29,181</text>
+<text x="58" y="1891" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Qwen2.5 Instruct</text>
+<text x="448" y="1891" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">41</text>
+<text x="662" y="1891" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">9.02 t/s</text>
+<text x="862" y="1891" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">16</text>
+<text x="1078" y="1891" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">25.39 t/s</text>
+<text x="1245" y="1891" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">7.760 s</text>
+<text x="1400" y="1891" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">28,790</text>
+<text x="58" y="1922" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Qwythos standard</text>
+<text x="448" y="1922" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">93</text>
+<text x="662" y="1922" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">49.43 t/s</text>
+<text x="862" y="1922" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">66</text>
+<text x="1078" y="1922" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">70.38 t/s</text>
+<text x="1245" y="1922" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">3.098 s</text>
+<text x="1400" y="1922" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">29,228</text>
+<text x="58" y="1953" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Qwythos Heretic</text>
+<text x="448" y="1953" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">117</text>
+<text x="662" y="1953" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">61.10 t/s</text>
+<text x="862" y="1953" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">59</text>
+<text x="1078" y="1953" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">74.30 t/s</text>
+<text x="1245" y="1953" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">3.061 s</text>
+<text x="1400" y="1953" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">29,282</text>
+<text x="58" y="1984" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">GLM Q4_K_S</text>
+<text x="448" y="1984" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">29</text>
+<text x="662" y="1984" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">4.29 t/s</text>
+<text x="862" y="1984" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">15</text>
+<text x="1078" y="1984" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">19.31 t/s</text>
+<text x="1245" y="1984" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">11.130 s</text>
+<text x="1400" y="1984" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">35,768</text>
+<text x="56" y="2025" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="16">Measured source(s): ssd. Prefill includes durable snapshot I/O. TTFT is first generated delta.</text>
+<rect x="32" y="2055" width="1536" height="328" rx="12" fill="#161216"/>
+<rect x="32" y="2055" width="6" height="328" rx="0" fill="#FF424B"/>
+<text x="56" y="2096" fill="#FF424B" font-family="Segoe UI,Arial,sans-serif" font-size="27">Original first request — no cached tokens</text>
+<text x="58" y="2133" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Model</text>
+<text x="448" y="2133" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">New tokens prefilled</text>
+<text x="662" y="2133" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Prefill</text>
+<text x="862" y="2133" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Generated tokens</text>
+<text x="1078" y="2133" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Decode</text>
+<text x="58" y="2173" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Huihui Qwythos</text>
+<text x="448" y="2173" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">29,161</text>
+<text x="662" y="2173" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">429.29 t/s</text>
+<text x="862" y="2173" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">94</text>
+<text x="1078" y="2173" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">69.83 t/s</text>
+<text x="58" y="2204" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">PINQWEN</text>
+<text x="448" y="2204" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">29,162</text>
+<text x="662" y="2204" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">439.45 t/s</text>
+<text x="862" y="2204" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">104</text>
+<text x="1078" y="2204" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">72.64 t/s</text>
+<text x="58" y="2235" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Qwen2.5 Instruct</text>
+<text x="448" y="2235" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">28,483</text>
+<text x="662" y="2235" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">401.75 t/s</text>
+<text x="862" y="2235" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">14</text>
+<text x="1078" y="2235" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">29.76 t/s</text>
+<text x="58" y="2266" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Qwythos standard</text>
+<text x="448" y="2266" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">29,187</text>
+<text x="662" y="2266" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">423.72 t/s</text>
+<text x="862" y="2266" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">98</text>
+<text x="1078" y="2266" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">69.96 t/s</text>
+<text x="58" y="2297" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Qwythos Heretic</text>
+<text x="448" y="2297" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">29,237</text>
+<text x="662" y="2297" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">455.60 t/s</text>
+<text x="862" y="2297" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">117</text>
+<text x="1078" y="2297" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">73.40 t/s</text>
+<text x="58" y="2328" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">GLM Q4_K_S</text>
+<text x="448" y="2328" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">35,490</text>
+<text x="662" y="2328" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">299.87 t/s</text>
+<text x="862" y="2328" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">12</text>
+<text x="1078" y="2328" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">21.39 t/s</text>
+<text x="56" y="2369" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="16">Historical mixed KV presets; cache construction enabled. Zero reused tokens does not mean SSD was disabled.</text>
+<rect x="32" y="2399" width="1536" height="328" rx="12" fill="#161216"/>
+<rect x="32" y="2399" width="6" height="328" rx="0" fill="#FF424B"/>
+<text x="56" y="2440" fill="#FF424B" font-family="Segoe UI,Arial,sans-serif" font-size="27">Current presets</text>
+<text x="58" y="2477" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Model</text>
+<text x="448" y="2477" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Weight quantization</text>
+<text x="662" y="2477" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">K / V</text>
+<text x="862" y="2477" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Micro-batch</text>
+<text x="1078" y="2477" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Context</text>
+<text x="1245" y="2477" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Threads</text>
+<text x="1400" y="2477" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Max output</text>
+<text x="58" y="2517" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Huihui Qwythos</text>
+<text x="448" y="2517" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Q4_K</text>
+<text x="662" y="2517" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">q4_0 / q4_0</text>
+<text x="862" y="2517" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">16</text>
+<text x="1078" y="2517" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">750,000</text>
+<text x="1245" y="2517" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">8</text>
+<text x="1400" y="2517" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">32,768</text>
+<text x="58" y="2548" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">PINQWEN</text>
+<text x="448" y="2548" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Q4_K_S</text>
+<text x="662" y="2548" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">q4_0 / q4_0</text>
+<text x="862" y="2548" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">16</text>
+<text x="1078" y="2548" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">750,000</text>
+<text x="1245" y="2548" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">8</text>
+<text x="1400" y="2548" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">32,768</text>
+<text x="58" y="2579" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Qwen2.5 Instruct</text>
+<text x="448" y="2579" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Q4_K_S</text>
+<text x="662" y="2579" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">kvarn4 / kvarn4</text>
+<text x="862" y="2579" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">64</text>
+<text x="1078" y="2579" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">750,000</text>
+<text x="1245" y="2579" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">8</text>
+<text x="1400" y="2579" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">32,768</text>
+<text x="58" y="2610" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Qwythos standard</text>
+<text x="448" y="2610" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Q4_K_M</text>
+<text x="662" y="2610" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">q4_0 / q4_0</text>
+<text x="862" y="2610" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">16</text>
+<text x="1078" y="2610" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">750,000</text>
+<text x="1245" y="2610" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">8</text>
+<text x="1400" y="2610" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">32,768</text>
+<text x="58" y="2641" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Qwythos Heretic</text>
+<text x="448" y="2641" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Q4_K_S</text>
+<text x="662" y="2641" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">q4_0 / q4_0</text>
+<text x="862" y="2641" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">16</text>
+<text x="1078" y="2641" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">750,000</text>
+<text x="1245" y="2641" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">8</text>
+<text x="1400" y="2641" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">32,768</text>
+<text x="58" y="2672" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">GLM Q4_K_S</text>
+<text x="448" y="2672" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Q4_K_S</text>
+<text x="662" y="2672" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">kvarn2 / kvarn2</text>
+<text x="862" y="2672" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">64</text>
+<text x="1078" y="2672" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">750,000</text>
+<text x="1245" y="2672" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">8</text>
+<text x="1400" y="2672" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">32,768</text>
+<text x="56" y="2713" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="16">Full GPU offload · Flash Attention · batch 512 · GLM FP16 recent tail 2,048 · downloaded weight quants retained.</text>
+<rect x="32" y="2743" width="1536" height="328" rx="12" fill="#161216"/>
+<rect x="32" y="2743" width="6" height="328" rx="0" fill="#FF424B"/>
+<text x="56" y="2784" fill="#FF424B" font-family="Segoe UI,Arial,sans-serif" font-size="27">Recorded CPU and system RAM</text>
+<text x="58" y="2821" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Model</text>
+<text x="448" y="2821" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">CPU peak</text>
+<text x="662" y="2821" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Owned RAM GB</text>
+<text x="862" y="2821" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Free RAM GB</text>
+<text x="1078" y="2821" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Native load</text>
+<text x="1245" y="2821" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18">Native reload</text>
+<text x="1400" y="2821" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="18"></text>
+<text x="58" y="2861" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Huihui Qwythos</text>
+<text x="448" y="2861" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">7.00%</text>
+<text x="662" y="2861" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">3.458</text>
+<text x="862" y="2861" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">4.010</text>
+<text x="1078" y="2861" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">8.729 s</text>
+<text x="1245" y="2861" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">6.603 s</text>
+<text x="1400" y="2861" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20"></text>
+<text x="58" y="2892" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">PINQWEN</text>
+<text x="448" y="2892" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">7.00%</text>
+<text x="662" y="2892" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">3.358</text>
+<text x="862" y="2892" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">3.940</text>
+<text x="1078" y="2892" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">8.177 s</text>
+<text x="1245" y="2892" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">6.336 s</text>
+<text x="1400" y="2892" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20"></text>
+<text x="58" y="2923" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Qwen2.5 Instruct</text>
+<text x="448" y="2923" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">10.00%</text>
+<text x="662" y="2923" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">5.800</text>
+<text x="862" y="2923" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">3.085</text>
+<text x="1078" y="2923" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">6.333 s</text>
+<text x="1245" y="2923" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">5.797 s</text>
+<text x="1400" y="2923" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20"></text>
+<text x="58" y="2954" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Qwythos standard</text>
+<text x="448" y="2954" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">7.00%</text>
+<text x="662" y="2954" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">3.350</text>
+<text x="862" y="2954" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">3.971</text>
+<text x="1078" y="2954" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">9.487 s</text>
+<text x="1245" y="2954" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">7.642 s</text>
+<text x="1400" y="2954" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20"></text>
+<text x="58" y="2985" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Qwythos Heretic</text>
+<text x="448" y="2985" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">8.00%</text>
+<text x="662" y="2985" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">3.338</text>
+<text x="862" y="2985" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">3.941</text>
+<text x="1078" y="2985" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">8.424 s</text>
+<text x="1245" y="2985" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">6.333 s</text>
+<text x="1400" y="2985" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20"></text>
+<text x="58" y="3016" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">GLM Q4_K_S</text>
+<text x="448" y="3016" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">29.00%</text>
+<text x="662" y="3016" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">3.111</text>
+<text x="862" y="3016" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">3.711</text>
+<text x="1078" y="3016" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">7.656 s</text>
+<text x="1245" y="3016" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">9.238 s</text>
+<text x="1400" y="3016" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20"></text>
+<text x="56" y="3057" fill="#B7AEB3" font-family="Segoe UI,Arial,sans-serif" font-size="16">CPU sampled inside response windows; RAM is whole-sequence. Native preparation is separate from request TTFT.</text>
+<rect x="32" y="3087" width="1536" height="270" rx="12" fill="#161216"/>
+<text x="56" y="3128" fill="#FF424B" font-family="Segoe UI,Arial,sans-serif" font-size="27">WHAT PASSED · WHAT DID NOT</text>
+<text x="56" y="3172" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Passed: one real filesystem read, tool-result answer, live follow-up, title retention and fresh-worker SSD follow-up.</text>
+<text x="56" y="3207" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">123 tools were offered; this sequence did not execute all 123. Earlier four 9B vision/read checks passed separately.</text>
+<text x="56" y="3242" fill="#FF424B" font-family="Segoe UI,Arial,sans-serif" font-size="20">The harder CSV/grouping/nested-JSON task failed stage 1 on all six models; stages 2 and 3 were not performed.</text>
+<text x="56" y="3277" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">Those agent failures are retained in the detailed report. These cache timings do not claim complex-task accuracy.</text>
+<text x="56" y="3312" fill="#F5F2F3" font-family="Segoe UI,Arial,sans-serif" font-size="20">80 GB per model / per file · no global quota · 20 GB free SSD reserve · CPU/RAM limits unchanged.</text>
+</svg>

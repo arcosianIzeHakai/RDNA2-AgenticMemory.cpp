@@ -1,0 +1,1830 @@
+{
+  "schema": 1,
+  "workload": "complex multi-prompt native tool workload",
+  "context_requested": 750000,
+  "CPU_threads": 8,
+  "memory_unit": "decimal GB",
+  "speed_unit": "tokens per second",
+  "cached_token_accounting": "sum across requests; repeated prefixes counted again",
+  "prefill_timer_includes_synchronous_snapshot_IO": true,
+  "cases": [
+    {
+      "model_id": "Huihui-Qwythos-9B-Claude-Mythos-5-1M-abliterated-Q4_K.gguf",
+      "label": "Huihui Qwythos",
+      "K": "q4_0",
+      "V": "q4_0",
+      "passed": false,
+      "model_prepare_load_seconds": null,
+      "case_resources": {
+        "CPU_peak_percent": 8.0,
+        "CPU_mean_percent": 6.505154639175258,
+        "peak_owned_system_RAM_GB": 3.3878441984000003,
+        "minimum_free_system_RAM_GB": 4.070572032,
+        "VRAM_samples": 0
+      },
+      "prompts": [
+        {
+          "prompt_index": 1,
+          "passed": false,
+          "metrics": {
+            "requests": 12,
+            "cached_tokens_sum_across_requests": 394910,
+            "new_tokens_sum": 20635,
+            "generated_tokens_sum": 8995,
+            "prefill_t_s": 348.1703215129776,
+            "decode_t_s": 69.67704437842883,
+            "wall_seconds": 192.1409999999596
+          },
+          "resources": {
+            "observed_peak_dedicated_VRAM_GB": 13.016088576,
+            "VRAM_samples": 95
+          },
+          "accuracy": {},
+          "tool_call_attempts": 12,
+          "distinct_MCP_services": 2,
+          "requests": [
+            {
+              "request_index": 1,
+              "prompt_tokens": 29323,
+              "cached_tokens": 12288,
+              "new_tokens": 17035,
+              "generated_tokens": 125,
+              "prefill_t_s": 428.60089095142877,
+              "decode_t_s": 69.64891330844695,
+              "wall_seconds": 42.421999999991385,
+              "cache_source": "ssd",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 2,
+              "prompt_tokens": 29760,
+              "cached_tokens": 28875,
+              "new_tokens": 885,
+              "generated_tokens": 110,
+              "prefill_t_s": 247.9766089408877,
+              "decode_t_s": 71.01139113921165,
+              "wall_seconds": 5.3439999999973224,
+              "cache_source": "ssd",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 3,
+              "prompt_tokens": 29999,
+              "cached_tokens": 29869,
+              "new_tokens": 130,
+              "generated_tokens": 921,
+              "prefill_t_s": 114.90412576521729,
+              "decode_t_s": 70.87111071669797,
+              "wall_seconds": 14.35899999999674,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 4,
+              "prompt_tokens": 31508,
+              "cached_tokens": 30919,
+              "new_tokens": 589,
+              "generated_tokens": 861,
+              "prefill_t_s": 265.7942238267148,
+              "decode_t_s": 70.48693852440675,
+              "wall_seconds": 14.656000000002678,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 5,
+              "prompt_tokens": 32958,
+              "cached_tokens": 32368,
+              "new_tokens": 590,
+              "generated_tokens": 861,
+              "prefill_t_s": 252.76217649654487,
+              "decode_t_s": 70.09249438159756,
+              "wall_seconds": 14.85899999999674,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 6,
+              "prompt_tokens": 34408,
+              "cached_tokens": 33818,
+              "new_tokens": 590,
+              "generated_tokens": 861,
+              "prefill_t_s": 248.58894175266155,
+              "decode_t_s": 69.90641157220983,
+              "wall_seconds": 14.953999999997905,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 7,
+              "prompt_tokens": 35404,
+              "cached_tokens": 35268,
+              "new_tokens": 136,
+              "generated_tokens": 876,
+              "prefill_t_s": 108.56272530756779,
+              "decode_t_s": 69.71190578965744,
+              "wall_seconds": 14.077999999994063,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 8,
+              "prompt_tokens": 36415,
+              "cached_tokens": 36279,
+              "new_tokens": 136,
+              "generated_tokens": 876,
+              "prefill_t_s": 108.2504341956754,
+              "decode_t_s": 69.5286126928098,
+              "wall_seconds": 14.110000000000582,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 9,
+              "prompt_tokens": 37426,
+              "cached_tokens": 37290,
+              "new_tokens": 136,
+              "generated_tokens": 876,
+              "prefill_t_s": 105.6487102700645,
+              "decode_t_s": 69.03168428079123,
+              "wall_seconds": 14.296999999991385,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 10,
+              "prompt_tokens": 38437,
+              "cached_tokens": 38301,
+              "new_tokens": 136,
+              "generated_tokens": 876,
+              "prefill_t_s": 100.92472277240213,
+              "decode_t_s": 69.1519208427841,
+              "wall_seconds": 14.34299999999348,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 11,
+              "prompt_tokens": 39448,
+              "cached_tokens": 39312,
+              "new_tokens": 136,
+              "generated_tokens": 876,
+              "prefill_t_s": 99.72677795979544,
+              "decode_t_s": 68.99560612324571,
+              "wall_seconds": 14.327999999994063,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 12,
+              "prompt_tokens": 40459,
+              "cached_tokens": 40323,
+              "new_tokens": 136,
+              "generated_tokens": 876,
+              "prefill_t_s": 97.85073733408544,
+              "decode_t_s": 68.85845353986356,
+              "wall_seconds": 14.39100000000326,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            }
+          ],
+          "derived_metric_fields": [
+            "requests",
+            "cached_tokens_sum_across_requests",
+            "new_tokens_sum",
+            "generated_tokens_sum",
+            "prefill_t_s",
+            "decode_t_s",
+            "wall_seconds"
+          ],
+          "derived_metrics_scope": "recorded completed requests only; not proof the prompt completed",
+          "client_latency_measured": false,
+          "client_latency": {
+            "http_open_seconds": null,
+            "http_to_first_sse_event_seconds": null,
+            "http_to_first_generated_delta_seconds": null,
+            "http_to_first_reasoning_seconds": null,
+            "http_to_first_visible_text_seconds": null,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": null,
+            "request_wall_seconds": null
+          },
+          "final_answer_available": false,
+          "failure_category": "request loop limit; no final answer"
+        }
+      ],
+      "unreached_prompt_indices": [
+        2,
+        3
+      ]
+    },
+    {
+      "model_id": "PINQWEN-3.5-9B-1M-BF16.i1-Q4_K_S.gguf",
+      "label": "PINQWEN",
+      "K": "q4_0",
+      "V": "q4_0",
+      "passed": false,
+      "model_prepare_load_seconds": null,
+      "case_resources": {
+        "CPU_peak_percent": 8.0,
+        "CPU_mean_percent": 6.375,
+        "peak_owned_system_RAM_GB": 1.3001293824000002,
+        "minimum_free_system_RAM_GB": 5.585764352,
+        "VRAM_samples": 0
+      },
+      "prompts": [
+        {
+          "prompt_index": 1,
+          "passed": false,
+          "metrics": {
+            "requests": 7,
+            "cached_tokens_sum_across_requests": 203765,
+            "new_tokens_sum": 18953,
+            "generated_tokens_sum": 5280,
+            "prefill_t_s": 384.87211546187825,
+            "decode_t_s": 73.20259957104915,
+            "wall_seconds": 123.70300000000861
+          },
+          "resources": {
+            "observed_peak_dedicated_VRAM_GB": 12.737527808,
+            "VRAM_samples": 62
+          },
+          "accuracy": {
+            "correct_fields": 6,
+            "total_fields": 13
+          },
+          "tool_call_attempts": 6,
+          "distinct_MCP_services": 2,
+          "requests": [
+            {
+              "request_index": 1,
+              "prompt_tokens": 29323,
+              "cached_tokens": 12288,
+              "new_tokens": 17035,
+              "generated_tokens": 278,
+              "prefill_t_s": 429.790618171618,
+              "decode_t_s": 74.10332303912442,
+              "wall_seconds": 44.203000000008615,
+              "cache_source": "ssd",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 2,
+              "prompt_tokens": 29912,
+              "cached_tokens": 29600,
+              "new_tokens": 312,
+              "generated_tokens": 83,
+              "prefill_t_s": 211.56945886364144,
+              "decode_t_s": 73.8693485444135,
+              "wall_seconds": 2.812999999994645,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 3,
+              "prompt_tokens": 30124,
+              "cached_tokens": 29994,
+              "new_tokens": 130,
+              "generated_tokens": 103,
+              "prefill_t_s": 117.63428405964964,
+              "decode_t_s": 74.0294521094765,
+              "wall_seconds": 2.764999999999418,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 4,
+              "prompt_tokens": 31004,
+              "cached_tokens": 30226,
+              "new_tokens": 778,
+              "generated_tokens": 1938,
+              "prefill_t_s": 293.63831459155966,
+              "decode_t_s": 73.60035176180509,
+              "wall_seconds": 29.25,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 5,
+              "prompt_tokens": 33214,
+              "cached_tokens": 32941,
+              "new_tokens": 273,
+              "generated_tokens": 1001,
+              "prefill_t_s": 177.97700771755245,
+              "decode_t_s": 73.02585553441051,
+              "wall_seconds": 15.5,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 6,
+              "prompt_tokens": 34398,
+              "cached_tokens": 34214,
+              "new_tokens": 184,
+              "generated_tokens": 105,
+              "prefill_t_s": 137.13914331264073,
+              "decode_t_s": 72.90372012261845,
+              "wall_seconds": 3.0160000000032596,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 7,
+              "prompt_tokens": 34743,
+              "cached_tokens": 34502,
+              "new_tokens": 241,
+              "generated_tokens": 1772,
+              "prefill_t_s": 160.19569133414427,
+              "decode_t_s": 72.67456473537122,
+              "wall_seconds": 26.156000000002678,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            }
+          ],
+          "derived_metric_fields": [
+            "requests",
+            "cached_tokens_sum_across_requests",
+            "new_tokens_sum",
+            "generated_tokens_sum",
+            "prefill_t_s",
+            "decode_t_s",
+            "wall_seconds"
+          ],
+          "derived_metrics_scope": "recorded completed requests only; not proof the prompt completed",
+          "client_latency_measured": false,
+          "client_latency": {
+            "http_open_seconds": null,
+            "http_to_first_sse_event_seconds": null,
+            "http_to_first_generated_delta_seconds": null,
+            "http_to_first_reasoning_seconds": null,
+            "http_to_first_visible_text_seconds": null,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": null,
+            "request_wall_seconds": null
+          },
+          "final_answer_available": true,
+          "format_adherence": false,
+          "saved_report_accuracy": {
+            "correct_fields": 4,
+            "total_fields": 13
+          },
+          "failure_category": "format adherence and strict structured-result accuracy failed"
+        }
+      ],
+      "unreached_prompt_indices": [
+        2,
+        3
+      ]
+    },
+    {
+      "model_id": "Qwen2.5-7B-Instruct-1M-Q4_K_S.gguf",
+      "label": "Qwen2.5 Instruct",
+      "K": "kvarn4",
+      "V": "kvarn4",
+      "passed": false,
+      "model_prepare_load_seconds": null,
+      "case_resources": {
+        "CPU_peak_percent": 11.0,
+        "CPU_mean_percent": 6.6395348837209305,
+        "peak_owned_system_RAM_GB": 3.33447168,
+        "minimum_free_system_RAM_GB": 4.494196736,
+        "VRAM_samples": 0
+      },
+      "prompts": [
+        {
+          "prompt_index": 1,
+          "passed": false,
+          "metrics": {
+            "requests": 12,
+            "cached_tokens_sum_across_requests": 354508,
+            "new_tokens_sum": 16285,
+            "generated_tokens_sum": 1909,
+            "prefill_t_s": 189.89852270726897,
+            "decode_t_s": 24.122400186702546,
+            "wall_seconds": 170.7490000000107
+          },
+          "resources": {
+            "observed_peak_dedicated_VRAM_GB": 15.191810048,
+            "VRAM_samples": 85
+          },
+          "accuracy": {},
+          "tool_call_attempts": 12,
+          "distinct_MCP_services": 2,
+          "requests": [
+            {
+              "request_index": 1,
+              "prompt_tokens": 29060,
+              "cached_tokens": 14720,
+              "new_tokens": 14340,
+              "generated_tokens": 60,
+              "prefill_t_s": 273.4313350136204,
+              "decode_t_s": 24.818290154416037,
+              "wall_seconds": 58.15600000000268,
+              "cache_source": "ssd",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 2,
+              "prompt_tokens": 29433,
+              "cached_tokens": 29118,
+              "new_tokens": 315,
+              "generated_tokens": 59,
+              "prefill_t_s": 90.59453309447055,
+              "decode_t_s": 24.45797129561886,
+              "wall_seconds": 6.109000000011292,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 3,
+              "prompt_tokens": 29623,
+              "cached_tokens": 29491,
+              "new_tokens": 132,
+              "generated_tokens": 183,
+              "prefill_t_s": 48.05551722844901,
+              "decode_t_s": 24.903710214954593,
+              "wall_seconds": 10.312000000005355,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 4,
+              "prompt_tokens": 29995,
+              "cached_tokens": 29805,
+              "new_tokens": 190,
+              "generated_tokens": 183,
+              "prefill_t_s": 64.58433184109535,
+              "decode_t_s": 24.703279007384243,
+              "wall_seconds": 10.562000000005355,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 5,
+              "prompt_tokens": 30367,
+              "cached_tokens": 30177,
+              "new_tokens": 190,
+              "generated_tokens": 178,
+              "prefill_t_s": 64.15498764510001,
+              "decode_t_s": 24.481324414754578,
+              "wall_seconds": 10.5,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 6,
+              "prompt_tokens": 30734,
+              "cached_tokens": 30544,
+              "new_tokens": 190,
+              "generated_tokens": 178,
+              "prefill_t_s": 67.99407807366336,
+              "decode_t_s": 24.342588513846465,
+              "wall_seconds": 10.327999999994063,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 7,
+              "prompt_tokens": 31101,
+              "cached_tokens": 30911,
+              "new_tokens": 190,
+              "generated_tokens": 178,
+              "prefill_t_s": 57.022364171227956,
+              "decode_t_s": 23.879491941548398,
+              "wall_seconds": 10.98399999999674,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 8,
+              "prompt_tokens": 31468,
+              "cached_tokens": 31278,
+              "new_tokens": 190,
+              "generated_tokens": 178,
+              "prefill_t_s": 58.53992792810557,
+              "decode_t_s": 23.987913344272908,
+              "wall_seconds": 10.921999999991385,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 9,
+              "prompt_tokens": 31782,
+              "cached_tokens": 31645,
+              "new_tokens": 137,
+              "generated_tokens": 178,
+              "prefill_t_s": 46.61019688215207,
+              "decode_t_s": 23.924056125024684,
+              "wall_seconds": 10.593999999997322,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 10,
+              "prompt_tokens": 32096,
+              "cached_tokens": 31959,
+              "new_tokens": 137,
+              "generated_tokens": 178,
+              "prefill_t_s": 45.50551646436088,
+              "decode_t_s": 23.748306591443125,
+              "wall_seconds": 10.75,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 11,
+              "prompt_tokens": 32410,
+              "cached_tokens": 32273,
+              "new_tokens": 137,
+              "generated_tokens": 178,
+              "prefill_t_s": 49.27401748688125,
+              "decode_t_s": 23.67353631674282,
+              "wall_seconds": 10.51600000000326,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 12,
+              "prompt_tokens": 32724,
+              "cached_tokens": 32587,
+              "new_tokens": 137,
+              "generated_tokens": 178,
+              "prefill_t_s": 44.4502846278262,
+              "decode_t_s": 23.30205986259684,
+              "wall_seconds": 11.01600000000326,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            }
+          ],
+          "derived_metric_fields": [
+            "requests",
+            "cached_tokens_sum_across_requests",
+            "new_tokens_sum",
+            "generated_tokens_sum",
+            "prefill_t_s",
+            "decode_t_s",
+            "wall_seconds"
+          ],
+          "derived_metrics_scope": "recorded completed requests only; not proof the prompt completed",
+          "client_latency_measured": false,
+          "client_latency": {
+            "http_open_seconds": null,
+            "http_to_first_sse_event_seconds": null,
+            "http_to_first_generated_delta_seconds": null,
+            "http_to_first_reasoning_seconds": null,
+            "http_to_first_visible_text_seconds": null,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": null,
+            "request_wall_seconds": null
+          },
+          "final_answer_available": false,
+          "failure_category": "request loop limit; no final answer"
+        }
+      ],
+      "unreached_prompt_indices": [
+        2,
+        3
+      ]
+    },
+    {
+      "model_id": "Qwythos-9B-Claude-Mythos-5-1M-Q4_K_M.gguf",
+      "label": "Qwythos standard",
+      "K": "q4_0",
+      "V": "q4_0",
+      "passed": false,
+      "model_prepare_load_seconds": null,
+      "case_resources": {
+        "CPU_peak_percent": 8.0,
+        "CPU_mean_percent": 6.127659574468085,
+        "peak_owned_system_RAM_GB": 1.2848201728,
+        "minimum_free_system_RAM_GB": 5.911871488,
+        "VRAM_samples": 0
+      },
+      "prompts": [
+        {
+          "prompt_index": 1,
+          "passed": false,
+          "metrics": {
+            "requests": 7,
+            "cached_tokens_sum_across_requests": 198718,
+            "new_tokens_sum": 19150,
+            "generated_tokens_sum": 2516,
+            "prefill_t_s": 415.225699777812,
+            "decode_t_s": 70.68473363575168,
+            "wall_seconds": 84.04700000000594
+          },
+          "resources": {
+            "observed_peak_dedicated_VRAM_GB": 13.016088576,
+            "VRAM_samples": 42
+          },
+          "accuracy": {
+            "correct_fields": 5,
+            "total_fields": 13
+          },
+          "tool_call_attempts": 6,
+          "distinct_MCP_services": 2,
+          "requests": [
+            {
+              "request_index": 1,
+              "prompt_tokens": 29349,
+              "cached_tokens": 12288,
+              "new_tokens": 17061,
+              "generated_tokens": 128,
+              "prefill_t_s": 423.0324965872378,
+              "decode_t_s": 69.79111026116163,
+              "wall_seconds": 42.953000000008615,
+              "cache_source": "ssd",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 2,
+              "prompt_tokens": 29788,
+              "cached_tokens": 28901,
+              "new_tokens": 887,
+              "generated_tokens": 109,
+              "prefill_t_s": 316.57892041234487,
+              "decode_t_s": 71.07980089757993,
+              "wall_seconds": 4.562999999994645,
+              "cache_source": "ssd",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 3,
+              "prompt_tokens": 30026,
+              "cached_tokens": 29896,
+              "new_tokens": 130,
+              "generated_tokens": 714,
+              "prefill_t_s": 383.35078070860914,
+              "decode_t_s": 70.97530218755239,
+              "wall_seconds": 10.688000000009197,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 4,
+              "prompt_tokens": 31074,
+              "cached_tokens": 30739,
+              "new_tokens": 335,
+              "generated_tokens": 682,
+              "prefill_t_s": 410.5689014279219,
+              "decode_t_s": 70.7971005000708,
+              "wall_seconds": 10.702999999994063,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 5,
+              "prompt_tokens": 32082,
+              "cached_tokens": 31755,
+              "new_tokens": 327,
+              "generated_tokens": 402,
+              "prefill_t_s": 410.3302845082123,
+              "decode_t_s": 70.61087386327058,
+              "wall_seconds": 6.75,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 6,
+              "prompt_tokens": 32566,
+              "cached_tokens": 32483,
+              "new_tokens": 83,
+              "generated_tokens": 91,
+              "prefill_t_s": 352.15301260538075,
+              "decode_t_s": 70.55243339262351,
+              "wall_seconds": 1.7810000000026776,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 7,
+              "prompt_tokens": 32983,
+              "cached_tokens": 32656,
+              "new_tokens": 327,
+              "generated_tokens": 390,
+              "prefill_t_s": 408.87061683196544,
+              "decode_t_s": 70.25386387221238,
+              "wall_seconds": 6.60899999999674,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            }
+          ],
+          "derived_metric_fields": [
+            "requests",
+            "cached_tokens_sum_across_requests",
+            "new_tokens_sum",
+            "generated_tokens_sum",
+            "prefill_t_s",
+            "decode_t_s",
+            "wall_seconds"
+          ],
+          "derived_metrics_scope": "recorded completed requests only; not proof the prompt completed",
+          "client_latency_measured": false,
+          "client_latency": {
+            "http_open_seconds": null,
+            "http_to_first_sse_event_seconds": null,
+            "http_to_first_generated_delta_seconds": null,
+            "http_to_first_reasoning_seconds": null,
+            "http_to_first_visible_text_seconds": null,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": null,
+            "request_wall_seconds": null
+          },
+          "final_answer_available": true,
+          "format_adherence": false,
+          "saved_report_accuracy": {
+            "correct_fields": 5,
+            "total_fields": 13
+          },
+          "failure_category": "format adherence and strict structured-result accuracy failed"
+        }
+      ],
+      "unreached_prompt_indices": [
+        2,
+        3
+      ]
+    },
+    {
+      "model_id": "Qwythos-9B-Claude-Mythos-5-1M-heretic-abliterated.i1-Q4_K_S.gguf",
+      "label": "Qwythos Heretic",
+      "K": "q4_0",
+      "V": "q4_0",
+      "passed": false,
+      "model_prepare_load_seconds": null,
+      "case_resources": {
+        "CPU_peak_percent": 8.0,
+        "CPU_mean_percent": 6.202702702702703,
+        "peak_owned_system_RAM_GB": 1.2748587007999999,
+        "minimum_free_system_RAM_GB": 5.073010688,
+        "VRAM_samples": 0
+      },
+      "prompts": [
+        {
+          "prompt_index": 1,
+          "passed": false,
+          "metrics": {
+            "requests": 12,
+            "cached_tokens_sum_across_requests": 381673,
+            "new_tokens_sum": 21141,
+            "generated_tokens_sum": 6463,
+            "prefill_t_s": 434.5985954372019,
+            "decode_t_s": 73.7269141385798,
+            "wall_seconds": 140.07900000004156
+          },
+          "resources": {
+            "observed_peak_dedicated_VRAM_GB": 12.744892416,
+            "VRAM_samples": 71
+          },
+          "accuracy": {},
+          "tool_call_attempts": 12,
+          "distinct_MCP_services": 2,
+          "requests": [
+            {
+              "request_index": 1,
+              "prompt_tokens": 29400,
+              "cached_tokens": 12288,
+              "new_tokens": 17112,
+              "generated_tokens": 128,
+              "prefill_t_s": 446.2339117380511,
+              "decode_t_s": 73.04009556175023,
+              "wall_seconds": 40.92200000000594,
+              "cache_source": "ssd",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 2,
+              "prompt_tokens": 29839,
+              "cached_tokens": 28952,
+              "new_tokens": 887,
+              "generated_tokens": 107,
+              "prefill_t_s": 330.24287557773886,
+              "decode_t_s": 75.01843613454061,
+              "wall_seconds": 4.3439999999973224,
+              "cache_source": "ssd",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 3,
+              "prompt_tokens": 30075,
+              "cached_tokens": 29945,
+              "new_tokens": 130,
+              "generated_tokens": 715,
+              "prefill_t_s": 396.2001359271235,
+              "decode_t_s": 74.7540654066663,
+              "wall_seconds": 10.125,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 4,
+              "prompt_tokens": 30981,
+              "cached_tokens": 30789,
+              "new_tokens": 192,
+              "generated_tokens": 620,
+              "prefill_t_s": 411.4564916905076,
+              "decode_t_s": 74.60799465040188,
+              "wall_seconds": 9.047000000005937,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 5,
+              "prompt_tokens": 31937,
+              "cached_tokens": 31600,
+              "new_tokens": 337,
+              "generated_tokens": 587,
+              "prefill_t_s": 424.95829229816684,
+              "decode_t_s": 74.35941458076454,
+              "wall_seconds": 8.953000000008615,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 6,
+              "prompt_tokens": 32860,
+              "cached_tokens": 32523,
+              "new_tokens": 337,
+              "generated_tokens": 588,
+              "prefill_t_s": 421.8448011696492,
+              "decode_t_s": 74.01399986785917,
+              "wall_seconds": 9.031000000002678,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 7,
+              "prompt_tokens": 33833,
+              "cached_tokens": 33447,
+              "new_tokens": 386,
+              "generated_tokens": 673,
+              "prefill_t_s": 419.07280684326355,
+              "decode_t_s": 73.89845933808755,
+              "wall_seconds": 10.25,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 8,
+              "prompt_tokens": 34834,
+              "cached_tokens": 34505,
+              "new_tokens": 329,
+              "generated_tokens": 573,
+              "prefill_t_s": 419.6011111139453,
+              "decode_t_s": 73.68331965511568,
+              "wall_seconds": 8.859000000011292,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 9,
+              "prompt_tokens": 35792,
+              "cached_tokens": 35406,
+              "new_tokens": 386,
+              "generated_tokens": 666,
+              "prefill_t_s": 411.02833752880395,
+              "decode_t_s": 73.3836263142428,
+              "wall_seconds": 10.297000000005937,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 10,
+              "prompt_tokens": 36786,
+              "cached_tokens": 36457,
+              "new_tokens": 329,
+              "generated_tokens": 570,
+              "prefill_t_s": 415.02464918433145,
+              "decode_t_s": 73.29726523910044,
+              "wall_seconds": 8.860000000000582,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 11,
+              "prompt_tokens": 37741,
+              "cached_tokens": 37355,
+              "new_tokens": 386,
+              "generated_tokens": 666,
+              "prefill_t_s": 404.2765335277212,
+              "decode_t_s": 72.67966084282176,
+              "wall_seconds": 10.375,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 12,
+              "prompt_tokens": 38736,
+              "cached_tokens": 38406,
+              "new_tokens": 330,
+              "generated_tokens": 570,
+              "prefill_t_s": 396.17796314104294,
+              "decode_t_s": 72.42779496187676,
+              "wall_seconds": 9.01600000000326,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            }
+          ],
+          "derived_metric_fields": [
+            "requests",
+            "cached_tokens_sum_across_requests",
+            "new_tokens_sum",
+            "generated_tokens_sum",
+            "prefill_t_s",
+            "decode_t_s",
+            "wall_seconds"
+          ],
+          "derived_metrics_scope": "recorded completed requests only; not proof the prompt completed",
+          "client_latency_measured": false,
+          "client_latency": {
+            "http_open_seconds": null,
+            "http_to_first_sse_event_seconds": null,
+            "http_to_first_generated_delta_seconds": null,
+            "http_to_first_reasoning_seconds": null,
+            "http_to_first_visible_text_seconds": null,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": null,
+            "request_wall_seconds": null
+          },
+          "final_answer_available": false,
+          "failure_category": "request loop limit; no final answer"
+        }
+      ],
+      "unreached_prompt_indices": [
+        2,
+        3
+      ]
+    },
+    {
+      "model_id": "glm-4-9b-chat-1m.i1-Q4_K_S.gguf",
+      "label": "GLM Q4_K_S",
+      "K": "kvarn2",
+      "V": "kvarn2",
+      "passed": false,
+      "model_prepare_load_seconds": null,
+      "case_resources": {
+        "CPU_peak_percent": 42.0,
+        "CPU_mean_percent": 23.133333333333333,
+        "peak_owned_system_RAM_GB": 0.9752805376,
+        "minimum_free_system_RAM_GB": 6.095372288,
+        "VRAM_samples": 0
+      },
+      "prompts": [
+        {
+          "prompt_index": 1,
+          "passed": false,
+          "metrics": {
+            "requests": 3,
+            "cached_tokens_sum_across_requests": 89951,
+            "new_tokens_sum": 18655,
+            "generated_tokens_sum": 211,
+            "prefill_t_s": 267.4469800877659,
+            "decode_t_s": 21.00339265378068,
+            "wall_seconds": 84.70399999998335
+          },
+          "resources": {
+            "observed_peak_dedicated_VRAM_GB": 15.176368128,
+            "VRAM_samples": 41
+          },
+          "accuracy": {
+            "correct_fields": 0,
+            "total_fields": 13
+          },
+          "tool_call_attempts": 2,
+          "distinct_MCP_services": 1,
+          "requests": [
+            {
+              "request_index": 1,
+              "prompt_tokens": 36053,
+              "cached_tokens": 17536,
+              "new_tokens": 18517,
+              "generated_tokens": 101,
+              "prefill_t_s": 268.16543877105414,
+              "decode_t_s": 21.08176880256607,
+              "wall_seconds": 78.31299999999464,
+              "cache_source": "ssd",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 2,
+              "prompt_tokens": 36217,
+              "cached_tokens": 36153,
+              "new_tokens": 64,
+              "generated_tokens": 46,
+              "prefill_t_s": 208.4059226358139,
+              "decode_t_s": 20.938111131118642,
+              "wall_seconds": 2.7189999999973224,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            },
+            {
+              "request_index": 3,
+              "prompt_tokens": 36336,
+              "cached_tokens": 36262,
+              "new_tokens": 74,
+              "generated_tokens": 64,
+              "prefill_t_s": 187.63058074200288,
+              "decode_t_s": 20.926506110539783,
+              "wall_seconds": 3.6719999999913853,
+              "cache_source": "live",
+              "client_latency_measured": false,
+              "client_latency": {
+                "http_open_seconds": null,
+                "http_to_first_sse_event_seconds": null,
+                "http_to_first_generated_delta_seconds": null,
+                "http_to_first_reasoning_seconds": null,
+                "http_to_first_visible_text_seconds": null,
+                "http_to_first_tool_call_seconds": null,
+                "selection_to_first_generated_delta_seconds": null,
+                "request_wall_seconds": null
+              }
+            }
+          ],
+          "derived_metric_fields": [
+            "requests",
+            "cached_tokens_sum_across_requests",
+            "new_tokens_sum",
+            "generated_tokens_sum",
+            "prefill_t_s",
+            "decode_t_s",
+            "wall_seconds"
+          ],
+          "derived_metrics_scope": "recorded completed requests only; not proof the prompt completed",
+          "client_latency_measured": false,
+          "client_latency": {
+            "http_open_seconds": null,
+            "http_to_first_sse_event_seconds": null,
+            "http_to_first_generated_delta_seconds": null,
+            "http_to_first_reasoning_seconds": null,
+            "http_to_first_visible_text_seconds": null,
+            "http_to_first_tool_call_seconds": null,
+            "selection_to_first_generated_delta_seconds": null,
+            "request_wall_seconds": null
+          },
+          "final_answer_available": true,
+          "format_adherence": false,
+          "saved_report_accuracy": {
+            "correct_fields": 1,
+            "total_fields": 13
+          },
+          "failure_category": "required structured final answer absent"
+        }
+      ],
+      "unreached_prompt_indices": [
+        2,
+        3
+      ]
+    }
+  ],
+  "all_six_passed": false,
+  "attempts_finished": true,
+  "qualified_models": 0,
+  "accuracy_method": "Offline scoring of preserved replies; exact schema/key/type/value checks, not a pure arithmetic score. No answers repaired.",
+  "cache_control": {
+    "model_id": "PINQWEN-3.5-9B-1M-BF16.i1-Q4_K_S.gguf",
+    "temperature": 0,
+    "tools_executed": 0,
+    "exact_generated_output_equal_excluding_tool_ids": false,
+    "quality_assessed": false,
+    "rows": [
+      {
+        "cache_prompt": true,
+        "cache_source": "ssd",
+        "prompt_tokens": 31004,
+        "cached_tokens": 28875,
+        "new_tokens": 2129,
+        "prefill_t_s": 431.2233232471501,
+        "generated_tokens": 1903,
+        "decode_t_s": 73.3980074486243,
+        "wall_seconds": 32.20299999999406,
+        "peak_owned_system_RAM_GB": 1.219026944,
+        "minimum_free_system_RAM_GB": 5.485539328
+      },
+      {
+        "cache_prompt": false,
+        "cache_source": "none",
+        "prompt_tokens": 31004,
+        "cached_tokens": 0,
+        "new_tokens": 31004,
+        "prefill_t_s": 505.1113195847497,
+        "generated_tokens": 1907,
+        "decode_t_s": 73.35010559567405,
+        "wall_seconds": 87.67200000000594,
+        "peak_owned_system_RAM_GB": 1.442148352,
+        "minimum_free_system_RAM_GB": 5.176786944
+      }
+    ]
+  },
+  "TTFT_probes": {
+    "scope": "supplementary single-request cached probes; no tool execution or complex-workload requalification",
+    "native_prepare_clock_is_not_UI_click": true,
+    "missing_probe_event_means_not_observed": true,
+    "rows": [
+      {
+        "model_id": "Huihui-Qwythos-9B-Claude-Mythos-5-1M-abliterated-Q4_K.gguf",
+        "label": "Huihui Qwythos",
+        "probe_completed": true,
+        "prior_attempt_preserved": false,
+        "model_prepare_load_seconds": 8.44750889998977,
+        "resources": {
+          "peak_owned_system_RAM_GB": 3.400667136,
+          "minimum_free_system_RAM_GB": 4.166316032,
+          "CPU_peak_percent": 7.0,
+          "CPU_mean_percent": 3.25,
+          "CPU_samples": 8
+        },
+        "wall_seconds": 7.726517500006594,
+        "client_latency": {
+          "http_open_seconds": 1.3045872000075178,
+          "http_to_first_sse_event_seconds": 2.364007700001821,
+          "http_to_first_generated_delta_seconds": 2.364205400008359,
+          "http_to_first_reasoning_seconds": 2.364205400008359,
+          "http_to_first_visible_text_seconds": null,
+          "http_to_first_tool_call_seconds": 6.951165000005858,
+          "selection_to_first_generated_delta_seconds": 10.831860899997992,
+          "request_wall_seconds": 7.726517500006594
+        },
+        "cached_tokens": 28875,
+        "new_tokens": 448,
+        "generated_tokens": 379,
+        "prefill_t_s": 421.80506203735604,
+        "decode_t_s": 70.56455564771262,
+        "cache_source": "ssd"
+      },
+      {
+        "model_id": "PINQWEN-3.5-9B-1M-BF16.i1-Q4_K_S.gguf",
+        "label": "PINQWEN",
+        "probe_completed": true,
+        "prior_attempt_preserved": false,
+        "model_prepare_load_seconds": 6.595604300004197,
+        "resources": {
+          "peak_owned_system_RAM_GB": 3.424616448,
+          "minimum_free_system_RAM_GB": 4.245102592,
+          "CPU_peak_percent": 7.0,
+          "CPU_mean_percent": 3.857142857142857,
+          "CPU_samples": 7
+        },
+        "wall_seconds": 5.915049200004432,
+        "client_latency": {
+          "http_open_seconds": 1.0714608999987831,
+          "http_to_first_sse_event_seconds": 2.1371097000082955,
+          "http_to_first_generated_delta_seconds": 2.137241200005519,
+          "http_to_first_reasoning_seconds": 2.137241200005519,
+          "http_to_first_visible_text_seconds": 4.773833600003854,
+          "http_to_first_tool_call_seconds": 5.14086959999986,
+          "selection_to_first_generated_delta_seconds": 8.753046500001801,
+          "request_wall_seconds": 5.915049200004432
+        },
+        "cached_tokens": 28875,
+        "new_tokens": 448,
+        "generated_tokens": 279,
+        "prefill_t_s": 419.03739253982496,
+        "decode_t_s": 73.66654282914502,
+        "cache_source": "ssd"
+      },
+      {
+        "model_id": "Qwen2.5-7B-Instruct-1M-Q4_K_S.gguf",
+        "label": "Qwen2.5 Instruct",
+        "probe_completed": true,
+        "prior_attempt_preserved": true,
+        "model_prepare_load_seconds": 6.609184899993124,
+        "resources": {
+          "peak_owned_system_RAM_GB": 3.61545728,
+          "minimum_free_system_RAM_GB": 4.831789056,
+          "CPU_peak_percent": 8.0,
+          "CPU_mean_percent": 3.25,
+          "CPU_samples": 8
+        },
+        "wall_seconds": 7.841300799991586,
+        "client_latency": {
+          "http_open_seconds": 4.024522399995476,
+          "http_to_first_sse_event_seconds": 5.468694900002447,
+          "http_to_first_generated_delta_seconds": 5.789297800001805,
+          "http_to_first_reasoning_seconds": null,
+          "http_to_first_visible_text_seconds": null,
+          "http_to_first_tool_call_seconds": 5.789297800001805,
+          "selection_to_first_generated_delta_seconds": 12.41872780000267,
+          "request_wall_seconds": 7.841300799991586
+        },
+        "cached_tokens": 28616,
+        "new_tokens": 444,
+        "generated_tokens": 60,
+        "prefill_t_s": 235.98381066019658,
+        "decode_t_s": 24.880499802853667,
+        "cache_source": "ssd"
+      },
+      {
+        "model_id": "Qwythos-9B-Claude-Mythos-5-1M-Q4_K_M.gguf",
+        "label": "Qwythos standard",
+        "probe_completed": true,
+        "prior_attempt_preserved": false,
+        "model_prepare_load_seconds": 10.020209399997839,
+        "resources": {
+          "peak_owned_system_RAM_GB": 3.40068352,
+          "minimum_free_system_RAM_GB": 3.955949568,
+          "CPU_peak_percent": 7.0,
+          "CPU_mean_percent": 1.3,
+          "CPU_samples": 10
+        },
+        "wall_seconds": 4.347851300000912,
+        "client_latency": {
+          "http_open_seconds": 1.4044666000118013,
+          "http_to_first_sse_event_seconds": 2.4786507000098936,
+          "http_to_first_generated_delta_seconds": 2.478786500010756,
+          "http_to_first_reasoning_seconds": 2.478786500010756,
+          "http_to_first_visible_text_seconds": null,
+          "http_to_first_tool_call_seconds": 3.4724114000127884,
+          "selection_to_first_generated_delta_seconds": 12.519019600003958,
+          "request_wall_seconds": 4.347851300000912
+        },
+        "cached_tokens": 28901,
+        "new_tokens": 448,
+        "generated_tokens": 128,
+        "prefill_t_s": 415.76568633819943,
+        "decode_t_s": 68.0381442194364,
+        "cache_source": "ssd"
+      },
+      {
+        "model_id": "Qwythos-9B-Claude-Mythos-5-1M-heretic-abliterated.i1-Q4_K_S.gguf",
+        "label": "Qwythos Heretic",
+        "probe_completed": true,
+        "prior_attempt_preserved": false,
+        "model_prepare_load_seconds": 8.163921500003198,
+        "resources": {
+          "peak_owned_system_RAM_GB": 3.396620288,
+          "minimum_free_system_RAM_GB": 4.1383936,
+          "CPU_peak_percent": 8.0,
+          "CPU_mean_percent": 2.857142857142857,
+          "CPU_samples": 7
+        },
+        "wall_seconds": 4.086265500009176,
+        "client_latency": {
+          "http_open_seconds": 1.3249700000014855,
+          "http_to_first_sse_event_seconds": 2.3509669000050053,
+          "http_to_first_generated_delta_seconds": 2.3510767000116175,
+          "http_to_first_reasoning_seconds": 2.3510767000116175,
+          "http_to_first_visible_text_seconds": null,
+          "http_to_first_tool_call_seconds": 3.2759726000076625,
+          "selection_to_first_generated_delta_seconds": 10.534681900011492,
+          "request_wall_seconds": 4.086265500009176
+        },
+        "cached_tokens": 28952,
+        "new_tokens": 448,
+        "generated_tokens": 128,
+        "prefill_t_s": 435.4308529973777,
+        "decode_t_s": 73.28890602169352,
+        "cache_source": "ssd"
+      },
+      {
+        "model_id": "glm-4-9b-chat-1m.i1-Q4_K_S.gguf",
+        "label": "GLM Q4_K_S",
+        "probe_completed": true,
+        "prior_attempt_preserved": false,
+        "model_prepare_load_seconds": 7.370692299999064,
+        "resources": {
+          "peak_owned_system_RAM_GB": 3.290136576,
+          "minimum_free_system_RAM_GB": 4.246573056,
+          "CPU_peak_percent": 24.0,
+          "CPU_mean_percent": 7.923076923076923,
+          "CPU_samples": 13
+        },
+        "wall_seconds": 18.98892319999868,
+        "client_latency": {
+          "http_open_seconds": 5.921968800001196,
+          "http_to_first_sse_event_seconds": 12.942850200008252,
+          "http_to_first_generated_delta_seconds": 18.926918800003477,
+          "http_to_first_reasoning_seconds": null,
+          "http_to_first_visible_text_seconds": null,
+          "http_to_first_tool_call_seconds": 18.926918800003477,
+          "selection_to_first_generated_delta_seconds": 26.317880799993873,
+          "request_wall_seconds": 18.98892319999868
+        },
+        "cached_tokens": 34480,
+        "new_tokens": 1573,
+        "generated_tokens": 101,
+        "prefill_t_s": 195.62311621032882,
+        "decode_t_s": 16.545416340584083,
+        "cache_source": "ssd"
+      }
+    ]
+  }
+}

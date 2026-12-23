@@ -1,0 +1,47 @@
+{
+  "frozen_utc": "2026-12-04T19:07:19.277077+00:00",
+  "preview": true,
+  "automatic_SSD_enabled": false,
+  "model_weights_or_projectors_bundled": false,
+  "GLM_template_bundled": false,
+  "Msty_MCP_persona_skills_integration_bundled": false,
+  "PowerShell_and_CSharp_CPU_assertions": 96,
+  "static_UI_mocked_CPU_assertions": 35,
+  "JavaScript_syntax_pass": true,
+  "model_server_or_GPU_started_by_launcher_author": false,
+  "owned_job_created_during_CPU_tests": false,
+  "root_reported_native_static_HTTP_smoke": "PASS:staticroot/config/JavaScript/health/emptycatalog;no models",
+  "resource_defaults": {
+    "CPU_affinity_mask": 255,
+    "threads": 8,
+    "priority": "BelowNormal",
+    "max_system_RAM_MiB": 6144,
+    "minimum_free_system_RAM_MiB": 2048,
+    "early_stop_free_system_RAM_MiB": 2304
+  },
+  "path_port_alias": {
+    "runtime": "bin/llama-server.exe",
+    "cwd": "bin",
+    "PATH_prepend": "bin",
+    "preferred_address": "http://127.0.0.1:8080",
+    "busy_port_fallback": "next free port within30",
+    "alias": "exactselectedmodel_id"
+  },
+  "privacy_scan_pass": true,
+  "package_user_data_absent": true,
+  "files": {
+    "config/runtime-env.json": "d09dca628a4b510383d9307f86ec5e2d9951ab1fb229742da681c47e9bf8fb10",
+    "LICENSE-LAUNCHER.txt": "0a09c6538b1783bb4e5a04db6f7edadeb05c478adcebc3be682f839e106534d8",
+    "presets/six-models.json": "d0543e9a3c5b6ecd6b6895f542c671b10e8d3cdb44fa36f6406c09b34f3cf779",
+    "RDNA2.Job.cs": "4459a050aa89715698e3dc0d48a02965742f5e0b4fa7530dcdc7d08a92210189",
+    "RDNA2.Launcher.ps1": "daf320b1a2d9fdd0022cdb90595580e501b2e6e7654cf757b31da4c907803164",
+    "README-FIRST.txt": "88aed86c2558b48ee07111aa7d7244c07c06ea18cf2b2b7d874de2905e6d77a2",
+    "Start-RDNA2.cmd": "8b4b43b3b5076c13a22e19b7f27b0c795a8efa11954325d08987515787862fc5",
+    "Start-RDNA2.ps1": "f55041fc0c747079d8aa3f8b964c59c480c656cadc2d599fe122e277764e92c5",
+    "tests/Test-Launcher.ps1": "c9c7b145409ec7cc5914dff0c475401a1266852cdfea14e2cbdd992a93732106",
+    "tests/test-ui.cjs": "71c876531aae916c69bcbba256d7ecc4795a250583c39830f1e6bea78b9b4cbd",
+    "webui/app.js": "7096c0c6eb49c524e2449caf62c9e2e48230707a52cb6618248d5c04905478b4",
+    "webui/index.html": "1cebd54a6e3b36da56cc5f5d1b330427081f166de2336392c36a1f4d39af2511",
+    "webui/style.css": "c175a6ab3181961c3044bb4c92f16ccd5e6b18f456ee265b4b0c149693f4840d"
+  }
+}

@@ -1,0 +1,100 @@
+{
+  "schema": "rdna2-moe-candidate-qualification/v1",
+  "observed_on": "2026-12-05",
+  "evidence_class": "local_file_identity_and_no_allocation_fit_preflight; load qualification pending",
+  "selection": {
+    "candidate_id": "explorer-0013",
+    "model": "Mellum2.1-12B-A2.5B-Instruct",
+    "reason": "The user-selected candidate set identifies this MoE and the supplied Explorer row gives it score 74. The fork has a dedicated Mellum architecture/model graph, making it the strongest listed non-six MoE candidate with source-level compatibility evidence.",
+    "model_status": "downloaded; GGUF metadata and SHA-256 verified; not loaded",
+    "qualification_status": "selected_and_downloaded_load_pending",
+    "local_artifact_id": "local-mellum21-12b-a25b-instruct-q8",
+    "local_file_bytes": 12925416544,
+    "local_file_sha256": "C4EBA6DC2F00F77ABFF179042CF334C50544A1896B37B46F0E3AA5D0026D6F57"
+  },
+  "explorer_row": {
+    "source_file": "benchmarks/model-inventory/sources/local-model-explorer-candidates-2026-12-05.csv",
+    "source_row": 14,
+    "score": 74,
+    "reported_model_size": "12B total, 2.5B active",
+    "reported_quant": "Q6_K",
+    "quant_source": "JetBrains",
+    "file_size_gb": 10.9,
+    "estimated_gpu_gb": 14.8,
+    "estimated_ram_gb": 1.2,
+    "fit_label": "Fits on GPU",
+    "limitation": "The provided workbook and CSV do not preserve Explorer filters, context assumptions, or the estimate's effective settings. These values are estimates, not measurements on this machine."
+  },
+  "official_model_card": {
+    "model_url": "https://huggingface.co/JetBrains/Mellum2.1-12B-A2.5B-Instruct",
+    "gguf_repository_url": "https://huggingface.co/JetBrains/Mellum2.1-12B-A2.5B-Instruct-GGUF",
+    "license": "Apache-2.0",
+    "architecture": "mellum",
+    "total_parameters": "12B",
+    "active_parameters": "2.5B",
+    "layers": 28,
+    "experts": 64,
+    "active_experts": 8,
+    "query_heads": 32,
+    "kv_heads": 4,
+    "native_context_tokens": 131072,
+    "official_gguf_quant_sizes_gb": {
+      "Q6_K": 10.9,
+      "Q8_0": 12.9
+    },
+    "source_claim": "The GGUF repository recommends Q6_K; Q8_0 is available but has no Explorer GPU/RAM estimate in the supplied row.",
+    "limitation": "Model-card context and quant size do not establish fit, quality, tool behavior, or speed on the local Windows HIP runtime."
+  },
+  "fork_source_review": {
+    "architecture_enum": "src/llama-arch.h: LLM_ARCH_MELLUM",
+    "architecture_mapping": "src/llama-arch.cpp: Mellum architecture string mapping and metadata handling",
+    "model_factory": "src/llama-model.cpp: llama_model_mellum factory selection",
+    "model_graph": "src/models/mellum.cpp: Mellum hyperparameter/tensor loader and MoE graph",
+    "result": "source_level_architecture_support_found",
+    "limitation": "Source support and a no-allocation fit estimate do not establish that the installed binary can load Mellum, or establish mapped-load behavior. A real load remains unverified."
+  },
+  "local_file_and_preflight": {
+    "path_redacted": "D:/Models/Mellum2.1-12B-A2.5B-Instruct/Mellum2.1-12B-A2.5B-Instruct-Q8_0.gguf",
+    "metadata_verified": true,
+    "sha256_verified": true,
+    "requested_profile": {
+      "context_tokens": 131072,
+      "weight_quant": "Q8_0",
+      "kv_cache": "q8_0/q8_0",
+      "gpu_layers": 99,
+      "batch_size": 512,
+      "micro_batch_size": 16,
+      "threads": 8,
+      "threads_batch": 8,
+      "flash_attention": true
+    },
+    "reported_rocm_fit_estimate_mib": {
+      "model": 12093,
+      "context": 982,
+      "compute": 262,
+      "estimated_total": 13337
+    },
+    "fit_tool_result": "No-allocation fitter kept requested 131072 context and 99 GPU layers; estimate only, not an actual worker load.",
+    "load_result": "not_run"
+  },
+  "planned_qualification": {
+    "context_tokens": 131072,
+    "weight_quant_first_attempt": "Q8_0",
+    "weight_quant_explorer_estimate": "Q6_K",
+    "kv_cache_first_attempt": "q8_0/q8_0",
+    "threads": 8,
+    "ssd_snapshot_reuse": "enabled",
+    "runtime_owned_ram_limit_decimal_gb": 10,
+    "cpu_and_host_offload": "allowed within the verified runtime budget",
+    "required_logs": [
+      "exact GGUF size, header metadata, and SHA-256",
+      "requested and effective worker arguments",
+      "load readiness or exact failure body",
+      "dedicated VRAM and runtime-owned system RAM peaks",
+      "occupied context, prefill/decode, and time to first generated token",
+      "SSD save/restore path and bytes",
+      "real tool continuation and post-restart fact recall"
+    ],
+    "promotion_rule": "Do not add an automatic preset or replace any historical preset unless the full context/resource/cache and workload checks pass. If Q8_0 does not qualify, evaluate the listed Q6_K profile as a separate candidate and record the reason; never silently lower precision."
+  }
+}

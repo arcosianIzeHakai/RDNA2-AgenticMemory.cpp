@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2272" height="4392" viewBox="0 0 2272 4392">
+<defs><linearGradient id="red" x1="0" x2="1"><stop stop-color="#ff292e"/><stop offset="1" stop-color="#ff603f"/></linearGradient><linearGradient id="green" x1="0" x2="1"><stop stop-color="#49d99f"/><stop offset="1" stop-color="#62e3ae"/></linearGradient></defs>
+<rect x="0" y="0" width="2272" height="4392" rx="0" fill="#0b0b0e" stroke="none" stroke-width="0"/>
+<rect x="0" y="0" width="2272" height="12" rx="0" fill="url(#red)" stroke="none" stroke-width="0"/>
+<path d="M 1762 12 L 2272 12 L 2272 440 Z" fill="url(#red)"/>
+<text x="105" y="128" font-family="Arial, Helvetica, sans-serif" font-size="64px" font-weight="800" fill="#f5f5f7" text-anchor="start" letter-spacing="1px">Q8 LONG-CONTEXT QUALIFICATION</text>
+<text x="105" y="194" font-family="Arial, Helvetica, sans-serif" font-size="36px" font-weight="400" fill="#b9bbc6" text-anchor="start" letter-spacing="0px">500K load tests and 30K workload smoke tests</text>
+<text x="105" y="250" font-family="Arial, Helvetica, sans-serif" font-size="26px" font-weight="400" fill="#9b9eaa" text-anchor="start" letter-spacing="0px">Direct runs use --load-mode dio, -ub 64, GGML_CUDA_NO_PINNED=1, Q8_0 weights and q8_0/q8_0 KV.</text>
+<rect x="104" y="291" width="434" height="43" rx="22" fill="#15151b" stroke="#363640" stroke-width="2"/>
+<text x="321" y="320" font-family="Arial, Helvetica, sans-serif" font-size="20px" font-weight="700" fill="#54e1a7" text-anchor="middle" letter-spacing="1px">3 DIRECT 500K PASSES</text>
+<text x="105" y="394" font-family="Arial, Helvetica, sans-serif" font-size="27px" font-weight="700" fill="#f0f0f3" text-anchor="start" letter-spacing="0px">Bars use fixed scales: load 20 s, working set 10 GB, prefill 80 tok/s, decode 50 tok/s.</text>
+<text x="2157" y="135" font-family="Arial, Helvetica, sans-serif" font-size="66px" font-weight="800" fill="#fff" text-anchor="middle" letter-spacing="0px">Q8</text>
+<text x="2157" y="190" font-family="Arial, Helvetica, sans-serif" font-size="24px" font-weight="800" fill="#fff" text-anchor="middle" letter-spacing="0px">VERIFIED</text>
+<text x="2157" y="235" font-family="Arial, Helvetica, sans-serif" font-size="23px" font-weight="700" fill="#fff" text-anchor="middle" letter-spacing="0px">6 MODEL CHECKS</text>
+<rect x="76" y="458" width="2120" height="2824" rx="40" fill="#111115" stroke="#2a2a31" stroke-width="2"/>
+<text x="120" y="550" font-family="Arial, Helvetica, sans-serif" font-size="44px" font-weight="800" fill="#ff584b" text-anchor="start" letter-spacing="1px">MODEL METRICS AND RESULTS</text>
+<text x="120" y="596" font-family="Arial, Helvetica, sans-serif" font-size="25px" font-weight="400" fill="#aeb0bb" text-anchor="start" letter-spacing="0px">NGL = GPU layers offloaded. Prefill and decode are tokens per second. TTFT is time to first token.</text>
+<text x="135" y="648" font-family="Arial, Helvetica, sans-serif" font-size="20px" font-weight="700" fill="#d8d9df" text-anchor="start" letter-spacing="2px">MODEL / VERIFIED PRESET</text>
+<text x="770" y="648" font-family="Arial, Helvetica, sans-serif" font-size="20px" font-weight="700" fill="#d8d9df" text-anchor="start" letter-spacing="2px">LOAD AND MEMORY</text>
+<text x="1275" y="648" font-family="Arial, Helvetica, sans-serif" font-size="20px" font-weight="700" fill="#d8d9df" text-anchor="start" letter-spacing="2px">THROUGHPUT</text>
+<text x="1744" y="648" font-family="Arial, Helvetica, sans-serif" font-size="20px" font-weight="700" fill="#d8d9df" text-anchor="start" letter-spacing="2px">FINAL RESULT</text>
+<line x1="120" y1="674" x2="2150" y2="674" stroke="#303039" stroke-width="2"/>
+<rect x="104" y="700" width="2064" height="372" rx="30" fill="#18181e" stroke="none" stroke-width="0"/>
+<circle cx="146" cy="758" r="20" fill="none" stroke="#5de1ac" stroke-width="5"/>
+<path d="M 136 758 l 8 9 l 15 -19" fill="none" stroke="#5de1ac" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="184" y="766" font-family="Arial, Helvetica, sans-serif" font-size="27px" font-weight="700" fill="#f2f2f5" text-anchor="start" letter-spacing="0px">empero-ai Qwythos-9B-v2</text>
+<text x="184" y="803" font-family="Arial, Helvetica, sans-serif" font-size="27px" font-weight="700" fill="#f2f2f5" text-anchor="start" letter-spacing="0px">Q8_0</text>
+<text x="184" y="894" font-family="Arial, Helvetica, sans-serif" font-size="21px" font-weight="400" fill="#8f929e" text-anchor="start" letter-spacing="0px">500K context · NGL 22 · mmproj none</text>
+<text x="770" y="762" font-family="Arial, Helvetica, sans-serif" font-size="17px" font-weight="700" fill="#8d909c" text-anchor="start" letter-spacing="2px">LOAD TIME</text>
+<text x="1190" y="762" font-family="Arial, Helvetica, sans-serif" font-size="26px" font-weight="700" fill="#f2f2f4" text-anchor="end" letter-spacing="0px">12.4 s</text>
+<rect x="770" y="780" width="420" height="20" rx="10" fill="#2b2b33" stroke="none" stroke-width="0"/>
+<rect x="770" y="780" width="260.4" height="20" rx="10" fill="#ffae24" stroke="none" stroke-width="0"/>
+<text x="770" y="864" font-family="Arial, Helvetica, sans-serif" font-size="17px" font-weight="700" fill="#8d909c" text-anchor="start" letter-spacing="2px">PEAK WORKING SET</text>
+<text x="1190" y="864" font-family="Arial, Helvetica, sans-serif" font-size="26px" font-weight="700" fill="#f2f2f4" text-anchor="end" letter-spacing="0px">7.64 GB</text>
+<rect x="770" y="882" width="420" height="20" rx="10" fill="#2b2b33" stroke="none" stroke-width="0"/>
+<rect x="770" y="882" width="320.88" height="20" rx="10" fill="#4da8ff" stroke="none" stroke-width="0"/>
+<text x="1275" y="762" font-family="Arial, Helvetica, sans-serif" font-size="17px" font-weight="700" fill="#8d909c" text-anchor="start" letter-spacing="2px">PREFILL</text>
+<text x="1660" y="762" font-family="Arial, Helvetica, sans-serif" font-size="26px" font-weight="700" fill="#f2f2f4" text-anchor="end" letter-spacing="0px">43.05 tok/s</text>
+<rect x="1275" y="780" width="385" height="20" rx="10" fill="#2b2b33" stroke="none" stroke-width="0"/>
+<rect x="1275" y="780" width="207.178125" height="20" rx="10" fill="url(#green)" stroke="none" stroke-width="0"/>
+<text x="1275" y="864" font-family="Arial, Helvetica, sans-serif" font-size="17px" font-weight="700" fill="#8d909c" text-anchor="start" letter-spacing="2px">DECODE</text>
+<text x="1660" y="864" font-family="Arial, Helvetica, sans-serif" font-size="26px" font-weight="700" fill="#f2f2f4" text-anchor="end" letter-spacing="0px">14.41 tok/s</text>
+<rect x="1275" y="882" width="385" height="20" rx="10" fill="#2b2b33" stroke="none" stroke-width="0"/>
+<rect x="1275" y="882" width="110.95700000000001" height="20" rx="10" fill="url(#green)" stroke="none" stroke-width="0"/>
+<text x="1744" y="762" font-family="Arial, Helvetica, sans-serif" font-size="18px" font-weight="700" fill="#8c8f9b" text-anchor="start" letter-spacing="1px">500K RESULT</text>
+<text x="1744" y="811" font-family="Arial, Helvetica, sans-serif" font-size="21px" font-weight="400" fill="#afb1bc" text-anchor="start" letter-spacing="0px">Verified: load, infer, cache clean</text>
+<rect x="104" y="1115" width="2064" height="372" rx="30" fill="#18181e" stroke="none" stroke-width="0"/>
+<circle cx="146" cy="1173" r="20" fill="none" stroke="#5de1ac" stroke-width="5"/>
+<path d="M 136 1173 l 8 9 l 15 -19" fill="none" stroke="#5de1ac" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="184" y="1181" font-family="Arial, Helvetica, sans-serif" font-size="27px" font-weight="700" fill="#f2f2f5" text-anchor="start" letter-spacing="0px">Qwen3.5-9B Claude 3xMerge</text>
+<text x="184" y="1218" font-family="Arial, Helvetica, sans-serif" font-size="27px" font-weight="700" fill="#f2f2f5" text-anchor="start" letter-spacing="0px">Heretic Q8_0</text>
+<text x="184" y="1309" font-family="Arial, Helvetica, sans-serif" font-size="21px" font-weight="400" fill="#8f929e" text-anchor="start" letter-spacing="0px">500K context · NGL 22 · mmproj BF16</text>
+<text x="770" y="1177" font-family="Arial, Helvetica, sans-serif" font-size="17px" font-weight="700" fill="#8d909c" text-anchor="start" letter-spacing="2px">LOAD TIME</text>
+<text x="1190" y="1177" font-family="Arial, Helvetica, sans-serif" font-size="26px" font-weight="700" fill="#f2f2f4" text-anchor="end" letter-spacing="0px">16.1 s</text>
+<rect x="770" y="1195" width="420" height="20" rx="10" fill="#2b2b33" stroke="none" stroke-width="0"/>
+<rect x="770" y="1195" width="338.1" height="20" rx="10" fill="#ffae24" stroke="none" stroke-width="0"/>
+<text x="770" y="1279" font-family="Arial, Helvetica, sans-serif" font-size="17px" font-weight="700" fill="#8d909c" text-anchor="start" letter-spacing="2px">PEAK WORKING SET</text>
+<text x="1190" y="1279" font-family="Arial, Helvetica, sans-serif" font-size="26px" font-weight="700" fill="#f2f2f4" text-anchor="end" letter-spacing="0px">7.55 GB</text>
+<rect x="770" y="1297" width="420" height="20" rx="10" fill="#2b2b33" stroke="none" stroke-width="0"/>
+<rect x="770" y="1297" width="317.1" height="20" rx="10" fill="#4da8ff" stroke="none" stroke-width="0"/>
+<text x="1275" y="1177" font-family="Arial, Helvetica, sans-serif" font-size="17px" font-weight="700" fill="#8d909c" text-anchor="start" letter-spacing="2px">PREFILL</text>
+<text x="1660" y="1177" font-family="Arial, Helvetica, sans-serif" font-size="26px" font-weight="700" fill="#f2f2f4" text-anchor="end" letter-spacing="0px">74.75 tok/s</text>
+<rect x="1275" y="1195" width="385" height="20" rx="10" fill="#2b2b33" stroke="none" stroke-width="0"/>
+<rect x="1275" y="1195" width="359.734375" height="20" rx="10" fill="url(#green)" stroke="none" stroke-width="0"/>
+<text x="1275" y="1279" font-family="Arial, Helvetica, sans-serif" font-size="17px" font-weight="700" fill="#8d909c" text-anchor="start" letter-spacing="2px">DECODE</text>
+<text x="1660" y="1279" font-family="Arial, Helvetica, sans-serif" font-size="26px" font-weight="700" fill="#f2f2f4" text-anchor="end" letter-spacing="0px">14.64 tok/s</text>
+<rect x="1275" y="1297" width="385" height="20" rx="10" fill="#2b2b33" stroke="none" stroke-width="0"/>
+<rect x="1275" y="1297" width="112.72800000000001" height="20" rx="10" fill="url(#green)" stroke="none" stroke-width="0"/>
+<text x="1744" y="1177" font-family="Arial, Helvetica, sans-serif" font-size="18px" font-weight="700" fill="#8c8f9b" text-anchor="start" letter-spacing="1px">500K RESULT</text>
+<text x="1744" y="1226" font-family="Arial, Helvetica, sans-serif" font-size="21px" font-weight="400" fill="#afb1bc" text-anchor="start" letter-spacing="0px">Verified: load, infer, cache clean</text>
+<rect x="104" y="1530" width="2064" height="372" rx="30" fill="#18181e" stroke="none" stroke-width="0"/>
+<circle cx="146" cy="1588" r="20" fill="none" stroke="#5de1ac" stroke-width="5"/>
+<path d="M 136 1588 l 8 9 l 15 -19" fill="none" stroke="#5de1ac" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="184" y="1596" font-family="Arial, Helvetica, sans-serif" font-size="27px" font-weight="700" fill="#f2f2f5" text-anchor="start" letter-spacing="0px">Qwythos-9B Claude Mythos</text>
+<text x="184" y="1633" font-family="Arial, Helvetica, sans-serif" font-size="27px" font-weight="700" fill="#f2f2f5" text-anchor="start" letter-spacing="0px">1M Heretic Q8_0</text>
+<text x="184" y="1724" font-family="Arial, Helvetica, sans-serif" font-size="21px" font-weight="400" fill="#8f929e" text-anchor="start" letter-spacing="0px">500K context · NGL 21 · mmproj BF16</text>
+<text x="770" y="1592" font-family="Arial, Helvetica, sans-serif" font-size="17px" font-weight="700" fill="#8d909c" text-anchor="start" letter-spacing="2px">LOAD TIME</text>
+<text x="1190" y="1592" font-family="Arial, Helvetica, sans-serif" font-size="26px" font-weight="700" fill="#f2f2f4" text-anchor="end" letter-spacing="0px">16.8 s</text>
+<rect x="770" y="1610" width="420" height="20" rx="10" fill="#2b2b33" stroke="none" stroke-width="0"/>
+<rect x="770" y="1610" width="352.8" height="20" rx="10" fill="#ffae24" stroke="none" stroke-width="0"/>
+<text x="770" y="1694" font-family="Arial, Helvetica, sans-serif" font-size="17px" font-weight="700" fill="#8d909c" text-anchor="start" letter-spacing="2px">PEAK WORKING SET</text>
+<text x="1190" y="1694" font-family="Arial, Helvetica, sans-serif" font-size="26px" font-weight="700" fill="#f2f2f4" text-anchor="end" letter-spacing="0px">7.97 GB</text>
+<rect x="770" y="1712" width="420" height="20" rx="10" fill="#2b2b33" stroke="none" stroke-width="0"/>
+<rect x="770" y="1712" width="334.74" height="20" rx="10" fill="#4da8ff" stroke="none" stroke-width="0"/>
+<text x="1275" y="1592" font-family="Arial, Helvetica, sans-serif" font-size="17px" font-weight="700" fill="#8d909c" text-anchor="start" letter-spacing="2px">PREFILL</text>
+<text x="1660" y="1592" font-family="Arial, Helvetica, sans-serif" font-size="26px" font-weight="700" fill="#f2f2f4" text-anchor="end" letter-spacing="0px">57.23 tok/s</text>
+<rect x="1275" y="1610" width="385" height="20" rx="10" fill="#2b2b33" stroke="none" stroke-width="0"/>
+<rect x="1275" y="1610" width="275.419375" height="20" rx="10" fill="url(#green)" stroke="none" stroke-width="0"/>
+<text x="1275" y="1694" font-family="Arial, Helvetica, sans-serif" font-size="17px" font-weight="700" fill="#8d909c" text-anchor="start" letter-spacing="2px">DECODE</text>
+<text x="1660" y="1694" font-family="Arial, Helvetica, sans-serif" font-size="26px" font-weight="700" fill="#f2f2f4" text-anchor="end" letter-spacing="0px">14.03 tok/s</text>
+<rect x="1275" y="1712" width="385" height="20" rx="10" fill="#2b2b33" stroke="none" stroke-width="0"/>
+<rect x="1275" y="1712" width="108.031" height="20" rx="10" fill="url(#green)" stroke="none" stroke-width="0"/>
+<text x="1744" y="1592" font-family="Arial, Helvetica, sans-serif" font-size="18px" font-weight="700" fill="#8c8f9b" text-anchor="start" letter-spacing="1px">500K RESULT</text>
+<text x="1744" y="1641" font-family="Arial, Helvetica, sans-serif" font-size="21px" font-weight="400" fill="#afb1bc" text-anchor="start" letter-spacing="0px">Verified: load, infer, cache clean</text>
+<rect x="104" y="1945" width="2064" height="372" rx="30" fill="#18181e" stroke="none" stroke-width="0"/>
+<circle cx="146" cy="2003" r="20" fill="none" stroke="#ff4d38" stroke-width="5"/>
+<path d="M 137 1994 l 18 18 M 155 1994 l -18 18" stroke="#ff4d38" stroke-width="5" stroke-linecap="round"/>
+<text x="184" y="2011" font-family="Arial, Helvetica, sans-serif" font-size="27px" font-weight="700" fill="#f2f2f5" text-anchor="start" letter-spacing="0px">B1-9B Q8_0</text>
+<text x="184" y="2139" font-family="Arial, Helvetica, sans-serif" font-size="21px" font-weight="400" fill="#8f929e" text-anchor="start" letter-spacing="0px">262,144 context · Q8_0 weights · q8_0/q8_0 KV</text>
+<text x="770" y="2007" font-family="Arial, Helvetica, sans-serif" font-size="17px" font-weight="700" fill="#8d909c" text-anchor="start" letter-spacing="2px">LOAD AND MEMORY</text>
+<text x="770" y="2053" font-family="Arial, Helvetica, sans-serif" font-size="22px" font-weight="400" fill="#999ba5" text-anchor="start" letter-spacing="0px">Not recorded</text>
+<text x="1275" y="2007" font-family="Arial, Helvetica, sans-serif" font-size="17px" font-weight="700" fill="#8d909c" text-anchor="start" letter-spacing="2px">DECODE</text>
+<text x="1660" y="2007" font-family="Arial, Helvetica, sans-serif" font-size="26px" font-weight="700" fill="#f2f2f4" text-anchor="end" letter-spacing="0px">40.87 tok/s</text>
+<rect x="1275" y="2025" width="385" height="20" rx="10" fill="#2b2b33" stroke="none" stroke-width="0"/>
+<rect x="1275" y="2025" width="314.69899999999996" height="20" rx="10" fill="url(#red)" stroke="none" stroke-width="0"/>
+<text x="1744" y="2007" font-family="Arial, Helvetica, sans-serif" font-size="18px" font-weight="800" fill="#ff594b" text-anchor="start" letter-spacing="1px">FAILED STAGE 1</text>
+<text x="1744" y="2050" font-family="Arial, Helvetica, sans-serif" font-size="19px" font-weight="400" fill="#c7c8d0" text-anchor="start" letter-spacing="0px">3/13 rubric fields exact</text>
+<text x="1744" y="2084" font-family="Arial, Helvetica, sans-serif" font-size="19px" font-weight="400" fill="#c7c8d0" text-anchor="start" letter-spacing="0px">Cold req 1: 29,830 tokens</text>
+<text x="1744" y="2118" font-family="Arial, Helvetica, sans-serif" font-size="19px" font-weight="400" fill="#c7c8d0" text-anchor="start" letter-spacing="0px">Cached req 2: 29,826 tokens · 2.22 s TTFT</text>
+<text x="1744" y="2152" font-family="Arial, Helvetica, sans-serif" font-size="19px" font-weight="400" fill="#c7c8d0" text-anchor="start" letter-spacing="0px">Retained; calculation score failed</text>
+<rect x="104" y="2360" width="2064" height="372" rx="30" fill="#18181e" stroke="none" stroke-width="0"/>
+<circle cx="146" cy="2418" r="20" fill="none" stroke="#ff4d38" stroke-width="5"/>
+<path d="M 137 2409 l 18 18 M 155 2409 l -18 18" stroke="#ff4d38" stroke-width="5" stroke-linecap="round"/>
+<text x="184" y="2426" font-family="Arial, Helvetica, sans-serif" font-size="27px" font-weight="700" fill="#f2f2f5" text-anchor="start" letter-spacing="0px">DeepSeek V4 Pro Tema_Q</text>
+<text x="184" y="2463" font-family="Arial, Helvetica, sans-serif" font-size="27px" font-weight="700" fill="#f2f2f5" text-anchor="start" letter-spacing="0px">Abliterated Q8_0</text>
+<text x="184" y="2554" font-family="Arial, Helvetica, sans-serif" font-size="21px" font-weight="400" fill="#8f929e" text-anchor="start" letter-spacing="0px">Context not recorded · Q8_0 weights · q8_0/q8_0 KV</text>
+<text x="770" y="2422" font-family="Arial, Helvetica, sans-serif" font-size="17px" font-weight="700" fill="#8d909c" text-anchor="start" letter-spacing="2px">LOAD AND MEMORY</text>
+<text x="770" y="2468" font-family="Arial, Helvetica, sans-serif" font-size="22px" font-weight="400" fill="#999ba5" text-anchor="start" letter-spacing="0px">Not recorded</text>
+<text x="1275" y="2422" font-family="Arial, Helvetica, sans-serif" font-size="17px" font-weight="700" fill="#8d909c" text-anchor="start" letter-spacing="2px">DECODE</text>
+<text x="1660" y="2422" font-family="Arial, Helvetica, sans-serif" font-size="26px" font-weight="700" fill="#f2f2f4" text-anchor="end" letter-spacing="0px">41.07 tok/s</text>
+<rect x="1275" y="2440" width="385" height="20" rx="10" fill="#2b2b33" stroke="none" stroke-width="0"/>
+<rect x="1275" y="2440" width="316.23900000000003" height="20" rx="10" fill="url(#red)" stroke="none" stroke-width="0"/>
+<text x="1744" y="2422" font-family="Arial, Helvetica, sans-serif" font-size="18px" font-weight="800" fill="#ff594b" text-anchor="start" letter-spacing="1px">FAILED STAGE 1</text>
+<text x="1744" y="2465" font-family="Arial, Helvetica, sans-serif" font-size="19px" font-weight="400" fill="#c7c8d0" text-anchor="start" letter-spacing="0px">Cold req 1: 29,890 tokens · 33.85 s TTFT</text>
+<text x="1744" y="2499" font-family="Arial, Helvetica, sans-serif" font-size="19px" font-weight="400" fill="#c7c8d0" text-anchor="start" letter-spacing="0px">Cached req 2: 30,031 tokens</text>
+<text x="1744" y="2533" font-family="Arial, Helvetica, sans-serif" font-size="19px" font-weight="400" fill="#c7c8d0" text-anchor="start" letter-spacing="0px">2.09 s TTFT · tool errors 0</text>
+<text x="1744" y="2567" font-family="Arial, Helvetica, sans-serif" font-size="19px" font-weight="400" fill="#c7c8d0" text-anchor="start" letter-spacing="0px">Retained; workload failed</text>
+<rect x="104" y="2775" width="2064" height="372" rx="30" fill="#18181e" stroke="none" stroke-width="0"/>
+<circle cx="146" cy="2833" r="20" fill="none" stroke="#5de1ac" stroke-width="5"/>
+<path d="M 136 2833 l 8 9 l 15 -19" fill="none" stroke="#5de1ac" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="184" y="2841" font-family="Arial, Helvetica, sans-serif" font-size="27px" font-weight="700" fill="#f2f2f5" text-anchor="start" letter-spacing="0px">DeepSeek V4 Pro Uncensored</text>
+<text x="184" y="2878" font-family="Arial, Helvetica, sans-serif" font-size="27px" font-weight="700" fill="#f2f2f5" text-anchor="start" letter-spacing="0px">Heretic Q8_0</text>
+<text x="184" y="2969" font-family="Arial, Helvetica, sans-serif" font-size="21px" font-weight="400" fill="#8f929e" text-anchor="start" letter-spacing="0px">Context not recorded · Q8_0 weights · q8_0/q8_0 KV</text>
+<text x="770" y="2837" font-family="Arial, Helvetica, sans-serif" font-size="17px" font-weight="700" fill="#8d909c" text-anchor="start" letter-spacing="2px">LOAD AND MEMORY</text>
+<text x="770" y="2883" font-family="Arial, Helvetica, sans-serif" font-size="22px" font-weight="400" fill="#999ba5" text-anchor="start" letter-spacing="0px">Not recorded</text>
+<text x="1275" y="2837" font-family="Arial, Helvetica, sans-serif" font-size="17px" font-weight="700" fill="#8d909c" text-anchor="start" letter-spacing="2px">DECODE</text>
+<text x="1275" y="2880" font-family="Arial, Helvetica, sans-serif" font-size="22px" font-weight="400" fill="#999ba5" text-anchor="start" letter-spacing="0px">Not recorded</text>
+<text x="1744" y="2837" font-family="Arial, Helvetica, sans-serif" font-size="18px" font-weight="800" fill="#5de1ac" text-anchor="start" letter-spacing="1px">REQUESTS 1-2 COMPLETE</text>
+<text x="1744" y="2880" font-family="Arial, Helvetica, sans-serif" font-size="19px" font-weight="400" fill="#c7c8d0" text-anchor="start" letter-spacing="0px">Cold req 1: 29,894 tokens · 40.19 tok/s</text>
+<text x="1744" y="2914" font-family="Arial, Helvetica, sans-serif" font-size="19px" font-weight="400" fill="#c7c8d0" text-anchor="start" letter-spacing="0px">Checkpoint hit: 29,890 tokens</text>
+<text x="1744" y="2948" font-family="Arial, Helvetica, sans-serif" font-size="19px" font-weight="400" fill="#c7c8d0" text-anchor="start" letter-spacing="0px">2.39 s TTFT · tool errors 0</text>
+<text x="1744" y="2982" font-family="Arial, Helvetica, sans-serif" font-size="19px" font-weight="400" fill="#c7c8d0" text-anchor="start" letter-spacing="0px">Complex-workload result not recorded</text>
+<rect x="76" y="3320" width="2120" height="860" rx="38" fill="#18110f" stroke="#6d2a1a" stroke-width="2"/>
+<text x="120" y="3414" font-family="Arial, Helvetica, sans-serif" font-size="42px" font-weight="800" fill="#ff584b" text-anchor="start" letter-spacing="1px">PRESET AND SESSION RESULTS</text>
+<text x="120" y="3490" font-family="Arial, Helvetica, sans-serif" font-size="20px" font-weight="800" fill="#54e1a7" text-anchor="start" letter-spacing="2px">32 CONFIGURED PER-MODEL PRESETS</text>
+<text x="120" y="3534" font-family="Arial, Helvetica, sans-serif" font-size="25px" font-weight="400" fill="#d1d2d9" text-anchor="start" letter-spacing="0px">All 32 models were loaded at their configured settings; workload accuracy is recorded separately.</text>
+<text x="120" y="3618" font-family="Arial, Helvetica, sans-serif" font-size="20px" font-weight="800" fill="#54e1a7" text-anchor="start" letter-spacing="2px">PRESET SETTINGS</text>
+<text x="120" y="3662" font-family="Arial, Helvetica, sans-serif" font-size="24px" font-weight="400" fill="#d1d2d9" text-anchor="start" letter-spacing="0px">Q8_0 weights · q8_0/q8_0 KV · temperature 0.4 · 32,768 maximum output · eight CPU threads.</text>
+<text x="120" y="3704" font-family="Arial, Helvetica, sans-serif" font-size="24px" font-weight="400" fill="#d1d2d9" text-anchor="start" letter-spacing="0px">Contexts: 1 model at 131,072 · 28 models at 262,144 · 3 1M-class models at 500,000.</text>
+<text x="120" y="3788" font-family="Arial, Helvetica, sans-serif" font-size="20px" font-weight="800" fill="#54e1a7" text-anchor="start" letter-spacing="2px">CACHE AND RESTART CHECKS</text>
+<text x="120" y="3832" font-family="Arial, Helvetica, sans-serif" font-size="24px" font-weight="400" fill="#d1d2d9" text-anchor="start" letter-spacing="0px">Separate recorded checks: rolling follow-up cache hits, fresh-process SSD restores, title requests, stop/cancel</text>
+<text x="120" y="3874" font-family="Arial, Helvetica, sans-serif" font-size="24px" font-weight="400" fill="#d1d2d9" text-anchor="start" letter-spacing="0px">retention, 85% compaction, archive retrieval and headerless OpenAI-compatible restart/recall.</text>
+<text x="120" y="3958" font-family="Arial, Helvetica, sans-serif" font-size="20px" font-weight="800" fill="#54e1a7" text-anchor="start" letter-spacing="2px">QUALIFICATION SCOPE</text>
+<text x="120" y="4002" font-family="Arial, Helvetica, sans-serif" font-size="24px" font-weight="400" fill="#d1d2d9" text-anchor="start" letter-spacing="0px">Three direct 500K load/inference/cache passes are distinct from the three workload smoke-test rows above.</text>
+<text x="120" y="4044" font-family="Arial, Helvetica, sans-serif" font-size="24px" font-weight="400" fill="#d1d2d9" text-anchor="start" letter-spacing="0px">Stage 1 failures are workload outcomes, not load failures. Missing measurements are not inferred.</text>
+<text x="105" y="4262" font-family="Arial, Helvetica, sans-serif" font-size="19px" font-weight="800" fill="#ff584b" text-anchor="start" letter-spacing="2px">READING THE METRICS</text>
+<text x="105" y="4304" font-family="Arial, Helvetica, sans-serif" font-size="22px" font-weight="400" fill="#9b9eaa" text-anchor="start" letter-spacing="0px">Peak WorkingSet is process peak memory. “Not recorded” marks values absent from the run record.</text>
+<text x="105" y="4344" font-family="Arial, Helvetica, sans-serif" font-size="22px" font-weight="400" fill="#9b9eaa" text-anchor="start" letter-spacing="0px">The configured context window is not the same as populated tokens; each row reports only its measured scope.</text>
+</svg>

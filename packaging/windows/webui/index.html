@@ -1,0 +1,9 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RDNA2 Local Chat</title><link rel="stylesheet" href="style.css"></head>
+<body><main><header><h1>RDNA2 Local Chat <span>preview</span></h1><p id="model">Connecting to the local model…</p></header>
+<aside><strong id="cache-mode">Checking automatic SSD cache configuration…</strong><p id="cache-note">Cache availability depends on this launch's validated identity policy and resource admission.</p>This standalone preview does not include the original application's MCP execution, persona or skills setup. Weights stay on your computer.</aside>
+<details><summary>System prompt and model settings</summary><label>System prompt<textarea id="system" rows="3" placeholder="Optional instructions for this conversation"></textarea></label><p id="settings"></p><p>To switch models, press S in the launcher window and choose another preset. A new conversation applies changes to the system prompt.</p></details>
+<section id="messages" aria-live="polite"></section><p id="status" role="status">Ready</p><p id="cache-status">No request yet.</p>
+<form id="chat"><label for="prompt">Message</label><textarea id="prompt" rows="4" required placeholder="Write a message. Ctrl+Enter sends."></textarea><label id="image-label">Image <input id="image" type="file" accept="image/*"></label><div><button id="send" type="submit">Send</button><button id="stop" type="button" disabled>Stop</button><button id="clear" type="button">New conversation</button></div></form>
+<footer>Localhost only. Context is set by the selected model preset; a completely filled context window has not been benchmarked.<p id="limits">Default guard: 8 logical CPU threads; system RAM cap 10.00 GB; free minimum 2.15 GB.</p></footer></main><script src="app.js"></script></body></html>

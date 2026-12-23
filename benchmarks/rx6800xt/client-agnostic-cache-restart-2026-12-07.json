@@ -1,0 +1,66 @@
+{
+  "test": "headerless OpenAI-compatible Chat Completions restart restore",
+  "date": "2026-12-07",
+  "model": "Qwen3.8-9B-distill-heretic_nvfp4_q8_0.gguf",
+  "device": "AMD Radeon RX 6800 XT (ROCm0)",
+  "context_tokens": 32768,
+  "kv_cache": "q8_0/q8_0",
+  "server_parameters": {
+    "gpu_layers": 99,
+    "batch": 512,
+    "micro_batch": 16,
+    "threads": 8,
+    "flash_attention": true,
+    "ctx_checkpoints": 16,
+    "checkpoint_min_step": 1024,
+    "temperature": 0.4,
+    "max_output_tokens": 128
+  },
+  "client": {
+    "api": "POST /v1/chat/completions",
+    "identity_headers": [],
+    "application_supplied_headers": ["Content-Type: application/json"],
+    "standard_transport_headers": "HTTP library defaults",
+    "conversation_or_branch_metadata": false,
+    "msty_process": false,
+    "cache_policy_environment_overrides": false,
+    "conversation_history": "full messages transcript resent on each request"
+  },
+  "cache_policy": "runtime-generated per-user default policy under isolated LOCALAPPDATA; no Msty-specific policy or disable variable",
+  "responses": [
+    {
+      "phase": "initial cache seed",
+      "prompt_tokens": 621,
+      "cached_tokens": 0,
+      "new_tokens": 621,
+      "generated_tokens": 44,
+      "ttft_seconds": 1.977,
+      "exact_fact_recall": true,
+      "cache_source": "none; isolated cache was empty"
+    },
+    {
+      "phase": "follow-up after full server process restart",
+      "prompt_tokens": 691,
+      "cached_tokens": 617,
+      "new_tokens": 74,
+      "generated_tokens": 44,
+      "ttft_seconds": 2.149,
+      "exact_fact_recall": true,
+      "cache_source": "SSD rolling snapshot",
+      "restore_bytes": 64269288,
+      "restore_milliseconds": 146.866,
+      "snapshot_tokens": 664
+    }
+  ],
+  "planted_facts": {
+    "id": "ORBIT-7316",
+    "path": "D:\\plant\\records\\orbit_7316.csv",
+    "caveat": "readings drift by 0.25 bar after a cold start"
+  },
+  "result": "pass",
+  "scope_limitations": [
+    "This proves one standard OpenAI Chat Completions request shape without application identity headers, followed by a full transcript after server restart.",
+    "The first request was a necessary cold seed because the isolated cache had no snapshot yet.",
+    "This focused smoke test does not establish support for arbitrary non-OpenAI protocols, stateless clients that omit prior messages, every model, or every long-context resource condition."
+  ]
+}

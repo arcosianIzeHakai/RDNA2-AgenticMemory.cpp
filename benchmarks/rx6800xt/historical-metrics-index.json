@@ -1,0 +1,1153 @@
+{
+  "schema": 1,
+  "classification": "Published historical metrics only; no ROCm7.x execution and no new A/B speedup claim",
+  "captured_utc": "2026-12-10T14:11:54.065746+00:00",
+  "published_repository_commit": "c68fdeb7b5ee3c3603b1955db32eacdb5eb55daf",
+  "published_release": "v0.2.2-ROCm-Memory-Archive-Automatic-Compaction",
+  "historical_toolchain_provenance": {
+    "last_published_runtime_rocm": "7.2",
+    "compiler": "AMD ROCm 7.2 Clang via Ninja; Visual Studio 2022 toolchain environment",
+    "last_published_build_source_commit": "b0d88fdc599c154d9346d8ebc21d13ef82c67684",
+    "scope": "v0.2.2 release carries v0.2.1 runtime unchanged; per-model older measurement rows are not thereby proven to use this exact build",
+    "earlier_measurement_upstream_base": "6e10ebe3a87e712911b7c9e0f9f36d7abd2a3552",
+    "earlier_measured_hip_dll_sha256": "f0f99740f37fb732be6ff19ab7f030536adb30c6000240046eac51dd8fc5f717",
+    "row_binary_identity_limit": "Use each source record; some historical runs explicitly did not record binary hashes."
+  },
+  "matching_rule": "Exact basename case-insensitive only; never match a different quant, variant or display label. Same filename does not prove identical file content.",
+  "summary": {
+    "current_main_models": 38,
+    "models_with_exact_published_filename_records": 7,
+    "models_without_exact_match": 31,
+    "matched_same_complex_tool_compaction_workload_baselines": 0
+  },
+  "sources": {
+    "observations.json": {
+      "url": "https://raw.githubusercontent.com/nahshongraham97/RDNA2-16GB-Runtime/c68fdeb7b5ee3c3603b1955db32eacdb5eb55daf/benchmarks/rx6800xt/observations.json",
+      "sha256": "dcda50d508a29ac08a77c02729c5264aed9faa755bb3a551e9d66e8741586ce3",
+      "local_semantic_match": true
+    },
+    "rolling-response-ttft.json": {
+      "url": "https://raw.githubusercontent.com/nahshongraham97/RDNA2-16GB-Runtime/c68fdeb7b5ee3c3603b1955db32eacdb5eb55daf/benchmarks/rx6800xt/rolling-response-ttft.json",
+      "sha256": "b9d502b85480d59677266fcf4a5853480d2bab57a1ec0dca99d256f1df8bea79",
+      "local_semantic_match": true
+    },
+    "complex-workload.json": {
+      "url": "https://raw.githubusercontent.com/nahshongraham97/RDNA2-16GB-Runtime/c68fdeb7b5ee3c3603b1955db32eacdb5eb55daf/benchmarks/rx6800xt/complex-workload.json",
+      "sha256": "cf82585d68b0d7ddd1c34cf17e4dae1a43978d565143834c43be91f37608eeda",
+      "local_semantic_match": true
+    },
+    "q8-qualification.json": {
+      "url": "https://raw.githubusercontent.com/nahshongraham97/RDNA2-16GB-Runtime/c68fdeb7b5ee3c3603b1955db32eacdb5eb55daf/benchmarks/rx6800xt/q8-qualification.json",
+      "sha256": "2c15e5ac9a878572782693246a56221b4755b33bc1634c6aea94f64330565ca0",
+      "local_semantic_match": true
+    },
+    "model-qualification-update.json": {
+      "url": "https://raw.githubusercontent.com/nahshongraham97/RDNA2-16GB-Runtime/c68fdeb7b5ee3c3603b1955db32eacdb5eb55daf/benchmarks/rx6800xt/model-qualification-update.json",
+      "sha256": "6b7e5e21d28a5d818d2a35c688a961620b3a510c11101f0c6539a71b82e21061",
+      "local_semantic_match": true
+    },
+    "rolling-cache-reboot-2026-12-07.json": {
+      "url": "https://raw.githubusercontent.com/nahshongraham97/RDNA2-16GB-Runtime/c68fdeb7b5ee3c3603b1955db32eacdb5eb55daf/benchmarks/rx6800xt/rolling-cache-reboot-2026-12-07.json",
+      "sha256": "00ee7bc70413ea82a97e384d363a37e69fd1408c9d3a93b8413d4c56e726e31c",
+      "local_semantic_match": true
+    },
+    "memory-archive-compaction.json": {
+      "url": "https://raw.githubusercontent.com/nahshongraham97/RDNA2-16GB-Runtime/c68fdeb7b5ee3c3603b1955db32eacdb5eb55daf/benchmarks/rx6800xt/memory-archive-compaction.json",
+      "sha256": "021b00aeb139c6cc30b4e5d4d604c5dc73004b0589f3d6655bd81ddc218497c6",
+      "local_semantic_match": true
+    },
+    "v0.2.1-runtime-manifest.json": {
+      "url": "https://raw.githubusercontent.com/nahshongraham97/RDNA2-16GB-Runtime/c68fdeb7b5ee3c3603b1955db32eacdb5eb55daf/docs/rdna2/windows-release/v0.2.1-runtime-manifest.json",
+      "sha256": "8c025c601ed3c9df2b6f4904f5dbb65d5e420e01e129d2e74eb90f51cf519719",
+      "local_semantic_match": true
+    },
+    "v0.2.0-runtime-manifest.json": {
+      "url": "https://raw.githubusercontent.com/nahshongraham97/RDNA2-16GB-Runtime/c68fdeb7b5ee3c3603b1955db32eacdb5eb55daf/docs/rdna2/windows-release/v0.2.0-runtime-manifest.json",
+      "sha256": "b5378fbc17e2f0912a85ec7a331a79ed958f5a79c3623014eba1c758b5749f23",
+      "local_semantic_match": true
+    },
+    "q8-qualification.md": {
+      "url": "https://raw.githubusercontent.com/nahshongraham97/RDNA2-16GB-Runtime/c68fdeb7b5ee3c3603b1955db32eacdb5eb55daf/benchmarks/rx6800xt/q8-qualification.md",
+      "sha256": "bd7c90612a727da1a31946080029e89f2be828d6637a76260e5f669f972707a8",
+      "local_semantic_match": null
+    },
+    "model-qualification-update.md": {
+      "url": "https://raw.githubusercontent.com/nahshongraham97/RDNA2-16GB-Runtime/c68fdeb7b5ee3c3603b1955db32eacdb5eb55daf/benchmarks/rx6800xt/model-qualification-update.md",
+      "sha256": "64c1404c85b11e0509711415f25b9a71e6ee3571b60f2bfe4b4cde5e01a2eb92",
+      "local_semantic_match": null
+    }
+  },
+  "current_models": [
+    {
+      "model": "B1-9B.Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 258,
+        "F32": 184
+      },
+      "historical_match": "exact basename ignoring case; historical weight bytes/hash not verified",
+      "historical_records": [
+        {
+          "model_filename": "B1-9B.Q8_0.gguf",
+          "record_class": "workload_smoke",
+          "source_id": "q8-qualification.json",
+          "json_pointer": "/workload_smoke_tests/0",
+          "date": "2026-12-06",
+          "weights": "Q8_0",
+          "kv": "q8_0/q8_0",
+          "context": 262144,
+          "context_note": null,
+          "ngl": 99,
+          "cold_prefill_tps": null,
+          "cold_decode_tps": 40.87,
+          "coldness": "request1 described as cold in published companion MD; prefill rate not recorded",
+          "request1_new_tokens": 29830,
+          "request1_ttft_s": null,
+          "request2_cached_tokens": 29826,
+          "request2_ttft_s": 2.22,
+          "request2_decode_tps": null,
+          "workload_status": "stage1_workload_failure_retained",
+          "same_complex_tool_compaction_workload": false,
+          "tool_errors": null,
+          "stage1_exact_fields": 3,
+          "stage1_total_fields": 13
+        }
+      ],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": 40.87,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required",
+      "cold_metric_source_id": "q8-qualification.json",
+      "cold_metric_record_class": "workload_smoke",
+      "cold_prefill_tps_derived": null
+    },
+    {
+      "model": "DeepSeek-V4-Pro-Qwen3.5-9B-Tema_Q-Abliterated.Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 258,
+        "F32": 184
+      },
+      "historical_match": "exact basename ignoring case; historical weight bytes/hash not verified",
+      "historical_records": [
+        {
+          "model_filename": "DeepSeek-V4-Pro-Qwen3.5-9B-Tema_Q-Abliterated.Q8_0.gguf",
+          "record_class": "workload_smoke",
+          "source_id": "q8-qualification.json",
+          "json_pointer": "/workload_smoke_tests/1",
+          "date": "2026-12-06",
+          "weights": "Q8_0",
+          "kv": "q8_0/q8_0",
+          "context": null,
+          "context_note": "not recorded in per-model row",
+          "ngl": null,
+          "cold_prefill_tps": null,
+          "cold_decode_tps": null,
+          "coldness": "request1 described as cold in published companion MD; prefill rate not recorded",
+          "request1_new_tokens": 29890,
+          "request1_ttft_s": 33.85,
+          "request2_cached_tokens": 30031,
+          "request2_ttft_s": 2.09,
+          "request2_decode_tps": 41.07,
+          "workload_status": "stage1_workload_failure_retained",
+          "same_complex_tool_compaction_workload": false,
+          "tool_errors": 0
+        }
+      ],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 210,
+        "F32": 232
+      },
+      "historical_match": "exact basename ignoring case; historical weight bytes/hash not verified",
+      "historical_records": [
+        {
+          "model_filename": "DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-q8_0.gguf",
+          "record_class": "workload_smoke",
+          "source_id": "q8-qualification.json",
+          "json_pointer": "/workload_smoke_tests/2",
+          "date": "2026-12-06",
+          "weights": "Q8_0",
+          "kv": "q8_0/q8_0",
+          "context": null,
+          "context_note": "not recorded in per-model row",
+          "ngl": null,
+          "cold_prefill_tps": null,
+          "cold_decode_tps": 40.19,
+          "coldness": "request1 described as cold in published companion MD; prefill rate not recorded",
+          "request1_new_tokens": 29894,
+          "request1_ttft_s": null,
+          "request2_cached_tokens": 29890,
+          "request2_ttft_s": 2.39,
+          "request2_decode_tps": null,
+          "workload_status": "requests_1_2_complete_complex_workload_unrecorded",
+          "same_complex_tool_compaction_workload": false,
+          "tool_errors": 0
+        }
+      ],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": 40.19,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required",
+      "cold_metric_source_id": "q8-qualification.json",
+      "cold_metric_record_class": "workload_smoke",
+      "cold_prefill_tps_derived": null
+    },
+    {
+      "model": "DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 258,
+        "F32": 184
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "DeepSeek-V4-Pro-Qwen3.5-9B.Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 258,
+        "F32": 184
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "empero-ai_Qwythos-9B-v2-Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 210,
+        "F32": 232
+      },
+      "historical_match": "exact basename ignoring case; historical weight bytes/hash not verified",
+      "historical_records": [
+        {
+          "model_filename": "empero-ai_Qwythos-9B-v2-Q8_0.gguf",
+          "record_class": "direct_load_inference",
+          "source_id": "q8-qualification.json",
+          "json_pointer": "/direct_500k_passes/0",
+          "date": "2026-12-06",
+          "weights": "Q8_0",
+          "kv": "q8_0/q8_0",
+          "context": 500000,
+          "ngl": 22,
+          "cold_prefill_tps": null,
+          "cold_decode_tps": null,
+          "coldness": "not established by published row; do not relabel direct inference as zero-cache cold",
+          "reported_inference_prefill_tps": 43.05,
+          "reported_inference_decode_tps": 14.41,
+          "load_seconds": 12.4,
+          "workload_status": "load_inference_cache_clean",
+          "same_complex_tool_compaction_workload": false
+        }
+      ],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "Gliese-Qwen3.5-9B-Abliterated-Caption.Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 250,
+        "F32": 177
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "Huihui-Ornith-1.5-9B-abliterated.Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 250,
+        "F32": 177
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "Huihui-Qwen3.5-9B-abliterated.Q4_K_M.gguf",
+      "actual_current_tensor_types": {
+        "Q6_K": 22,
+        "F32": 177,
+        "Q4_K": 204,
+        "Q5_K": 24
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "Huihui-Qwen3.5-9B-abliterated.Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 250,
+        "F32": 177
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "llama3-1_8b_mlfoundations-dev-stackexchange_reverseengineering.Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 226,
+        "F32": 66
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "Mellum2.1-12B-A2.5B-Instruct-Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 198,
+        "F32": 141
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "MiMo-V2.6-Distill-Qwen-9B-Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 250,
+        "F32": 177
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "Moon-Beam-2-8B-A1B-RP-Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 311,
+        "F32": 215
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "NVIDIA-Nemotron-3-Nano-4B-UD-Q8_K_XL.gguf",
+      "actual_current_tensor_types": {
+        "F16": 27,
+        "F32": 169,
+        "Q8_0": 67
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "nvidia-nemotron-nano-9b-v2-q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 122,
+        "F32": 219
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "omnicoder-9b-q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 250,
+        "F32": 177
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "OpenSCAD-Code-Qwen3.5-Preview.Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 210,
+        "F32": 184
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "ornith-1.0-9b-Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 250,
+        "F32": 177
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "Ornith-1.5-9B-uncensored.Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 250,
+        "F32": 177
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "ornith-9b-mtp-kl-Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 258,
+        "F32": 184
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "Qwen3.5-9B-abliterated.Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 250,
+        "F32": 177
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "Qwen3.5-9B-Claude-3xMerge-UNCENSORED-heretic.Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 258,
+        "F32": 184
+      },
+      "historical_match": "exact basename ignoring case; historical weight bytes/hash not verified",
+      "historical_records": [
+        {
+          "model_filename": "Qwen3.5-9B-Claude-3xMerge-UNCENSORED-heretic.Q8_0.gguf",
+          "record_class": "direct_load_inference",
+          "source_id": "q8-qualification.json",
+          "json_pointer": "/direct_500k_passes/1",
+          "date": "2026-12-06",
+          "weights": "Q8_0",
+          "kv": "q8_0/q8_0",
+          "context": 500000,
+          "ngl": 22,
+          "cold_prefill_tps": null,
+          "cold_decode_tps": null,
+          "coldness": "not established by published row; do not relabel direct inference as zero-cache cold",
+          "reported_inference_prefill_tps": 74.75,
+          "reported_inference_decode_tps": 14.64,
+          "load_seconds": 16.1,
+          "workload_status": "load_inference_cache_clean",
+          "same_complex_tool_compaction_workload": false
+        }
+      ],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "Qwen3.5-9B-Claude-4.6-HighIQ-INSTRUCT-HERETIC-UNCENSORED.Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 250,
+        "F32": 177
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "Qwen3.5-9B-Coder.Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 258,
+        "F32": 184
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "Qwen3.5-9B-Heretic-Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 258,
+        "F32": 184
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "Qwen3.5-9B-Kimi-k3-Distilled.Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 258,
+        "F32": 184
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "Qwen3.5-9B-Q8_0-SINQ-w32-s1.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 210,
+        "F32": 232,
+        "F16": 200
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "Qwen3.5-9B.Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 250,
+        "F32": 177
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "Qwen3.8-9B-Distill-Heretic-Uncensored-Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 258,
+        "F32": 184
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "Qwen3.8-9B-distill-heretic_nvfp4_q8_0.gguf",
+      "actual_current_tensor_types": {
+        "NVFP4": 200,
+        "F32": 577,
+        "Q8_0": 50
+      },
+      "historical_match": "exact basename ignoring case; historical weight bytes/hash not verified",
+      "historical_records": [
+        {
+          "model_filename": "Qwen3.8-9B-distill-heretic_nvfp4_q8_0.gguf",
+          "record_class": "zero_cached_long_context_first_request",
+          "source_id": "rolling-cache-reboot-2026-12-07.json",
+          "json_pointer": "/pre_patch_long_context_run/requests/0",
+          "date": "2026-12-07",
+          "weights": "mixed NVFP4/Q8_0 per current header; historical filename matched, weight hash not supplied",
+          "kv": "q8_0/q8_0",
+          "context": 262144,
+          "ngl": 99,
+          "cold_prefill_tps": null,
+          "cold_prefill_tps_derived": 499.2059061621434,
+          "cold_prefill_derivation": "new_tokens / reported prompt_s; reported prompt timer scope retained, not a kernel-only time",
+          "cold_decode_tps": 69.35,
+          "cached_tokens": 0,
+          "new_tokens": 27730,
+          "prompt_seconds": 55.548221,
+          "workload_status": "Repeated compaction and exact pre/post-restart recall completed, with two SSD restore admissions refused under the available-RAM reserve.",
+          "binary_hash": "not recorded",
+          "same_complex_tool_compaction_workload": false
+        },
+        {
+          "model_filename": "Qwen3.8-9B-distill-heretic_nvfp4_q8_0.gguf",
+          "record_class": "later_cold_cache_seed",
+          "source_id": "rolling-cache-reboot-2026-12-07.json",
+          "json_pointer": "/patched_build/streamed_smoke/steps/0",
+          "date": "2026-12-07",
+          "weights": "filename match; historical tensor hash not supplied",
+          "kv": "q8_0/q8_0",
+          "context": 262144,
+          "cold_prefill_tps": null,
+          "cold_decode_tps": null,
+          "cached_tokens": 0,
+          "new_tokens": 5000,
+          "generated_tokens": 4,
+          "ttft_s": 10.0389,
+          "ttft_definition": "request start to first non-empty client-visible content delta",
+          "workload_status": "cold/live/restart exact-recall smoke passed; no per-stage throughput rates supplied",
+          "same_complex_tool_compaction_workload": false
+        }
+      ],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": 69.35,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required",
+      "cold_metric_source_id": "rolling-cache-reboot-2026-12-07.json",
+      "cold_metric_record_class": "zero_cached_long_context_first_request",
+      "cold_prefill_tps_derived": 499.2059061621434
+    },
+    {
+      "model": "Qwen3.8-9B-Distill-uncensored-heretic.Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 258,
+        "F32": 184
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "Qwen3.8-9B-heretic-uncensored.Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 250,
+        "F32": 177
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "Qwen3.8-9B-Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 258,
+        "F32": 184
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "qwen35-9b-Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 250,
+        "F32": 177
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "Qwen4-35B-A3B-10GB-REAP25-UD-Q4_K_XL.gguf",
+      "actual_current_tensor_types": {
+        "F32": 324,
+        "Q8_0": 412,
+        "F16": 1,
+        "BF16": 22,
+        "Q4_K": 48,
+        "Q5_K": 48,
+        "Q6_K": 25,
+        "IQ4_NL": 1
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "Qwythos-9B-Claude-Mythos-5-1M-uncensored-heretic-Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 178,
+        "F32": 177,
+        "BF16": 72
+      },
+      "historical_match": "exact basename ignoring case; historical weight bytes/hash not verified",
+      "historical_records": [
+        {
+          "model_filename": "Qwythos-9B-Claude-Mythos-5-1M-uncensored-heretic-Q8_0.gguf",
+          "record_class": "direct_load_inference",
+          "source_id": "q8-qualification.json",
+          "json_pointer": "/direct_500k_passes/2",
+          "date": "2026-12-06",
+          "weights": "Q8_0",
+          "kv": "q8_0/q8_0",
+          "context": 500000,
+          "ngl": 21,
+          "cold_prefill_tps": null,
+          "cold_decode_tps": null,
+          "coldness": "not established by published row; do not relabel direct inference as zero-cache cold",
+          "reported_inference_prefill_tps": 57.23,
+          "reported_inference_decode_tps": 14.03,
+          "load_seconds": 16.8,
+          "workload_status": "load_inference_cache_clean",
+          "same_complex_tool_compaction_workload": false
+        }
+      ],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    },
+    {
+      "model": "ZoomGain-9B-Q8_0.gguf",
+      "actual_current_tensor_types": {
+        "Q8_0": 250,
+        "F32": 177
+      },
+      "historical_match": "no exact published filename match located",
+      "historical_records": [],
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "latest_reported_cold_metrics_note": "See scoped records; no cached/latest rate substituted for cold",
+      "same_complex_tool_compaction_baseline": "not recorded",
+      "current_weight_policy": "existing downloaded weights permitted; q8_0 K/V required"
+    }
+  ],
+  "unmatched_historical_different_files_or_quants": [
+    {
+      "model_filename": "Huihui-Qwythos-9B-Claude-Mythos-5-1M-abliterated-Q4_K.gguf",
+      "record_class": "historical_original_zero_cached",
+      "source_id": "rolling-response-ttft.json",
+      "json_pointer": "/historical_original_zero_cached/0",
+      "date": "2026-12-04",
+      "weights": "Q4_K",
+      "kv": "q4_0/q3_1",
+      "cold_prefill_tps": 429.29,
+      "cold_decode_tps": 69.83,
+      "cached_tokens": 0,
+      "new_tokens": 29161,
+      "generated_tokens": 94,
+      "workload_status": "separate six-model complex stage failed",
+      "same_complex_tool_compaction_workload": false,
+      "source_base_commit": "6e10ebe3a87e712911b7c9e0f9f36d7abd2a3552",
+      "context_requested": 750000,
+      "context_allocated": null,
+      "context_note": "750000 requested by companion history; this exact cold row does not independently record alignment"
+    },
+    {
+      "model_filename": "PINQWEN-3.5-9B-1M-BF16.i1-Q4_K_S.gguf",
+      "record_class": "historical_original_zero_cached",
+      "source_id": "rolling-response-ttft.json",
+      "json_pointer": "/historical_original_zero_cached/1",
+      "date": "2026-12-04",
+      "weights": "Q4_K_S",
+      "kv": "q4_0/q3_1",
+      "cold_prefill_tps": 439.45,
+      "cold_decode_tps": 72.64,
+      "cached_tokens": 0,
+      "new_tokens": 29162,
+      "generated_tokens": 104,
+      "workload_status": "separate six-model complex stage failed",
+      "same_complex_tool_compaction_workload": false,
+      "source_base_commit": "6e10ebe3a87e712911b7c9e0f9f36d7abd2a3552",
+      "context_requested": 750000,
+      "context_allocated": null,
+      "context_note": "750000 requested by companion history; this exact cold row does not independently record alignment"
+    },
+    {
+      "model_filename": "Qwen2.5-7B-Instruct-1M-Q4_K_S.gguf",
+      "record_class": "historical_original_zero_cached",
+      "source_id": "rolling-response-ttft.json",
+      "json_pointer": "/historical_original_zero_cached/2",
+      "date": "2026-12-04",
+      "weights": "Q4_K_S",
+      "kv": "kvarn4/kvarn3",
+      "cold_prefill_tps": 401.75,
+      "cold_decode_tps": 29.76,
+      "cached_tokens": 0,
+      "new_tokens": 28483,
+      "generated_tokens": 14,
+      "workload_status": "separate six-model complex stage failed",
+      "same_complex_tool_compaction_workload": false,
+      "source_base_commit": "6e10ebe3a87e712911b7c9e0f9f36d7abd2a3552",
+      "context_requested": 750000,
+      "context_allocated": null,
+      "context_note": "750000 requested by companion history; this exact cold row does not independently record alignment"
+    },
+    {
+      "model_filename": "Qwythos-9B-Claude-Mythos-5-1M-Q4_K_M.gguf",
+      "record_class": "historical_original_zero_cached",
+      "source_id": "rolling-response-ttft.json",
+      "json_pointer": "/historical_original_zero_cached/3",
+      "date": "2026-12-04",
+      "weights": "Q4_K_M",
+      "kv": "q4_0/q3_1",
+      "cold_prefill_tps": 423.72,
+      "cold_decode_tps": 69.96,
+      "cached_tokens": 0,
+      "new_tokens": 29187,
+      "generated_tokens": 98,
+      "workload_status": "separate six-model complex stage failed",
+      "same_complex_tool_compaction_workload": false,
+      "source_base_commit": "6e10ebe3a87e712911b7c9e0f9f36d7abd2a3552",
+      "context_requested": 750000,
+      "context_allocated": null,
+      "context_note": "750000 requested by companion history; this exact cold row does not independently record alignment"
+    },
+    {
+      "model_filename": "Qwythos-9B-Claude-Mythos-5-1M-heretic-abliterated.i1-Q4_K_S.gguf",
+      "record_class": "historical_original_zero_cached",
+      "source_id": "rolling-response-ttft.json",
+      "json_pointer": "/historical_original_zero_cached/4",
+      "date": "2026-12-04",
+      "weights": "Q4_K_S",
+      "kv": "q4_0/q3_1",
+      "cold_prefill_tps": 455.6,
+      "cold_decode_tps": 73.4,
+      "cached_tokens": 0,
+      "new_tokens": 29237,
+      "generated_tokens": 117,
+      "workload_status": "separate six-model complex stage failed",
+      "same_complex_tool_compaction_workload": false,
+      "source_base_commit": "6e10ebe3a87e712911b7c9e0f9f36d7abd2a3552",
+      "context_requested": 750000,
+      "context_allocated": null,
+      "context_note": "750000 requested by companion history; this exact cold row does not independently record alignment"
+    },
+    {
+      "model_filename": "glm-4-9b-chat-1m.i1-Q4_K_S.gguf",
+      "record_class": "historical_original_zero_cached",
+      "source_id": "rolling-response-ttft.json",
+      "json_pointer": "/historical_original_zero_cached/5",
+      "date": "2026-12-04",
+      "weights": "Q4_K_S",
+      "kv": "kvarn2/kvarn2",
+      "cold_prefill_tps": 299.87,
+      "cold_decode_tps": 21.39,
+      "cached_tokens": 0,
+      "new_tokens": 35490,
+      "generated_tokens": 12,
+      "workload_status": "separate six-model complex stage failed",
+      "same_complex_tool_compaction_workload": false,
+      "source_base_commit": "6e10ebe3a87e712911b7c9e0f9f36d7abd2a3552",
+      "context_requested": 750000,
+      "context_allocated": null,
+      "context_note": "750000 requested by companion history; this exact cold row does not independently record alignment"
+    }
+  ],
+  "unresolved_historical_display_labels": [
+    {
+      "source_id": "model-qualification-update.json",
+      "json_pointer": "/candidate_models/0",
+      "reported_label": "Mellum2.1 Instruct",
+      "model_filename": null,
+      "match_status": "unresolved display-name-only; no exact filename asserted",
+      "weights": "Q6_K",
+      "kv": "q8_0 / q8_0",
+      "context": 131072,
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "reported_latest_prefill_tps": 80.1,
+      "reported_latest_decode_tps": 109.43,
+      "cache_source": "ssd",
+      "cached_tokens": 31239,
+      "new_tokens": 152,
+      "workload_status": "PASS AFTER RETRIES",
+      "same_complex_tool_compaction_workload": false
+    },
+    {
+      "source_id": "model-qualification-update.json",
+      "json_pointer": "/candidate_models/1",
+      "reported_label": "Mellum2.1 Thinking",
+      "model_filename": null,
+      "match_status": "unresolved display-name-only; no exact filename asserted",
+      "weights": "Q6_K_L",
+      "kv": "q8_0 / q8_0",
+      "context": 131072,
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "reported_latest_prefill_tps": 166.13,
+      "reported_latest_decode_tps": 98.72,
+      "cache_source": "live_plan",
+      "cached_tokens": 35885,
+      "new_tokens": 452,
+      "workload_status": "PARTIAL",
+      "same_complex_tool_compaction_workload": false
+    },
+    {
+      "source_id": "model-qualification-update.json",
+      "json_pointer": "/candidate_models/2",
+      "reported_label": "Moon-Beam Research",
+      "model_filename": null,
+      "match_status": "unresolved display-name-only; no exact filename asserted",
+      "weights": "Q8_0",
+      "kv": "q8_0 / q8_0",
+      "context": 131072,
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "reported_latest_prefill_tps": 363.73,
+      "reported_latest_decode_tps": 155.61,
+      "cache_source": "ssd",
+      "cached_tokens": 30808,
+      "new_tokens": 689,
+      "workload_status": "PASS ON TARGETED POST-GUARD RETEST",
+      "same_complex_tool_compaction_workload": false
+    },
+    {
+      "source_id": "model-qualification-update.json",
+      "json_pointer": "/candidate_models/3",
+      "reported_label": "Moon-Beam-2",
+      "model_filename": null,
+      "match_status": "unresolved display-name-only; no exact filename asserted",
+      "weights": "Q8_0",
+      "kv": "q8_0 / q8_0",
+      "context": 2350000,
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "reported_latest_prefill_tps": 225.91,
+      "reported_latest_decode_tps": 29.76,
+      "cache_source": "ssd",
+      "cached_tokens": 38090,
+      "new_tokens": 506,
+      "workload_status": "PASS",
+      "same_complex_tool_compaction_workload": false
+    },
+    {
+      "source_id": "model-qualification-update.json",
+      "json_pointer": "/candidate_models/4",
+      "reported_label": "Moon-Beam Preview",
+      "model_filename": null,
+      "match_status": "unresolved display-name-only; no exact filename asserted",
+      "weights": "Q8_0",
+      "kv": "q8_0 / q8_0",
+      "context": 131072,
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "reported_latest_prefill_tps": 67.78,
+      "reported_latest_decode_tps": 142.04,
+      "cache_source": "live",
+      "cached_tokens": 33281,
+      "new_tokens": 66,
+      "workload_status": "FAILED COMPLEX TASK",
+      "same_complex_tool_compaction_workload": false
+    },
+    {
+      "source_id": "model-qualification-update.json",
+      "json_pointer": "/candidate_models/5",
+      "reported_label": "Moon-Beam 8B A1B",
+      "model_filename": null,
+      "match_status": "unresolved display-name-only; no exact filename asserted",
+      "weights": "Q8_0",
+      "kv": "q8_0 / q8_0",
+      "context": 131072,
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "reported_latest_prefill_tps": 380.61,
+      "reported_latest_decode_tps": 152.3,
+      "cache_source": "live",
+      "cached_tokens": 32785,
+      "new_tokens": 271,
+      "workload_status": "FAILED COMPLEX TASK",
+      "same_complex_tool_compaction_workload": false
+    },
+    {
+      "source_id": "model-qualification-update.json",
+      "json_pointer": "/candidate_models/6",
+      "reported_label": "LFM Qwen3.8 NEO MAX",
+      "model_filename": null,
+      "match_status": "unresolved display-name-only; no exact filename asserted",
+      "weights": "Q8_0",
+      "kv": "q8_0 / q8_0",
+      "context": 128000,
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "reported_latest_prefill_tps": 792.36,
+      "reported_latest_decode_tps": 121.63,
+      "cache_source": "ssd",
+      "cached_tokens": 29492,
+      "new_tokens": 2588,
+      "workload_status": "FAILED COMPLEX TASK",
+      "same_complex_tool_compaction_workload": false
+    },
+    {
+      "source_id": "model-qualification-update.json",
+      "json_pointer": "/candidate_models/7",
+      "reported_label": "LFM Hermes v3",
+      "model_filename": null,
+      "match_status": "unresolved display-name-only; no exact filename asserted",
+      "weights": "Q8_0",
+      "kv": "q8_0 / q8_0",
+      "context": 128000,
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "reported_latest_prefill_tps": 44.56,
+      "reported_latest_decode_tps": 94.16,
+      "cache_source": "live",
+      "cached_tokens": 29314,
+      "new_tokens": 46,
+      "workload_status": "FAILED COMPLEX TASK",
+      "same_complex_tool_compaction_workload": false
+    },
+    {
+      "source_id": "model-qualification-update.json",
+      "json_pointer": "/candidate_models/8",
+      "reported_label": "Qwen3.6 FableVibes",
+      "model_filename": null,
+      "match_status": "unresolved display-name-only; no exact filename asserted",
+      "weights": "Q5_K_M",
+      "kv": "q8_0 / q8_0",
+      "context": 262144,
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "reported_latest_prefill_tps": 157.28,
+      "reported_latest_decode_tps": 85.65,
+      "cache_source": "ssd",
+      "cached_tokens": 31145,
+      "new_tokens": 503,
+      "workload_status": "PASS WITH VISION CAVEAT",
+      "same_complex_tool_compaction_workload": false
+    },
+    {
+      "source_id": "model-qualification-update.json",
+      "json_pointer": "/candidate_models/9",
+      "reported_label": "LFM2.5 Base",
+      "model_filename": null,
+      "match_status": "unresolved display-name-only; no exact filename asserted",
+      "weights": "Q8_0",
+      "kv": "q8_0 / q8_0",
+      "context": 128000,
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "reported_latest_prefill_tps": 525.25,
+      "reported_latest_decode_tps": 126.97,
+      "cache_source": "ssd",
+      "cached_tokens": 30814,
+      "new_tokens": 1170,
+      "workload_status": "FAILED COMPLEX TASK",
+      "same_complex_tool_compaction_workload": false
+    },
+    {
+      "source_id": "model-qualification-update.json",
+      "json_pointer": "/candidate_models/10",
+      "reported_label": "LFM Hermes v2",
+      "model_filename": null,
+      "match_status": "unresolved display-name-only; no exact filename asserted",
+      "weights": "Q8_0",
+      "kv": "q8_0 / q8_0",
+      "context": 128000,
+      "cold_prefill_tps": null,
+      "cold_decode_tps": null,
+      "reported_latest_prefill_tps": 152.7,
+      "reported_latest_decode_tps": 133.25,
+      "cache_source": "ssd",
+      "cached_tokens": 29324,
+      "new_tokens": 229,
+      "workload_status": "FAILED COMPLEX TASK",
+      "same_complex_tool_compaction_workload": false
+    }
+  ],
+  "limits": [
+    "No historical measurements were rerun. New-build runs belong in separate evidence.",
+    "Cold metrics are null unless explicitly cold/zero cached; cached/latest inference rates remain separately labeled.",
+    "Historical original-six lower-quant results do not benchmark the current Q8 variants.",
+    "Last published ROCm7.2 package lineage is distinct from exact per-row historical binary provenance.",
+    "Historical workload failures remain workload failures; load passes and zero tool errors do not upgrade them.",
+    "Historical long-context/oversized-tool smoke is not the new identical complex mid-tool-compaction protocol.",
+    "All current downloaded quant formats are owner-permitted; actual weights are described without treating non-Q8 as a violation."
+  ],
+  "published_release_url": "https://github.com/nahshongraham97/RDNA2-16GB-Runtime/releases/tag/v0.2.2-ROCm-Memory-Archive-Automatic-Compaction"
+}

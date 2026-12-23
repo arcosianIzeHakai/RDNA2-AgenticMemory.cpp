@@ -1,0 +1,19 @@
+{
+  "model_or_server_runs": false,
+  "free_ram_floor_mib": 2560,
+  "scope": "Only server-context.cpp/server-models.cpp compilation and server wrapper archive/link; 12 GB decimal SSD file ceiling only, unchanged RAM admission; no HIP/core/common build",
+  "priority": "BelowNormal",
+  "bytes": 5473280,
+  "source_plan": "D:\\Codex\\work\\rdna2-cache-cap-2026-12-04\\compile-plan.json",
+  "sha256": "04bb371a43da4d5780afc9ac3a488b1c240078677ec34a7f73f5722583573e0c",
+  "status": "compiled_and_linked",
+  "compile_jobs": 1,
+  "dll": "D:\\Codex\\work\\rdna2-cache-cap-2026-12-04\\stage\\llama-server-impl.dll",
+  "affinity": 255,
+  "tests_run": true,
+  "cpu_boundary_checks_passed": 15,
+  "max_file_bytes": 12000000000,
+  "ram_reserve_bytes": 2684354560,
+  "minimum_available_ram_mib": 5512,
+  "source_overlay_matches_public_repo": true
+}

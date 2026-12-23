@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000" role="img" aria-labelledby="title desc">
+  <title id="title">Multiple documents larger than the context window</title>
+  <desc id="desc">Two individual documents exceeding a 32,768-token context were chunk processed, archived, exactly recalled, and restored after server restart.</desc>
+  <defs>
+    <linearGradient id="accent" x1="0" x2="1"><stop offset="0" stop-color="#ff3428"/><stop offset="1" stop-color="#ff6842"/></linearGradient>
+    <linearGradient id="green" x1="0" x2="1"><stop offset="0" stop-color="#45d99b"/><stop offset="1" stop-color="#69e7ad"/></linearGradient>
+    <style>
+      .bg{fill:#09090c}.panel{fill:#141419;stroke:#29292f;stroke-width:2}.card{fill:#1a1a21}.white{fill:#f6f6f8;font-family:Segoe UI,Arial,sans-serif}.muted{fill:#a6a6b4;font-family:Segoe UI,Arial,sans-serif}.accent{fill:#ff5648;font-family:Segoe UI,Arial,sans-serif;font-weight:700;letter-spacing:2px}.green{fill:#58dfa3;font-family:Segoe UI,Arial,sans-serif;font-weight:700}.label{fill:#a5a5b0;font-family:Segoe UI,Arial,sans-serif;font-weight:700;letter-spacing:1.5px}.metric{fill:#f5f5f7;font-family:Segoe UI,Arial,sans-serif;font-weight:700}.small{font-size:20px}.med{font-size:25px}.large{font-size:34px}.headline{font-size:50px;font-weight:800}
+    </style>
+  </defs>
+  <rect class="bg" width="1600" height="1000"/>
+  <rect x="0" y="0" width="1600" height="10" fill="url(#accent)"/>
+  <path d="M1260 10H1600V340Z" fill="url(#accent)"/>
+  <text class="white headline" x="70" y="92">MULTIPLE DOCUMENTS</text>
+  <text class="white headline" x="70" y="151">BEYOND THE CONTEXT WINDOW</text>
+  <text class="muted med" x="72" y="201">Live text test · each source individually exceeds 32,768 tokens</text>
+  <text class="white large" x="1430" y="104" text-anchor="middle">32K</text>
+  <text class="white small" x="1430" y="137" text-anchor="middle">CONTEXT</text>
+  <rect x="72" y="235" width="465" height="42" rx="21" fill="#141419" stroke="#33333c" stroke-width="2"/>
+  <text class="green small" x="304" y="263" text-anchor="middle">EXACT RECALL + RESTART RESTORE PASSED</text>
+
+  <rect class="panel" x="54" y="310" width="1492" height="430" rx="24"/>
+  <text class="accent large" x="88" y="370">DOCUMENT INGESTION AND FIRST RESPONSE</text>
+  <text class="muted small" x="90" y="407">Originals archived before the active prompt was reduced; chunk processing ran before final generation.</text>
+  <rect class="card" x="88" y="440" width="700" height="205" rx="18"/>
+  <text class="label small" x="118" y="480">INPUT DOCUMENTS</text>
+  <text class="metric med" x="118" y="528">Document A</text>
+  <text class="green med" x="738" y="528" text-anchor="end">35,073 tokens</text>
+  <rect x="118" y="544" width="620" height="10" rx="5" fill="#32323a"/><rect x="118" y="544" width="620" height="10" rx="5" fill="url(#accent)"/>
+  <text class="metric med" x="118" y="592">Document B</text>
+  <text class="green med" x="738" y="592" text-anchor="end">35,069 tokens</text>
+  <rect x="118" y="608" width="620" height="10" rx="5" fill="#32323a"/><rect x="118" y="608" width="620" height="10" rx="5" fill="url(#accent)"/>
+
+  <rect class="card" x="812" y="440" width="698" height="205" rx="18"/>
+  <text class="label small" x="842" y="480">CHUNKED REQUEST</text>
+  <text class="metric med" x="842" y="528">3 ordered chunks</text>
+  <text class="green med" x="1480" y="528" text-anchor="end">HTTP 200</text>
+  <text class="label small" x="842" y="576">FIRST RESPONSE TTFT</text>
+  <text class="metric large" x="1480" y="582" text-anchor="end">151.549 s</text>
+  <text class="muted small" x="842" y="620">Includes the same-model chunk-reading passes before final answer generation.</text>
+  <rect class="card" x="88" y="662" width="1422" height="56" rx="14"/>
+  <text class="label small" x="112" y="697">TOOL RESULT AT A TOOL BOUNDARY</text>
+  <text class="metric med" x="1480" y="699" text-anchor="end">37,556 input tokens → 1,343 prompt tokens · 3.557 s TTFT · exact fields returned · HTTP 200</text>
+
+  <rect class="panel" x="54" y="755" width="1492" height="175" rx="24"/>
+  <text class="accent large" x="88" y="801">RECALL AFTER A FULL SERVER RESTART</text>
+  <line x1="575" y1="815" x2="575" y2="910" stroke="#303039" stroke-width="2"/>
+  <text class="label small" x="92" y="842">FIRST COMPACTED REQUEST</text>
+  <text class="metric med" x="92" y="881">2,517 prompt · 20 cached · 137 generated</text>
+  <text class="muted small" x="92" y="910">Both records returned; complete source verified in archive.</text>
+  <text class="label small" x="620" y="842">RESTART FOLLOW-UP</text>
+  <text class="metric med" x="620" y="881">2,513 / 3,217 restored · 704 new</text>
+  <text class="green med" x="620" y="911">TTFT 3.489 s · exact recall passed</text>
+  <text class="muted small" x="1485" y="911" text-anchor="end">Snapshot: 98,949,492 bytes</text>
+
+  <text class="accent small" x="72" y="963">SCOPE</text>
+  <text class="muted small" x="160" y="963">One model, one 32K context, text only. Initial caches were cold. Changed prompt suffixes still require evaluation.</text>
+</svg>

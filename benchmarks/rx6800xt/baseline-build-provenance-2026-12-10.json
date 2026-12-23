@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "scope": "Frozen current 38-model baseline identity; future PLE/acceleration binaries are distinct measurements.",
+  "source": {
+    "repository": "https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp",
+    "compiled_source_snapshot": "0745953c36a14e646d4e44d7d7ea1525d3946dfd",
+    "embedded_build_commit": "5bbd49641fe8ae699e31c1e1e419e0bf956fa05f",
+    "embedded_build_identifier": "5bbd49641-dirty",
+    "embedded_build_dirty": true,
+    "embedded_build_number": 14401,
+    "native_version": "1.1.1",
+    "packaging_source_commit": null,
+    "packaging_commit_scope": "Final package manifests record their own committed packaging source.",
+    "upstream_repository": "https://github.com/ggml-org/llama.cpp",
+    "upstream_commit": "d521ac526c4ab4e6669b1ef66a8903282e026e21"
+  },
+  "navi21": {
+    "patches_integrated": 14,
+    "integration": "Original Navi21 series integrated with latest-upstream compatibility and kernel safety fixes.",
+    "attributable_decode_speedup_percent": null
+  },
+  "toolchain": {
+    "distribution": "TheRock",
+    "rocm_version": "10.2.0",
+    "distribution_package_version": "10.2.0rc2",
+    "commit": "9a27442c51d1857d642a0990bdd5de19a55226aa",
+    "compiler": {
+      "id": "Clang",
+      "version": "24.0.0",
+      "frontend_variant": "GNU",
+      "simulate_id": "MSVC",
+      "simulate_version": "19.51",
+      "target": "Windows AMD64"
+    }
+  },
+  "source_document_sha256": "1658e164944efc9ff705f93bbedede6bf99283909ffa37c519028884e9445bf7"
+}

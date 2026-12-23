@@ -1,0 +1,7 @@
+"Model","Result","Response","Details"
+"Huihui Qwythos","FAILED","","server exited -1073740791"
+"PINQWEN","LOADED + GENERATED","READY",""
+"Qwen2.5 Instruct","FAILED","","server exited 1"
+"Qwythos Standard","FAILED","","server exited -1073740791"
+"GLM Q4_K_S","FAILED","","0.12.382.491 E ggml_backend_cuda_buffer_type_alloc_buffer: allocating 12281.38 MiB on device 0: cudaMalloc failed: out of memory"
+"Mellum2.1 Instruct Q8_0","LOADED + GENERATED","READY",""

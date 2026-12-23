@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BeeLlama Runtime Connector - Options</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main>
+    <header class="head">
+      <img src="icons/icon48.png" alt="" width="36" height="36">
+      <div>
+        <h1>BeeLlama Runtime Connector</h1>
+        <p class="hint">Settings for the side panel. Stored in this browser profile only.</p>
+      </div>
+    </header>
+
+    <form id="settings-form" class="card">
+      <label for="server-url">Server URL</label>
+      <input id="server-url" type="text" placeholder="http://127.0.0.1:8080" spellcheck="false" autocomplete="off">
+      <p class="hint">
+        Base URL of your local llama-server. The extension is granted network access only to
+        <code>http://127.0.0.1/*</code> (any port); other hosts are blocked by the browser.
+      </p>
+
+      <label for="api-token">API token</label>
+      <div class="token-row">
+        <input id="api-token" type="password" placeholder="leave empty if the server has no --api-key" autocomplete="off">
+        <button id="toggle-token" type="button" class="secondary">Show</button>
+      </div>
+      <p class="hint">The token is sent as <code>Authorization: Bearer &lt;token&gt;</code> to your local server only.</p>
+
+      <div class="actions">
+        <button type="submit">Save</button>
+        <button id="test-btn" type="button" class="secondary">Test connection</button>
+        <button id="clear-btn" type="button" class="secondary">Clear</button>
+      </div>
+
+      <div id="status" class="status" hidden></div>
+      <details id="index-details" hidden>
+        <summary id="index-summary">Runtime op index</summary>
+        <pre id="runtime-ops" class="result"></pre>
+      </details>
+    </form>
+  </main>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

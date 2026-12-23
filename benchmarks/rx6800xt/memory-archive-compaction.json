@@ -1,0 +1,105 @@
+{
+  "report_date": "2026-12-07",
+  "test": "262144-context memory archive and automatic compaction",
+  "device": "AMD Radeon RX 6800 XT (ROCm0)",
+  "model": "Qwen3.8-9B-distill-heretic_nvfp4_q8_0.gguf",
+  "allocated_context_tokens": 262144,
+  "compaction_trigger": "85% of allocated context, evaluated at safe request boundaries",
+  "final_outcome": "Owner-reported pass: repeated compaction, SSD restore after server restart, and exact planted-fact recall",
+  "planted_fact": {
+    "code": "ZETA-9918",
+    "path": "C:\\plant\\valves_262k.json",
+    "caveat": "+/-0.4 bar cold drift"
+  },
+  "measurements": [
+    {
+      "stage": "first request",
+      "event": "cold prompt",
+      "new_tokens": 27730,
+      "cache_source": "none; initial cache creation"
+    },
+    {
+      "stage": "turn 2",
+      "event": "setup checkpoint restore",
+      "restored_tokens": 190,
+      "restore_ms": 54.6
+    },
+    {
+      "stage": "turn 2",
+      "event": "turn checkpoint capture",
+      "captured_tokens": 26663,
+      "save_seconds": 1.19
+    },
+    {
+      "stage": "turn 2",
+      "event": "rolling snapshot capture",
+      "captured_tokens": 99417,
+      "snapshot_gb_approx": 1.94,
+      "save_seconds": 3.54
+    },
+    {
+      "stage": "turn 3",
+      "event": "SSD turn checkpoint restore and new suffix processing",
+      "restored_tokens": 26663,
+      "restore_ms": 439.7,
+      "new_tokens": 144305,
+      "prefill_tokens_per_second": 320.9
+    },
+    {
+      "stage": "turn 3",
+      "event": "rolling snapshot capture",
+      "captured_tokens": 170959,
+      "estimated_bytes": 3244299280,
+      "save_seconds": 6.058
+    },
+    {
+      "stage": "turn 4",
+      "event": "compacted prompt and setup restore",
+      "requested_tokens": 39929,
+      "restored_setup_tokens": 190,
+      "restore_ms": 51.1,
+      "new_tokens": 39739,
+      "prefill_seconds": 85.87,
+      "prefill_tokens_per_second": 462.77
+    },
+    {
+      "stage": "following compaction",
+      "event": "compacted request and setup restore",
+      "requested_tokens": 32882,
+      "restored_setup_tokens": 190,
+      "restore_ms": 53.7
+    },
+    {
+      "stage": "later long turn",
+      "event": "SSD turn checkpoint restore",
+      "requested_tokens": 172406,
+      "restored_tokens": 98213,
+      "snapshot_bytes": 1765133652,
+      "new_tokens": 74193,
+      "restore_ms": 1488.2
+    },
+    {
+      "stage": "later long turn",
+      "event": "rolling snapshot capture",
+      "captured_tokens": 172397,
+      "estimated_bytes": 3322063836,
+      "save_seconds": 6.435
+    },
+    {
+      "stage": "later compaction cycle",
+      "event": "rolling snapshot capture",
+      "captured_tokens": 76246,
+      "estimated_bytes": 1540191824,
+      "save_seconds": 2.808
+    }
+  ],
+  "reported_checks": {
+    "repeated_85_percent_compaction": "pass",
+    "long_turn_completion": "pass",
+    "post_restart_ssd_restore": "pass",
+    "exact_fact_recall_after_compaction_and_restart": "pass",
+    "final_completion_and_ttft_metrics": "not included in the supplied record"
+  },
+  "run_record_note": "The supplied progress record includes one intermediate available-RAM-reserve prefill fallback. It preserves the input and prior snapshot; the owner reports the final workflow passed. This chart does not claim a measured zero-fallback rate.",
+  "metric_scope": "Only the numeric values present in the supplied run record are included. No TTFT, peak-memory, or aggregate throughput value is inferred."
+}

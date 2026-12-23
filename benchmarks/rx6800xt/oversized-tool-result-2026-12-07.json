@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-07",
+  "run_id": "run-20261207-215415",
+  "device": "AMD Radeon RX 6800 XT (ROCm0)",
+  "model": "Qwen3.8-9B-distill-heretic_nvfp4_q8_0.gguf",
+  "allocated_context_tokens": 32768,
+  "kv_cache": "q8_0/q8_0",
+  "temperature": 0.4,
+  "server_settings": {
+    "gpu_layers": 99,
+    "batch": 512,
+    "micro_batch": 16,
+    "threads": 8,
+    "batch_threads": 8,
+    "flash_attention": true,
+    "context_checkpoints": 16,
+    "checkpoint_min_step": 1024,
+    "max_output_tokens": 256
+  },
+  "tool_result_tokens": 37556,
+  "http_status": 200,
+  "first_response_ttft_seconds": 3.557,
+  "compacted_prompt_tokens": 1343,
+  "reported_cached_tokens": 0,
+  "generated_tokens": 64,
+  "archive_pointer_present_in_prompt_log": true,
+  "exact_id_path_and_caveat_returned": true,
+  "context_size_error": false,
+  "limits": [
+    "This was a fresh conversation and the initial cache was empty.",
+    "This was a direct headless server run, not a live Msty UI run.",
+    "One model and one context size were tested.",
+    "The result was a text tool output; binary or client-side document extraction was not tested."
+  ]
+}

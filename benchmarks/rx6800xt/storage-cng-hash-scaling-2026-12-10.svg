@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1110"><rect width="100%" height="100%" fill="#101217"/>
+<text x="40" y="59" font-family="Segoe UI,sans-serif" font-size="35" font-weight="700" fill="#f3f1ef">CNG SHA-256 / Merkle: measured worker scaling</text>
+<text x="40" y="101" font-family="Segoe UI,sans-serif" font-size="23" font-weight="400" fill="#b0b5bf">Same resident 128 MiB RNG input | 1/2/4/8 workers | 8/16 MiB chunks |3 repeats per configuration</text>
+<text x="40" y="138" font-family="Segoe UI,sans-serif" font-size="21" font-weight="400" fill="#b0b5bf">24 corrected completion-CV cases. Hash-only medians + min/max; setup and teardown excluded from bars.</text>
+<text x="40" y="179" font-family="Segoe UI,sans-serif" font-size="24" font-weight="700" fill="#efac78">CPU COMPONENT ONLY — no disk/GPU workload, hardware-SHA trace or runtime 95% gate</text>
+<rect x="28" y="205" width="1344" height="580" fill="#191d24"/>
+<text x="48" y="240" font-family="Segoe UI,sans-serif" font-size="22" font-weight="700" fill="#e26761">8 MiB chunks</text>
+<text x="245" y="240" font-family="Segoe UI,sans-serif" font-size="22" font-weight="700" fill="#efac78">16 MiB chunks</text>
+<text x="920" y="239" font-family="Segoe UI,sans-serif" font-size="21" font-weight="400" fill="#b0b5bf">Decimal MB/s (median [min–max])</text>
+<text x="48" y="295" font-family="Segoe UI,sans-serif" font-size="25" font-weight="700" fill="#f3f1ef">1 worker</text>
+<rect x="220" y="270" width="650" height="28" fill="#343a45"/>
+<rect x="220" y="270" width="83.90129518333333" height="28" fill="#e26761"/>
+<text x="890" y="292" font-family="Segoe UI,sans-serif" font-size="23" font-weight="700" fill="#e26761">2,323 [2,311–2,353]</text>
+<rect x="220" y="310" width="650" height="28" fill="#343a45"/>
+<rect x="220" y="310" width="84.16208309166666" height="28" fill="#efac78"/>
+<text x="890" y="332" font-family="Segoe UI,sans-serif" font-size="23" font-weight="700" fill="#efac78">2,331 [2,226–2,367]</text>
+<text x="220" y="371" font-family="Segoe UI,sans-serif" font-size="19" font-weight="400" fill="#b0b5bf">Setup median 8/16 MiB: 0.094/0.078 ms; all submit/backpressure/finish waits in JSON.</text>
+<text x="48" y="417" font-family="Segoe UI,sans-serif" font-size="25" font-weight="700" fill="#f3f1ef">2 workers</text>
+<rect x="220" y="392" width="650" height="28" fill="#343a45"/>
+<rect x="220" y="392" width="156.01164236666665" height="28" fill="#e26761"/>
+<text x="890" y="414" font-family="Segoe UI,sans-serif" font-size="23" font-weight="700" fill="#e26761">4,320 [4,292–4,365]</text>
+<rect x="220" y="432" width="650" height="28" fill="#343a45"/>
+<rect x="220" y="432" width="165.8625083916667" height="28" fill="#efac78"/>
+<text x="890" y="454" font-family="Segoe UI,sans-serif" font-size="23" font-weight="700" fill="#efac78">4,593 [4,285–4,722]</text>
+<text x="220" y="493" font-family="Segoe UI,sans-serif" font-size="19" font-weight="400" fill="#b0b5bf">Setup median 8/16 MiB: 0.162/0.132 ms; all submit/backpressure/finish waits in JSON.</text>
+<text x="48" y="539" font-family="Segoe UI,sans-serif" font-size="25" font-weight="700" fill="#f3f1ef">4 workers</text>
+<rect x="220" y="514" width="650" height="28" fill="#343a45"/>
+<rect x="220" y="514" width="291.31838031111107" height="28" fill="#e26761"/>
+<text x="890" y="536" font-family="Segoe UI,sans-serif" font-size="23" font-weight="700" fill="#e26761">8,067 [7,835–8,076]</text>
+<rect x="220" y="554" width="650" height="28" fill="#343a45"/>
+<rect x="220" y="554" width="327.99069430833333" height="28" fill="#efac78"/>
+<text x="890" y="576" font-family="Segoe UI,sans-serif" font-size="23" font-weight="700" fill="#efac78">9,083 [9,082–9,351]</text>
+<text x="220" y="615" font-family="Segoe UI,sans-serif" font-size="19" font-weight="400" fill="#b0b5bf">Setup median 8/16 MiB: 0.254/0.232 ms; all submit/backpressure/finish waits in JSON.</text>
+<text x="48" y="661" font-family="Segoe UI,sans-serif" font-size="25" font-weight="700" fill="#f3f1ef">8 workers</text>
+<rect x="220" y="636" width="650" height="28" fill="#343a45"/>
+<rect x="220" y="636" width="549.1696076027778" height="28" fill="#e26761"/>
+<text x="890" y="658" font-family="Segoe UI,sans-serif" font-size="23" font-weight="700" fill="#e26761">15,208 [15,005–15,583]</text>
+<rect x="220" y="676" width="650" height="28" fill="#343a45"/>
+<rect x="220" y="676" width="558.8643746111112" height="28" fill="#efac78"/>
+<text x="890" y="698" font-family="Segoe UI,sans-serif" font-size="23" font-weight="700" fill="#efac78">15,476 [15,178–17,254]</text>
+<text x="220" y="737" font-family="Segoe UI,sans-serif" font-size="19" font-weight="400" fill="#b0b5bf">Setup median 8/16 MiB: 0.434/0.384 ms; all submit/backpressure/finish waits in JSON.</text>
+<text x="40" y="835" font-family="Segoe UI,sans-serif" font-size="25" font-weight="700" fill="#efac78">Measured guard observations</text>
+<text x="40" y="872" font-family="Segoe UI,sans-serif" font-size="21" font-weight="400" fill="#f3f1ef">Max sampled RSS 139.534 MB / tickets 144.793 MB; shared 192 MiB ceiling passed.</text>
+<text x="40" y="909" font-family="Segoe UI,sans-serif" font-size="21" font-weight="400" fill="#b0b5bf">Min Windows Available 8.333 GB / system commit headroom 49.880 GB; outer guards passed.</text>
+<text x="40" y="946" font-family="Segoe UI,sans-serif" font-size="21" font-weight="400" fill="#b0b5bf">Context counts / per-worker CPU: N/R. Aggregate process CPU counters are coarse; no zero-CPU inference.</text>
+<text x="40" y="983" font-family="Segoe UI,sans-serif" font-size="21" font-weight="400" fill="#b0b5bf">Initial polling diagnostic retained separately: sleep requests incurred ~15 ms producer waits; excluded from medians.</text>
+<text x="40" y="1020" font-family="Segoe UI,sans-serif" font-size="21" font-weight="700" fill="#efac78">Resident hash throughput does not isolate end-to-end save stalls or establish default worker/chunk settings.</text>
+<text x="40" y="1060" font-family="Segoe UI,sans-serif" font-size="20" font-weight="400" fill="#b0b5bf">Warm provider after input stamping; no controlled cold-cache claim. No model presets or OS timer settings changed.</text>
+<text x="40" y="1094" font-family="Segoe UI,sans-serif" font-size="20" font-weight="400" fill="#b0b5bf">Exact source/binary pins, all 48 actual rows, lifecycle/waits and raw stdout hashes retained in adjacent JSON.</text>
+</svg>

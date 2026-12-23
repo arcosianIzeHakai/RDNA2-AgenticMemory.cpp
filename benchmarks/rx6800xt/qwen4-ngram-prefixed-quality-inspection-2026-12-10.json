@@ -1,0 +1,113 @@
+{
+  "captured_utc": "2026-12-10T21:03:53.913228+00:00",
+  "scope": "Read-only saved-output inspection; no inference/API calls or stop action",
+  "default_adoption_qualified": false,
+  "native_cause_isolated": false,
+  "findings": [
+    {
+      "mode": "ngram-mod",
+      "row": 1,
+      "receipt_sha256": "68005ecacefdf06f9a6db8e049ab99accb6655ce164fcb22b501b26ddd40e2f9",
+      "request_sha256": "1e5f22b8afc48d3b8deb81222b6f6882a970b7fdeeac453ee5203cf80a69842b",
+      "done": true,
+      "finish_reasons": [
+        "tool_calls"
+      ],
+      "generated_tokens": 987,
+      "reasoning_characters": 1815,
+      "visible_characters": 0,
+      "tool_call_count": 1,
+      "largest_identical_line_repeat": 18,
+      "semantic_quality_pass_claimed": false
+    },
+    {
+      "mode": "ngram-mod",
+      "row": 2,
+      "receipt_sha256": "24af1997ab1230f79a61626af24fbc3b2796a2ac40e762d31ebe19287c3a1f3d",
+      "request_sha256": "9b13ff62318ed649e4e955543b4a6a2fdc4e2662af018ef77d42d5c2b822f491",
+      "done": true,
+      "finish_reasons": [
+        "stop"
+      ],
+      "generated_tokens": 1094,
+      "reasoning_characters": 4433,
+      "visible_characters": 635,
+      "tool_call_count": 0,
+      "largest_identical_line_repeat": 4,
+      "semantic_quality_pass_claimed": false
+    },
+    {
+      "mode": "ngram-mod",
+      "row": 3,
+      "receipt_sha256": "e69cbf85911e9da10ea383efafa29a22f4728a68c760cce56e73c1ede5601246",
+      "request_sha256": "543164d7360b92d21e5c61537cff1ee59ce622137b80f5f79843f8c7a9e1fa68",
+      "done": true,
+      "finish_reasons": [
+        "length"
+      ],
+      "generated_tokens": 32768,
+      "reasoning_characters": 142368,
+      "visible_characters": 0,
+      "tool_call_count": 0,
+      "largest_identical_line_repeat": 71,
+      "semantic_quality_pass_claimed": false
+    },
+    {
+      "mode": "off",
+      "row": 1,
+      "receipt_sha256": "50349f23cacb71cc13566a61f989039f4f7bb670333b74edc3a3e080be515eab",
+      "request_sha256": "1e5f22b8afc48d3b8deb81222b6f6882a970b7fdeeac453ee5203cf80a69842b",
+      "done": true,
+      "finish_reasons": [
+        "stop"
+      ],
+      "generated_tokens": 3548,
+      "reasoning_characters": 3213,
+      "visible_characters": 14226,
+      "tool_call_count": 0,
+      "largest_identical_line_repeat": 25,
+      "semantic_quality_pass_claimed": false
+    },
+    {
+      "mode": "off",
+      "row": 2,
+      "receipt_sha256": "d79b188a0231bd0d295a28922d2e2e33b91da61dafa405c6453dfd160b5209eb",
+      "request_sha256": "9b13ff62318ed649e4e955543b4a6a2fdc4e2662af018ef77d42d5c2b822f491",
+      "done": true,
+      "finish_reasons": [
+        "tool_calls"
+      ],
+      "generated_tokens": 116,
+      "reasoning_characters": 84,
+      "visible_characters": 0,
+      "tool_call_count": 1,
+      "largest_identical_line_repeat": 1,
+      "semantic_quality_pass_claimed": false
+    },
+    {
+      "mode": "off",
+      "row": 3,
+      "receipt_sha256": "52802ca2cbb00b30e3b93e8fd3fa68a44580f9cddf7116778ddd2f79c629e323",
+      "request_sha256": "543164d7360b92d21e5c61537cff1ee59ce622137b80f5f79843f8c7a9e1fa68",
+      "done": true,
+      "finish_reasons": [
+        "stop"
+      ],
+      "generated_tokens": 1506,
+      "reasoning_characters": 3490,
+      "visible_characters": 3044,
+      "tool_call_count": 0,
+      "largest_identical_line_repeat": 4,
+      "semantic_quality_pass_claimed": false
+    }
+  ],
+  "assessment": [
+    "Retry row3 code completion requested a short explanation but exhausted32768 tokens in repeated hidden reasoning with no visible answer; high draft acceptance is not useful-output speedup.",
+    "Same control row3 stopped1506 tokens with visible code and explanation; no correctness oracle or compilation was performed.",
+    "Control book-continuation row1 also repeats and is not a quality gold standard.",
+    "Dataset row2 is a benchmark-fetch placeholder rather than an implemented compute workload; tool calls were not executed in either arm.",
+    "All three retry streams completed; no indefinite active stream stall observed in these saved results. Repetition/native versus model causality is not isolated."
+  ],
+  "guard_force_close_records": 4,
+  "log_sha256": "fd1057374019e3c03af9faeb53fb16fd45c9dd6643f8bfd99cae5668fe94bcda"
+}

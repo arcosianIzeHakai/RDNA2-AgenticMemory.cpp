@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "release": "v0.2.0-HIP-Runtime",
+  "architecture": "Windows x64 / AMD gfx1030",
+  "source_base_commit": "1edcc1565defe3bf88aa92b72b848193df3393ff",
+  "native_artifacts": [
+    {"path": "bin/ggml-base.dll", "sha256": "dc8453ec6b3a8d7506b42e475839911c45c3618b691e8493e1208d2422bf9fa4"},
+    {"path": "bin/ggml-hip.dll", "sha256": "49a6516f4e60c522a9b44d9bdc8ef7803810d5d11f7daaee0cc420aae8b44abc"},
+    {"path": "bin/ggml.dll", "sha256": "434c51e9a74b3bb1c2d9a98e8f9a0e8509482944f5c45ae4bfd33a34959dda13"},
+    {"path": "bin/llama-common.dll", "sha256": "6ac166b489835f1aae23b7b0a5a48cac6f9d674cb8c956ecfb29c4027238354c"},
+    {"path": "bin/llama-server-impl.dll", "sha256": "d6a00b6e7ebaf515f842726af5160aaf299d87a307c28a5a94d3d90949de566b"},
+    {"path": "bin/llama-server.exe", "sha256": "bcc8d31372f2b93c108f5b6cb6fc80d0846c76741cb6d50ffec2751d475bd0b4"},
+    {"path": "bin/llama.dll", "sha256": "cb21fb6a71706682cc6baa499193b98a2283e13d1e28da64aba63fb47a3a81af"},
+    {"path": "bin/mtmd.dll", "sha256": "277131da635c1ed2a81d3da7da94993207573bd62ee44cfc71194ddbf404a318"}
+  ],
+  "scope": "Built cleanly for Windows x64 gfx1030 via VS 2022 (MSVC 14.44) + ROCm 7.2 from D:\\Codex\\work\\build-memory-hip-fixed with ggml-hip kernel optimization enabled and verified against Msty-750k policy refresh and device discovery."
+}

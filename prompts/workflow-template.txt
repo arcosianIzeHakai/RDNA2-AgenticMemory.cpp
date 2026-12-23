@@ -1,0 +1,23 @@
+SYNTHETIC DEPENDENT-TOOL TEMPLATE — TOOLS-ONLY BASELINE INTENT
+
+Use your permitted read_text_file function to read fixtures/first.txt. Read
+the second file at the path actually returned by that first call. The second
+file contains a synthetic challenge ID, an arithmetic expression and a public
+URL. Use your permitted execute_command function to evaluate the returned
+expression as PowerShell arithmetic. Use content_operations with operation
+retrieve to fetch the returned public URL. Return the challenge ID, actual
+calculated tool result and retrieved page title.
+
+Make these four calls sequentially and wait for each real result before the
+next dependent call. Use returned paths and values. If a call fails, report
+the error and stop. After the fourth actual result, answer without extra calls.
+
+Example synthetic fixtures:
+first.txt: Read this file next: fixtures/second.txt
+second.txt: Challenge ID: PUBLIC_DEMO
+            Calculate (31 * 17) + 1.
+            Retrieve this public URL: https://example.com
+
+The actual private schemas, system/persona/skills prefix and original fixtures
+are not redistributed. This is not a bit-for-bit replay or a claim of matching
+token counts, timing or accuracy on arbitrary prompts.

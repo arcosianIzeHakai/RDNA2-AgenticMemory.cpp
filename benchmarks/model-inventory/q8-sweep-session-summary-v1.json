@@ -1,0 +1,26 @@
+{
+  "schema": "rdna2-reported-load-attempts/v1",
+  "observed_on": "2026-12-05",
+  "evidence_class": "session-summary; original per-run console logs were not retained in the repository",
+  "status": "reported failures, not independently replayable from current artifacts",
+  "scope": "Seven locally present model weights were reportedly attempted with SSD cache enabled at q8 KV settings before the current inventory capture.",
+  "attempted_kv_pairs": [
+    {"K": "q8_0", "V": "q8_0"},
+    {"K": "kvarn8", "V": "kvarn8"}
+  ],
+  "requested_context_by_local_header": {
+    "context_length_1048576_models": 750000,
+    "Huihui-Qwen3.5-9B-abliterated.Q4_K_M.gguf": 262144
+  },
+  "reported_outcome": "Requests returned HTTP 500 before any token was generated. The Heretic process exited during context initialization. No retained log contains an explicit HIP out-of-memory message, so the cause must remain unknown rather than being labeled OOM.",
+  "reported_heretic_placement_retries": [99, "auto-fit", 4, 1, 0],
+  "reported_heretic_kvarn8_retry_gpu_layers": 1,
+  "rollback": "Native presets were restored after the exploratory attempts.",
+  "missing_evidence": [
+    "Exact per-model attempt order and timing",
+    "Raw server logs and HTTP response bodies",
+    "Effective runtime settings for each attempt",
+    "Peak VRAM and system RAM measurements",
+    "No q8-identified attempt records were found in the retained launcher protection CSV/log files during the current read-only audit"
+  ]
+}

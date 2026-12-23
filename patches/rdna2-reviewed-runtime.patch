@@ -1,0 +1,1507 @@
+diff --git a/common/chat-auto-parser-generator.cpp b/common/chat-auto-parser-generator.cpp
+--- a/common/chat-auto-parser-generator.cpp
++++ b/common/chat-auto-parser-generator.cpp
+@@ -250,7 +250,8 @@
+             format.per_call_start, format.per_call_end, inputs.tools, inputs.parallel_tool_calls,
+             inputs.tool_choice == COMMON_CHAT_TOOL_CHOICE_REQUIRED, name_field, args_field, format.tools_array_wrapped,
+             format.fun_name_is_key, format.id_field, format.gen_id_field, format.parameter_order, format.openai_wrapper_trigger, inputs.tool_choice);
+-        tools_parser = p.trigger_rule("tool-calls", p.one_or_more(single_tool_parser + p.space()));
++        auto wrapped_calls = single_tool_parser + p.space();
++        tools_parser = p.trigger_rule("tool-calls", inputs.parallel_tool_calls ? p.one_or_more(wrapped_calls) : wrapped_calls);
+     } else {
+         tools_parser = p.standard_json_tools(
+             format.section_start, format.section_end, inputs.tools, inputs.parallel_tool_calls,
+@@ -327,11 +328,30 @@
+     const auto & inputs      = ctx.inputs;
+ 
+     common_peg_parser tool_choice = p.choice();
++    std::vector<std::string> unwrapped_tool_starts;
+ 
+     common_chat_foreach_tool(inputs.tools, inputs.tool_choice, [&](size_t tool_index, const json & tool) {
+         const auto & func   = tool.at("function");
+         std::string  name   = func.at("name");
+         const auto   schema = common_chat_tool_parameters(func);
++
++        // Native GLM-style calls have no section/per-call wrapper. Recognize
++        // their function header so ordinary final text can be consumed while
++        // partial headers remain withheld by the streaming until matcher.
++        std::string tool_start = function.name_prefix + name + function.name_suffix;
++        if (function.name_suffix.empty()) {
++            tool_start += function.args_separator;
++        }
++        if (function.name_suffix.empty() && function.args_separator.empty()) {
++            // A bare name is not a boundary: "retrieve" also prefixes ordinary
++            // prose such as "retrieved". GLM metadata is separated from its
++            // JSON body by a newline; also retain compact JSON call forms.
++            for (const char * boundary : { "\n", "\r\n", "{", "[", " {", " [", "\t{", "\t[" }) {
++                unwrapped_tool_starts.push_back(tool_start + boundary);
++            }
++        } else {
++            unwrapped_tool_starts.push_back(std::move(tool_start));
++        }
+ 
+         // Build call_id parser based on position (if supported)
+         bool have_call_id = false;
+@@ -389,7 +409,17 @@
+     }
+ 
+     std::string trigger_marker       = !format.section_start.empty() ? format.section_start : format.per_call_start;
+-    auto        content_before_tools = trigger_marker.empty() ? p.eps() : p.until(trigger_marker);
++    auto        content_before_tools = trigger_marker.empty()
++        ? (unwrapped_tool_starts.empty() ? p.rest() : p.until_one_of(unwrapped_tool_starts))
++        : p.until(trigger_marker);
++    if (trigger_marker.empty()) {
++        // Native GLM may place assistant text after its JSON call. Preserve
++        // that content, but stop at another known call header so a second
++        // call cannot be silently consumed as text when parallel is disabled.
++        auto trailing_content = p.optional(p.content(content_before_tools));
++        auto leading_content = require_calls ? p.eps() : p.optional(p.content(content_before_tools));
++        return ctx.reasoning_parser + leading_content + tool_calls + trailing_content + p.end();
++    }
+     return ctx.reasoning_parser + p.optional(p.content(content_before_tools)) + tool_calls + p.end();
+ }
+ 
+diff --git a/ggml/src/ggml-cuda/fattn-kvarn-dispatch.cu b/ggml/src/ggml-cuda/fattn-kvarn-dispatch.cu
+--- a/ggml/src/ggml-cuda/fattn-kvarn-dispatch.cu
++++ b/ggml/src/ggml-cuda/fattn-kvarn-dispatch.cu
+@@ -7,6 +7,7 @@
+ #include "fattn-mma-kvarn-decode-decl.cuh"
+ #include "fattn-mma-kvarn.cuh"
+ #include "fattn-kvarn-portable.cuh"
++#include "fattn-kvarn-window-tile.cuh"
+ #include "kvarn.cuh"
+ 
+ #include <cstdio>
+@@ -1105,6 +1106,13 @@
+         int device,
+         const ggml_tensor * dst) {
+     const auto capabilities = ggml_cuda_fattn_kvarn_device_capabilities(device);
++#if defined(GGML_USE_HIP) && defined(GGML_CUDA_KVARN)
++    // A prefill with an explicit F16/BF16 tail uses the existing segmented
++    // body/exact merge. Its body pass can then use the bounded tile window.
++    if (ggml_cuda_fattn_kvarn_tile_window_requested(device, dst)) {
++        return false;
++    }
++#endif
+     const char * force_portable = getenv("GGML_KVARN_TEST_FORCE_PORTABLE_FATTN");
+     ggml_cuda_fattn_kvarn_plan plan;
+     const bool portable_route =
+@@ -1221,6 +1229,14 @@
+         return ggml_cuda_flash_attn_ext_kvarn_portable(ctx, dst, plan);
+     }
+ 
++#if defined(GGML_USE_HIP) && defined(GGML_CUDA_KVARN)
++    if (ggml_cuda_fattn_kvarn_try_tile_window(ctx, dst, plan)) {
++        g_kvarn_route_prompt_prefill.fetch_add(1, std::memory_order_relaxed);
++        ggml_cuda_fattn_kvarn_debug_route(ctx.device, plan, dst, entry_path,
++            dst->src[0]->ne[1] > 16 ? "prompt-windowed-tile" : "decode-windowed-tile", "opt-in-no-matrix-capability");
++        return true;
++    }
++#endif
+     if (!capabilities.specialized_routes) {
+         if (!ggml_cuda_fattn_kvarn_portable_supported(plan, dst)) {
+             g_kvarn_route_materialize_fallback.fetch_add(1, std::memory_order_relaxed);
+diff --git a/ggml/src/ggml-cuda/fattn.cu b/ggml/src/ggml-cuda/fattn.cu
+--- a/ggml/src/ggml-cuda/fattn.cu
++++ b/ggml/src/ggml-cuda/fattn.cu
+@@ -5,6 +5,7 @@
+ #include "fattn-mma-f16.cuh"
+ #include "fattn-tile.cuh"
+ #include "fattn-vec.cuh"
++#include "fattn-standard-window.cuh"
+ #include "fattn.cuh"
+ 
+ #if !defined(GGML_USE_MUSA)
+@@ -998,6 +999,10 @@
+ 
+     const ggml_tensor * Q = dst->src[0];
+ 
++#if defined(GGML_USE_HIP)
++    if (ggml_cuda_fattn_standard_window_requested(device,dst)) return ggml_nbytes(dst);
++#endif
++
+     if (ggml_cuda_flash_attn_ext_kvarn_uses_views(dst)) {
+         // Descriptor-native KVarN does not need materialized F16 K/V buffers,
+         // but the upstream MMA kernels still use the fixup workspace placed
+@@ -1165,6 +1170,9 @@
+         return;
+     }
+ 
++#if defined(GGML_USE_HIP)
++    if (ggml_cuda_fattn_standard_try_window(ctx,dst)) return;
++#endif
+     ggml_cuda_flash_attn_ext_dispatch(ctx, dst);
+ }
+ 
+diff --git a/ggml/src/ggml-cuda/fattn-kvarn-window-tile.cuh b/ggml/src/ggml-cuda/fattn-kvarn-window-tile.cuh
+new file mode 100644
+--- /dev/null
++++ b/ggml/src/ggml-cuda/fattn-kvarn-window-tile.cuh
+@@ -0,0 +1,241 @@
++#pragma once
++
++// Experimental, opt-in HIP path for architectures without matrix instructions.
++// Keep persistent KVarN records and reconstruct only one bounded K/V window.
++// The existing generic F16 tile kernel supplies normalized output plus FP32
++// (maximum, denominator); an online FP32 merge preserves one global softmax.
++#include "fattn.cuh"
++#include "fattn-tile.cuh"
++#include "fattn-mma-kvarn-case-decl.cuh"
++#include "fattn-mma-kvarn-impl.cuh"
++
++#if defined(GGML_USE_HIP) && defined(GGML_CUDA_KVARN)
++
++static bool ggml_cuda_fattn_kvarn_tile_window_requested(int device, const ggml_tensor * dst) {
++    const char * enabled = getenv("GGML_KVARN_RDNA2_WINDOW");
++    const char * window = getenv("GGML_KVARN_WINDOW");
++    const char * decode = getenv("GGML_KVARN_RDNA2_WINDOW_DECODE");
++    if (enabled == nullptr || atoi(enabled) == 0 ||
++            (window != nullptr && atoi(window) == 0) || dst == nullptr || dst->src[0] == nullptr) {
++        return false;
++    }
++    const auto & info = ggml_cuda_info().devices[device];
++    const auto * q = dst->src[0];
++    // D128, one stream. Decode is independently opt-in so the validated
++    // prefill-only behavior remains available without changing cache records.
++    return !amd_wmma_available(info.cc) && !amd_mfma_available(info.cc) &&
++        q->ne[0] == 128 && q->ne[3] == 1 &&
++        (q->ne[1] > 16 || (q->ne[1] > 0 && decode != nullptr && atoi(decode) != 0));
++}
++
++// D128-only padded dequantizer. Invalid padded rows never read records.
++// All waves reach barriers; storage head stride is padded_length, not true_length.
++static __global__ void ggml_cuda_fattn_kvarn_tile_dequant_padded(
++        const ggml_cuda_fattn_kvarn_desc * k_descs,
++        const ggml_cuda_fattn_kvarn_desc * v_descs,
++        half * k_f16, half * v_f16,
++        int begin, int true_length, int padded_length, int n_kv_heads) {
++    constexpr int D = 128;
++    constexpr int wave = ggml_cuda_get_physical_warp_size();
++    const int token = blockIdx.x;
++    const int head = blockIdx.y;
++    const int stream = blockIdx.z;
++    const int side = threadIdx.x / wave;
++    const int lane = threadIdx.x % wave;
++    if (side >= 2 || token >= padded_length) {
++        return;
++    }
++    const auto & desc = (side == 0 ? k_descs : v_descs)[size_t(stream) * n_kv_heads + head];
++    __shared__ float scratch[2][2][D];
++    float * row = scratch[side][0];
++    float * work = scratch[side][1];
++    ggml_cuda_fattn_kvarn_load_rotated_slice_warp(desc, begin + token, 0, token < true_length, row, lane);
++    __syncthreads();
++    float * output = row;
++    if (desc.original_domain != 0) {
++        output = ggml_cuda_fattn_kvarn_inverse_wht_128_warp(row, work, lane);
++    }
++    half * out = (side == 0 ? k_f16 : v_f16) +
++        ((size_t(stream) * n_kv_heads + head) * padded_length + token) * D;
++    for (int d = lane; d < D; d += wave) {
++        out[d] = __float2half(output[d]);
++    }
++}
++
++static __global__ void ggml_cuda_fattn_kvarn_tile_pack_mask(
++        const char * source, half * packed,
++        size_t nb0, size_t nb1, size_t nb2, size_t nb3,
++        int begin, int true_length, int length, int n_query, int n_head, int n_stream) {
++    const size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
++    const size_t count = size_t(length) * n_query * n_head * n_stream;
++    if (i >= count) {
++        return;
++    }
++    size_t rest = i;
++    const int key = int(rest % length); rest /= length;
++    const int query = int(rest % n_query); rest /= n_query;
++    const int head = int(rest % n_head); rest /= n_head;
++    const int stream = int(rest);
++    if (key >= true_length) {
++        packed[i] = __float2half(-INFINITY);
++        return;
++    }
++    packed[i] = *reinterpret_cast<const half *>(
++        source + size_t(begin + key) * nb0 + size_t(query) * nb1 +
++        size_t(head) * nb2 + size_t(stream) * nb3);
++}
++
++// Inputs from the stock tile kernel are normalized O and its original FP32
++// max/denominator. Accumulator remains unnormalized until the final division.
++// Zero-denominator chunks (e.g. entirely masked future keys) contribute zero.
++template<int D>
++static __global__ void ggml_cuda_fattn_kvarn_tile_merge(
++        const float * partial, const float2 * partial_meta,
++        float * accumulated, float2 * accumulated_meta, bool first) {
++    const int row = blockIdx.x;
++    const int d = threadIdx.x;
++    __shared__ float factors[4];
++    if (d == 0) {
++        const float2 a = first ? make_float2(-INFINITY, 0.0f) : accumulated_meta[row];
++        const float2 b = partial_meta[row];
++        const bool have_a = a.y > 0.0f;
++        const bool have_b = b.y > 0.0f;
++        const float m = have_a && have_b ? fmaxf(a.x, b.x) :
++            have_a ? a.x : have_b ? b.x : -INFINITY;
++        const float wa = have_a ? expf(a.x - m) : 0.0f;
++        const float wb = have_b ? expf(b.x - m) : 0.0f;
++        factors[0] = wa;
++        factors[1] = have_b ? b.y * wb : 0.0f;
++        factors[2] = m;
++        factors[3] = a.y * wa + (have_b ? b.y * wb : 0.0f);
++    }
++    __syncthreads();
++    const size_t i = size_t(row) * D + d;
++    const float old_value = !first && factors[0] > 0.0f ? accumulated[i] * factors[0] : 0.0f;
++    // Avoid 0 * NaN when an all-masked partial has no defined normalized O.
++    const float new_value = factors[1] > 0.0f ? partial[i] * factors[1] : 0.0f;
++    accumulated[i] = old_value + new_value;
++    if (d == 0) {
++        accumulated_meta[row] = make_float2(factors[2], factors[3]);
++    }
++}
++
++static void ggml_cuda_fattn_kvarn_tile_shape(
++        ggml_tensor & tensor, ggml_type type, void * data,
++        int64_t n0, int64_t n1, int64_t n2, int64_t n3) {
++    tensor.type = type;
++    tensor.data = data;
++    tensor.op = GGML_OP_NONE;
++    tensor.view_src = nullptr;
++    tensor.view_offs = 0;
++    for (auto & source : tensor.src) {
++        source = nullptr;
++    }
++    tensor.ne[0] = n0; tensor.ne[1] = n1; tensor.ne[2] = n2; tensor.ne[3] = n3;
++    tensor.nb[0] = ggml_type_size(type);
++    for (int axis = 1; axis < GGML_MAX_DIMS; ++axis) {
++        tensor.nb[axis] = tensor.nb[axis - 1] * tensor.ne[axis - 1];
++    }
++}
++
++static bool ggml_cuda_fattn_kvarn_try_tile_window(
++        ggml_backend_cuda_context & ctx, ggml_tensor * dst,
++        const ggml_cuda_fattn_kvarn_plan & plan) {
++    constexpr int D = 128;
++    if (!ggml_cuda_fattn_kvarn_tile_window_requested(ctx.device, dst) ||
++            plan.head_dim != D || plan.n_stream != 1 || plan.n_kv <= 0 ||
++            ggml_cuda_fattn_kvarn_domain(dst) != GGML_FLASH_ATTN_EXT_KVARN_DOMAIN_ROTATED ||
++            dst->src[4] != nullptr || dst->src[5] != nullptr || dst->src[6] != nullptr ||
++            dst->src[7] != nullptr || dst->src[9] != nullptr ||
++            dst->src[10] != nullptr || dst->src[11] != nullptr ||
++            (dst->src[8] != nullptr && dst->src[8]->type != GGML_TYPE_F32) ||
++            ggml_flash_attn_ext_has_indexed_bias(dst)) {
++        return false;
++    }
++    const ggml_tensor * q = dst->src[0];
++    const ggml_tensor * mask = dst->src[3];
++    if (!mask || q->type != GGML_TYPE_F32 || q->ne[2] % plan.n_kv_heads != 0 ||
++            (mask && (mask->type != GGML_TYPE_F16 || mask->ne[0] < plan.n_kv))) {
++        return false;
++    }
++    // The CLI chunk controls scratch only, never retained context. A hard64K
++    // cap prevents an accidental whole750k F16 allocation. Align the scratch
++    // chunk to the stock tile kernel's key-block contract.
++    const int requested = ggml_get_op_params_i32(dst, GGML_FLASH_ATTN_EXT_OP_PARAM_KVARN_WINDOW_CHUNK);
++    const int configured = requested > 0 ? requested : 4096;
++    const int chunk = GGML_PAD(std::min(plan.n_kv, std::min(65536, std::max(256, configured))), 256);
++    ggml_cuda_pool & pool = ctx.pool();
++    cudaStream_t stream = ctx.stream();
++    const size_t n_desc = size_t(plan.n_stream) * plan.n_kv_heads;
++    const size_t n_rows = size_t(q->ne[1]) * q->ne[2] * q->ne[3];
++    ggml_cuda_pool_alloc<ggml_cuda_fattn_kvarn_desc> kd(pool, n_desc), vd(pool, n_desc);
++    ggml_cuda_fattn_kvarn_init_descs(plan, kd.get(), vd.get(), 0, 0, stream);
++    ggml_cuda_pool_alloc<half> k_data(pool, size_t(chunk) * plan.n_kv_heads * plan.n_stream * D);
++    ggml_cuda_pool_alloc<half> v_data(pool, size_t(chunk) * plan.n_kv_heads * plan.n_stream * D);
++    ggml_cuda_pool_alloc<float2> partial_meta(pool, n_rows), acc_meta(pool, n_rows);
++    const size_t mask_count = mask ? size_t(chunk) * mask->ne[1] * mask->ne[2] * mask->ne[3] : 0;
++    ggml_cuda_pool_alloc<half> packed_mask(pool, std::max(size_t(1), mask_count));
++    ggml_tensor k = *dst->src[1], v = *dst->src[2], m = mask ? *mask : ggml_tensor{};
++    ggml_tensor meta = {}, pass = *dst;
++    ggml_cuda_fattn_kvarn_tile_shape(k, GGML_TYPE_F16, k_data.get(), D, chunk, plan.n_kv_heads, plan.n_stream);
++    ggml_cuda_fattn_kvarn_tile_shape(v, GGML_TYPE_F16, v_data.get(), D, chunk, plan.n_kv_heads, plan.n_stream);
++    ggml_cuda_fattn_kvarn_tile_shape(meta, GGML_TYPE_F32, partial_meta.get(), 2, q->ne[2], q->ne[1], q->ne[3]);
++    if (mask) {
++        ggml_cuda_fattn_kvarn_tile_shape(m, GGML_TYPE_F16, packed_mask.get(), chunk, mask->ne[1], mask->ne[2], mask->ne[3]);
++    }
++    for (auto & source : pass.src) {
++        source = nullptr;
++    }
++    pass.src[0] = dst->src[0]; pass.src[1] = &k; pass.src[2] = &v;
++    pass.src[3] = mask ? &m : nullptr; pass.src[8] = &meta;
++    pass.view_src = nullptr; pass.view_offs = 0; pass.data = nullptr;
++    pass.op_params[GGML_FLASH_ATTN_EXT_OP_PARAM_KVARN_DOMAIN] = GGML_FLASH_ATTN_EXT_KVARN_DOMAIN_AUTO;
++    pass.op_params[GGML_FLASH_ATTN_EXT_OP_PARAM_KVARN_WINDOW_CHUNK] = 0;
++    pass.op_params[GGML_FLASH_ATTN_EXT_OP_PARAM_KVARN_NON_CAUSAL_MASK] = 0;
++    pass.op_params[GGML_FLASH_ATTN_EXT_OP_PARAM_TAIL_BODYLESS] = 0;
++    pass.op_params[GGML_FLASH_ATTN_EXT_OP_PARAM_TAIL_HISTORY_SLOTS] = 0;
++    pass.op_params[GGML_FLASH_ATTN_EXT_OP_PARAM_INDEXED_BIAS] = 0;
++    // Stock FA uses output-adjacent fixup storage. Reserve its full advertised
++    // size, not merely n_rows*D, before calling its public host dispatcher.
++    const size_t pass_bytes = ggml_cuda_flash_attn_ext_get_alloc_size(ctx.device, &pass);
++    ggml_cuda_pool_alloc<char> partial(pool, pass_bytes + 256);
++    pass.data = partial.get();
++    GGML_ASSERT(ggml_cuda_flash_attn_ext_get_alloc_size(ctx.device, &pass) <= partial.actual_size);
++    const auto finalize = ggml_cuda_fattn_kvarn_window_finalize_get_kernel<D>();
++    const int physical_wave = ggml_cuda_info().devices[ctx.device].warp_size;
++    const dim3 dequant_block(2 * plan.slices * physical_wave, 1, 1);
++    for (int begin = 0; begin < plan.n_kv; begin += chunk) {
++        const int true_length = std::min(chunk, plan.n_kv - begin);
++        const int length = GGML_PAD(true_length, 256);
++        ggml_cuda_fattn_kvarn_tile_shape(k, GGML_TYPE_F16, k_data.get(), D, length, plan.n_kv_heads, plan.n_stream);
++        ggml_cuda_fattn_kvarn_tile_shape(v, GGML_TYPE_F16, v_data.get(), D, length, plan.n_kv_heads, plan.n_stream);
++        const dim3 dequant_grid(length, plan.n_kv_heads, plan.n_stream);
++        ggml_cuda_fattn_kvarn_tile_dequant_padded<<<dequant_grid, dequant_block, 0, stream>>>(
++            kd.get(), vd.get(), k_data.get(), v_data.get(), begin, true_length, length, plan.n_kv_heads);
++        if (mask) {
++            ggml_cuda_fattn_kvarn_tile_shape(m, GGML_TYPE_F16, packed_mask.get(), length, mask->ne[1], mask->ne[2], mask->ne[3]);
++            const size_t count = size_t(length) * mask->ne[1] * mask->ne[2] * mask->ne[3];
++            ggml_cuda_fattn_kvarn_tile_pack_mask<<<(count + 255) / 256, 256, 0, stream>>>(
++                static_cast<const char *>(mask->data), packed_mask.get(),
++                mask->nb[0], mask->nb[1], mask->nb[2], mask->nb[3],
++                begin, true_length, length, mask->ne[1], mask->ne[2], mask->ne[3]);
++        }
++        ggml_cuda_flash_attn_ext_tile(ctx, &pass);
++        ggml_cuda_fattn_kvarn_tile_merge<D><<<n_rows, D, 0, stream>>>(
++            static_cast<const float *>(pass.data), partial_meta.get(),
++            static_cast<float *>(dst->data), acc_meta.get(), begin == 0);
++    }
++    float2 * output_meta = dst->src[8] ? static_cast<float2 *>(dst->src[8]->data) : nullptr;
++    ggml_cuda_kernel_launch_params final_params(dim3(n_rows, 1, 1), dim3(D, 1, 1), 0, stream);
++    ggml_cuda_kernel_launch(finalize, final_params,
++        static_cast<float *>(dst->data), acc_meta.get(), output_meta, int(n_rows));
++    CUDA_CHECK(cudaGetLastError());
++    const uint64_t descriptor_bytes = kd.actual_size + vd.actual_size;
++    const uint64_t output_bytes = partial.actual_size + k_data.actual_size + v_data.actual_size + packed_mask.actual_size;
++    const uint64_t metadata_bytes = partial_meta.actual_size + acc_meta.actual_size;
++    ggml_cuda_kv_memory_transient_stats_record_kvarn(descriptor_bytes, output_bytes, metadata_bytes,
++        descriptor_bytes + output_bytes + metadata_bytes);
++    return true;
++}
++
++#endif
+diff --git a/ggml/src/ggml-cuda/fattn-standard-window.cuh b/ggml/src/ggml-cuda/fattn-standard-window.cuh
+new file mode 100644
+--- /dev/null
++++ b/ggml/src/ggml-cuda/fattn-standard-window.cuh
+@@ -0,0 +1,180 @@
++#pragma once
++// Opt-in bounded scratch for standard Q4_0 K / Q3_0 or Q3_1 V on RDNA2.
++// Every KV row is visited; chunks change temporary storage, not attention span.
++// Included after fattn.cuh/fattn-tile.cuh by its single owning TU.
++#include "dequantize.cuh"
++
++#if defined(GGML_USE_HIP)
++static bool ggml_cuda_fattn_standard_window_requested(int device, const ggml_tensor * dst) {
++    const char * enabled = getenv("GGML_KVARN_RDNA2_WINDOW");
++    if (!enabled || atoi(enabled) == 0 || !dst || !dst->src[0] || !dst->src[1] || !dst->src[2]) return false;
++    const auto & info = ggml_cuda_info().devices[device];
++    const auto * q=dst->src[0], * k=dst->src[1], * v=dst->src[2], * m=dst->src[3];
++    // Keep the existing direct-quantized one/two-query decode route unchanged.
++    if (amd_wmma_available(info.cc) || amd_mfma_available(info.cc) || info.warp_size != 32 ||
++        q->type != GGML_TYPE_F32 || k->type != GGML_TYPE_Q4_0 ||
++        (v->type != GGML_TYPE_Q3_0 && v->type != GGML_TYPE_Q3_1) ||
++        q->ne[0] != 256 || k->ne[0] != 256 || v->ne[0] != 256 ||
++        q->ne[1] <= 2 || q->ne[1] > 16 || q->ne[3] != 1 ||
++        k->ne[1] <= 0 || k->ne[1] != v->ne[1] || k->ne[2] != 4 || v->ne[2] != 4 ||
++        q->ne[2] != 16 || k->ne[3] != 1 || v->ne[3] != 1 ||
++        k->nb[0] != sizeof(block_q4_0) ||
++        v->nb[0] != (v->type == GGML_TYPE_Q3_0 ? sizeof(block_q3_0) : sizeof(block_q3_1)) ||
++        !m || m->type != GGML_TYPE_F16 || m->ne[0] < k->ne[1] || m->ne[1] < q->ne[1] ||
++        m->ne[2] != 1 || m->ne[3] != 1 || ggml_flash_attn_ext_has_indexed_bias(dst)) return false;
++    for (int i=4;i<GGML_MAX_SRC;++i) if (dst->src[i]) return false;
++    float max_bias=0; memcpy(&max_bias, reinterpret_cast<const float *>(dst->op_params)+1, sizeof(max_bias));
++    return max_bias == 0.0f;
++}
++
++static __global__ void ggml_cuda_fattn_standard_dequant_padded(
++        const char * source_k, const char * source_v, half * dest_k, half * dest_v,
++        size_t kn1, size_t kn2, size_t vn1, size_t vn2,
++        int begin, int true_length, int padded_length, int value_type) {
++    constexpr int D=256, pairs=D/2;
++    const int token=blockIdx.x, head=blockIdx.y;
++    const int side=threadIdx.x/pairs, pair=threadIdx.x%pairs;
++    const int ib=pair/16, iqs=pair%16;
++    float2 value=make_float2(0.0f,0.0f);
++    if (token < true_length) {
++        const char * row = side == 0 ? source_k + size_t(begin+token)*kn1 + size_t(head)*kn2 :
++                                      source_v + size_t(begin+token)*vn1 + size_t(head)*vn2;
++        if (side == 0) dequantize_q4_0(row,ib,iqs,value);
++        else if (value_type == GGML_TYPE_Q3_0) dequantize_q3_0(row,ib,iqs,value);
++        else dequantize_q3_1(row,ib,iqs,value);
++    }
++    half * out=(side == 0 ? dest_k : dest_v) + (size_t(head)*padded_length+token)*D+ib*32;
++    out[iqs]=__float2half(value.x); out[iqs+16]=__float2half(value.y);
++}
++static __global__ void ggml_cuda_fattn_standard_tile_pack_mask(
++        const char * source, half * packed,
++        size_t nb0, size_t nb1, size_t nb2, size_t nb3,
++        int begin, int true_length, int length, int n_query, int n_head, int n_stream) {
++    const size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
++    const size_t count = size_t(length) * n_query * n_head * n_stream;
++    if (i >= count) {
++        return;
++    }
++    size_t rest = i;
++    const int key = int(rest % length); rest /= length;
++    const int query = int(rest % n_query); rest /= n_query;
++    const int head = int(rest % n_head); rest /= n_head;
++    const int stream = int(rest);
++    if (key >= true_length) {
++        packed[i] = __float2half(-INFINITY);
++        return;
++    }
++    packed[i] = *reinterpret_cast<const half *>(
++        source + size_t(begin + key) * nb0 + size_t(query) * nb1 +
++        size_t(head) * nb2 + size_t(stream) * nb3);
++}
++
++// Inputs from the stock tile kernel are normalized O and its original FP32
++// max/denominator. Accumulator remains unnormalized until the final division.
++// Zero-denominator chunks (e.g. entirely masked future keys) contribute zero.
++template<int D>
++static __global__ void ggml_cuda_fattn_standard_tile_merge(
++        const float * partial, const float2 * partial_meta,
++        float * accumulated, float2 * accumulated_meta, bool first) {
++    const int row = blockIdx.x;
++    const int d = threadIdx.x;
++    __shared__ float factors[4];
++    if (d == 0) {
++        const float2 a = first ? make_float2(-INFINITY, 0.0f) : accumulated_meta[row];
++        const float2 b = partial_meta[row];
++        const bool have_a = a.y > 0.0f;
++        const bool have_b = b.y > 0.0f;
++        const float m = have_a && have_b ? fmaxf(a.x, b.x) :
++            have_a ? a.x : have_b ? b.x : -INFINITY;
++        const float wa = have_a ? expf(a.x - m) : 0.0f;
++        const float wb = have_b ? expf(b.x - m) : 0.0f;
++        factors[0] = wa;
++        factors[1] = have_b ? b.y * wb : 0.0f;
++        factors[2] = m;
++        factors[3] = a.y * wa + (have_b ? b.y * wb : 0.0f);
++    }
++    __syncthreads();
++    const size_t i = size_t(row) * D + d;
++    const float old_value = !first && factors[0] > 0.0f ? accumulated[i] * factors[0] : 0.0f;
++    // Avoid 0 * NaN when an all-masked partial has no defined normalized O.
++    const float new_value = factors[1] > 0.0f ? partial[i] * factors[1] : 0.0f;
++    accumulated[i] = old_value + new_value;
++    if (d == 0) {
++        accumulated_meta[row] = make_float2(factors[2], factors[3]);
++    }
++}
++
++static void ggml_cuda_fattn_standard_tile_shape(
++        ggml_tensor & tensor, ggml_type type, void * data,
++        int64_t n0, int64_t n1, int64_t n2, int64_t n3) {
++    tensor.type = type;
++    tensor.data = data;
++    tensor.op = GGML_OP_NONE;
++    tensor.view_src = nullptr;
++    tensor.view_offs = 0;
++    for (auto & source : tensor.src) {
++        source = nullptr;
++    }
++    tensor.ne[0] = n0; tensor.ne[1] = n1; tensor.ne[2] = n2; tensor.ne[3] = n3;
++    tensor.nb[0] = ggml_type_size(type);
++    for (int axis = 1; axis < GGML_MAX_DIMS; ++axis) {
++        tensor.nb[axis] = tensor.nb[axis - 1] * tensor.ne[axis - 1];
++    }
++}
++
++
++static __global__ void ggml_cuda_fattn_standard_finalize(
++        float * output, const float2 * metadata, int rows) {
++    const int row=blockIdx.x, d=threadIdx.x;
++    if (row >= rows) return;
++    const float den=metadata[row].y;
++    output[size_t(row)*256+d]=den > 0.0f ? output[size_t(row)*256+d]/den : 0.0f;
++}
++
++static bool ggml_cuda_fattn_standard_try_window(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
++    if (!ggml_cuda_fattn_standard_window_requested(ctx.device,dst)) return false;
++    constexpr int D=256, heads=4;
++    const auto * q=dst->src[0], * source_k=dst->src[1], * source_v=dst->src[2], * source_mask=dst->src[3];
++    const int n_kv=int(source_k->ne[1]);
++    // Limit the stock tile's FP16 local accumulation; merge each partial in FP32.
++    const int chunk=GGML_PAD(std::min(n_kv,1024),256);
++    const size_t n_rows=size_t(q->ne[1])*q->ne[2];
++    auto & pool=ctx.pool(); const auto stream=ctx.stream();
++    ggml_cuda_pool_alloc<half> k_data(pool,size_t(chunk)*heads*D),v_data(pool,size_t(chunk)*heads*D);
++    ggml_cuda_pool_alloc<float2> partial_meta(pool,n_rows),acc_meta(pool,n_rows);
++    ggml_cuda_pool_alloc<half> packed_mask(pool,size_t(chunk)*source_mask->ne[1]);
++    ggml_tensor k=*source_k,v=*source_v,m=*source_mask,meta={},pass=*dst;
++    ggml_cuda_fattn_standard_tile_shape(k,GGML_TYPE_F16,k_data.get(),D,chunk,heads,1);
++    ggml_cuda_fattn_standard_tile_shape(v,GGML_TYPE_F16,v_data.get(),D,chunk,heads,1);
++    ggml_cuda_fattn_standard_tile_shape(m,GGML_TYPE_F16,packed_mask.get(),chunk,source_mask->ne[1],1,1);
++    ggml_cuda_fattn_standard_tile_shape(meta,GGML_TYPE_F32,partial_meta.get(),2,q->ne[2],q->ne[1],1);
++    for (auto & source:pass.src) source=nullptr;
++    pass.src[0]=dst->src[0];pass.src[1]=&k;pass.src[2]=&v;pass.src[3]=&m;pass.src[8]=&meta;
++    pass.view_src=nullptr;pass.view_offs=0;pass.data=nullptr;
++    const size_t pass_bytes=ggml_cuda_flash_attn_ext_get_alloc_size(ctx.device,&pass);
++    ggml_cuda_pool_alloc<char> partial(pool,pass_bytes+256);
++    pass.data=partial.get();
++    for (int begin=0;begin<n_kv;begin+=chunk) {
++        const int true_length=std::min(chunk,n_kv-begin),length=GGML_PAD(true_length,256);
++        ggml_cuda_fattn_standard_tile_shape(k,GGML_TYPE_F16,k_data.get(),D,length,heads,1);
++        ggml_cuda_fattn_standard_tile_shape(v,GGML_TYPE_F16,v_data.get(),D,length,heads,1);
++        ggml_cuda_fattn_standard_dequant_padded<<<dim3(length,heads,1),256,0,stream>>>(
++            static_cast<const char *>(source_k->data),static_cast<const char *>(source_v->data),
++            k_data.get(),v_data.get(),source_k->nb[1],source_k->nb[2],source_v->nb[1],source_v->nb[2],
++            begin,true_length,length,int(source_v->type));
++        ggml_cuda_fattn_standard_tile_shape(m,GGML_TYPE_F16,packed_mask.get(),length,source_mask->ne[1],1,1);
++        const size_t count=size_t(length)*source_mask->ne[1];
++        ggml_cuda_fattn_standard_tile_pack_mask<<<(count+255)/256,256,0,stream>>>(
++            static_cast<const char *>(source_mask->data),packed_mask.get(),
++            source_mask->nb[0],source_mask->nb[1],source_mask->nb[2],source_mask->nb[3],
++            begin,true_length,length,source_mask->ne[1],1,1);
++        ggml_cuda_flash_attn_ext_tile(ctx,&pass);
++        ggml_cuda_fattn_standard_tile_merge<D><<<n_rows,D,0,stream>>>(
++            static_cast<const float *>(pass.data),partial_meta.get(),
++            static_cast<float *>(dst->data),acc_meta.get(),begin == 0);
++    }
++    ggml_cuda_fattn_standard_finalize<<<n_rows,D,0,stream>>>(static_cast<float *>(dst->data),acc_meta.get(),int(n_rows));
++    CUDA_CHECK(cudaGetLastError());
++    return true;
++}
++#endif
+diff --git a/tools/server/server-common.cpp b/tools/server/server-common.cpp
+--- a/tools/server/server-common.cpp
++++ b/tools/server/server-common.cpp
+@@ -8,6 +8,7 @@
+ #include "chat.h"
+ #include "base64.hpp"
+ #include "hash/hash.h"
++#include "nlohmann/json.hpp"
+ 
+ #include "server-common.h"
+ 
+@@ -1649,6 +1650,122 @@
+     return process_mtmd_prompt(mctx, prompt, files, init_opt);
+ }
+ 
++// Build complete reusable boundaries from the same structured/template inputs.
++// Probes never mutate the actual chat session or its input/provenance parts.
++static json msty_autossd_pre_prompt_metadata(
++        const common_chat_templates * templates,
++        const common_chat_templates_inputs & inputs,
++        const common_chat_prompt & actual,
++        const json & tools) {
++    json result = {{"schema", 2}, {"prefix_mode", "full_pre_prompt_v1"},
++                   {"tool_schema_sha256", ""}, {"boundaries", json::array()}};
++    try {
++        const auto schema = nlohmann::json::parse((tools.is_array() ? tools : json::array()).dump()).dump();
++        result["tool_schema_sha256"] = hash_sha256_hex(schema.data(), schema.size());
++        if (!templates || !inputs.use_jinja) return result;
++        const auto rendered = actual.str();
++        static const std::string probes[] = {
++            "MSTY_AUTOSSD_A_4dfb03c5e79a4cf09782b6ed80d41a5f_END",
++            "MSTY_AUTOSSD_B_0a927e6f1b5d4a0c9fb232f63677e749_END"};
++        if (rendered.find(probes[0]) != std::string::npos || rendered.find(probes[1]) != std::string::npos) return result;
++        size_t first = inputs.messages.size(), last = first;
++        for (size_t i = 0; i < inputs.messages.size(); ++i) {
++            if (inputs.messages[i].role != "user") continue;
++            if (first == inputs.messages.size()) first = i;
++            last = i;
++        }
++        if (first == inputs.messages.size()) return result;
++        std::string previous_prefix;
++        for (size_t which = 0; which < 2; ++which) {
++            const size_t index = which == 0 ? first : last;
++            if (which && first == last) continue;
++            try {
++                std::string prefixes[2];
++                bool usable = true;
++                for (size_t probe = 0; probe < 2; ++probe) {
++                    auto cloned = inputs;
++                    auto & message = cloned.messages[index];
++                    if (message.content_parts.empty()) {
++                        message.content = probes[probe];
++                    } else {
++                        message.content.clear();
++                        message.content_parts.clear();
++                        common_chat_msg_content_part part;
++                        part.type = "text"; part.text = probes[probe];
++                        message.content_parts.push_back(std::move(part));
++                    }
++                    const auto text = common_chat_templates_apply(templates, cloned).prompt.str();
++                    const auto at = text.find(probes[probe]);
++                    if (at == std::string::npos || text.find(probes[probe], at + probes[probe].size()) != std::string::npos) {
++                        usable = false; break;
++                    }
++                    prefixes[probe] = text.substr(0, at);
++                }
++                if (!usable || prefixes[0].empty() || prefixes[0] != prefixes[1] ||
++                    rendered.compare(0, prefixes[0].size(), prefixes[0]) != 0 || prefixes[0] == previous_prefix) continue;
++                // Truncate ORIGINAL parts, preserving control/user-input provenance.
++                // Prefix tokenization must use the corresponding original media files.
++                json parts = json::array();
++                size_t remaining = prefixes[0].size();
++                for (const auto & part : actual.parts) {
++                    if (!remaining) break;
++                    const size_t take = std::min(remaining, part.text.size());
++                    if (take) parts.push_back({{"text", part.text.substr(0, take)}, {"is_input", part.is_input}});
++                    remaining -= take;
++                }
++                if (remaining || parts.empty()) continue;
++                result["boundaries"].push_back({{"kind", which == 0 ? "setup" : "turn"}, {"prefix_parts", std::move(parts)}});
++                previous_prefix = std::move(prefixes[0]);
++            } catch (const std::exception &) {
++                // Unsupported template/provenance: fresh inference remains valid.
++            }
++        }
++          // An appended tool must not invalidate the unchanged, already-rendered
++          // tools block. Find its exact shared prefix without trusting delimiters.
++          if (!inputs.tools.empty()) {
++              try {
++                  size_t common = rendered.size();
++                  for (size_t probe = 0; probe < 2; ++probe) {
++                      auto cloned = inputs;
++                      common_chat_tool sentinel;
++                      sentinel.name = probes[probe];
++                      sentinel.description = "Internal cache-boundary probe; never an executable tool.";
++                      sentinel.parameters = "{\"type\":\"object\",\"properties\":{}}";
++                      cloned.tools.push_back(std::move(sentinel));
++                      const auto text = common_chat_templates_apply(templates, cloned).prompt.str();
++                      size_t matching = 0;
++                      while (matching < common && matching < text.size() && rendered[matching] == text[matching]) ++matching;
++                      common = matching;
++                  }
++                  if (common) {
++                      const auto prefix = rendered.substr(0, common);
++                      bool duplicate = false;
++                      for (const auto & boundary : result["boundaries"]) {
++                          std::string existing;
++                          for (const auto & part : boundary["prefix_parts"]) existing += part["text"].get<std::string>();
++                          if (existing == prefix) duplicate = true;
++                      }
++                      json parts = json::array();
++                      size_t remaining = common;
++                      for (const auto & part : actual.parts) {
++                          if (!remaining) break;
++                          const size_t take = std::min(remaining, part.text.size());
++                          if (take) parts.push_back({{"text", part.text.substr(0, take)}, {"is_input", part.is_input}});
++                          remaining -= take;
++                      }
++                      if (!remaining && !parts.empty() && !duplicate)
++                          result["boundaries"].push_back({{"kind", "tools_append"}, {"prefix_parts", std::move(parts)}});
++                  }
++              } catch (const std::exception &) {
++                  // Templates that cannot render the extra tool still use setup/turn.
++              }
++          }
++    } catch (const std::exception &) {
++        result["boundaries"] = json::array();
++    }
++    return result;
++}
++
+ // used by /chat/completions endpoint
+ json oaicompat_chat_params_parse(
+     const llama_vocab * vocab,
+@@ -1887,6 +2004,11 @@
+         llama_params.erase("grammar");
+         llama_params.erase("json_schema");
+     }
++
++    // Always replace client-supplied metadata AFTER the remaining-property copy.
++    // Only this formatter is authoritative for complete setup/current-turn prefixes.
++    llama_params["_msty_autossd_v2"] = msty_autossd_pre_prompt_metadata(
++            opt.tmpls.get(), inputs, out_session.prompt(), tools);
+ 
+     return llama_params;
+ }
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -5,6 +5,7 @@
+ #include "server-chat.h"
+ #include "server-adaptive-dm.h"
+ #include "server-common.h"
++#include "server-auto-ssd.h"
+ #include "server-decision.h"
+ #include "server-http.h"
+ #include "server-loop-guard.h"
+@@ -1308,6 +1309,16 @@
+     // use server_context methods instead
+ 
+     common_params params_base;
++    server_auto_ssd::policy auto_ssd;
++    bool auto_ssd_initialized = false;
++    int auto_ssd_restore_task = -1;
++    bool auto_ssd_restore_committed = false;
++    bool auto_ssd_restore_retry = false;
++    struct auto_ssd_boundary { std::string kind,hash;size_t tokens=0;bool pending=true; };
++    std::map<std::string,server_auto_ssd::policy> auto_ssd_caches;
++    std::vector<auto_ssd_boundary> auto_ssd_targets;
++    std::string auto_ssd_tool_hash;
++
+ 
+     // note: keep these alive - they determine the lifetime of the model, context, etc.
+     common_init_result_ptr llama_init;
+@@ -1440,6 +1451,9 @@
+     // load the model and initialize llama_context
+     // this may also be called to resume from sleeping state
+     bool load_model(common_params & params) {
++        auto_ssd = {};auto_ssd_initialized = false;auto_ssd_targets.clear();auto_ssd_tool_hash.clear();
++        auto_ssd_restore_task = -1;auto_ssd_restore_committed = false;auto_ssd_restore_retry = false;
++
+         load_progress_data load_progress_text  (this, "text_model");
+         load_progress_data load_progress_mmproj(this, "mmproj_model");
+         load_progress_data load_progress_spec  (this, "spec_model");
+@@ -3429,6 +3443,165 @@
+     }
+ 
+     // returns false to decline the task, it is offered again after the decode is done
++    json auto_ssd_config() const {
++        auto type_name = [](ggml_type type, int bits) { return bits > 0 ? "kvarn"+std::to_string(bits) : std::string(ggml_type_name(type)); };
++        json overrides=json::array();
++        for(const auto & v:params_base.kv_overrides) {
++            if(!v.key[0])continue;
++            json item={{"key",v.key}};
++            switch(v.tag) {
++                case LLAMA_KV_OVERRIDE_TYPE_INT:item["type"]="int";item["value"]=v.val_i64;break;
++                case LLAMA_KV_OVERRIDE_TYPE_FLOAT:item["type"]="float";item["value"]=v.val_f64;break;
++                case LLAMA_KV_OVERRIDE_TYPE_BOOL:item["type"]="bool";item["value"]=v.val_bool;break;
++                case LLAMA_KV_OVERRIDE_TYPE_STR:item["type"]="str";item["value"]=v.val_str;break;
++            }
++            overrides.push_back(item);
++        }
++        const char * fa=params_base.flash_attn_type==LLAMA_FLASH_ATTN_TYPE_ENABLED?"on":(params_base.flash_attn_type==LLAMA_FLASH_ATTN_TYPE_DISABLED?"off":"auto");
++        size_t used=0;const auto tail=std::stoull(params_base.kv_tail_tokens,&used);if(used!=params_base.kv_tail_tokens.size())throw std::runtime_error("auto SSD requires simple exact-tail count");
++        return {{"n_ctx",params_base.n_ctx},{"n_ctx_allocated",llama_n_ctx(ctx_tgt)},{"n_parallel",params_base.n_parallel},
++            {"cache_type_k",type_name(params_base.cache_type_k,params_base.cache_kvarn_bits_k)},
++            {"cache_type_v",type_name(params_base.cache_type_v,params_base.cache_kvarn_bits_v)},
++            {"kv_tail_tokens",tail},{"kv_tail_type",params_base.kv_tail_type==GGML_TYPE_COUNT?"auto":ggml_type_name(params_base.kv_tail_type)},
++            {"kvarn_window_chunk",params_base.kvarn.window_chunk},{"n_batch",params_base.n_batch},{"n_ubatch",params_base.n_ubatch},
++            {"n_threads",params_base.cpuparams.n_threads},{"n_threads_batch",params_base.cpuparams_batch.n_threads},
++            {"n_gpu_layers",params_base.n_gpu_layers},{"flash_attn",fa},{"load_mode",llama_load_mode_name(params_base.load_mode)},
++            {"use_jinja",params_base.use_jinja},{"kv_unified",params_base.kv_unified},{"image_max_tokens",params_base.image_max_tokens},
++            {"rope_freq_base",params_base.rope_freq_base},{"rope_freq_scale",params_base.rope_freq_scale},{"kv_overrides",overrides}};
++    }
++
++    bool auto_ssd_prefix_hash(const server_tokens &input,size_t count,std::string &hash) const {
++        if(count==0 || count>input.size() || count>server_auto_ssd::max_prefix_count)return false;
++        auto prefix=input.clone();prefix.keep_first(count);
++        std::string bytes;bytes.reserve(count*sizeof(llama_token));
++        auto append=[&](const void *p,size_t n){bytes.append(static_cast<const char*>(p),n);};
++        for(size_t i=0;i<count;){
++            const auto token=prefix[i];append(&token,sizeof(token));
++            if(token!=LLAMA_TOKEN_NULL){++i;continue;}
++            const auto &chunk=prefix.find_chunk(i);if(!chunk)return false;
++            const auto n=mtmd_input_chunk_get_n_tokens(chunk.get());if(n==0 || i+n>count)return false;
++            const std::string_view id=mtmd_input_chunk_get_id(chunk.get());const uint64_t fields[]={i,n,uint64_t(mtmd_input_chunk_get_n_pos(chunk.get())),id.size()};append(fields,sizeof(fields));append(id.data(),id.size());i+=n;
++        }
++        hash=hash_sha256_hex(bytes.data(),bytes.size());return true;
++    }
++
++    void auto_ssd_before_task(const server_task &task) noexcept {
++        auto_ssd_targets.clear();
++        try {
++            const char *path=std::getenv("MSTY_AUTO_SSD_CACHE_POLICY"),*off=std::getenv("MSTY_AUTO_SSD_CACHE_DISABLED");
++            if(!path || !*path || (off && std::string(off)=="1"))return;
++            if(task.type!=SERVER_TASK_TYPE_COMPLETION || !task.params.cache_prompt || task.is_child() || task.is_parent() || task.is_stateless() || params_base.n_parallel!=1 || slots.size()!=1 || spec || ctx_dft || params_base.n_ctx_checkpoints!=0 || !task.params.lora.empty() || !params_base.lora_adapters.empty())return;
++            static const std::string tag="msty-auto-ssd-v3:";
++            if(task.params.control_text.rfind(tag,0)!=0 || task.params.control_text.size()>8192)return;
++            const auto meta=server_auto_ssd::json::parse(task.params.control_text.substr(tag.size()));
++            if(meta.at("schema")!=3 || meta.at("prefix_mode")!=server_auto_ssd::prefix_mode)return;
++            auto_ssd_tool_hash=meta.at("tool_schema_sha256").get<std::string>();if(!server_auto_ssd::hex64(auto_ssd_tool_hash))return;
++            std::set<std::string> kinds;
++            for(const auto &v:meta.at("boundaries")){
++                auto_ssd_boundary x;x.kind=v.at("kind").get<std::string>();x.tokens=v.at("tokens").get<size_t>();x.hash=v.at("prefix_sha256").get<std::string>();
++                if(!server_auto_ssd::allowed_kind(x.kind) || !kinds.insert(x.kind).second || x.tokens==0 || x.tokens>=task.tokens.size())continue;
++                std::string actual;if(!auto_ssd_prefix_hash(task.tokens,x.tokens,actual) || actual!=x.hash)continue;auto_ssd_targets.push_back(x);
++            }
++            if(auto_ssd_targets.empty())return;
++            std::sort(auto_ssd_targets.begin(),auto_ssd_targets.end(),[](const auto&a,const auto&c){return a.tokens<c.tokens;});
++            if(!auto_ssd_initialized){
++                auto_ssd_initialized=true;std::string reason;
++                const json templates={{"default_sha256",server_auto_ssd::digest(common_chat_templates_source(chat_params.tmpls.get(),""))},{"tool_use_sha256",server_auto_ssd::digest(common_chat_templates_source(chat_params.tmpls.get(),"tool_use"))}};
++                if(!auto_ssd.configure(path,params_base.model.path,params_base.mmproj.path,server_auto_ssd::json::parse(auto_ssd_config().dump()),server_auto_ssd::json::parse(templates.dump()),reason)){SRV_WRN("auto_ssd disabled: %s\n",reason.c_str());return;}
++                for(const auto *kind:{"setup","turn","tools_append"}){auto_ssd_caches[kind]=auto_ssd;auto_ssd_caches[kind].select_kind(kind);}
++                for(size_t n=4096;n<=9*4096;n+=4096){const auto kind="checkpoint_"+std::to_string(n);auto_ssd_caches[kind]=auto_ssd;auto_ssd_caches[kind].select_kind(kind);}
++                SRV_INF("auto_ssd enabled: model=%s mode=incremental_pre_prompt_v1\n",auto_ssd.model_id.c_str());
++            }
++            if(!auto_ssd.enabled)return;
++            for(auto &x:auto_ssd_targets){const auto &cache=auto_ssd_caches.at(x.kind);x.pending=cache.last_capture!=x.hash;}
++            (void)auto_ssd_restore_empty(slots.front(),task,false);
++        }catch(const std::exception&e){auto_ssd_targets.clear();SRV_WRN("auto_ssd request metadata skipped: %s\n",e.what());}
++    }
++
++    bool auto_ssd_restore_empty(server_slot &slot,const server_task &task,bool selected_empty) noexcept {
++        bool commit_started=false;
++        try {
++            const char *off=std::getenv("MSTY_AUTO_SSD_CACHE_DISABLED");
++            if((off && std::string(off)=="1") || auto_ssd_targets.empty() || task.type!=SERVER_TASK_TYPE_COMPLETION || !task.params.cache_prompt || task.is_child() || task.is_parent() || task.is_stateless() || params_base.n_parallel!=1 || spec || ctx_dft || params_base.n_ctx_checkpoints!=0 || !task.params.lora.empty() || !params_base.lora_adapters.empty())return false;
++            if(!server_auto_ssd::can_restore(auto_ssd.enabled,slot.is_processing(),selected_empty,slot.task && slot.task->id==task.id,slot.state==SLOT_STATE_GENERATING,slot.prompt.tokens.size(),slot.stats.n_prompt_processed,batch.size()))return false;
++            if(auto_ssd_restore_task==task.id){if(!selected_empty || !auto_ssd_restore_committed || auto_ssd_restore_retry)return false;auto_ssd_restore_retry=true;}
++            else{auto_ssd_restore_task=task.id;auto_ssd_restore_committed=false;auto_ssd_restore_retry=false;}
++            server_auto_ssd::lock owned(auto_ssd.dir/"auto-v3.lock");if(!owned)return false;
++            struct candidate {std::string kind,hash;size_t tokens=0,keep=0;bool checked=false;llama_tokens packed;};std::vector<candidate> candidates;
++            const bool dense=!llama_model_is_recurrent(model_tgt) && !llama_model_is_hybrid(model_tgt);
++            auto read_tokens=[&](server_auto_ssd::policy &cache,llama_tokens &packed,server_tokens &decoded)->bool {
++                size_t count=0;const auto filebytes=std::filesystem::file_size(cache.state);
++                if(!llama_state_seq_load_file(ctx_tgt,cache.state.u8string().c_str(),slot.id,nullptr,0,&count) || count>filebytes/sizeof(llama_token))return false;
++                if(filebytes>server_auto_ssd::max_file_limit || server_auto_ssd::available_ram()<filebytes+2*uint64_t(count)*sizeof(llama_token)+server_auto_ssd::ram_reserve)return false;
++                packed.resize(std::max<size_t>(1,count));std::ifstream f(cache.state,std::ios::binary);f.seekg(12);f.read(reinterpret_cast<char*>(packed.data()),std::streamsize(count*sizeof(llama_token)));if(!f)return false;
++                decoded=server_tokens::deserialize(packed,mctx!=nullptr);return decoded.size()>0;
++            };
++            for(auto &[kind,cache]:auto_ssd_caches)try{
++                const auto m=server_auto_ssd::read_json(cache.manifest);const auto count=m.at("tokens").get<size_t>();
++                if(m.at("schema")!=3 || m.at("fingerprint")!=auto_ssd.fingerprint || m.at("kind")!=kind || m.at("prefix_mode")!=server_auto_ssd::prefix_mode || count==0 || count>server_auto_ssd::max_prefix_count)continue;
++                std::string hash;
++                if(count<task.tokens.size() && auto_ssd_prefix_hash(task.tokens,count,hash) && m.at("prefix_sha256")==hash){candidates.push_back({kind,hash,count,count,false,{}});continue;}
++                // Dense caches may reuse a causal LCP after an edit. Recurrent caches never take this path.
++                if(!dense || kind.rfind("checkpoint_",0)==0)continue;
++                server_auto_ssd::json verified;std::string reason;if(!cache.cached_metadata(verified,reason))continue;
++                candidate c;c.kind=kind;c.tokens=count;c.hash=m.at("prefix_sha256").get<std::string>();server_tokens decoded;
++                if(!read_tokens(cache,c.packed,decoded) || decoded.size()!=count)continue;
++                const size_t lcp=std::min(decoded.get_common_prefix(task.tokens),task.tokens.size()-1);const size_t align=std::max<int32_t>(1,prompt_reuse_alignment());
++                c.keep=server_auto_ssd::safe_lcp_keep(lcp,task.tokens.size(),align,dense);if(c.keep==0)continue;c.checked=true;candidates.push_back(std::move(c));
++            }catch(...){}
++            std::sort(candidates.begin(),candidates.end(),[](const auto&a,const auto&c){return a.keep>c.keep;});
++            for(auto &candidate:candidates){
++                auto &cache=auto_ssd_caches.at(candidate.kind);server_auto_ssd::json metadata;std::string reason;
++                if(!candidate.checked && !cache.cached_metadata(metadata,reason)){SRV_INF("auto_ssd miss: kind=%s reason=%s\n",cache.kind.c_str(),reason.c_str());continue;}
++                server_tokens restored;
++                if(candidate.packed.empty()){if(!read_tokens(cache,candidate.packed,restored))continue;}else restored=server_tokens::deserialize(candidate.packed,mctx!=nullptr);
++                if(restored.size()!=candidate.tokens || restored.get_common_prefix(task.tokens)<candidate.keep || candidate.keep>=task.tokens.size())continue;
++                if(!dense && !server_auto_ssd::exact_prefix(task.tokens.size(),restored.size(),restored.get_common_prefix(task.tokens)))continue;
++                size_t nread=0,npacked=0;using restore_ptr=std::unique_ptr<llama_state_seq_restore_plan,decltype(&llama_state_seq_restore_plan_free)>;const auto start=ggml_time_us();
++                restore_ptr plan(llama_state_seq_prepare_file(ctx_tgt,cache.state.u8string().c_str(),slot.id,candidate.packed.data(),candidate.packed.size(),&npacked,&nread),llama_state_seq_restore_plan_free);
++                if(!plan || npacked!=candidate.packed.size() || !restored.validate(ctx_tgt))continue;
++                commit_started=true;if(llama_state_seq_restore_plan_commit(plan.get())!=nread)throw std::runtime_error("native prefix commit failed");
++                if(candidate.keep<candidate.tokens){
++                    auto *memory=llama_get_memory(ctx_tgt);
++                    if(!dense || !llama_memory_seq_rm(memory,slot.id,llama_pos(candidate.keep),-1) || llama_memory_seq_pos_max(memory,slot.id)!=llama_pos(candidate.keep-1)){
++                        llama_memory_clear(memory,true);llama_synchronize(ctx_tgt);slot.prompt_reset_after_memory_clear();commit_started=false;continue;
++                    }
++                    restored.keep_first(candidate.keep);
++                }
++                slot.prompt.tokens=std::move(restored);slot.prompt_cache_source="ssd";slot.prompt_cache_reason=candidate.keep<candidate.tokens?"causal_lcp_ssd_restored":"full_pre_prompt_restored";
++                cache.last_capture=candidate.hash;auto_ssd_restore_committed=true;
++                for(auto &x:auto_ssd_targets)if(x.kind==cache.kind && x.hash==candidate.hash)x.pending=false;
++                SRV_INF("auto_ssd restored: model=%s kind=%s tokens=%zu saved_tokens=%zu dependent_suffix=%zu bytes=%zu ms=%.3f\n",cache.model_id.c_str(),cache.kind.c_str(),candidate.keep,candidate.tokens,task.tokens.size()-candidate.keep,nread,(ggml_time_us()-start)/1000.0);return true;
++            }
++            return false;
++        }catch(const std::exception&e){
++            if(commit_started){auto *memory=llama_get_memory(ctx_tgt);if(!llama_memory_seq_rm(memory,slot.id,-1,-1)){llama_memory_clear(memory,true);llama_synchronize(ctx_tgt);auto_ssd.disable();}slot.prompt_reset_after_memory_clear();}
++            SRV_WRN("auto_ssd restore skipped: %s\n",e.what());return false;
++        }
++    }
++
++    bool auto_ssd_boundary_reached(size_t count) const {
++        if(!auto_ssd.enabled)return false;for(const auto &x:auto_ssd_targets)if(server_auto_ssd::should_split(x.pending,count,x.tokens))return true;return false;
++    }
++
++    void auto_ssd_capture_prefix() noexcept {
++        if(!auto_ssd.enabled || slots.size()!=1)return;auto &slot=slots.front();
++        if(!slot.task || slot.task->type!=SERVER_TASK_TYPE_COMPLETION)return;
++        for(auto &target:auto_ssd_targets){
++            if(!server_auto_ssd::should_split(target.pending,slot.prompt.tokens.size(),target.tokens))continue;target.pending=false;
++            try {
++                if(llama_memory_seq_pos_max(llama_get_memory(ctx_tgt),slot.id)!=slot.prompt.tokens.pos_next()-1)throw std::runtime_error("full prefix was not evaluated exactly");
++                std::string hash;if(!auto_ssd_prefix_hash(slot.prompt.tokens,target.tokens,hash) || hash!=target.hash)throw std::runtime_error("prefix identity changed");
++                const auto packed=slot.prompt.tokens.serialize();llama_tokens packed_tokens(packed.size()/sizeof(llama_token));std::memcpy(packed_tokens.data(),packed.data(),packed.size());
++                auto roundtrip=server_tokens::deserialize(packed_tokens,mctx!=nullptr);if(roundtrip.size()!=target.tokens || roundtrip.get_common_prefix(slot.prompt.tokens)!=target.tokens)throw std::runtime_error("prefix envelope roundtrip failed");
++                const auto payload=llama_state_seq_get_size_ext(ctx_tgt,slot.id,LLAMA_STATE_SEQ_FLAGS_NONE);if(payload==0)throw std::runtime_error("prefix state is not serializable");
++                const uint64_t estimate=uint64_t(payload)+packed.size()+12;auto &cache=auto_ssd_caches.at(target.kind);std::string reason;const auto start=ggml_time_us();
++                cache.publish(estimate,hash,target.tokens,auto_ssd_tool_hash,[&](const std::filesystem::path &file){return llama_state_seq_save_file(ctx_tgt,file.u8string().c_str(),slot.id,packed_tokens.data(),packed_tokens.size());},reason);
++                SRV_INF("auto_ssd capture: model=%s kind=%s tokens=%zu estimated=%" PRIu64 " result=%s ms=%.3f\n",cache.model_id.c_str(),cache.kind.c_str(),target.tokens,estimate,reason.c_str(),(ggml_time_us()-start)/1000.0);
++            }catch(const std::exception&e){SRV_WRN("auto_ssd capture skipped: kind=%s reason=%s\n",target.kind.c_str(),e.what());}
++        }
++    }
++
+     bool process_single_task(server_task && task, bool is_yielding) {
+         // while yielding, an encode / decode is running and only reading the server state is safe
+         if (is_yielding && task.type != SERVER_TASK_TYPE_METRICS && task.type != SERVER_TASK_TYPE_SLOT_GET) {
+@@ -3458,6 +3631,8 @@
+                             break;
+                         }
+                     }
++
++                    auto_ssd_before_task(task);
+ 
+                     const int id_task = task.id;
+ 
+@@ -4134,6 +4309,10 @@
+                 if (ok) {
+                     // move the head of the batch forward with the number of tokens we just processed
+                     off_next = off + n_tokens;
++                    // decode() synchronized successfully; all queued prefix rows are now real state.
++                    if (off_next == batch.size()) {
++                        auto_ssd_capture_prefix();
++                    }
+ 
+                     // on successful decode, restore the original batch size
+                     n_batch = llama_n_batch(ctx_tgt);
+@@ -5016,6 +5195,13 @@
+                             }
+                         }
+                     }
++                    // The native planner may clear hybrid/recurrent state for a new chat. Restore only
++                    // this selected request's empty state, after that reset and before any new batch rows.
++                    if (prompt_just_started && slot.prompt.tokens.empty() && batch.size() == 0 && slot.task &&
++                        auto_ssd_restore_empty(slot,*slot.task,true)) {
++                        slot.n_prompt_tokens_planned = int32_t(slot.prompt.tokens.size());
++                        slot.n_prompt_tokens_cache = int32_t(slot.prompt.tokens.size());
++                    }
+                     if (prompt_just_started) {
+                         // Publish the actual common rollback boundary, not the
+                         // lexical prefix before a draft/descriptor rounded it down.
+@@ -5191,6 +5377,9 @@
+                             batch.set_decision_group(batch.size() - 1, slot.task->decision.group[slot.prompt.n_tokens()]);
+                         }
+                         slot.prompt.tokens.push_back(cur_tok);
++                        if (slot.id == 0 && auto_ssd_boundary_reached(slot.prompt.tokens.size())) {
++                            break;
++                        }
+ 
+                         // break at the last user message, or at user messages at least min step past the last checkpoint
+                         // (standard/recurring caches); KVarN breaks at the group seam just before a user
+@@ -6269,6 +6458,35 @@
+                     data);
+ 
+             task.apply_chat_session(chat_session);
++            task.params.control_text.clear();
++            if(res_type==TASK_RESPONSE_TYPE_OAI_CHAT && chat_session.has_template() && data.contains("_msty_autossd_v2")){
++                try {
++                    const auto &native=data.at("_msty_autossd_v2");
++                    if(native.at("schema")==2 && native.at("prefix_mode").get<std::string>()==server_auto_ssd::formatter_prefix_mode){
++                        json verified={{"schema",3},{"prefix_mode",server_auto_ssd::prefix_mode},{"tool_schema_sha256",native.at("tool_schema_sha256").get<std::string>()},{"boundaries",json::array()}};
++                        for(const auto &v:native.at("boundaries"))try{
++                            const auto kind=v.at("kind").get<std::string>();if(kind!="setup" && kind!="turn" && kind!="tools_append")continue;
++                            std::vector<common_chat_prompt_part> parts;std::string flattened;
++                            for(const auto &part:v.at("prefix_parts")){const auto text=part.at("text").get<std::string>();parts.push_back({text,part.at("is_input").get<bool>()});flattened+=text;}
++                            const std::string marker=get_media_marker();size_t count_files=0;
++                            for(size_t pos=flattened.find(marker);pos!=std::string::npos;pos=flattened.find(marker,pos+marker.size()))++count_files;
++                            if(count_files>files.size())continue;const std::vector<raw_buffer> prefix_files(files.begin(),files.begin()+count_files);
++                            auto prefix=server_tokenize_prompt_parts(ctx_server.vocab,ctx_server.mctx,parts,prefix_files,ctx_server.init_opt,true);
++                            if(prefix.empty() || prefix.size()>=task.tokens.size() || prefix.size()>server_auto_ssd::max_prefix_count || prefix[prefix.size()-1]==LLAMA_TOKEN_NULL || prefix.get_common_prefix(task.tokens)!=prefix.size())continue;
++                            std::string bytes;for(size_t i=0;i<prefix.size();){const auto token=prefix[i];bytes.append(reinterpret_cast<const char*>(&token),sizeof(token));if(token!=LLAMA_TOKEN_NULL){++i;continue;}const auto &chunk=prefix.find_chunk(i);if(!chunk)throw std::runtime_error("missing prefix media");const auto n=mtmd_input_chunk_get_n_tokens(chunk.get());if(!n || i+n>prefix.size())throw std::runtime_error("partial prefix media");const std::string_view id=mtmd_input_chunk_get_id(chunk.get());const uint64_t fields[]={i,n,uint64_t(mtmd_input_chunk_get_n_pos(chunk.get())),id.size()};bytes.append(reinterpret_cast<const char*>(fields),sizeof(fields));bytes.append(id.data(),id.size());i+=n;}
++                            verified["boundaries"].push_back({{"kind",kind},{"tokens",prefix.size()},{"prefix_sha256",hash_sha256_hex(bytes.data(),bytes.size())}});
++                        }catch(const std::exception&e){SRV_DBG("auto_ssd boundary skipped: %s\n",e.what());}
++                        // Periodic anchors augment, and never replace, the complete setup and turn boundaries.
++                        size_t setup_count=0;for(const auto &v:verified.at("boundaries"))if(v.at("kind").get<std::string>()=="setup")setup_count=v.at("tokens").get<size_t>();
++                        for(size_t n=4096;n<setup_count && n<=9*4096;n+=4096){
++                            std::string bytes;bool safe=true;
++                            for(size_t i=0;i<n;++i){const auto token=task.tokens[i];if(token==LLAMA_TOKEN_NULL){safe=false;break;}bytes.append(reinterpret_cast<const char*>(&token),sizeof(token));}
++                            if(safe)verified["boundaries"].push_back({{"kind","checkpoint_"+std::to_string(n)},{"tokens",n},{"prefix_sha256",hash_sha256_hex(bytes.data(),bytes.size())}});
++                        }
++                        task.params.control_text="msty-auto-ssd-v3:"+verified.dump();
++                    }
++                }catch(const std::exception&e){SRV_DBG("auto_ssd formatter metadata skipped: %s\n",e.what());}
++            }
+ 
+             task.id_slot = json_value(data, "id_slot", -1);
+             sse_ping_interval = task.params.sse_ping_interval;
+diff --git a/tools/server/server-models.cpp b/tools/server/server-models.cpp
+--- a/tools/server/server-models.cpp
++++ b/tools/server/server-models.cpp
+@@ -3,6 +3,7 @@
+ #include "server-models.h"
+ #include "server-context.h"
+ #include "server-stream.h"
++#include "server-auto-ssd-readiness.h"
+ 
+ #include "build-info.h"
+ #include "preset.h"
+@@ -38,6 +39,8 @@
+ #endif
+ 
+ #define DEFAULT_STOP_TIMEOUT 10 // seconds
++
++static server_auto_ssd_readiness::registry auto_ssd_loader_readiness;
+ 
+ // note: SIGPIPE is ignored by the server
+ static void request_child_exit(server_subproc & proc) {
+@@ -1435,10 +1438,15 @@
+     auto it = mapping.find(name);
+     if (it != mapping.end()) {
+         auto & meta = it->second.meta;
++        const bool fresh_loaded = args.status == SERVER_MODEL_STATUS_LOADED &&
++            meta.status != SERVER_MODEL_STATUS_LOADED && meta.status != SERVER_MODEL_STATUS_SLEEPING;
+         meta.status      = args.status;
+         meta.exit_code   = args.exit_code;
+         if (args.status == SERVER_MODEL_STATUS_UNLOADED) {
+             stopping_models.erase(name);
++            auto_ssd_loader_readiness.unloaded(name);
++        } else if (fresh_loaded && server_auto_ssd_readiness::enabled_for(name)) {
++            auto_ssd_loader_readiness.loaded(name,meta.port,ggml_time_ms());
+         }
+         if (!args.loaded_info.is_null()) {
+             meta.loaded_info = args.loaded_info;
+@@ -2200,6 +2208,29 @@
+         // a dead socket must not cancel a session request, only a stop does (checked right below)
+         auto should_stop = ticket == 0 ? req.should_stop : nullptr;
+         bool waited = autoload && models.ensure_model_ready(name, should_stop);
++        if (server_auto_ssd_readiness::completion_path(req.path) &&
++                server_auto_ssd_readiness::enabled_for(name)) {
++            const auto loaded=models.get_meta(name);
++            if (loaded.has_value() && loaded->is_ready()) {
++                auto retirement=auto_ssd_loader_readiness.get(name,loaded->port);
++                if (waited && retirement.generation==0) {
++                    retirement=auto_ssd_loader_readiness.fallback(name,loaded->port,ggml_time_ms());
++                }
++                if (retirement.generation!=0 && ggml_time_ms()<retirement.deadline) {
++                    SRV_INF("auto_ssd loader retirement: model=%s remaining_ms=%" PRId64 "\n",name.c_str(),retirement.deadline-ggml_time_ms());
++                    const auto outcome=server_auto_ssd_readiness::wait_until(retirement,
++                        [](){return ggml_time_ms();},
++                        [](int64_t ms){std::this_thread::sleep_for(std::chrono::milliseconds(ms));},
++                        [&](){return ticket!=0?!models.conv_models.alive(conv_id,ticket):(req.should_stop && req.should_stop());},
++                        [&](){const auto current=models.get_meta(name);return current.has_value() && current->is_ready() && current->port==retirement.port && auto_ssd_loader_readiness.current(name,retirement);});
++                    if (outcome!=server_auto_ssd_readiness::outcome::ready) {
++                        res_err(error_res,format_error_response(outcome==server_auto_ssd_readiness::outcome::cancelled?
++                            "request cancelled while the model loader was retiring":"model stopped while the loader was retiring",ERROR_TYPE_INVALID_REQUEST));
++                        return error_res;
++                    }
++                }
++            }
++        }
+         if (ticket != 0 && !models.conv_models.alive(conv_id, ticket)) {
+             SRV_INF("request for conv_id=%s cancelled while model name=%s was loading\n",
+                     conv_id.c_str(), name.c_str());
+diff --git a/tools/server/server-auto-ssd.h b/tools/server/server-auto-ssd.h
+new file mode 100644
+--- /dev/null
++++ b/tools/server/server-auto-ssd.h
+@@ -0,0 +1,202 @@
++#pragma once
++// Private server-only persistence; no common/llama/HIP ABI or parameter changes.
++#include "hash/hash.h"
++#include "nlohmann/json.hpp"
++extern "C" {
++#include "hash/sha256/sha256.h"
++}
++#include <array>
++#include <chrono>
++#include <cctype>
++#include <filesystem>
++#include <fstream>
++#include <functional>
++#include <set>
++#include <sstream>
++#include <stdexcept>
++#if defined(_WIN32)
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#ifndef WIN32_LEAN_AND_MEAN
++#define WIN32_LEAN_AND_MEAN
++#endif
++#include <windows.h>
++#endif
++
++namespace server_auto_ssd {
++using json = nlohmann::json;
++namespace fs = std::filesystem;
++constexpr uint64_t max_file_limit = 768ull*1024*1024;
++constexpr uint64_t ram_reserve = 2560ull*1024*1024;
++constexpr size_t max_prefix_count = 750080;
++constexpr const char * prefix_mode = "incremental_pre_prompt_v1";
++constexpr const char * formatter_prefix_mode = "full_pre_prompt_v1";
++inline std::string lower(std::string v) { for (auto & c:v) c=char(std::tolower(static_cast<unsigned char>(c))); return v; }
++inline std::string canonical(const std::string & p) { return lower(fs::canonical(fs::u8path(p)).generic_u8string()); }
++inline bool on_d(const std::string & p) { return p.size()>3 && lower(p.substr(0,3))=="d:/"; }
++inline bool hex64(const std::string & s) { return s.size()==64 && s.find_first_not_of("0123456789abcdef")==std::string::npos; }
++inline std::string digest(const std::string & s) { return hash_sha256_hex(s.data(),s.size()); }
++inline uint64_t available_ram() {
++#if defined(_WIN32)
++ MEMORYSTATUSEX m{};m.dwLength=sizeof(m);return GlobalMemoryStatusEx(&m)?m.ullAvailPhys:0;
++#else
++ return 0;
++#endif
++}
++inline bool admit(uint64_t bytes,uint64_t free_ram) { return bytes>0 && bytes<=max_file_limit && free_ram>=bytes+ram_reserve; }
++inline bool saved_size_matches(uint64_t wrote,uint64_t bytes,uint64_t estimated) { return wrote>0 && bytes==wrote && bytes<=estimated && bytes<=max_file_limit; }
++inline bool post_save_admit(uint64_t free_ram) { return free_ram>=ram_reserve; }
++inline bool exact_prefix(size_t incoming,size_t saved,size_t common) { return saved>0 && saved<=max_prefix_count && incoming>saved && common==saved; }
++inline bool can_restore(bool enabled,bool processing,bool selected,bool same_task,bool generating,size_t live,size_t processed,size_t queued) { return enabled && live==0 && queued==0 && (!processing || (selected && same_task && !generating && processed==0)); }
++inline size_t safe_lcp_keep(size_t lcp,size_t incoming,size_t alignment,bool dense) {
++ if(!dense || incoming<2 || alignment==0 || alignment>128)return 0;
++ const auto bound=std::min(lcp,incoming-1);const auto keep=bound-bound%alignment;return bound-keep<=127?keep:0;
++}
++inline bool should_split(bool pending,size_t count,size_t target) { return pending && target>0 && count==target; }
++inline std::string sha_file(const fs::path & p,uint64_t limit=UINT64_MAX) {
++ std::ifstream f(p,std::ios::binary);if(!f)throw std::runtime_error("cannot hash file");
++ sha256_t h;sha256_init(&h);std::array<char,64*1024> b{};uint64_t n=0;
++ while(n<limit && f){const auto want=size_t(std::min<uint64_t>(b.size(),limit-n));f.read(b.data(),std::streamsize(want));const size_t got=size_t(f.gcount());if(!got)break;sha256_update(&h,reinterpret_cast<const unsigned char *>(b.data()),got);n+=got;}
++ if(limit!=UINT64_MAX && n!=limit)throw std::runtime_error("short fingerprint input");
++ if(f.bad())throw std::runtime_error("fingerprint read failed");unsigned char out[32];sha256_final(&h,out);static const char x[]="0123456789abcdef";std::string r;for(auto c:out){r+=x[c>>4];r+=x[c&15];}return r;
++}
++inline json facts(const std::string & path) {
++ const auto name=canonical(path);if(!on_d(name))throw std::runtime_error("identity file is outside D");
++#if defined(_WIN32)
++ WIN32_FILE_ATTRIBUTE_DATA d{};if(!GetFileAttributesExW(fs::u8path(name).c_str(),GetFileExInfoStandard,&d) || (d.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY))throw std::runtime_error("identity file is unavailable");
++ const uint64_t size=(uint64_t(d.nFileSizeHigh)<<32)|d.nFileSizeLow;const uint64_t t=(uint64_t(d.ftLastWriteTime.dwHighDateTime)<<32)|d.ftLastWriteTime.dwLowDateTime;
++ return {{"path",name},{"size",size},{"mtime",std::to_string(t)}};
++#else
++ throw std::runtime_error("native SSD policy is Windows-only");
++#endif
++}
++inline std::string module_path(const std::string & name) {
++#if defined(_WIN32)
++ std::wstring w(name.begin(),name.end());HMODULE m=name=="llama-server.exe"?nullptr:GetModuleHandleW(w.c_str());if(!m && name!="llama-server.exe")throw std::runtime_error("identity module is not loaded");
++ std::array<wchar_t,32768> b{};const auto n=GetModuleFileNameW(m,b.data(),DWORD(b.size()));if(!n || n>=b.size())throw std::runtime_error("module path unavailable");return fs::path(std::wstring(b.data(),n)).u8string();
++#else
++ (void)name;throw std::runtime_error("native SSD policy is Windows-only");
++#endif
++}
++inline bool allowed_model(const std::string & id) {
++ static const std::set<std::string> a={
++  "glm-4-9b-chat-1m-Q4_K_M.gguf","glm-4-9b-chat-1m.i1-Q4_K_S.gguf",
++  "Huihui-Qwythos-9B-Claude-Mythos-5-1M-abliterated-Q4_K.gguf",
++  "PINQWEN-3.5-9B-1M-BF16.i1-Q4_K_S.gguf","Qwen2.5-7B-Instruct-1M-Q4_K_S.gguf",
++  "Qwythos-9B-Claude-Mythos-5-1M-heretic-abliterated.i1-Q4_K_S.gguf","Qwythos-9B-Claude-Mythos-5-1M-Q4_K_M.gguf"};return a.count(id)!=0;
++}
++inline bool allowed_kind(const std::string &k) {
++ if(k=="setup" || k=="turn" || k=="tools_append")return true;
++ if(k.rfind("checkpoint_",0)!=0)return false;
++ const auto n=k.substr(11);if(n.empty() || n.find_first_not_of("0123456789")!=std::string::npos)return false;
++ try{const auto v=std::stoull(n);return v>=4096 && v<=9*4096 && v%4096==0;}catch(...){return false;}
++}
++inline json read_json(const fs::path & p,size_t cap=1024*1024) { if(fs::file_size(p)>cap)throw std::runtime_error("JSON exceeds limit");std::ifstream f(p,std::ios::binary);if(!f)throw std::runtime_error("JSON unavailable");json j;f>>j;return j; }
++class lock {
++#if defined(_WIN32)
++ HANDLE h=INVALID_HANDLE_VALUE;
++#endif
++public:
++ explicit lock(const fs::path & p) {
++#if defined(_WIN32)
++ h=CreateFileW(p.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_TEMPORARY|FILE_FLAG_DELETE_ON_CLOSE,nullptr);
++#else
++ (void)p;
++#endif
++ }
++ lock(const lock &)=delete;lock &operator=(const lock &)=delete;
++ ~lock(){
++#if defined(_WIN32)
++ if(h!=INVALID_HANDLE_VALUE)CloseHandle(h);
++#endif
++ }
++ explicit operator bool() const {
++#if defined(_WIN32)
++ return h!=INVALID_HANDLE_VALUE;
++#else
++ return false;
++#endif
++ }
++};
++inline void flush_file(const fs::path & p) {
++#if defined(_WIN32)
++ HANDLE h=CreateFileW(p.c_str(),GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);if(h==INVALID_HANDLE_VALUE)throw std::runtime_error("cannot flush cache");const bool ok=FlushFileBuffers(h)!=0;CloseHandle(h);if(!ok)throw std::runtime_error("cache flush failed");
++#else
++ (void)p;throw std::runtime_error("native SSD policy is Windows-only");
++#endif
++}
++inline void replace(const fs::path & from,const fs::path & to) {
++#if defined(_WIN32)
++ if(!MoveFileExW(from.c_str(),to.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))throw std::runtime_error("cache publish failed");
++#else
++ (void)from;(void)to;throw std::runtime_error("native SSD policy is Windows-only");
++#endif
++}
++struct policy {
++ bool enabled=false;bool capture_pending=false;
++ fs::path dir,state,manifest;std::string model_id,fingerprint,model_slot,kind="setup",prefix_hash,last_capture,last_tool_hash;
++ json identity;uint64_t max_total=0;
++ void disable(){enabled=false;capture_pending=false;}
++ static void verify_file(json & expected,const std::string & actual,bool header) {
++  const auto got=facts(actual);for(const auto *k:{"path","size","mtime"})if(expected.at(k)!=got.at(k))throw std::runtime_error(std::string("identity mismatch: ")+k);
++  if(header){const auto n=expected.at("header_bytes").get<uint64_t>();if(n<24 || n>64ull*1024*1024 || n>got.at("size").get<uint64_t>())throw std::runtime_error("GGUF header limit");std::ifstream f(fs::u8path(actual),std::ios::binary);char magic[4]{};f.read(magic,4);if(std::string(magic,4)!="GGUF" || sha_file(fs::u8path(actual),n)!=expected.at("header_sha256"))throw std::runtime_error("GGUF header mismatch");}
++ }
++ bool configure(const std::string & path,const std::string & model,const std::string & mmproj,const json & config,const json & templates,std::string & reason,const std::function<std::string(const std::string&)> & resolve_module=module_path) {
++  disable();const char *disabled=std::getenv("MSTY_AUTO_SSD_CACHE_DISABLED");if(disabled && std::string(disabled)=="1"){reason="disabled by launcher";return false;}try {
++   const auto policy_path=canonical(path);if(!on_d(policy_path))throw std::runtime_error("policy outside D");const auto root=read_json(fs::u8path(policy_path));
++   if(root.at("schema")!=3 || root.at("prefix_mode")!=prefix_mode || root.at("max_file_bytes")!=max_file_limit || root.at("reserve_ram_bytes")!=ram_reserve || (!root.at("entries").is_array() || (root.at("entries").size()!=6 && root.at("entries").size()!=7)))throw std::runtime_error("policy schema/limits/count");
++   max_total=root.at("max_total_bytes").get<uint64_t>();if(max_total==0 || max_total>32ull*1024*1024*1024)throw std::runtime_error("total cache limit");
++   dir=fs::u8path(canonical(root.at("cache_dir").get<std::string>()));if(!on_d(dir.generic_u8string()) || !fs::is_directory(dir) || dir.generic_u8string().size()>90)throw std::runtime_error("cache dir outside D/unavailable");
++   std::set<std::string> ids;const json *entry=nullptr;
++   for(const auto &e:root.at("entries")){const auto id=e.at("model_id").get<std::string>();if(!allowed_model(id) || !ids.insert(id).second)throw std::runtime_error("unapproved/duplicate model");if(e.at("identity").at("model").at("path")==canonical(model)){entry=&e;model_id=id;}}
++   if(ids.size()==6 && ids.count("glm-4-9b-chat-1m-Q4_K_M.gguf"))throw std::runtime_error("six-model policy must omit only GLM Q4_K_M");
++   if(!entry)throw std::runtime_error("model not admitted");identity=entry->at("identity");if(identity.at("model_id")!=model_id)throw std::runtime_error("model id mismatch");fingerprint=entry->at("fingerprint").get<std::string>();if(!hex64(fingerprint) || digest(identity.dump())!=fingerprint || identity.at("prefix_mode")!=prefix_mode)throw std::runtime_error("identity fingerprint mismatch");
++   verify_file(identity.at("model"),model,true);
++   if(mmproj.empty()){if(!identity.at("mmproj").is_null())throw std::runtime_error("projector mismatch");}else verify_file(identity.at("mmproj"),mmproj,true);
++   for(const auto&v:identity.at("config").items())if(!config.contains(v.key()) || config.at(v.key())!=v.value())throw std::runtime_error("config mismatch: "+v.key()+" expected="+v.value().dump()+" actual="+(config.contains(v.key())?config.at(v.key()).dump():"missing"));if(identity.at("config").size()!=config.size())throw std::runtime_error("config key count mismatch");(void)templates; // Soft content signatures are validated by exact token prefix, not policy invalidation.
++   std::set<std::string> modules;
++   for(auto &f:identity.at("runtime_files")){const auto name=f.at("name").get<std::string>();if(!modules.insert(name).second)throw std::runtime_error("duplicate runtime module");verify_file(f,resolve_module(name),false);if(sha_file(fs::u8path(f.at("path").get<std::string>()))!=f.at("sha256"))throw std::runtime_error("runtime module hash mismatch");}
++   for(const auto *n:{"llama-server.exe","llama-server-impl.dll","llama-common.dll","llama.dll","ggml-hip.dll"})if(!modules.count(n))throw std::runtime_error("missing runtime identity");
++   for(const auto &kv:identity.at("env").items()){const auto &key=kv.key();if(std::set<std::string>{"GGML_CUDA_ENABLE_UNIFIED_MEMORY","GGML_CUDA_NO_PINNED","GGML_KVARN_RDNA2_WINDOW","GGML_KVARN_RDNA2_WINDOW_DECODE","HIP_VISIBLE_DEVICES","HSA_OVERRIDE_GFX_VERSION","LLAMA_ARG_CONTEXT_SHIFT","LLAMA_QWEN2_K_CENTER_PREFIX","ROCBLAS_USE_HIPBLASLT"}.count(key)==0)throw std::runtime_error("unsupported identity environment key");const char *v=std::getenv(key.c_str());if(kv.value()!=(v?v:""))throw std::runtime_error("runtime environment mismatch");}
++   select_kind("setup");enabled=true;reason="enabled";return true;
++  }catch(const std::exception &e){reason=e.what();return false;}
++ }
++ void select_kind(const std::string &k) {
++  if(!allowed_kind(k))throw std::runtime_error("invalid cache kind");kind=k;model_slot=digest(model_id+":"+kind);manifest=dir/("auto-v3-"+model_slot+".json");state.clear();
++  try{const auto old=read_json(manifest);const auto h=old.at("state_sha256").get<std::string>();const std::string n="auto-v3-"+model_slot+"-"+h+".bin";if(hex64(h) && old.at("model_id")==model_id && old.at("kind")==kind && old.at("state_file")==n)state=dir/n;}catch(...){}
++ }
++ bool cached_metadata(json &meta,std::string &reason,const std::string &tools="") {
++  (void)tools; // Soft signature: unchanged causal prefixes remain reusable after tool edits.
++  try{meta=read_json(manifest);const auto h=meta.at("state_sha256").get<std::string>();const std::string name="auto-v3-"+model_slot+"-"+h+".bin";if(!hex64(h) || meta.at("model_id")!=model_id || meta.at("state_file")!=name)throw std::runtime_error("snapshot generation name mismatch");const auto owned=dir/name;const auto bytes=fs::file_size(owned);if(meta.at("schema")!=3 || meta.at("prefix_mode")!=prefix_mode || meta.at("kind")!=kind || meta.at("fingerprint")!=fingerprint || meta.at("tokens").get<uint64_t>()==0 || meta.at("tokens").get<uint64_t>()>max_prefix_count || meta.at("state_bytes")!=bytes || !admit(bytes,available_ram()))throw std::runtime_error("snapshot header/budget mismatch");if(sha_file(owned)!=h)throw std::runtime_error("snapshot hash mismatch");state=owned;return true;}catch(const std::exception&e){reason=e.what();return false;}
++ }
++ bool budget_total(uint64_t newbytes) const {
++  uint64_t total=0;for(const auto &f:fs::directory_iterator(dir)){const auto n=f.path().filename().u8string();if(n.rfind("auto-v3-",0)==0 && f.path().extension()==".bin" && f.path()!=state){const auto size=f.file_size();if(size>max_total-total)return false;total+=size;}}return newbytes<=max_total-total;
++ }
++ template<class Save> bool publish(uint64_t estimated,const std::string &prefix,size_t tokens,const std::string &tools,Save save,std::string &reason) {
++  if(!enabled || tokens==0 || tokens>max_prefix_count || !hex64(prefix) || !hex64(tools) || !admit(estimated,available_ram())){reason="save budget refused";return false;}
++  lock owned(dir/"auto-v3.lock");if(!owned){reason="cache I/O busy";return false;}
++  const auto tmp=dir/"auto-v3.pending.bin";const auto meta_tmp=dir/"auto-v3.pending.json";
++  const auto previous=state;fs::path generation;bool published=false,created=false;
++  try{
++   if(!budget_total(estimated))throw std::runtime_error("total cache budget refused");
++   std::error_code stale;fs::remove(tmp,stale);if(stale)throw std::runtime_error("pending cache cannot be replaced");fs::remove(meta_tmp,stale);if(stale)throw std::runtime_error("pending metadata cannot be replaced");
++   const uint64_t wrote=save(tmp);if(wrote==0 || !fs::exists(tmp))throw std::runtime_error("native save failed");const uint64_t bytes=fs::file_size(tmp);
++   if(!saved_size_matches(wrote,bytes,estimated))throw std::runtime_error("saved size mismatch: wrote="+std::to_string(wrote)+" bytes="+std::to_string(bytes)+" estimate="+std::to_string(estimated));
++   flush_file(tmp);
++   // The payload is already written/accounted. Keep the operation reserve,
++   // rather than charging that same payload again against available memory.
++   const auto free_after_save=available_ram();if(!post_save_admit(free_after_save))throw std::runtime_error("post-save RAM reserve refused: available="+std::to_string(free_after_save)+" required="+std::to_string(ram_reserve));
++   const auto h=sha_file(tmp);const std::string name="auto-v3-"+model_slot+"-"+h+".bin";generation=dir/name;
++   const json meta={{"schema",3},{"prefix_mode",prefix_mode},{"kind",kind},{"model_id",model_id},{"fingerprint",fingerprint},{"tokens",tokens},{"tool_schema_sha256",tools},{"prefix_sha256",prefix},{"state_file",name},{"state_bytes",bytes},{"state_sha256",h}};
++   {std::ofstream f(meta_tmp,std::ios::binary|std::ios::trunc);f<<meta.dump();f.flush();if(!f)throw std::runtime_error("metadata write failed");}flush_file(meta_tmp);
++   if(fs::exists(generation) && sha_file(generation)==h){fs::remove(tmp);}else{replace(tmp,generation);created=true;}
++   replace(meta_tmp,manifest);published=true;state=generation;last_capture=prefix;last_tool_hash=tools;
++   // Only an exact same-model generation from its prior manifest is eligible for cleanup.
++   if(!previous.empty() && previous!=generation && previous.parent_path()==dir){const auto n=previous.filename().u8string();const auto prefix_name="auto-v3-"+model_slot+"-";if(n.rfind(prefix_name,0)==0 && n.size()==prefix_name.size()+64+4 && n.substr(n.size()-4)==".bin" && hex64(n.substr(prefix_name.size(),64))){std::error_code ec;fs::remove(previous,ec);}}
++   reason="saved";return true;
++  }catch(const std::exception&e){std::error_code ec;fs::remove(tmp,ec);fs::remove(meta_tmp,ec);if(!published && created && !generation.empty() && generation!=previous)fs::remove(generation,ec);reason=e.what();return false;}
++ }
++
++};
++} // namespace server_auto_ssd
+diff --git a/tools/server/server-auto-ssd-readiness.h b/tools/server/server-auto-ssd-readiness.h
+new file mode 100644
+--- /dev/null
++++ b/tools/server/server-auto-ssd-readiness.h
+@@ -0,0 +1,77 @@
++#pragma once
++// Router-only loader retirement timing. No model/cache math or public ABI.
++#include "server-auto-ssd.h"
++#include <map>
++#include <mutex>
++
++namespace server_auto_ssd_readiness {
++constexpr int64_t retire_ms=2000;
++constexpr int64_t poll_ms=25;
++inline bool completion_path(const std::string & path) {
++    return path=="/v1/chat/completions" || path=="/chat/completions" ||
++        path=="/v1/completions" || path=="/completions" || path=="/completion";
++}
++inline bool policy_admits(const server_auto_ssd::json & root,const std::string & name) {
++    try {
++        if(!server_auto_ssd::allowed_model(name) || root.at("schema")!=3 ||
++                root.at("prefix_mode")!=server_auto_ssd::prefix_mode ||
++                (!root.at("entries").is_array() || (root.at("entries").size()!=6 && root.at("entries").size()!=7)))return false;
++        std::set<std::string> ids;
++        for(const auto & entry:root.at("entries")) {
++            const auto id=entry.at("model_id").get<std::string>();
++            if(!server_auto_ssd::allowed_model(id) || !ids.insert(id).second ||
++                    entry.at("identity").at("model_id")!=id ||
++                    !server_auto_ssd::hex64(entry.at("fingerprint").get<std::string>()))return false;
++        }
++        if(ids.size()==6 && ids.count("glm-4-9b-chat-1m-Q4_K_M.gguf"))return false;
++        return ids.count(name)!=0;
++    }catch(...){return false;}
++}
++inline bool enabled_for(const std::string & name) {
++    const char * disabled=std::getenv("MSTY_AUTO_SSD_CACHE_DISABLED");
++    const char * policy=std::getenv("MSTY_AUTO_SSD_CACHE_POLICY");
++    if((disabled && std::string(disabled)=="1") || !policy || !*policy)return false;
++    try {
++        if(!server_auto_ssd::on_d(server_auto_ssd::canonical(policy)))return false;
++        return policy_admits(server_auto_ssd::read_json(std::filesystem::u8path(policy)),name);
++    }catch(...){return false;}
++}
++struct token {int port=0;int64_t deadline=0;uint64_t generation=0;};
++class registry {
++    std::mutex mutex;
++    std::map<std::string,token> entries;
++    uint64_t generation=0;
++public:
++    void loaded(const std::string & name,int port,int64_t now) {
++        std::lock_guard<std::mutex> lock(mutex);
++        entries[name]={port,now+retire_ms,++generation};
++    }
++    void unloaded(const std::string & name) {
++        std::lock_guard<std::mutex> lock(mutex);entries.erase(name);
++    }
++    token get(const std::string & name,int port) {
++        std::lock_guard<std::mutex> lock(mutex);
++        auto it=entries.find(name);return it!=entries.end() && it->second.port==port?it->second:token{};
++    }
++    token fallback(const std::string & name,int port,int64_t now) {
++        std::lock_guard<std::mutex> lock(mutex);
++        auto it=entries.find(name);
++        if(it!=entries.end() && it->second.port==port)return it->second;
++        auto value=token{port,now+retire_ms,++generation};entries[name]=value;return value;
++    }
++    bool current(const std::string & name,const token & expected) {
++        auto actual=get(name,expected.port);return actual.generation==expected.generation && actual.generation!=0;
++    }
++};
++enum class outcome {ready,cancelled,unavailable};
++template<class Clock,class Sleep,class Cancel,class Ready>
++outcome wait_until(const token & value,Clock clock,Sleep sleep,Cancel cancel,Ready ready) {
++    while(true) {
++        if(cancel())return outcome::cancelled;
++        if(!ready())return outcome::unavailable;
++        const auto now=clock();
++        if(now>=value.deadline)return outcome::ready;
++        sleep(std::min<int64_t>(poll_ms,value.deadline-now));
++    }
++}
++} // namespace server_auto_ssd_readiness
+diff --git a/src/models/qwen2.cpp b/src/models/qwen2.cpp
+--- a/src/models/qwen2.cpp
++++ b/src/models/qwen2.cpp
+@@ -1,4 +1,97 @@
+ #include "models.h"
++#include <cstring>
++// Experimental opt-in centering of standard quantized Qwen2 key caches.
++// This is after native RoPE and before build_attn()'s cache Hadamard transform,
++// so body, current keys and exact tails all receive the same constant shift.
++// Values and all original model tensors remain unchanged.
++#include "../llama-kv-cache.h"
++#include "ggml-backend.h"
++#include <cerrno>
++#include <cstdlib>
++#include <stdexcept>
++
++namespace {
++static uint32_t codex_qwen2_center_prefix() {
++    const char * value = std::getenv("LLAMA_QWEN2_K_CENTER_PREFIX");
++    if (value == nullptr || value[0] == '\0' || std::strcmp(value, "0") == 0) {
++        return 0;
++    }
++    char * end = nullptr;
++    errno = 0;
++    const unsigned long result = std::strtoul(value, &end, 10);
++    if (errno != 0 || end == value || *end != '\0' || result == 0 || result > 1048576) {
++        throw std::runtime_error("LLAMA_QWEN2_K_CENTER_PREFIX must be0(disabled) or an integer1..1048576");
++    }
++    return uint32_t(result);
++}
++
++static bool codex_qwen2_standard_quant_key(ggml_type type) {
++    switch (type) {
++        case GGML_TYPE_Q2_0S: case GGML_TYPE_Q2_1:
++        case GGML_TYPE_Q3_0: case GGML_TYPE_Q3_1:
++        case GGML_TYPE_Q4_0: case GGML_TYPE_Q4_1:
++        case GGML_TYPE_Q5_0: case GGML_TYPE_Q5_1:
++        case GGML_TYPE_Q6_0: case GGML_TYPE_Q6_1:
++        case GGML_TYPE_Q8_0:
++            return true;
++        default:
++            return false;
++    }
++}
++
++class codex_qwen2_key_center_input final : public llm_graph_input_i {
++public:
++    ggml_tensor * tensor;
++    std::vector<float> center;
++
++    codex_qwen2_key_center_input(ggml_context * ctx, ggml_tensor * bias,
++            int64_t head_dim, int64_t kv_heads, const llama_rope_params & rope,
++            uint32_t prefix, bool metadata_only) {
++        if (head_dim != 128 || kv_heads != 4 || bias == nullptr ||
++                bias->type != GGML_TYPE_F32 || ggml_nelements(bias) != head_dim * kv_heads ||
++                rope.type != LLAMA_ROPE_TYPE_NEOX || rope.n_rot != head_dim ||
++                rope.n_offs != 0 || rope.factors != nullptr || rope.ext_factor != 0.0f ||
++                !std::isfinite(rope.freq_base) || rope.freq_base <= 1.0f ||
++                !std::isfinite(rope.freq_scale) || rope.freq_scale <= 0.0f ||
++                rope.attn_factor != 1.0f) {
++            throw std::runtime_error("Qwen2 analytic key centering requires standardD128/GQA4 F32 K bias and unextended NEOX RoPE");
++        }
++        std::vector<float> source(size_t(head_dim * kv_heads), 0.0f);
++        if (!metadata_only) {
++            ggml_backend_tensor_get(bias, source.data(), 0, source.size() * sizeof(float));
++        }
++        center.resize(source.size());
++        const int64_t half = head_dim / 2;
++        for (int64_t head = 0; head < kv_heads; ++head) {
++            const int64_t offset = head * head_dim;
++            for (int64_t d = 0; d < half; ++d) {
++                const double theta = std::pow(double(rope.freq_base), -2.0 * d / head_dim) * rope.freq_scale;
++                const double amplitude = prefix == 1 ? 1.0 :
++                    std::sin(double(prefix) * theta / 2.0) / (double(prefix) * std::sin(theta / 2.0));
++                const double phase = double(prefix - 1) * theta / 2.0;
++                const double c = amplitude * std::cos(phase);
++                const double s = amplitude * std::sin(phase);
++                const double a = source[size_t(offset + d)];
++                const double b = source[size_t(offset + d + half)];
++                center[size_t(offset + d)] = float(a * c - b * s);
++                center[size_t(offset + d + half)] = float(a * s + b * c);
++            }
++        }
++        tensor = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, head_dim, kv_heads, 1);
++        ggml_set_input(tensor);
++    }
++
++    void set_input(const llama_ubatch *) override {
++        ggml_backend_tensor_set(tensor, center.data(), 0, center.size() * sizeof(float));
++    }
++
++    bool can_reuse(const llm_graph_params &) override {
++        // Fixed model, RoPE settings and environment for this context's life.
++        return true;
++    }
++};
++} // namespace
++
+ 
+ void llama_model_qwen2::load_arch_hparams(llama_model_loader & ml) {
+     ml.get_key(LLM_KV_ATTENTION_LAYERNORM_RMS_EPS, hparams.f_norm_rms_eps);
+@@ -65,6 +158,17 @@
+     ggml_tensor * inp_pos = build_inp_pos();
+ 
+     auto * inp_attn = build_attn_inp_kv();
++    const uint32_t key_center_prefix = codex_qwen2_center_prefix();
++    const bool key_center_enabled = key_center_prefix > 0 &&
++        codex_qwen2_standard_quant_key(inp_attn->mctx->type_k());
++    if (key_center_enabled) {
++        const char * context_shift = std::getenv("LLAMA_ARG_CONTEXT_SHIFT");
++        if (context_shift == nullptr || std::strcmp(context_shift, "0") != 0) {
++            throw std::runtime_error("Qwen2 key centering requires LLAMA_ARG_CONTEXT_SHIFT=0 (--no-context-shift)");
++        }
++        LLAMA_LOG_INFO("Qwen2 K centering enabled: analytic-prefix=%u layers=%lld; original weights unchanged; requires --no-context-shift\n",
++            key_center_prefix, (long long) n_layer);
++    }
+ 
+     ggml_tensor * inp_out_ids = build_inp_out_ids();
+ 
+@@ -85,6 +189,17 @@
+ 
+             Qcur = build_rope(Qcur, inp_pos, il);
+             Kcur = build_rope(Kcur, inp_pos, il);
++
++            if (key_center_enabled) {
++                auto input = std::make_unique<codex_qwen2_key_center_input>(
++                    ctx0, model.layers[il].wk_b, n_embd_head, n_head_kv,
++                    model.get_rope_params(cparams, il), key_center_prefix, model.no_alloc());
++                ggml_tensor * center = input->tensor;
++                ggml_format_name(center, "qwen2_key_center-%d", il);
++                res->add_input(std::move(input));
++                Kcur = ggml_sub(ctx0, Kcur, center);
++                cb(Kcur, "Kcur_centered", il);
++            }
+ 
+             cb(Qcur, "Qcur", il);
+             cb(Kcur, "Kcur", il);
+diff --git a/src/llama-kv-cache.cpp b/src/llama-kv-cache.cpp
+--- a/src/llama-kv-cache.cpp
++++ b/src/llama-kv-cache.cpp
+@@ -3015,6 +3015,15 @@
+ }
+ 
+ bool llama_kv_cache::get_can_shift() const {
++    // A fixed post-RoPE center must not itself be RoPE-shifted. Even if a
++    // caller enables context shift despite the required CLI/environment flag,
++    // report this experimental Qwen2 cache as unshiftable instead of rotating
++    // centered old keys into a different basis from newly inserted keys.
++    const char * key_center = getenv("LLAMA_QWEN2_K_CENTER_PREFIX");
++    if (model.arch == LLM_ARCH_QWEN2 && ggml_is_quantized(type_k()) &&
++            key_center && key_center[0] && strcmp(key_center, "0") != 0) {
++        return false;
++    }
+     // Step35 uses per-layer RoPE dims; K-shift assumes a single global n_rot.
+     if (model.arch == LLM_ARCH_STEP35) {
+         return false;

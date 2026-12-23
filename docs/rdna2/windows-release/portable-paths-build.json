@@ -1,0 +1,27 @@
+{
+  "release": "v0.1.2-windows-hip-preview",
+  "build_completed": true,
+  "server_implementation": {
+    "file": "bin/llama-server-impl.dll",
+    "bytes": 5473280,
+    "sha256": "369c7cfe6efecde323d27d346ba070e4bff9cc866dab788a567496f6e7fa13d4"
+  },
+  "changed_native_headers": [
+    "tools/server/server-auto-ssd.h",
+    "tools/server/server-auto-ssd-readiness.h"
+  ],
+  "compiled_translation_units": [
+    "server-context.cpp",
+    "server-models.cpp"
+  ],
+  "strategy": "Recompile two translation units in an isolated overlay, rebuild server-context archive, and link the server DLL using the qualified unchanged objects/libraries.",
+  "HIP_common_core_unchanged": true,
+  "fixed_drive_and_90_character_admission_guards_removed": true,
+  "identity_integrity_owned_files_and_resource_limits_preserved": true,
+  "build_jobs": 1,
+  "CPU_affinity_mask": 255,
+  "priority": "BelowNormal",
+  "new_tests_run": 0,
+  "new_model_runs": 0,
+  "live_installation_modified": false
+}

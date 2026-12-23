@@ -1,0 +1,47 @@
+{
+  "new_model_or_server_runs": 0,
+  "peak_owned_build_working_bytes": 571461632,
+  "modules": [
+    {
+      "sha256": "315f9fae4f947d209c5fcf64019561a9b4f5454a30cb7691b1545a7c3e7248c2",
+      "file": "llama-server-impl.dll",
+      "bytes": 5481984
+    }
+  ],
+  "preserved_core_dll_sha256": "259811a7fa00903d21bd43b0c6737d4bac7c48c8376d5dd0e5fd9c7f4ad98399",
+  "compile_jobs": 1,
+  "source_plan": "D:\\Codex\\work\\rdna2-warm-restore-2026-12-04\\compile-plan.json",
+  "new_app_or_model_process_actions": 0,
+  "source_files": [
+    {
+      "sha256": "29169f370f43efc3455db076b39a6fbcb2ab2d0d0ecadd6f7c914bc57bd9a9ab",
+      "path": "tools/server/server-context.cpp"
+    },
+    {
+      "sha256": "26c0f0a86bc4caa10aada1ad59ed0f4bd2d7e61dab9811195b00df00eabf8155",
+      "path": "tools/server/server-models.cpp"
+    },
+    {
+      "sha256": "e6aa22222700eed614ea93fc885bcf9c2c0d53fa42972a4ec891be813a59cc63",
+      "path": "tools/server/server-auto-ssd.h"
+    },
+    {
+      "sha256": "7a1dde50b2b6d24dd785e00988d4777abe0d462c7b94249056c3464f95b0071c",
+      "path": "tools/server/server-auto-ssd-readiness.h"
+    }
+  ],
+  "status": "compiled_and_linked",
+  "scope": "Server-only warm SSD prefix selection fix; current streamed core and HIP/common unchanged",
+  "priority": "BelowNormal",
+  "affinity_mask": 255,
+  "process_ram_limit_bytes": 6000000000,
+  "source_overlay_matches_public_repo": true,
+  "minimum_free_ram_bytes": 5630853120,
+  "release": "v0.1.7-windows-hip-preview",
+  "small_warm_restore_checks_passed": 27,
+  "native_state_format_unchanged": true,
+  "model_presets_unchanged": true,
+  "actual_ui_lifecycle_model": "glm-4-9b-chat-1m.i1-Q4_K_S.gguf",
+  "actual_ui_followup_verified": true,
+  "unchanged_core_sha256": "259811a7fa00903d21bd43b0c6737d4bac7c48c8376d5dd0e5fd9c7f4ad98399"
+}

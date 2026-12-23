@@ -1,0 +1,30 @@
+{
+  "observed_date": "2026-12-04",
+  "inventory_method": "Read-only Win32_PhysicalMemory and Win32_Processor CIM queries; no model or performance tests.",
+  "GPU": {
+    "model": "AMD Radeon RX 6800 XT",
+    "architecture": "gfx1030",
+    "conventional_capacity_label": "16 GB GDDR6",
+    "nominal_memory_bandwidth_GB_per_second_up_to": 512,
+    "bandwidth_is_measured_inference_result": false,
+    "source": "https://www.amd.com/en/products/graphics/desktops/radeon/6000-series/amd-radeon-rx-6800-xt.html"
+  },
+  "CPU": {
+    "model": "AMD Ryzen 7 7800X3D",
+    "physical_cores": 8,
+    "logical_processors": 16,
+    "allowed_logical_processors": 8,
+    "generation_threads": 8,
+    "batch_threads": 8
+  },
+  "system_RAM": {
+    "conventional_capacity_label": "16 GB DDR5",
+    "module_count": 2,
+    "module_capacity_bytes": 8589934592,
+    "manufacturer": "OCPC",
+    "part_number": "MMPT2K16GD552C36",
+    "SMBIOSMemoryType": 34,
+    "firmware_Speed": 5200,
+    "firmware_ConfiguredClockSpeed": 5200
+  }
+}

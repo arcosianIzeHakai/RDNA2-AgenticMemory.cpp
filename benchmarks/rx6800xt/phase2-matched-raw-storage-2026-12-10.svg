@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="930"><rect width="100%" height="100%" fill="#101217"/>
+<text x="40" y="59" font-family="Segoe UI,sans-serif" font-size="35" font-weight="700" fill="#f3f1ef">Phase 2: fresh raw component at framed lengths</text>
+<text x="40" y="102" font-family="Segoe UI,sans-serif" font-size="24" font-weight="400" fill="#b0b5bf">D: X15 SSD 1TB | NVMe / NTFS | official Microsoft DiskSpd v2.3</text>
+<text x="40" y="139" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#b0b5bf">1 MiB blocks / QD 8 / 1 thread / unbuffered / normal I/O priority / 5-second sequential windows</text>
+<text x="40" y="182" font-family="Segoe UI,sans-serif" font-size="25" font-weight="700" fill="#efac78">GEOMETRY MATCHED — no end-to-end save/restore or 95% acceptance claim</text>
+<rect x="28" y="210" width="1264" height="458" fill="#191d24"/>
+<text x="48" y="246" font-family="Segoe UI,sans-serif" font-size="22" font-weight="700" fill="#e26761">Read</text>
+<text x="140" y="246" font-family="Segoe UI,sans-serif" font-size="22" font-weight="700" fill="#efac78">Write</text>
+<text x="850" y="244" font-family="Segoe UI,sans-serif" font-size="20" font-weight="400" fill="#b0b5bf">Decimal MB/s (bytes / second / 1e6)</text>
+<text x="48" y="307" font-family="Segoe UI,sans-serif" font-size="25" font-weight="700" fill="#f3f1ef">100 MiB*</text>
+<rect x="220" y="282" width="790" height="30" fill="#343a45"/>
+<rect x="220" y="282" width="725.2001847185629" height="30" fill="#e26761"/>
+<text x="1030" y="304" font-family="Segoe UI,sans-serif" font-size="24" font-weight="700" fill="#e26761">3,212.912</text>
+<rect x="220" y="324" width="790" height="30" fill="#343a45"/>
+<rect x="220" y="324" width="711.1718057691429" height="30" fill="#efac78"/>
+<text x="1030" y="346" font-family="Segoe UI,sans-serif" font-size="24" font-weight="700" fill="#efac78">3,150.761</text>
+<text x="48" y="431" font-family="Segoe UI,sans-serif" font-size="25" font-weight="700" fill="#f3f1ef">1 GiB*</text>
+<rect x="220" y="406" width="790" height="30" fill="#343a45"/>
+<rect x="220" y="406" width="725.436390889079" height="30" fill="#e26761"/>
+<text x="1030" y="428" font-family="Segoe UI,sans-serif" font-size="24" font-weight="700" fill="#e26761">3,213.959</text>
+<rect x="220" y="448" width="790" height="30" fill="#343a45"/>
+<rect x="220" y="448" width="708.4736699245715" height="30" fill="#efac78"/>
+<text x="1030" y="470" font-family="Segoe UI,sans-serif" font-size="24" font-weight="700" fill="#efac78">3,138.807</text>
+<text x="48" y="555" font-family="Segoe UI,sans-serif" font-size="25" font-weight="700" fill="#f3f1ef">3 GiB*</text>
+<rect x="220" y="530" width="790" height="30" fill="#343a45"/>
+<rect x="220" y="530" width="726.8536279121757" height="30" fill="#e26761"/>
+<text x="1030" y="552" font-family="Segoe UI,sans-serif" font-size="24" font-weight="700" fill="#e26761">3,220.238</text>
+<rect x="220" y="572" width="790" height="30" fill="#343a45"/>
+<rect x="220" y="572" width="703.5164582651839" height="30" fill="#efac78"/>
+<text x="1030" y="594" font-family="Segoe UI,sans-serif" font-size="24" font-weight="700" fill="#efac78">3,116.845</text>
+<text x="48" y="664" font-family="Segoe UI,sans-serif" font-size="20" font-weight="400" fill="#b0b5bf">Separate post-write final flush: 0.921 / 0.479 / 0.747 ms (small / medium / large)</text>
+<text x="40" y="724" font-family="Segoe UI,sans-serif" font-size="25" font-weight="700" fill="#efac78">What was measured</text>
+<text x="40" y="762" font-family="Segoe UI,sans-serif" font-size="21" font-weight="400" fill="#f3f1ef">Repeated sweeps: 48.332 GB read + 47.063 GB written; 4.400 GB initialization.</text>
+<text x="40" y="799" font-family="Segoe UI,sans-serif" font-size="21" font-weight="400" fill="#b0b5bf">OS cache bypass verified in XML. Final flush is separate; these are not single-pass durable snapshot rates.</text>
+<text x="40" y="836" font-family="Segoe UI,sans-serif" font-size="21" font-weight="400" fill="#b0b5bf">One sample per size/direction. Burst-window data; sustained, SLC-exhaustion and thermal behavior unqualified.</text>
+<text x="40" y="873" font-family="Segoe UI,sans-serif" font-size="21" font-weight="400" fill="#b0b5bf">Outer guards passed: RSS 52.543 MB; Available 8.141 GB; commit 49.817 GB.</text>
+<text x="40" y="910" font-family="Segoe UI,sans-serif" font-size="21" font-weight="400" fill="#b0b5bf">* Files:104,865,792 /1,073,750,016 /3,221,241,856 bytes; timed sweeps differ from one-pass export.</text>
+</svg>

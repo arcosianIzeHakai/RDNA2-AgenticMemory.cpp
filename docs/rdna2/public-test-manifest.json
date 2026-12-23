@@ -1,0 +1,90 @@
+{
+  "tests": [
+    {
+      "path": "tests/rdna2/test-standard-window-gpu.cpp",
+      "original_source_sha256": "c2180a63ed3480f570ec1242482cc1978f9cf24e3a110f9970c407f27532de4f",
+      "published_sha256": "c2180a63ed3480f570ec1242482cc1978f9cf24e3a110f9970c407f27532de4f",
+      "sanitization": [],
+      "new_public_copy_executed": false
+    },
+    {
+      "path": "tests/rdna2/test-standard-window-cpu.py",
+      "original_source_sha256": "3d3d27016b7abfd8c346f566c5622e673dce091b44bebe70376b25c0cadd58b5",
+      "published_sha256": "c83f6132b069191c11d5e7a38933a5eea273d2161d28fed84927d70d467d979c",
+      "sanitization": [
+        "runtime and output are explicit CLI paths; eight-CPU cap retained"
+      ],
+      "new_public_copy_executed": true,
+      "publication_CPU_assertions_passed": 460,
+      "validation_receipt": "docs/rdna2/publication-validation.json"
+    },
+    {
+      "path": "tests/rdna2/test-kvarn-rdna2-window.cpp",
+      "original_source_sha256": "ffbd05cc3fc5221e4635c387f987acb592f7d61cf2e03525ff820ffb99de1fef",
+      "published_sha256": "bd557980d70b28a768f2422c4a60cc6573305ac9a10c48df543fb4e740c1031a",
+      "sanitization": [
+        "include rebased to repository tests/rdna2 location; requires separate timing instrumentation patch"
+      ],
+      "new_public_copy_executed": false
+    },
+    {
+      "path": "tests/rdna2/test-native-tool-parser.cpp",
+      "original_source_sha256": "070bbb4b3c9ba1ceff3ea3826ef1ca1256c984cadd8c3b2dbd4a29156881704c",
+      "published_sha256": "e654962cba20a6ca08aafb64a2513658fd9632214bc406b9e167b1c406dda56c",
+      "sanitization": [
+        "private historical fixture path replaced with synthetic path; external template files are not bundled"
+      ],
+      "new_public_copy_executed": false
+    },
+    {
+      "path": "tests/rdna2/test-policy-count.cpp",
+      "original_source_sha256": "fe3d4c0559b5536496a285a6b302cfea47a04816cd29dd5e1fae2be555e10154",
+      "published_sha256": "9a4a4004b42b4d17bb285b3952b734d3ed4dafb8cf19bd2bb8c5d3f6c6119ed7",
+      "sanitization": [],
+      "new_public_copy_executed": false
+    },
+    {
+      "path": "tests/rdna2/test-readiness-count.cpp",
+      "original_source_sha256": "5811935cd868c80545a68cfb69e387b40c94eb3ee7f1e9de7651427a85e9c4f7",
+      "published_sha256": "f92ed2b06fa636a53f33ba7f001ce5cab8359f165adb89725e85e4e265adefeb",
+      "sanitization": [
+        "CLI wording clarifies generated synthetic policy input"
+      ],
+      "new_public_copy_executed": false
+    },
+    {
+      "path": "tests/rdna2/test-auto-ssd-regression.cpp",
+      "original_source_sha256": "37a51cb0c92bcff47405fa181a9b6b07fb92d54aa7e0624cf435c889a3b80537",
+      "published_sha256": "02512fcfdde644857c6d7dc23756456bbb1423971e1a41e41fa717a646ac0ad1",
+      "sanitization": [],
+      "new_public_copy_executed": false
+    },
+    {
+      "path": "tests/rdna2/test-qwen2-center.cpp",
+      "original_source_sha256": "0b0e26cc69d92e36be478828692ac5d9e86f20f4f86eccc759a43e18e3e9fd0f",
+      "published_sha256": "a366b9d7d567ef4153a8cd2f802af1d4c226bab7065b16cb285708f869517cf3",
+      "sanitization": [
+        "requires112 deterministic synthetic bias groups instead of private extracted model bias; same numerical centering/softmax/CPU broadcast code retained",
+        "output labels identify synthetic data; historical original-weight-bias qualification is not claimed for this public fixture"
+      ],
+      "new_public_copy_executed": false
+    },
+    {
+      "path": "tests/rdna2/make-synthetic-bias.py",
+      "original_source_sha256": null,
+      "published_sha256": "7492d926d99999bc6fb55a146123874db7af65708f5890c58907d7b8c86b149c",
+      "sanitization": [
+        "New deterministic syntheticdata generator; no model or GPU input"
+      ],
+      "new_public_copy_executed": false
+    }
+  ],
+  "optional_test_patch": {
+    "path": "patches/rdna2-test-kvarn-timing.patch",
+    "sha256": "7646a6f782b62fcd2f8aa784e9bcfa342595c2d55cd808e087c3fcca107a674f",
+    "git_apply_check": true
+  },
+  "private_inputs_not_exported": true,
+  "no_GGUF_or_cache_or_binary_files_exported": true,
+  "sanitized_copies_not_requalified_on_GPU": true
+}

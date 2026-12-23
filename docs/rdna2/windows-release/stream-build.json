@@ -1,0 +1,78 @@
+{
+  "compile_jobs": 1,
+  "modules": [
+    {
+      "sha256": "259811a7fa00903d21bd43b0c6737d4bac7c48c8376d5dd0e5fd9c7f4ad98399",
+      "bytes": 4349952,
+      "file": "llama.dll"
+    },
+    {
+      "sha256": "3ca1f02ec417405c8eab7fbb3f69947cca167ccd18877d4732c05d50636c767e",
+      "bytes": 5479936,
+      "file": "llama-server-impl.dll"
+    }
+  ],
+  "new_model_or_server_runs": 0,
+  "peak_owned_build_working_bytes": 642785280,
+  "source_files": [
+    {
+      "path": "src/llama-context.cpp",
+      "sha256": "9a3612fd470aa071915f5ec5bb2648995142f2873dbabce59744a672fdefc142"
+    },
+    {
+      "path": "src/llama-io.h",
+      "sha256": "99ef09fe3dc9d8bf148542db27324a5b92d0fe59504a536a9e58a77af92e349c"
+    },
+    {
+      "path": "src/llama-io-file.h",
+      "sha256": "739b7a70d63dc0f1d9396ffc69fc5a89bdc3a86eacf33aa02334b2cd5a2daebf"
+    },
+    {
+      "path": "src/llama-io.cpp",
+      "sha256": "d7f7b3bd07639e35ca0e54aedb82b84e1761181d00f96ca2c83d388838f4806a"
+    },
+    {
+      "path": "src/llama-kv-cache.cpp",
+      "sha256": "830b14d721cfae3978fa4ae1840cf0a4a86bff18c6eb94d284887488f1bdda65"
+    },
+    {
+      "path": "src/llama-kv-cache-kvarn.cpp",
+      "sha256": "e2e1f7c94b7a38bfa4d21612566a65a62014306ccd2210266f394cfc2626a7a4"
+    },
+    {
+      "path": "tools/server/server-context.cpp",
+      "sha256": "7d05ce10a009d4a1293c8879a837c27050a5b228d5809b2d54d8363543b19a06"
+    },
+    {
+      "path": "tools/server/server-models.cpp",
+      "sha256": "26c0f0a86bc4caa10aada1ad59ed0f4bd2d7e61dab9811195b00df00eabf8155"
+    },
+    {
+      "path": "tools/server/server-auto-ssd.h",
+      "sha256": "ca3fc6025992f1352c85b3feb2ad0c928f4163936bcecd0179d518dda3179078"
+    },
+    {
+      "path": "tools/server/server-auto-ssd-readiness.h",
+      "sha256": "7a1dde50b2b6d24dd785e00988d4777abe0d462c7b94249056c3464f95b0071c"
+    }
+  ],
+  "status": "compiled_and_linked",
+  "process_ram_limit_bytes": 6000000000,
+  "scope": "Bounded SSD statefile I/O core plus bounded-admission server; unchanged HIP/common",
+  "priority": "BelowNormal",
+  "source_plan": "D:\\Codex\\work\\rdna2-stream-cache-2026-12-04\\compile-plan.json",
+  "minimum_free_ram_bytes": 5652873216,
+  "affinity_mask": 255,
+  "release": "v0.1.4-windows-hip-preview",
+  "stream_chunk_bytes": 8388608,
+  "descriptor_limit_bytes": 33554432,
+  "operation_admission_workspace_bytes": 201326592,
+  "max_file_bytes": 12000000000,
+  "original_model_presets_unchanged": true,
+  "massive_snapshot_test_run": false,
+  "server_cpu_boundary_checks_passed": 24,
+  "actual_file_io_cpu_checks_passed": 13,
+  "file_io_test_bytes": 8388645,
+  "max_observed_test_transfer_bytes": 8388608,
+  "source_overlay_matches_public_source": true
+}

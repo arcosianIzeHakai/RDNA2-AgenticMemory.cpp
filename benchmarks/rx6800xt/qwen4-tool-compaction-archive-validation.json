@@ -1,0 +1,93 @@
+{
+  "captured_utc": "2026-12-10T14:20:41.733060+00:00",
+  "scope": "Independent read-only exact archive/projection validation; no inference, archive edits, or model oracle input. Not complex task gate scoring.",
+  "conversation_id_sha256": "959131e55ed7da962397f8ba89d88e928a92eba6757dfb62a3a1f432ec432719",
+  "search_results_count": 18,
+  "projection_sources_found_sqlite_readonly": 26,
+  "exact_projection_saved_request_matches": 2,
+  "api_calls": 159,
+  "checks": {
+    "all_saved_request_system_messages_exact": true,
+    "all_saved_request_tool_catalogs_exact": true
+  },
+  "projections": [
+    {
+      "saved_request": "request-003.json",
+      "projection_source_id_sha256": "1ece9d735a73e95b012f79807fde50fe8fa2927b902fc9b11c9d822e527af10a",
+      "raw_message_count": 6,
+      "projected_message_count": 4,
+      "raw_source_id_count": 6,
+      "projected_source_id_count": 4,
+      "raw_messages_api_exact": true,
+      "projection_pinned_system_messages_exact": true,
+      "latest_tool_call_id_retained": true,
+      "latest_assistant_call_exact": false,
+      "latest_tool_role_and_call_id_exact": true,
+      "latest_tool_payload_slimmed": true,
+      "source_ids_match_projected_message_count": true,
+      "latest_assistant_tool_calls_exact": true,
+      "assistant_empty_content_normalization_only": true
+    },
+    {
+      "saved_request": "request-005.json",
+      "projection_source_id_sha256": "9b47e940a4919b8f0a9aeba201962f5c473aa33462f1da4c22b2489ff16303e2",
+      "raw_message_count": 10,
+      "projected_message_count": 4,
+      "raw_source_id_count": 10,
+      "projected_source_id_count": 4,
+      "raw_messages_api_exact": true,
+      "projection_pinned_system_messages_exact": true,
+      "latest_tool_call_id_retained": true,
+      "latest_assistant_call_exact": false,
+      "latest_tool_role_and_call_id_exact": true,
+      "latest_tool_payload_slimmed": true,
+      "source_ids_match_projected_message_count": true,
+      "latest_assistant_tool_calls_exact": true,
+      "assistant_empty_content_normalization_only": true
+    }
+  ],
+  "audit_tool_messages": [
+    {
+      "request": "request-003.json",
+      "message_index": 5,
+      "content_utf8_bytes": 562429,
+      "content_sha256": "3921f723947a58bda120b7083a8e2de4a3c268ae8f54ffa204dd44985cc9f1c4",
+      "archived_content_sha256": "3921f723947a58bda120b7083a8e2de4a3c268ae8f54ffa204dd44985cc9f1c4",
+      "tool_call_id_sha256": "e7e02dd154754c4d7ee9deb955db7d326b02678c01b53029a8d55d7ab955e350",
+      "entire_tool_message_equal": true,
+      "tool_content_equal": true,
+      "tool_call_id_equal": true
+    },
+    {
+      "request": "request-005.json",
+      "message_index": 5,
+      "content_utf8_bytes": 562429,
+      "content_sha256": "3921f723947a58bda120b7083a8e2de4a3c268ae8f54ffa204dd44985cc9f1c4",
+      "archived_content_sha256": "3921f723947a58bda120b7083a8e2de4a3c268ae8f54ffa204dd44985cc9f1c4",
+      "tool_call_id_sha256": "e7e02dd154754c4d7ee9deb955db7d326b02678c01b53029a8d55d7ab955e350",
+      "entire_tool_message_equal": true,
+      "tool_content_equal": true,
+      "tool_call_id_equal": true
+    },
+    {
+      "request": "request-005.json",
+      "message_index": 9,
+      "content_utf8_bytes": 562429,
+      "content_sha256": "3921f723947a58bda120b7083a8e2de4a3c268ae8f54ffa204dd44985cc9f1c4",
+      "archived_content_sha256": "3921f723947a58bda120b7083a8e2de4a3c268ae8f54ffa204dd44985cc9f1c4",
+      "tool_call_id_sha256": "adf5f85c4249d9ad00a8e9af7e29c2cb458a9777a42d558f27a19efec422da2f",
+      "entire_tool_message_equal": true,
+      "tool_content_equal": true,
+      "tool_call_id_equal": true
+    }
+  ],
+  "public_safe": true,
+  "limitations": [
+    "Raw API responses are private adjacent evidence; public summary contains only counts/hashes/booleans.",
+    "Tool catalog equality is checked across actual saved HTTP requests; projection auxiliary stores only messages.",
+    "Only completed/captured projection snapshots are checked; future requests require a later validation snapshot.",
+    "Projected assistant empty content is normalized null/empty-string; full assistant JSON differs only in that field. Actual tool_calls including IDs, names and arguments remain exactly equal."
+  ],
+  "archive_components_passed": true,
+  "full_complex_gate_status": "pending root scoring; archive components only"
+}

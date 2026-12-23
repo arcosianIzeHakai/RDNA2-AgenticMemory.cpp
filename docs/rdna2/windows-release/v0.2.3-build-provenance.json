@@ -1,0 +1,556 @@
+{
+  "schema": 1,
+  "release": "v0.2.3-HIP-Runtime",
+  "scope": "Current clean native candidate; release held for the unmet Part 2 throughput gate. Earlier workload baseline and storage diagnostics retain separate provenance.",
+  "source": {
+    "repository": "https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp",
+    "compiled_source_snapshot": "e616aae316cea8143792d0d2f131776cfea2697c",
+    "embedded_build_commit": "e616aae316cea8143792d0d2f131776cfea2697c",
+    "embedded_build_identifier": "e616aae31",
+    "embedded_build_dirty": false,
+    "embedded_build_number": 14426,
+    "native_version": "1.1.1",
+    "packaging_source_commit": null,
+    "packaging_commit_scope": "Final package manifests record their own committed packaging source.",
+    "upstream_repository": "https://github.com/ggml-org/llama.cpp",
+    "upstream_commit": "d521ac526c4ab4e6669b1ef66a8903282e026e21"
+  },
+  "navi21": {
+    "patches_integrated": 14,
+    "integration": "Original Navi21 series integrated with latest-upstream compatibility and kernel safety fixes.",
+    "attributable_decode_speedup_percent": null
+  },
+  "toolchain": {
+    "distribution": "TheRock",
+    "rocm_version": "10.2.0",
+    "distribution_package_version": "10.2.0rc2",
+    "repository": "https://github.com/ROCm/TheRock",
+    "commit": "9a27442c51d1857d642a0990bdd5de19a55226aa",
+    "distribution_workflow_run": "42244835583",
+    "compiler": {
+      "id": "Clang",
+      "version": "24.0.0",
+      "frontend_variant": "GNU",
+      "simulate_id": "MSVC",
+      "simulate_version": "19.51",
+      "target": "Windows AMD64"
+    },
+    "source_pins": {
+      "half": {
+        "repository": "https://github.com/ROCm/half.git",
+        "commit": "207ee58595a64b5c4a70df221f1e6e704b807811"
+      },
+      "rocm-cmake": {
+        "repository": "https://github.com/ROCm/rocm-cmake.git",
+        "commit": "10155d7272ea1bf79f6b5a9dbc339657af1aa372"
+      },
+      "llvm-project": {
+        "repository": "https://github.com/ROCm/llvm-project.git",
+        "commit": "bdc35841c97ff51400273b91d7bc05c96e19c2d9"
+      },
+      "HIPIFY": {
+        "repository": "https://github.com/ROCm/HIPIFY.git",
+        "commit": "118b213d89bea7bb7bedddae3e5ec7b14d4a26c5"
+      },
+      "spirv-llvm-translator": {
+        "repository": "https://github.com/ROCm/SPIRV-LLVM-Translator.git",
+        "commit": "24a9abfe0af17e3d2a0b37abfc3d21bf56a3ac2d"
+      },
+      "rocgdb": {
+        "repository": "https://github.com/ROCm/rocgdb.git",
+        "commit": "1326d1cb924108c6d8768915bf02c51496e595b4"
+      },
+      "libhipcxx": {
+        "repository": "https://github.com/ROCm/libhipcxx.git",
+        "commit": "88f23f01fd7000c1ad25492311693e8e7ccabe31"
+      },
+      "rocm-docs": {
+        "repository": "https://github.com/ROCm/rocm-docs.git",
+        "commit": "9bcf25db1e77f58b435fe162baaa99566bac0189"
+      },
+      "rocm-libraries": {
+        "repository": "https://github.com/ROCm/rocm-libraries",
+        "commit": "8faffed0f978198ccf6fcfbd57e8db6afc83f35f"
+      },
+      "rocm-systems": {
+        "repository": "https://github.com/ROCm/rocm-systems.git",
+        "commit": "43fa692e568e65a1fb84f2d1c74415b042839f10"
+      },
+      "amd-mesa": {
+        "repository": "https://github.com/ROCm/mesa-fork.git",
+        "commit": "0786a951148790937305c9e7dbf0688cd26c89e6"
+      }
+    }
+  },
+  "configure": {
+    "generator": "Ninja",
+    "cmake_version": "3.31.6",
+    "cache_fields": {
+      "CMAKE_BUILD_TYPE": {
+        "type": "STRING",
+        "value": "Release"
+      },
+      "CMAKE_C_COMPILER": {
+        "type": "STRING",
+        "value": "D:/Codex/work/RDNA2-16GB-Runtime/toolchain/rocm-10.2.0-gfx103x/lib/llvm/bin/clang.exe"
+      },
+      "CMAKE_CXX_COMPILER": {
+        "type": "STRING",
+        "value": "D:/Codex/work/RDNA2-16GB-Runtime/toolchain/rocm-10.2.0-gfx103x/lib/llvm/bin/clang++.exe"
+      },
+      "CMAKE_C_FLAGS": {
+        "type": "STRING",
+        "value": "--rocm-path=D:/Codex/work/RDNA2-16GB-Runtime/toolchain/rocm-10.2.0-gfx103x --rocm-device-lib-path=D:/Codex/work/RDNA2-16GB-Runtime/toolchain/rocm-10.2.0-gfx103x/lib/llvm/amdgcn/bitcode"
+      },
+      "CMAKE_CXX_FLAGS": {
+        "type": "STRING",
+        "value": "--rocm-path=D:/Codex/work/RDNA2-16GB-Runtime/toolchain/rocm-10.2.0-gfx103x --rocm-device-lib-path=D:/Codex/work/RDNA2-16GB-Runtime/toolchain/rocm-10.2.0-gfx103x/lib/llvm/amdgcn/bitcode"
+      },
+      "CMAKE_C_FLAGS_RELEASE": {
+        "type": "STRING",
+        "value": "-O3 -DNDEBUG"
+      },
+      "CMAKE_CXX_FLAGS_RELEASE": {
+        "type": "STRING",
+        "value": "-O3 -DNDEBUG"
+      },
+      "CMAKE_PREFIX_PATH": {
+        "type": "UNINITIALIZED",
+        "value": "D:/Codex/work/RDNA2-16GB-Runtime/toolchain/rocm-10.2.0-gfx103x"
+      },
+      "hip_DIR": {
+        "type": "UNINITIALIZED",
+        "value": "D:/Codex/work/RDNA2-16GB-Runtime/toolchain/rocm-10.2.0-gfx103x/lib/cmake/hip"
+      },
+      "hipblas_DIR": {
+        "type": "PATH",
+        "value": "D:/Codex/work/RDNA2-16GB-Runtime/toolchain/rocm-10.2.0-gfx103x/lib/cmake/hipblas"
+      },
+      "rocblas_DIR": {
+        "type": "PATH",
+        "value": "D:/Codex/work/RDNA2-16GB-Runtime/toolchain/rocm-10.2.0-gfx103x/lib/cmake/rocblas"
+      },
+      "GPU_BUILD_TARGETS": {
+        "type": "STRING",
+        "value": "gfx1030"
+      },
+      "GPU_TARGETS": {
+        "type": "STRING",
+        "value": "gfx1030;gfx1036"
+      },
+      "BUILD_SHARED_LIBS": {
+        "type": "BOOL",
+        "value": "ON"
+      },
+      "GGML_NATIVE": {
+        "type": "BOOL",
+        "value": "ON"
+      },
+      "GGML_CPU": {
+        "type": "BOOL",
+        "value": "ON"
+      },
+      "GGML_CUDA": {
+        "type": "BOOL",
+        "value": "OFF"
+      },
+      "GGML_HIP": {
+        "type": "BOOL",
+        "value": "ON"
+      },
+      "GGML_HIP_GRAPHS": {
+        "type": "BOOL",
+        "value": "ON"
+      },
+      "GGML_HIP_NO_VMM": {
+        "type": "BOOL",
+        "value": "ON"
+      },
+      "GGML_HIP_RCCL": {
+        "type": "BOOL",
+        "value": "OFF"
+      },
+      "GGML_HIP_MMQ_MFMA": {
+        "type": "BOOL",
+        "value": "ON"
+      },
+      "GGML_HIP_EXPORT_METRICS": {
+        "type": "BOOL",
+        "value": "OFF"
+      },
+      "GGML_CUDA_GRAPHS": {
+        "type": "BOOL",
+        "value": "ON"
+      },
+      "GGML_CUDA_KVARN": {
+        "type": "BOOL",
+        "value": "ON"
+      },
+      "GGML_CUDA_FA": {
+        "type": "BOOL",
+        "value": "ON"
+      },
+      "GGML_CUDA_FA_ALL_QUANTS": {
+        "type": "BOOL",
+        "value": "OFF"
+      },
+      "GGML_CUDA_FA_QUANTS": {
+        "type": "STRING",
+        "value": "q4_0-q4_0;q8_0-q8_0;f16-f16;bf16-bf16;f8_e4m3-f8_e4m3"
+      },
+      "GGML_CUDA_FORCE_MMQ": {
+        "type": "BOOL",
+        "value": "OFF"
+      },
+      "GGML_CUDA_FORCE_CUBLAS": {
+        "type": "BOOL",
+        "value": "OFF"
+      },
+      "GGML_OPENMP": {
+        "type": "BOOL",
+        "value": "OFF"
+      },
+      "GGML_OPENMP_FETCH": {
+        "type": "BOOL",
+        "value": "OFF"
+      },
+      "GGML_VULKAN": {
+        "type": "BOOL",
+        "value": "OFF"
+      },
+      "GGML_SYCL": {
+        "type": "BOOL",
+        "value": "OFF"
+      },
+      "GGML_OPENCL": {
+        "type": "BOOL",
+        "value": "OFF"
+      },
+      "LLAMA_BUILD_IS_DEV": {
+        "type": "BOOL",
+        "value": "OFF"
+      },
+      "LLAMA_BUILD_APP": {
+        "type": "BOOL",
+        "value": "ON"
+      },
+      "LLAMA_BUILD_COMMON": {
+        "type": "BOOL",
+        "value": "ON"
+      },
+      "LLAMA_BUILD_TOOLS": {
+        "type": "BOOL",
+        "value": "ON"
+      },
+      "LLAMA_BUILD_EXAMPLES": {
+        "type": "BOOL",
+        "value": "ON"
+      },
+      "LLAMA_BUILD_SERVER": {
+        "type": "BOOL",
+        "value": "ON"
+      },
+      "LLAMA_BUILD_TESTS": {
+        "type": "BOOL",
+        "value": "ON"
+      },
+      "LLAMA_BUILD_MTMD": {
+        "type": "BOOL",
+        "value": "OFF"
+      },
+      "LLAMA_BUILD_UI": {
+        "type": "BOOL",
+        "value": "OFF"
+      },
+      "LLAMA_USE_PREBUILT_UI": {
+        "type": "BOOL",
+        "value": "ON"
+      },
+      "LLAMA_OPENSSL": {
+        "type": "BOOL",
+        "value": "ON"
+      },
+      "OPENSSL_NO_ASM": {
+        "type": "BOOL",
+        "value": "ON"
+      },
+      "LLAMA_CONNECT": {
+        "type": "BOOL",
+        "value": "OFF"
+      },
+      "LLAMA_SUBPROCESS": {
+        "type": "BOOL",
+        "value": "ON"
+      },
+      "LLAMA_LLGUIDANCE": {
+        "type": "BOOL",
+        "value": "OFF"
+      },
+      "CMAKE_MAKE_PROGRAM": {
+        "type": "FILEPATH",
+        "value": "C:/PROGRA~2/MICROS~3/2022/BUILDT~1/Common7/IDE/COMMON~1/MICROS~1/CMake/Ninja/ninja.exe"
+      }
+    },
+    "argument_vector_template": [
+      "cmake",
+      "-S",
+      "${SOURCE_ROOT}",
+      "-B",
+      "${BUILD_ROOT}",
+      "-G",
+      "Ninja",
+      "-DCMAKE_BUILD_TYPE:STRING=Release",
+      "-DCMAKE_C_COMPILER:STRING=${SDK_ROOT}/lib/llvm/bin/clang.exe",
+      "-DCMAKE_CXX_COMPILER:STRING=${SDK_ROOT}/lib/llvm/bin/clang++.exe",
+      "-DCMAKE_C_FLAGS:STRING=--rocm-path=${SDK_ROOT} --rocm-device-lib-path=${SDK_ROOT}/lib/llvm/amdgcn/bitcode",
+      "-DCMAKE_CXX_FLAGS:STRING=--rocm-path=${SDK_ROOT} --rocm-device-lib-path=${SDK_ROOT}/lib/llvm/amdgcn/bitcode",
+      "-DCMAKE_C_FLAGS_RELEASE:STRING=-O3 -DNDEBUG",
+      "-DCMAKE_CXX_FLAGS_RELEASE:STRING=-O3 -DNDEBUG",
+      "-DCMAKE_PREFIX_PATH=${SDK_ROOT}",
+      "-Dhip_DIR=${SDK_ROOT}/lib/cmake/hip",
+      "-Dhipblas_DIR:PATH=${SDK_ROOT}/lib/cmake/hipblas",
+      "-Drocblas_DIR:PATH=${SDK_ROOT}/lib/cmake/rocblas",
+      "-DGPU_BUILD_TARGETS:STRING=gfx1030",
+      "-DGPU_TARGETS:STRING=gfx1030;gfx1036",
+      "-DBUILD_SHARED_LIBS:BOOL=ON",
+      "-DGGML_NATIVE:BOOL=ON",
+      "-DGGML_CPU:BOOL=ON",
+      "-DGGML_CUDA:BOOL=OFF",
+      "-DGGML_HIP:BOOL=ON",
+      "-DGGML_HIP_GRAPHS:BOOL=ON",
+      "-DGGML_HIP_NO_VMM:BOOL=ON",
+      "-DGGML_HIP_RCCL:BOOL=OFF",
+      "-DGGML_HIP_MMQ_MFMA:BOOL=ON",
+      "-DGGML_HIP_EXPORT_METRICS:BOOL=OFF",
+      "-DGGML_CUDA_GRAPHS:BOOL=ON",
+      "-DGGML_CUDA_KVARN:BOOL=ON",
+      "-DGGML_CUDA_FA:BOOL=ON",
+      "-DGGML_CUDA_FA_ALL_QUANTS:BOOL=OFF",
+      "-DGGML_CUDA_FA_QUANTS:STRING=q4_0-q4_0;q8_0-q8_0;f16-f16;bf16-bf16;f8_e4m3-f8_e4m3",
+      "-DGGML_CUDA_FORCE_MMQ:BOOL=OFF",
+      "-DGGML_CUDA_FORCE_CUBLAS:BOOL=OFF",
+      "-DGGML_OPENMP:BOOL=ON",
+      "-DGGML_OPENMP_FETCH:BOOL=OFF",
+      "-DGGML_VULKAN:BOOL=OFF",
+      "-DGGML_SYCL:BOOL=OFF",
+      "-DGGML_OPENCL:BOOL=OFF",
+      "-DLLAMA_BUILD_IS_DEV:BOOL=OFF",
+      "-DLLAMA_BUILD_APP:BOOL=ON",
+      "-DLLAMA_BUILD_COMMON:BOOL=ON",
+      "-DLLAMA_BUILD_TOOLS:BOOL=ON",
+      "-DLLAMA_BUILD_EXAMPLES:BOOL=ON",
+      "-DLLAMA_BUILD_SERVER:BOOL=ON",
+      "-DLLAMA_BUILD_TESTS:BOOL=ON",
+      "-DLLAMA_BUILD_MTMD:BOOL=OFF",
+      "-DLLAMA_BUILD_UI:BOOL=OFF",
+      "-DLLAMA_USE_PREBUILT_UI:BOOL=ON",
+      "-DLLAMA_OPENSSL:BOOL=ON",
+      "-DOPENSSL_NO_ASM:BOOL=ON",
+      "-DLLAMA_CONNECT:BOOL=OFF",
+      "-DLLAMA_SUBPROCESS:BOOL=ON",
+      "-DLLAMA_LLGUIDANCE:BOOL=OFF",
+      "-DCMAKE_MAKE_PROGRAM:FILEPATH=${NINJA_EXE}"
+    ],
+    "placeholder_meanings": {
+      "SOURCE_ROOT": "Checkout of compiled source snapshot",
+      "BUILD_ROOT": "Fresh build directory",
+      "SDK_ROOT": "Matching pinned TheRock ROCm 10.2 installation",
+      "NINJA_EXE": "Ninja executable in compiler developer environment"
+    },
+    "environment_prerequisite": "Matching Windows x64 MSVC/Windows SDK developer environment; SDK_ROOT/bin and SDK_ROOT/lib/llvm/bin on process PATH. Values were read from actual CMakeCache, not a historical recipe."
+  },
+  "effective_generated_build": {
+    "offload_architectures": [
+      "gfx1030"
+    ],
+    "cache_gpu_build_targets": "gfx1030",
+    "cache_gpu_targets": "gfx1030;gfx1036",
+    "hip_backend": true,
+    "hip_graphs_compiled": true,
+    "kvarn_compiled": true,
+    "q8_0_k_q8_0_v_flash_attention_pair_compiled": true,
+    "flash_attention_selected_pairs": [
+      "q4_0-q4_0",
+      "q8_0-q8_0",
+      "f16-f16",
+      "bf16-bf16",
+      "f8_e4m3-f8_e4m3"
+    ],
+    "all_flash_attention_quant_pairs": false,
+    "openmp_requested": false,
+    "openmp_enabled": false,
+    "openssl_requested": true,
+    "openssl_include_found": false,
+    "openssl_support_definition_present": false,
+    "basis": "Final Release CMake cache, generated build-info.cpp, native compile/link logs and eleven SHA-256 artifact hashes; Windows HIP gfx1030.",
+    "storage_staging_registration": "HIP-only bounded storage ring; never whole-model host pinning; shared 192 MiB workspace accounting."
+  },
+  "runtime_baseline_artifacts": [
+    {
+      "path": "bin/llama-server.exe",
+      "bytes": 9728,
+      "sha256": "2a7ae256bb22b777bc89ae7bac4449177f38fa4257b11d77a19477fb33431499"
+    },
+    {
+      "path": "bin/llama-server-impl.dll",
+      "bytes": 11166720,
+      "sha256": "6729409900913060b3c7d25823a3b2c175d1dac34ec4e34b6f0b3c692ffff6b5"
+    },
+    {
+      "path": "bin/llama-cli.exe",
+      "bytes": 9728,
+      "sha256": "c36519d148cf14fe482401a650e9d451506ffa4678594e0734726e50e1c85f41"
+    },
+    {
+      "path": "bin/llama-cli-impl.dll",
+      "bytes": 1316864,
+      "sha256": "7fab83de3ebd64a516b2ed9fdc739ee4d31c6ffcbaeef604c35e59081a542c3a"
+    },
+    {
+      "path": "bin/llama-common.dll",
+      "bytes": 6754304,
+      "sha256": "3b21f6863b61c469be4c64f0e904332f01af2f1c7b464ed61d8e510dc1466972"
+    },
+    {
+      "path": "bin/llama.dll",
+      "bytes": 6123520,
+      "sha256": "165363f849940e6fe90a5c4c5b1376071611387195866aaf3104e7adb8e4e8fd"
+    },
+    {
+      "path": "bin/mtmd.dll",
+      "bytes": 3129344,
+      "sha256": "5a04bd605376796d83d0bfbb493786b32a256d44f37db76f9a0769f75a10c6ea"
+    },
+    {
+      "path": "bin/ggml.dll",
+      "bytes": 79872,
+      "sha256": "5799435039e6bb8b51df8c72937cf05651d8cdb1f6ca91bad9152a128b3f1529"
+    },
+    {
+      "path": "bin/ggml-base.dll",
+      "bytes": 924160,
+      "sha256": "a12b8dabc9645f9c61483efa093c9a080a1958f4147fcc674175f5ba3d468fb7"
+    },
+    {
+      "path": "bin/ggml-cpu.dll",
+      "bytes": 2008576,
+      "sha256": "5a1ebf8bb49cb1ca082b2eaa9d63a6f4dfa5775df148ecb882bf38d001f0812a"
+    },
+    {
+      "path": "bin/ggml-hip.dll",
+      "bytes": 105215488,
+      "sha256": "8fdf96225ab461e2c9d115e0530a0b1b37b972bc7d43cf48350b53bc1f233881"
+    }
+  ],
+  "portable_dependency_closure": "The complete package additionally records implementation/common/projector DLLs and matching ROCm runtime/kernel data in package-manifest.json.",
+  "package_environment_delta": {
+    "removed_stale_override": {
+      "GGML_CUDA_DISABLE_GRAPHS": "1"
+    },
+    "scope": "Portable package only; installed settings and saved presets unchanged."
+  },
+  "reproduction_limits": "Source, embedded version, compiler distribution and packaged dependency hashes are pinned. An independently reproduced byte-identical rebuild is not claimed; CPU-native tuning and provisioned UI assets are recorded with the build.",
+  "release_gate": {
+    "schema": 1,
+    "status": "owner_accepted",
+    "build_source_commit": "e616aae316cea8143792d0d2f131776cfea2697c",
+    "owner_authorization": "90% is good enough. make sure there no errors and push.",
+    "owner_authorization_date": "2026-12-11",
+    "scope": "Owner authorized release at approximately90% after the90.4%cohort. Final rebuild is reported exactly; strict90%and95%technical flags are not relabeled.",
+    "strict_storage_gate_passed": false,
+    "limitations": [
+      "Original95%all-size/all-sample target remains unpassed; small-file overhead <=2ms is not established.",
+      "One available Gen3 NVMe type; second drive type unavailable; no PCIe/hardware ceiling established.",
+      "Model workload sweep remains separately classified; storageREADY restores are not new complex-workload passes.",
+      "Read-ahead candidatea7694f908 failed a native restore and was reverted before packaging.",
+      "Final rebuild median89.37885%of own raw; prior same-runtime-code cohort90.403%. Approximate90%release tier is owner-authorized; strict90%technical pass is not claimed."
+    ],
+    "evidence": {
+      "production_n5": "qwen4-release-90pct-20261211T093000Z\\restore-stage-result.private.json",
+      "raw_n5": "matched-current-snapshot-diskspd-20261211T092928Z\\results.json",
+      "stage_control_n1": "qwen4-release-90pct-20261211T093000Z\\restore-stage-resume-20261211T092909Z-5684.private.json",
+      "native_build": "final-native-build-receipt.json"
+    },
+    "owner_waiver": {
+      "date": "2026-12-11",
+      "owner_instruction": [
+        "90% is good enough",
+        "make sure there no errors and push"
+      ],
+      "scope": "Owner authorized release at approximately90% after the90.4%cohort. Final rebuild is reported exactly; strict90%and95%technical flags are not relabeled.",
+      "accepted_threshold_ratio": 0.9,
+      "measured_ratio": 0.8937884992963967
+    }
+  },
+  "final_native_build": {
+    "schema": 1,
+    "source_commit": "e616aae316cea8143792d0d2f131776cfea2697c",
+    "embedded_build_identifier": "e616aae31",
+    "embedded_build_number": 14426,
+    "embedded_build_dirty": false,
+    "source_worktree_dirty": false,
+    "captured_utc": "2026-12-11T09:23:05.5967389Z",
+    "qualification": "Final native N5 and separated-stage SSD control passed; owner-authorized release at roughly90percent; exact final89.37885percent; strict95allsizeunpassed",
+    "profile_schema": 5,
+    "restore_timer_scope": "through selected-reader destruction/HIP unregister/ring release, excluding status serialization",
+    "artifacts": [
+      {
+        "name": "llama-server.exe",
+        "bytes": 9728,
+        "sha256": "2a7ae256bb22b777bc89ae7bac4449177f38fa4257b11d77a19477fb33431499"
+      },
+      {
+        "name": "llama-server-impl.dll",
+        "bytes": 11166720,
+        "sha256": "6729409900913060b3c7d25823a3b2c175d1dac34ec4e34b6f0b3c692ffff6b5"
+      },
+      {
+        "name": "llama-cli.exe",
+        "bytes": 9728,
+        "sha256": "c36519d148cf14fe482401a650e9d451506ffa4678594e0734726e50e1c85f41"
+      },
+      {
+        "name": "llama-cli-impl.dll",
+        "bytes": 1316864,
+        "sha256": "7fab83de3ebd64a516b2ed9fdc739ee4d31c6ffcbaeef604c35e59081a542c3a"
+      },
+      {
+        "name": "llama-common.dll",
+        "bytes": 6754304,
+        "sha256": "3b21f6863b61c469be4c64f0e904332f01af2f1c7b464ed61d8e510dc1466972"
+      },
+      {
+        "name": "llama.dll",
+        "bytes": 6123520,
+        "sha256": "165363f849940e6fe90a5c4c5b1376071611387195866aaf3104e7adb8e4e8fd"
+      },
+      {
+        "name": "mtmd.dll",
+        "bytes": 3129344,
+        "sha256": "5a04bd605376796d83d0bfbb493786b32a256d44f37db76f9a0769f75a10c6ea"
+      },
+      {
+        "name": "ggml.dll",
+        "bytes": 79872,
+        "sha256": "5799435039e6bb8b51df8c72937cf05651d8cdb1f6ca91bad9152a128b3f1529"
+      },
+      {
+        "name": "ggml-base.dll",
+        "bytes": 924160,
+        "sha256": "a12b8dabc9645f9c61483efa093c9a080a1958f4147fcc674175f5ba3d468fb7"
+      },
+      {
+        "name": "ggml-cpu.dll",
+        "bytes": 2008576,
+        "sha256": "5a1ebf8bb49cb1ca082b2eaa9d63a6f4dfa5775df148ecb882bf38d001f0812a"
+      },
+      {
+        "name": "ggml-hip.dll",
+        "bytes": 105215488,
+        "sha256": "8fdf96225ab461e2c9d115e0530a0b1b37b972bc7d43cf48350b53bc1f233881"
+      }
+    ],
+    "embedded_build_commit": "e616aae316cea8143792d0d2f131776cfea2697c",
+    "native_version": "version: 1.1.1 (build 14426, commit e616aae31)\nbuilt with Clang 24.0.0 for Windows AMD64\nggml op count: 105"
+  }
+}

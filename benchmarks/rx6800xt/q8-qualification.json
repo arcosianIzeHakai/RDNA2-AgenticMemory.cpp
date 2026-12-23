@@ -1,0 +1,125 @@
+{
+  "date": "2026-12-06",
+  "hardware": {
+    "gpu": "RX 6800 XT",
+    "vram_gb": 16,
+    "cpu": "Ryzen 7 7800X3D",
+    "system_ram_gb": 16
+  },
+  "shared_settings": {
+    "threads": 8,
+    "batch": 512,
+    "max_output_tokens": 32768,
+    "flash_attention": true,
+    "ssd_cache": true,
+    "kv": "q8_0/q8_0"
+  },
+  "direct_500k_command_settings": {
+    "load_mode": "dio",
+    "ubatch": 64,
+    "GGML_CUDA_NO_PINNED": "1",
+    "weights": "Q8_0",
+    "context": 500000
+  },
+  "direct_500k_passes": [
+    {
+      "model": "empero-ai_Qwythos-9B-v2-Q8_0.gguf",
+      "weight": "Q8_0",
+      "kv": "q8_0/q8_0",
+      "context": 500000,
+      "ngl": 22,
+      "mmproj": null,
+      "load_seconds": 12.4,
+      "peak_working_set_gb": 7.64,
+      "prefill_tok_s": 43.05,
+      "decode_tok_s": 14.41,
+      "outcome": "load_inference_cache_clean"
+    },
+    {
+      "model": "Qwen3.5-9B-Claude-3xMerge-UNCENSORED-heretic.Q8_0.gguf",
+      "weight": "Q8_0",
+      "kv": "q8_0/q8_0",
+      "context": 500000,
+      "ngl": 22,
+      "mmproj": "BF16",
+      "load_seconds": 16.1,
+      "peak_working_set_gb": 7.55,
+      "prefill_tok_s": 74.75,
+      "decode_tok_s": 14.64,
+      "outcome": "load_inference_cache_clean"
+    },
+    {
+      "model": "Qwythos-9B-Claude-Mythos-5-1M-uncensored-heretic-Q8_0.gguf",
+      "weight": "Q8_0",
+      "kv": "q8_0/q8_0",
+      "context": 500000,
+      "ngl": 21,
+      "mmproj": "BF16",
+      "load_seconds": 16.8,
+      "peak_working_set_gb": 7.97,
+      "prefill_tok_s": 57.23,
+      "decode_tok_s": 14.03,
+      "outcome": "load_inference_cache_clean"
+    }
+  ],
+  "workload_smoke_tests": [
+    {
+      "model": "B1-9B.Q8_0.gguf",
+      "weight": "Q8_0",
+      "kv": "q8_0/q8_0",
+      "context": 262144,
+      "ngl": 99,
+      "decode_req1_tok_s": 40.87,
+      "stage1_exact_fields": 3,
+      "stage1_total_fields": 13,
+      "req1_new_tokens": 29830,
+      "req2_cached_tokens": 29826,
+      "req2_ttft_s": 2.22,
+      "outcome": "stage1_workload_failure_retained"
+    },
+    {
+      "model": "DeepSeek-V4-Pro-Qwen3.5-9B-Tema_Q-Abliterated.Q8_0.gguf",
+      "weight": "Q8_0",
+      "kv": "q8_0/q8_0",
+      "req1_new_tokens": 29890,
+      "req1_ttft_s": 33.85,
+      "req2_cached_tokens": 30031,
+      "req2_ttft_s": 2.09,
+      "req2_decode_tok_s": 41.07,
+      "tool_errors": 0,
+      "outcome": "stage1_workload_failure_retained"
+    },
+    {
+      "model": "DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-q8_0.gguf",
+      "weight": "Q8_0",
+      "kv": "q8_0/q8_0",
+      "req1_new_tokens": 29894,
+      "req1_decode_tok_s": 40.19,
+      "req2_cached_tokens": 29890,
+      "req2_ttft_s": 2.39,
+      "tool_errors": 0,
+      "outcome": "requests_1_2_complete_complex_workload_unrecorded"
+    }
+  ],
+  "reported_policy_state": {
+    "temperature": 0.4,
+    "max_output_tokens": 32768,
+    "ubatch": 64,
+    "load_mode": "dio",
+    "checkpoint_min_step": 8192,
+    "one_million_context_models": {
+      "context": 500000,
+      "ngl": [22, 22, 21]
+    },
+    "mellum_context": 131072,
+    "other_listed_models_context": 262144,
+    "eligible_models": 32,
+    "ssd_cache_enabled": true,
+    "saved_in": ["models-preset.ini", "profiles.json", "msty.cloud.db", "policy.json"]
+  },
+  "reported_software_checks": {
+    "agent_tool_tests_passed": 63,
+    "policy_refresh_tests_passed": 6
+  },
+  "scope_note": "The three direct 500K rows are load/inference/cache passes. Other workload rows are separate checks at their recorded contexts; two failed Stage 1 and one only completed requests 1-2."
+}

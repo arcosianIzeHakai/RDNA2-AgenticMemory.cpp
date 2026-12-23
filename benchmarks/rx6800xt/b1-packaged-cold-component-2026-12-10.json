@@ -1,0 +1,149 @@
+{
+  "schema": 1,
+  "model": "B1-9B.Q8_0.gguf",
+  "source_arm": "supplemental packaged canonical request",
+  "scope": "One supplemental zero-cache packaged-runtime component; no MCP execution, warm request, full-workflow rerun, or new-feature qualification. Original 447 workflow request records and model-quality score remain unchanged.",
+  "component_passed": true,
+  "workflow_pass_claimed": false,
+  "request_count": 1,
+  "canonical_payload_sha256": "4fe410faa355865faf904d7eeab9be1425a7f0eeccccf0a4981b809c227a1d7f",
+  "source_request_sha256": "4fe410faa355865faf904d7eeab9be1425a7f0eeccccf0a4981b809c227a1d7f",
+  "private_receipt_sha256": "c85bdd04e9a24c2c9460ad7aa8307ec29a77070b4d6b022ac058bed4198c80d5",
+  "package_manifest_sha256": "ce7f8beb46090a97ceb15571c69c5b35c3ce5274d293b5fb03e5fbab60d9d1bd",
+  "frozen_baseline_provenance_sha256": "3026482a9be06e0ccbc5828b185d654149cba02e6576882951593cc40683e8ca",
+  "core_runtime_hashes_match_baseline": true,
+  "SDK_build_PATH_present": false,
+  "unexpected_non_windows_module_count": 0,
+  "runtime_files": [
+    {
+      "name": "llama-server.exe",
+      "sha256": "e56264866bb5756d0d26122215cbbd06fcde55c377c8ec2c326eaaf063c07195"
+    },
+    {
+      "name": "amd_comgr.dll",
+      "sha256": "40c7140c856b4f8a496022be1dee0c7207007b63e3b6f4128257e57fbd860125"
+    },
+    {
+      "name": "rocsolver.dll",
+      "sha256": "029b40779ce0eb014b91dda2dc25723f69a303a5a029d6c25550ee2787b85c58"
+    },
+    {
+      "name": "ggml-hip.dll",
+      "sha256": "8b1f913d278c3926ac9c7223d54b2a242d219254463cb5d15e409cfe2146c2b5"
+    },
+    {
+      "name": "rocblas.dll",
+      "sha256": "4b81e1f965345dffe05d6f459b712f3e7911b1dd61af84de5f2912643987ccaf"
+    },
+    {
+      "name": "amdhip64_7.dll",
+      "sha256": "88b123ef499b39cae2593df15940e086e745f3e782d2b04c09bba2e9872a6cc1"
+    },
+    {
+      "name": "llama-common.dll",
+      "sha256": "f54afa496ea39cd79f96408e29f302517cf3cfa1cc2a8729de72fedf22d0af20"
+    },
+    {
+      "name": "llama-server-impl.dll",
+      "sha256": "510cc50122b60c4d36c2f974b369069d4496599c2018575be0212674ef7ac8fd"
+    },
+    {
+      "name": "llama.dll",
+      "sha256": "a2ae371365950fab0f09801f32d0358bbe9c28c9c2b3fdee822b32addff88880"
+    },
+    {
+      "name": "libtensilelite-host.dll",
+      "sha256": "8688fadcab56eec40a6d149014ac4f652f22a54405b6a4a6eb9d42eb3ad4908a"
+    },
+    {
+      "name": "libhipblaslt.dll",
+      "sha256": "13a3e4b39be61312710bcde83a12a50b044d06843fd3f96aeeab443e4452e363"
+    },
+    {
+      "name": "ggml-cpu.dll",
+      "sha256": "8873a44feb8d47b0ff5073c293cf336630d8d80811b4ce097eeca86d50c4b87a"
+    },
+    {
+      "name": "mtmd.dll",
+      "sha256": "874742c542a71a8fb08ec3c53b89dbb7bdcdd1b556a2b7946b66d45c719ad510"
+    },
+    {
+      "name": "ggml-base.dll",
+      "sha256": "1c2746c1e4c67172c5635dbfafa79f8b5dcf2a06cd7b9bfd117b37f4256be45a"
+    },
+    {
+      "name": "origami.dll",
+      "sha256": "ede5ab3213437fbdb8c9b8cd58e2211e639659c3385987391f3749d01ce67b7b"
+    },
+    {
+      "name": "hipblas.dll",
+      "sha256": "aa2f9e35be480574e124fd8b217ad892b896970fbdde0deb612338acb482ddf6"
+    },
+    {
+      "name": "rocm_kpack.dll",
+      "sha256": "83e48ad7cc08bae2971f814fdef49d19b6f698a4b7acd3ce9e022982f4a3fbfd"
+    },
+    {
+      "name": "ggml.dll",
+      "sha256": "877712ff6c26ef7cb6e8392913414cf062664fba8b3031544b465a29db85e5a1"
+    }
+  ],
+  "request": {
+    "index": 1,
+    "http_status": 200,
+    "done": true,
+    "wall_seconds": 92.5571114000013,
+    "first_event_seconds": 87.94152790000044,
+    "timing_seconds": {
+      "first_sse_s": null,
+      "first_model_delta_s": null,
+      "first_model_text_s": null,
+      "first_reasoning_s": null,
+      "first_visible_s": null,
+      "first_tool_s": null
+    },
+    "usage": {
+      "completion_tokens": 137,
+      "prompt_tokens": 32396,
+      "total_tokens": 32533,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 62,
+        "visible_tokens": 75
+      }
+    },
+    "server_timings": {
+      "cache_n": 0,
+      "cache_lcp_n": 0,
+      "cache_planned_n": 0,
+      "cache_reprocessed_n": 32396,
+      "cache_slot_ms": 0.015,
+      "cache_ram_save_ms": 0.0,
+      "cache_ram_load_ms": 0.0,
+      "cache_ram_restore_prepare_ms": 0.0,
+      "cache_ram_restore_commit_ms": 0.0,
+      "cache_ram_update_ms": 0.0,
+      "cache_checkpoint_restore_ms": 0.0,
+      "cache_checkpoint_prepare_ms": 0.0,
+      "cache_checkpoint_commit_ms": 0.0,
+      "prompt_n": 32396,
+      "prompt_ms": 87230.091,
+      "prompt_per_token_ms": 2.6926191813804174,
+      "prompt_per_second": 371.3856036215759,
+      "predicted_n": 137,
+      "predicted_ms": 3106.26,
+      "predicted_per_token_ms": 22.840147058823533,
+      "predicted_per_second": 43.782555227186386
+    },
+    "prompt_tokens": 32396,
+    "cached_prompt_tokens": 0,
+    "new_prompt_tokens": 32396,
+    "generated_tokens": 137,
+    "prefill_tokens_per_second": 371.3856036215759,
+    "decode_tokens_per_second": 43.782555227186386,
+    "stream_error_present": false
+  },
+  "timing_scope": "Only first_event_seconds was recorded by the packaged client; the six model/SSE channel-specific TTFT values were not measured and remain null."
+}

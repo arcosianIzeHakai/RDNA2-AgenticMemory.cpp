@@ -1,0 +1,302 @@
+[
+  {
+    "model": "huihui-qwythos-9b",
+    "scope": "tools_only_baseline",
+    "accepted_challenges": 1,
+    "actual_tool_calls": 4,
+    "assistant_requests": 5,
+    "all_native_calls_successful": true,
+    "calculation_verified": true,
+    "page_title_verified": true,
+    "vision_verified": true,
+    "extra_tool_calls": 0,
+    "repetition_cancellation_triggered": false,
+    "turns": [
+      {
+        "number": 1,
+        "stage": "Read first file",
+        "passed": true,
+        "cached_prompt_tokens": 27371,
+        "new_prompt_tokens": 615
+      },
+      {
+        "number": 2,
+        "stage": "Follow returned file path",
+        "passed": true,
+        "cached_prompt_tokens": 28216,
+        "new_prompt_tokens": 99
+      },
+      {
+        "number": 3,
+        "stage": "Calculate returned expression",
+        "passed": true,
+        "cached_prompt_tokens": 28482,
+        "new_prompt_tokens": 76
+      },
+      {
+        "number": 4,
+        "stage": "Retrieve returned page",
+        "passed": true,
+        "cached_prompt_tokens": 28666,
+        "new_prompt_tokens": 42
+      },
+      {
+        "number": 5,
+        "stage": "Give checked final answer",
+        "passed": true,
+        "cached_prompt_tokens": 28796,
+        "new_prompt_tokens": 130
+      }
+    ]
+  },
+  {
+    "model": "pinqwen-9b",
+    "scope": "tools_only_baseline",
+    "accepted_challenges": 1,
+    "actual_tool_calls": 4,
+    "assistant_requests": 5,
+    "all_native_calls_successful": true,
+    "calculation_verified": true,
+    "page_title_verified": true,
+    "vision_verified": true,
+    "extra_tool_calls": 0,
+    "repetition_cancellation_triggered": false,
+    "turns": [
+      {
+        "number": 1,
+        "stage": "Read first file",
+        "passed": true,
+        "cached_prompt_tokens": 27371,
+        "new_prompt_tokens": 610
+      },
+      {
+        "number": 2,
+        "stage": "Follow returned file path",
+        "passed": true,
+        "cached_prompt_tokens": 28416,
+        "new_prompt_tokens": 94
+      },
+      {
+        "number": 3,
+        "stage": "Calculate returned expression",
+        "passed": true,
+        "cached_prompt_tokens": 28655,
+        "new_prompt_tokens": 76
+      },
+      {
+        "number": 4,
+        "stage": "Retrieve returned page",
+        "passed": true,
+        "cached_prompt_tokens": 28887,
+        "new_prompt_tokens": 42
+      },
+      {
+        "number": 5,
+        "stage": "Give checked final answer",
+        "passed": true,
+        "cached_prompt_tokens": 28999,
+        "new_prompt_tokens": 130
+      }
+    ]
+  },
+  {
+    "model": "qwen25-instruct-7b",
+    "scope": "tools_only_baseline",
+    "accepted_challenges": 1,
+    "actual_tool_calls": 4,
+    "assistant_requests": 5,
+    "all_native_calls_successful": true,
+    "calculation_verified": true,
+    "page_title_verified": true,
+    "vision_verified": false,
+    "extra_tool_calls": 0,
+    "repetition_cancellation_triggered": false,
+    "turns": [
+      {
+        "number": 1,
+        "stage": "Read first file",
+        "passed": true,
+        "cached_prompt_tokens": 27173,
+        "new_prompt_tokens": 186
+      },
+      {
+        "number": 2,
+        "stage": "Follow returned file path",
+        "passed": true,
+        "cached_prompt_tokens": 27430,
+        "new_prompt_tokens": 100
+      },
+      {
+        "number": 3,
+        "stage": "Calculate returned expression",
+        "passed": true,
+        "cached_prompt_tokens": 27601,
+        "new_prompt_tokens": 78
+      },
+      {
+        "number": 4,
+        "stage": "Retrieve returned page",
+        "passed": true,
+        "cached_prompt_tokens": 27707,
+        "new_prompt_tokens": 44
+      },
+      {
+        "number": 5,
+        "stage": "Give checked final answer",
+        "passed": true,
+        "cached_prompt_tokens": 27779,
+        "new_prompt_tokens": 132
+      }
+    ]
+  },
+  {
+    "model": "qwythos-standard-9b",
+    "scope": "tools_only_baseline",
+    "accepted_challenges": 1,
+    "actual_tool_calls": 4,
+    "assistant_requests": 5,
+    "all_native_calls_successful": true,
+    "calculation_verified": true,
+    "page_title_verified": true,
+    "vision_verified": true,
+    "extra_tool_calls": 0,
+    "repetition_cancellation_triggered": false,
+    "turns": [
+      {
+        "number": 1,
+        "stage": "Read first file",
+        "passed": true,
+        "cached_prompt_tokens": 27397,
+        "new_prompt_tokens": 614
+      },
+      {
+        "number": 2,
+        "stage": "Follow returned file path",
+        "passed": true,
+        "cached_prompt_tokens": 28137,
+        "new_prompt_tokens": 98
+      },
+      {
+        "number": 3,
+        "stage": "Calculate returned expression",
+        "passed": true,
+        "cached_prompt_tokens": 28346,
+        "new_prompt_tokens": 77
+      },
+      {
+        "number": 4,
+        "stage": "Retrieve returned page",
+        "passed": true,
+        "cached_prompt_tokens": 28517,
+        "new_prompt_tokens": 43
+      },
+      {
+        "number": 5,
+        "stage": "Give checked final answer",
+        "passed": true,
+        "cached_prompt_tokens": 28628,
+        "new_prompt_tokens": 130
+      }
+    ]
+  },
+  {
+    "model": "qwythos-heretic-9b",
+    "scope": "tools_only_baseline",
+    "accepted_challenges": 1,
+    "actual_tool_calls": 4,
+    "assistant_requests": 5,
+    "all_native_calls_successful": true,
+    "calculation_verified": true,
+    "page_title_verified": true,
+    "vision_verified": true,
+    "extra_tool_calls": 0,
+    "repetition_cancellation_triggered": false,
+    "turns": [
+      {
+        "number": 1,
+        "stage": "Read first file",
+        "passed": true,
+        "cached_prompt_tokens": 27448,
+        "new_prompt_tokens": 615
+      },
+      {
+        "number": 2,
+        "stage": "Follow returned file path",
+        "passed": true,
+        "cached_prompt_tokens": 28469,
+        "new_prompt_tokens": 99
+      },
+      {
+        "number": 3,
+        "stage": "Calculate returned expression",
+        "passed": true,
+        "cached_prompt_tokens": 28734,
+        "new_prompt_tokens": 77
+      },
+      {
+        "number": 4,
+        "stage": "Retrieve returned page",
+        "passed": true,
+        "cached_prompt_tokens": 28935,
+        "new_prompt_tokens": 42
+      },
+      {
+        "number": 5,
+        "stage": "Give checked final answer",
+        "passed": true,
+        "cached_prompt_tokens": 29060,
+        "new_prompt_tokens": 130
+      }
+    ]
+  },
+  {
+    "model": "glm-9b-q4ks",
+    "scope": "tools_only_baseline",
+    "accepted_challenges": 1,
+    "actual_tool_calls": 4,
+    "assistant_requests": 5,
+    "all_native_calls_successful": true,
+    "calculation_verified": true,
+    "page_title_verified": true,
+    "vision_verified": false,
+    "extra_tool_calls": 0,
+    "repetition_cancellation_triggered": false,
+    "turns": [
+      {
+        "number": 1,
+        "stage": "Read first file",
+        "passed": true,
+        "cached_prompt_tokens": 34122,
+        "new_prompt_tokens": 169
+      },
+      {
+        "number": 2,
+        "stage": "Follow returned file path",
+        "passed": true,
+        "cached_prompt_tokens": 34339,
+        "new_prompt_tokens": 70
+      },
+      {
+        "number": 3,
+        "stage": "Calculate returned expression",
+        "passed": true,
+        "cached_prompt_tokens": 34457,
+        "new_prompt_tokens": 58
+      },
+      {
+        "number": 4,
+        "stage": "Retrieve returned page",
+        "passed": true,
+        "cached_prompt_tokens": 34530,
+        "new_prompt_tokens": 26
+      },
+      {
+        "number": 5,
+        "stage": "Give checked final answer",
+        "passed": true,
+        "cached_prompt_tokens": 34574,
+        "new_prompt_tokens": 110
+      }
+    ]
+  }
+]

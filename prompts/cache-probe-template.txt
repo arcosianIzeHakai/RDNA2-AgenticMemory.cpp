@@ -1,0 +1,21 @@
+SYNTHETIC MECHANICS TEMPLATE — NOT THE PRIVATE MEASURED PREFIX
+
+Provide your own permitted system/persona/skill/tool prefix. Keep it identical
+between requests. Use the runtime/settings documented in the public presets.
+
+Build request:
+Do not call tools. Return a JSON object with request_key equal to the literal
+<FRESH_REQUEST_NONCE>. If an image is attached, include image_code containing
+the code read from that image. The request key and image code are different.
+
+Unload the model. Preserve the matching automatically saved static prefix.
+
+Restore request:
+This is a different user request. Do not execute tools. Copy
+<DIFFERENT_FRESH_REQUEST_NONCE> exactly into request_key. If an image is
+attached, read its current image code independently into image_code.
+
+Check actual SSD cache source and complete static-boundary token count.
+Record total/cached/new prompt tokens and generated/reasoning/visible tokens.
+Do not label an enabled miss as SSD disabled. This template does not reproduce
+the private prefix, original fixture paths, token counts or recorded rates.

@@ -1,0 +1,275 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="2320" viewBox="0 0 1200 2320" font-family="Segoe UI, Arial, sans-serif" role="img" aria-labelledby="title description">
+<title id="title">Complete persona, skills and tools cache results for six Msty models</title><desc id="description">Six verified cold-cache builds and fresh-model SSD restores, using the saved user persona, nine enabled skills and 123 tool definitions. Current SSD-disabled controls were not measured. Includes token counts, speeds, CPU usage, VRAM, system RAM and separately identified historical tool-workload accuracy.</desc>
+<defs><linearGradient id="bg" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#0B0B0D"/><stop offset="1" stop-color="#19080C"/></linearGradient><linearGradient id="red"><stop stop-color="#ED1C24"/><stop offset="1" stop-color="#FF6A3D"/></linearGradient>
+<symbol id="icon-text" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v13H9l-6 4Z"/><path d="M7 8h10M7 12h7"/></g></symbol>
+<symbol id="icon-tools" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 3a6 6 0 0 1-7.4 8.8l-7.1 7.1a2.5 2.5 0 0 1-3.5-3.5l7.1-7.1A6 6 0 0 1 18 1l-4 4 3 3Z"/></g></symbol>
+<symbol id="icon-vision" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 11C7 3 17 3 22 11C17 19 7 19 2 11Z"/><circle cx="12" cy="11" r="3"/><circle cx="19" cy="19" r="4" fill="#141417"/><path d="m17 19 1.4 1.4 2.3-2.7"/></g></symbol>
+<symbol id="icon-reasoning" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 18V5M12 5C10 1 5 2 5 6C1 6 1 11 4 12C1 16 4 20 8 19C9 23 12 21 12 18M12 5C14 1 19 2 19 6C23 6 23 11 20 12C23 16 20 20 16 19C15 23 12 21 12 18M7 7c3 0 3 3 0 3M5 14c3-1 4 1 3 3M17 7c-3 0-3 3 0 3M19 14c-3-1-4 1-3 3"/></g></symbol>
+</defs>
+<rect width="1200" height="2320" fill="url(#bg)"/><rect width="1200" height="6" fill="url(#red)"/><path d="M980 6H1200V226Z" fill="url(#red)"/>
+<text x="56" y="65" fill="#F4F4F5" font-size="39" font-weight="800" text-anchor="start">Msty Studio · RX 6800 XT</text>
+<text x="56" y="100" fill="#B2B4BE" font-size="18" font-weight="400" text-anchor="start">Saved persona + 9 enabled skills + 123 tools · 750,000 context · 8 CPU threads</text>
+<text x="56" y="130" fill="#B2B4BE" font-size="17" font-weight="400" text-anchor="start">16 GB VRAM · 16 GB system RAM · Ryzen 7 7800X3D · 32,768 maximum output tokens</text>
+<text x="1093" y="66" fill="#F4F4F5" font-size="34" font-weight="900" text-anchor="middle">750K</text>
+<text x="1110" y="96" fill="#F4F4F5" font-size="16" font-weight="800" text-anchor="middle">CONTEXT</text>
+<use href="#icon-text" x="56" y="146" width="23" height="23" color="#E0E2EA"/>
+<text x="87" y="164" fill="#F4F4F5" font-size="14" font-weight="600" text-anchor="start">Text checked</text>
+<use href="#icon-tools" x="250" y="146" width="23" height="23" color="#90B7FF"/>
+<text x="281" y="164" fill="#F4F4F5" font-size="14" font-weight="600" text-anchor="start">Tool baseline passed</text>
+<use href="#icon-vision" x="495" y="146" width="23" height="23" color="#7FE0B2"/>
+<text x="526" y="164" fill="#F4F4F5" font-size="14" font-weight="600" text-anchor="start">Vision tested and passed</text>
+<use href="#icon-reasoning" x="782" y="146" width="23" height="23" color="#D5B4FF"/>
+<text x="813" y="164" fill="#F4F4F5" font-size="14" font-weight="600" text-anchor="start">Reasoning recorded</text>
+<rect x="40" y="188" width="1120" height="340" rx="14" fill="#141417" stroke="#2A292F"/>
+<text x="64" y="222" fill="#FF554B" font-size="19" font-weight="800" text-anchor="start">TOKEN GENERATION WITH THE COMPLETE SSD-CACHED SETUP</text>
+<text x="64" y="248" fill="#B2B4BE" font-size="14" font-weight="400" text-anchor="start">Measured after fresh-model SSD restore; current prompt and image differ from the cache-build request</text>
+<text x="64" y="289" fill="#F4F4F5" font-size="17" font-weight="600" text-anchor="start">Huihui Qwythos 9B</text>
+<text x="309" y="289" fill="#B2B4BE" font-size="12" font-weight="400" text-anchor="start">Weights: Q4_K</text>
+<text x="64" y="305" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">KV: K q4_0 / V q3_1</text>
+<rect x="430" y="275" width="392.89" height="15" rx="4" fill="url(#red)"/>
+<text x="901" y="289" fill="#F4F4F5" font-size="17" font-weight="700" text-anchor="start">69.8 tokens per second</text>
+<text x="430" y="304" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">28,704 cached + 500 new · 159 generated</text>
+<use href="#icon-text" x="901" y="292" width="19" height="19" color="#E0E2EA"/>
+<use href="#icon-tools" x="929" y="292" width="19" height="19" color="#90B7FF"/>
+<use href="#icon-vision" x="957" y="292" width="19" height="19" color="#7FE0B2"/>
+<use href="#icon-reasoning" x="985" y="292" width="19" height="19" color="#D5B4FF"/>
+<text x="64" y="329" fill="#F4F4F5" font-size="17" font-weight="600" text-anchor="start">PINQWEN 9B</text>
+<text x="309" y="329" fill="#B2B4BE" font-size="12" font-weight="400" text-anchor="start">Weights: Q4_K_S</text>
+<text x="64" y="345" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">KV: K q4_0 / V q3_1</text>
+<rect x="430" y="315" width="409.46" height="15" rx="4" fill="url(#red)"/>
+<text x="901" y="329" fill="#F4F4F5" font-size="17" font-weight="700" text-anchor="start">72.8 tokens per second</text>
+<text x="430" y="344" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">28,704 cached + 466 new · 139 generated</text>
+<use href="#icon-text" x="901" y="332" width="19" height="19" color="#E0E2EA"/>
+<use href="#icon-tools" x="929" y="332" width="19" height="19" color="#90B7FF"/>
+<use href="#icon-vision" x="957" y="332" width="19" height="19" color="#7FE0B2"/>
+<use href="#icon-reasoning" x="985" y="332" width="19" height="19" color="#D5B4FF"/>
+<text x="64" y="369" fill="#F4F4F5" font-size="17" font-weight="600" text-anchor="start">Qwen2.5 Instruct 7B</text>
+<text x="309" y="369" fill="#B2B4BE" font-size="12" font-weight="400" text-anchor="start">Weights: Q4_K_S</text>
+<text x="64" y="385" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">KV: K KVarN4 / V KVarN3</text>
+<rect x="430" y="355" width="168.99" height="15" rx="4" fill="url(#red)"/>
+<text x="901" y="369" fill="#F4F4F5" font-size="17" font-weight="700" text-anchor="start">30.0 tokens per second</text>
+<text x="430" y="384" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">28,445 cached + 46 new · 14 generated</text>
+<use href="#icon-text" x="901" y="372" width="19" height="19" color="#E0E2EA"/>
+<use href="#icon-tools" x="929" y="372" width="19" height="19" color="#90B7FF"/>
+<text x="64" y="409" fill="#F4F4F5" font-size="17" font-weight="600" text-anchor="start">Qwythos Standard 9B</text>
+<text x="309" y="409" fill="#B2B4BE" font-size="12" font-weight="400" text-anchor="start">Weights: Q4_K_M</text>
+<text x="64" y="425" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">KV: K q4_0 / V q3_1</text>
+<rect x="430" y="395" width="391.36" height="15" rx="4" fill="url(#red)"/>
+<text x="901" y="409" fill="#F4F4F5" font-size="17" font-weight="700" text-anchor="start">69.6 tokens per second</text>
+<text x="430" y="424" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">28,730 cached + 464 new · 83 generated</text>
+<use href="#icon-text" x="901" y="412" width="19" height="19" color="#E0E2EA"/>
+<use href="#icon-tools" x="929" y="412" width="19" height="19" color="#90B7FF"/>
+<use href="#icon-vision" x="957" y="412" width="19" height="19" color="#7FE0B2"/>
+<use href="#icon-reasoning" x="985" y="412" width="19" height="19" color="#D5B4FF"/>
+<text x="64" y="449" fill="#F4F4F5" font-size="17" font-weight="600" text-anchor="start">Qwythos Heretic 9B</text>
+<text x="309" y="449" fill="#B2B4BE" font-size="12" font-weight="400" text-anchor="start">Weights: Q4_K_S</text>
+<text x="64" y="465" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">KV: K q4_0 / V q3_1</text>
+<rect x="430" y="435" width="414.39" height="15" rx="4" fill="url(#red)"/>
+<text x="901" y="449" fill="#F4F4F5" font-size="17" font-weight="700" text-anchor="start">73.7 tokens per second</text>
+<text x="430" y="464" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">28,781 cached + 503 new · 308 generated</text>
+<use href="#icon-text" x="901" y="452" width="19" height="19" color="#E0E2EA"/>
+<use href="#icon-tools" x="929" y="452" width="19" height="19" color="#90B7FF"/>
+<use href="#icon-vision" x="957" y="452" width="19" height="19" color="#7FE0B2"/>
+<use href="#icon-reasoning" x="985" y="452" width="19" height="19" color="#D5B4FF"/>
+<text x="64" y="489" fill="#F4F4F5" font-size="17" font-weight="600" text-anchor="start">GLM 9B</text>
+<text x="309" y="489" fill="#B2B4BE" font-size="12" font-weight="400" text-anchor="start">Weights: Q4_K_S</text>
+<text x="64" y="505" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">KV: K KVarN2 / V KVarN2 · FP16 tail 2,048</text>
+<rect x="430" y="475" width="121.24" height="15" rx="4" fill="url(#red)"/>
+<text x="901" y="489" fill="#F4F4F5" font-size="17" font-weight="700" text-anchor="start">21.6 tokens per second</text>
+<text x="430" y="504" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">35,459 cached + 39 new · 10 generated</text>
+<use href="#icon-text" x="901" y="492" width="19" height="19" color="#E0E2EA"/>
+<use href="#icon-tools" x="929" y="492" width="19" height="19" color="#90B7FF"/>
+<rect x="40" y="544" width="1120" height="430" rx="14" fill="#141417" stroke="#2A292F"/>
+<text x="64" y="578" fill="#FF554B" font-size="19" font-weight="800" text-anchor="start">PROMPT PROCESSING: COLD PROMPT AND SSD-RESTORED PROMPT</text>
+<text x="64" y="604" fill="#B2B4BE" font-size="14" font-weight="400" text-anchor="start">Gray: cold cache miss, SSD enabled · Red: valid SSD prefix restored · only newly processed tokens are timed</text>
+<text x="64" y="647" fill="#F4F4F5" font-size="17" font-weight="600" text-anchor="start">Huihui Qwythos 9B</text>
+<text x="309" y="647" fill="#B2B4BE" font-size="12" font-weight="400" text-anchor="start">Weights: Q4_K</text>
+<text x="64" y="663" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">KV: K q4_0 / V q3_1</text>
+<rect x="430" y="624" width="407.71" height="13" rx="4" fill="#656971"/>
+<text x="901" y="636" fill="#F4F4F5" font-size="16" font-weight="700" text-anchor="start">429.3 tokens per second</text>
+<rect x="430" y="644" width="283.60" height="13" rx="4" fill="url(#red)"/>
+<text x="901" y="656" fill="#F4F4F5" font-size="16" font-weight="700" text-anchor="start">298.6 tokens per second</text>
+<text x="430" y="673" fill="#B2B4BE" font-size="10.5" font-weight="400" text-anchor="start">Cold: 0 cached + 29,161 new | SSD: 28,704 cached + 500 new</text>
+<text x="64" y="701" fill="#F4F4F5" font-size="17" font-weight="600" text-anchor="start">PINQWEN 9B</text>
+<text x="309" y="701" fill="#B2B4BE" font-size="12" font-weight="400" text-anchor="start">Weights: Q4_K_S</text>
+<text x="64" y="717" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">KV: K q4_0 / V q3_1</text>
+<rect x="430" y="678" width="417.35" height="13" rx="4" fill="#656971"/>
+<text x="901" y="690" fill="#F4F4F5" font-size="16" font-weight="700" text-anchor="start">439.5 tokens per second</text>
+<rect x="430" y="698" width="286.08" height="13" rx="4" fill="url(#red)"/>
+<text x="901" y="710" fill="#F4F4F5" font-size="16" font-weight="700" text-anchor="start">301.2 tokens per second</text>
+<text x="430" y="727" fill="#B2B4BE" font-size="10.5" font-weight="400" text-anchor="start">Cold: 0 cached + 29,162 new | SSD: 28,704 cached + 466 new</text>
+<text x="64" y="755" fill="#F4F4F5" font-size="17" font-weight="600" text-anchor="start">Qwen2.5 Instruct 7B</text>
+<text x="309" y="755" fill="#B2B4BE" font-size="12" font-weight="400" text-anchor="start">Weights: Q4_K_S</text>
+<text x="64" y="771" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">KV: K KVarN4 / V KVarN3</text>
+<rect x="430" y="732" width="381.55" height="13" rx="4" fill="#656971"/>
+<text x="901" y="744" fill="#F4F4F5" font-size="16" font-weight="700" text-anchor="start">401.8 tokens per second</text>
+<rect x="430" y="752" width="273.36" height="13" rx="4" fill="url(#red)"/>
+<text x="901" y="764" fill="#F4F4F5" font-size="16" font-weight="700" text-anchor="start">287.8 tokens per second</text>
+<text x="430" y="781" fill="#B2B4BE" font-size="10.5" font-weight="400" text-anchor="start">Cold: 0 cached + 28,483 new | SSD: 28,445 cached + 46 new</text>
+<text x="64" y="809" fill="#F4F4F5" font-size="17" font-weight="600" text-anchor="start">Qwythos Standard 9B</text>
+<text x="309" y="809" fill="#B2B4BE" font-size="12" font-weight="400" text-anchor="start">Weights: Q4_K_M</text>
+<text x="64" y="825" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">KV: K q4_0 / V q3_1</text>
+<rect x="430" y="786" width="402.41" height="13" rx="4" fill="#656971"/>
+<text x="901" y="798" fill="#F4F4F5" font-size="16" font-weight="700" text-anchor="start">423.7 tokens per second</text>
+<rect x="430" y="806" width="286.27" height="13" rx="4" fill="url(#red)"/>
+<text x="901" y="818" fill="#F4F4F5" font-size="16" font-weight="700" text-anchor="start">301.4 tokens per second</text>
+<text x="430" y="835" fill="#B2B4BE" font-size="10.5" font-weight="400" text-anchor="start">Cold: 0 cached + 29,187 new | SSD: 28,730 cached + 464 new</text>
+<text x="64" y="863" fill="#F4F4F5" font-size="17" font-weight="600" text-anchor="start">Qwythos Heretic 9B</text>
+<text x="309" y="863" fill="#B2B4BE" font-size="12" font-weight="400" text-anchor="start">Weights: Q4_K_S</text>
+<text x="64" y="879" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">KV: K q4_0 / V q3_1</text>
+<rect x="430" y="840" width="432.69" height="13" rx="4" fill="#656971"/>
+<text x="901" y="852" fill="#F4F4F5" font-size="16" font-weight="700" text-anchor="start">455.6 tokens per second</text>
+<rect x="430" y="860" width="302.20" height="13" rx="4" fill="url(#red)"/>
+<text x="901" y="872" fill="#F4F4F5" font-size="16" font-weight="700" text-anchor="start">318.2 tokens per second</text>
+<text x="430" y="889" fill="#B2B4BE" font-size="10.5" font-weight="400" text-anchor="start">Cold: 0 cached + 29,237 new | SSD: 28,781 cached + 503 new</text>
+<text x="64" y="917" fill="#F4F4F5" font-size="17" font-weight="600" text-anchor="start">GLM 9B</text>
+<text x="309" y="917" fill="#B2B4BE" font-size="12" font-weight="400" text-anchor="start">Weights: Q4_K_S</text>
+<text x="64" y="933" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">KV: K KVarN2 / V KVarN2 · FP16 tail 2,048</text>
+<rect x="430" y="894" width="284.79" height="13" rx="4" fill="#656971"/>
+<text x="901" y="906" fill="#F4F4F5" font-size="16" font-weight="700" text-anchor="start">299.9 tokens per second</text>
+<rect x="430" y="914" width="204.05" height="13" rx="4" fill="url(#red)"/>
+<text x="901" y="926" fill="#F4F4F5" font-size="16" font-weight="700" text-anchor="start">214.9 tokens per second</text>
+<text x="430" y="943" fill="#B2B4BE" font-size="10.5" font-weight="400" text-anchor="start">Cold: 0 cached + 35,490 new | SSD: 35,459 cached + 39 new</text>
+<rect x="40" y="990" width="1120" height="460" rx="14" fill="#141417" stroke="#2A292F"/>
+<text x="64" y="1024" fill="#FF554B" font-size="19" font-weight="800" text-anchor="start">REQUEST TIME: COLD PROMPT AND SSD-RESTORED PROMPT</text>
+<text x="64" y="1050" fill="#B2B4BE" font-size="14" font-weight="400" text-anchor="start">Includes new prompt processing and generation; model-selection/load time is separate</text>
+<text x="64" y="1093" fill="#F4F4F5" font-size="17" font-weight="600" text-anchor="start">Huihui Qwythos 9B</text>
+<text x="309" y="1093" fill="#B2B4BE" font-size="12" font-weight="400" text-anchor="start">Weights: Q4_K</text>
+<text x="64" y="1109" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">KV: K q4_0 / V q3_1</text>
+<rect x="430" y="1070" width="245.29" height="13" rx="4" fill="#656971"/>
+<text x="901" y="1082" fill="#F4F4F5" font-size="16" font-weight="700" text-anchor="start">Cold: 69.94 seconds</text>
+<rect x="430" y="1090" width="20.95" height="13" rx="4" fill="url(#red)"/>
+<text x="901" y="1102" fill="#F4F4F5" font-size="16" font-weight="700" text-anchor="start">SSD: 5.97 seconds</text>
+<text x="430" y="1119" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">Cold: 94 generated | SSD: 159 generated</text>
+<text x="64" y="1151" fill="#F4F4F5" font-size="17" font-weight="600" text-anchor="start">PINQWEN 9B</text>
+<text x="309" y="1151" fill="#B2B4BE" font-size="12" font-weight="400" text-anchor="start">Weights: Q4_K_S</text>
+<text x="64" y="1167" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">KV: K q4_0 / V q3_1</text>
+<rect x="430" y="1128" width="240.05" height="13" rx="4" fill="#656971"/>
+<text x="901" y="1140" fill="#F4F4F5" font-size="16" font-weight="700" text-anchor="start">Cold: 68.44 seconds</text>
+<rect x="430" y="1148" width="19.08" height="13" rx="4" fill="url(#red)"/>
+<text x="901" y="1160" fill="#F4F4F5" font-size="16" font-weight="700" text-anchor="start">SSD: 5.44 seconds</text>
+<text x="430" y="1177" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">Cold: 104 generated | SSD: 139 generated</text>
+<text x="64" y="1209" fill="#F4F4F5" font-size="17" font-weight="600" text-anchor="start">Qwen2.5 Instruct 7B</text>
+<text x="309" y="1209" fill="#B2B4BE" font-size="12" font-weight="400" text-anchor="start">Weights: Q4_K_S</text>
+<text x="64" y="1225" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">KV: K KVarN4 / V KVarN3</text>
+<rect x="430" y="1186" width="261.26" height="13" rx="4" fill="#656971"/>
+<text x="901" y="1198" fill="#F4F4F5" font-size="16" font-weight="700" text-anchor="start">Cold: 74.49 seconds</text>
+<rect x="430" y="1206" width="14.19" height="13" rx="4" fill="url(#red)"/>
+<text x="901" y="1218" fill="#F4F4F5" font-size="16" font-weight="700" text-anchor="start">SSD: 4.04 seconds</text>
+<text x="430" y="1235" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">Cold: 14 generated | SSD: 14 generated</text>
+<text x="64" y="1267" fill="#F4F4F5" font-size="17" font-weight="600" text-anchor="start">Qwythos Standard 9B</text>
+<text x="309" y="1267" fill="#B2B4BE" font-size="12" font-weight="400" text-anchor="start">Weights: Q4_K_M</text>
+<text x="64" y="1283" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">KV: K q4_0 / V q3_1</text>
+<rect x="430" y="1244" width="248.69" height="13" rx="4" fill="#656971"/>
+<text x="901" y="1256" fill="#F4F4F5" font-size="16" font-weight="700" text-anchor="start">Cold: 70.90 seconds</text>
+<rect x="430" y="1264" width="16.51" height="13" rx="4" fill="url(#red)"/>
+<text x="901" y="1276" fill="#F4F4F5" font-size="16" font-weight="700" text-anchor="start">SSD: 4.71 seconds</text>
+<text x="430" y="1293" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">Cold: 98 generated | SSD: 83 generated</text>
+<text x="64" y="1325" fill="#F4F4F5" font-size="17" font-weight="600" text-anchor="start">Qwythos Heretic 9B</text>
+<text x="309" y="1325" fill="#B2B4BE" font-size="12" font-weight="400" text-anchor="start">Weights: Q4_K_S</text>
+<text x="64" y="1341" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">KV: K q4_0 / V q3_1</text>
+<rect x="430" y="1302" width="232.91" height="13" rx="4" fill="#656971"/>
+<text x="901" y="1314" fill="#F4F4F5" font-size="16" font-weight="700" text-anchor="start">Cold: 66.41 seconds</text>
+<rect x="430" y="1322" width="27.28" height="13" rx="4" fill="url(#red)"/>
+<text x="901" y="1334" fill="#F4F4F5" font-size="16" font-weight="700" text-anchor="start">SSD: 7.78 seconds</text>
+<text x="430" y="1351" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">Cold: 117 generated | SSD: 308 generated</text>
+<text x="64" y="1383" fill="#F4F4F5" font-size="17" font-weight="600" text-anchor="start">GLM 9B</text>
+<text x="309" y="1383" fill="#B2B4BE" font-size="12" font-weight="400" text-anchor="start">Weights: Q4_K_S</text>
+<text x="64" y="1399" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">KV: K KVarN2 / V KVarN2 · FP16 tail 2,048</text>
+<rect x="430" y="1360" width="432.69" height="13" rx="4" fill="#656971"/>
+<text x="901" y="1372" fill="#F4F4F5" font-size="16" font-weight="700" text-anchor="start">Cold: 123.37 seconds</text>
+<rect x="430" y="1380" width="18.30" height="13" rx="4" fill="url(#red)"/>
+<text x="901" y="1392" fill="#F4F4F5" font-size="16" font-weight="700" text-anchor="start">SSD: 5.22 seconds</text>
+<text x="430" y="1409" fill="#B2B4BE" font-size="11.5" font-weight="400" text-anchor="start">Cold: 12 generated | SSD: 10 generated</text>
+<text x="64" y="1432" fill="#B2B4BE" font-size="13" font-weight="400" text-anchor="start">Different prompt content and output lengths are shown explicitly; these are observed request times, not a fixed speedup claim.</text>
+<rect x="40" y="1466" width="1120" height="122" rx="14" fill="#141417" stroke="#2A292F"/>
+<text x="64" y="1500" fill="#FF554B" font-size="19" font-weight="800" text-anchor="start">SSD-CACHE-DISABLED CONTROL</text>
+<text x="64" y="1526" fill="#B2B4BE" font-size="14" font-weight="400" text-anchor="start">Not measured for the complete persona + skills + tools setup; no unsupported numbers are substituted.</text>
+<text x="64" y="1557" fill="#B2B4BE" font-size="14" font-weight="400" text-anchor="start">A cold cache miss still has SSD caching enabled and creates a new cache. It is not an SSD-disabled measurement.</text>
+<rect x="40" y="1604" width="1120" height="280" rx="14" fill="#141417" stroke="#2A292F"/>
+<text x="64" y="1638" fill="#FF554B" font-size="19" font-weight="800" text-anchor="start">CPU USAGE, VRAM AND SYSTEM RAM</text>
+<text x="64" y="1664" fill="#B2B4BE" font-size="14" font-weight="400" text-anchor="start">Observed during the fresh-model SSD-restored request · GB = 1,000,000,000 bytes</text>
+<text x="600" y="1696" fill="#B2B4BE" font-size="12" font-weight="600" text-anchor="end">CPU average / peak</text>
+<text x="765" y="1696" fill="#B2B4BE" font-size="12" font-weight="600" text-anchor="end">VRAM peak (GB)</text>
+<text x="940" y="1696" fill="#B2B4BE" font-size="12" font-weight="600" text-anchor="end">System RAM peak (GB)</text>
+<text x="1128" y="1696" fill="#B2B4BE" font-size="12" font-weight="600" text-anchor="end">Free RAM minimum (GB)</text>
+<text x="64" y="1728" fill="#F4F4F5" font-size="16" font-weight="600" text-anchor="start">Huihui Qwythos 9B</text>
+<text x="600" y="1728" fill="#F4F4F5" font-size="16" font-weight="400" text-anchor="end">5.1% / 7%</text>
+<text x="765" y="1728" fill="#F4F4F5" font-size="16" font-weight="400" text-anchor="end">12.67</text>
+<text x="940" y="1728" fill="#F4F4F5" font-size="16" font-weight="400" text-anchor="end">1.19</text>
+<text x="1128" y="1728" fill="#F4F4F5" font-size="16" font-weight="400" text-anchor="end">6.97</text>
+<text x="64" y="1753" fill="#F4F4F5" font-size="16" font-weight="600" text-anchor="start">PINQWEN 9B</text>
+<text x="600" y="1753" fill="#F4F4F5" font-size="16" font-weight="400" text-anchor="end">5.5% / 7%</text>
+<text x="765" y="1753" fill="#F4F4F5" font-size="16" font-weight="400" text-anchor="end">12.40</text>
+<text x="940" y="1753" fill="#F4F4F5" font-size="16" font-weight="400" text-anchor="end">1.27</text>
+<text x="1128" y="1753" fill="#F4F4F5" font-size="16" font-weight="400" text-anchor="end">6.75</text>
+<text x="64" y="1778" fill="#F4F4F5" font-size="16" font-weight="600" text-anchor="start">Qwen2.5 Instruct 7B</text>
+<text x="600" y="1778" fill="#F4F4F5" font-size="16" font-weight="400" text-anchor="end">7.2% / 10%</text>
+<text x="765" y="1778" fill="#F4F4F5" font-size="16" font-weight="400" text-anchor="end">14.96</text>
+<text x="940" y="1778" fill="#F4F4F5" font-size="16" font-weight="400" text-anchor="end">1.08</text>
+<text x="1128" y="1778" fill="#F4F4F5" font-size="16" font-weight="400" text-anchor="end">6.42</text>
+<text x="64" y="1803" fill="#F4F4F5" font-size="16" font-weight="600" text-anchor="start">Qwythos Standard 9B</text>
+<text x="600" y="1803" fill="#F4F4F5" font-size="16" font-weight="400" text-anchor="end">5.6% / 7%</text>
+<text x="765" y="1803" fill="#F4F4F5" font-size="16" font-weight="400" text-anchor="end">12.67</text>
+<text x="940" y="1803" fill="#F4F4F5" font-size="16" font-weight="400" text-anchor="end">1.21</text>
+<text x="1128" y="1803" fill="#F4F4F5" font-size="16" font-weight="400" text-anchor="end">7.29</text>
+<text x="64" y="1828" fill="#F4F4F5" font-size="16" font-weight="600" text-anchor="start">Qwythos Heretic 9B</text>
+<text x="600" y="1828" fill="#F4F4F5" font-size="16" font-weight="400" text-anchor="end">6.5% / 7%</text>
+<text x="765" y="1828" fill="#F4F4F5" font-size="16" font-weight="400" text-anchor="end">12.40</text>
+<text x="940" y="1828" fill="#F4F4F5" font-size="16" font-weight="400" text-anchor="end">1.20</text>
+<text x="1128" y="1828" fill="#F4F4F5" font-size="16" font-weight="400" text-anchor="end">6.78</text>
+<text x="64" y="1853" fill="#F4F4F5" font-size="16" font-weight="600" text-anchor="start">GLM 9B</text>
+<text x="600" y="1853" fill="#F4F4F5" font-size="16" font-weight="400" text-anchor="end">5.8% / 9%</text>
+<text x="765" y="1853" fill="#F4F4F5" font-size="16" font-weight="400" text-anchor="end">15.12</text>
+<text x="940" y="1853" fill="#F4F4F5" font-size="16" font-weight="400" text-anchor="end">1.55</text>
+<text x="1128" y="1853" fill="#F4F4F5" font-size="16" font-weight="400" text-anchor="end">6.21</text>
+<text x="64" y="1870" fill="#B2B4BE" font-size="13" font-weight="400" text-anchor="start">VRAM is model-process dedicated GPU memory, not desktop GPU totals. Sampled peaks can miss brief spikes.</text>
+<rect x="40" y="1900" width="1120" height="290" rx="14" fill="#141417" stroke="#2A292F"/>
+<text x="64" y="1934" fill="#FF554B" font-size="19" font-weight="800" text-anchor="start">TASK ADHERENCE AND ACCURACY — RECORDED TOOL BASELINE</text>
+<text x="64" y="1960" fill="#B2B4BE" font-size="14" font-weight="400" text-anchor="start">Prior tools-only workload; persona and skills were absent from these earlier requests. No full workload was rerun.</text>
+<text x="530" y="1989" fill="#B2B4BE" font-size="13" font-weight="600" text-anchor="middle">1. Read file</text>
+<text x="650" y="1989" fill="#B2B4BE" font-size="13" font-weight="600" text-anchor="middle">2. Follow path</text>
+<text x="770" y="1989" fill="#B2B4BE" font-size="13" font-weight="600" text-anchor="middle">3. Calculate</text>
+<text x="890" y="1989" fill="#B2B4BE" font-size="13" font-weight="600" text-anchor="middle">4. Retrieve page</text>
+<text x="1020" y="1989" fill="#B2B4BE" font-size="13" font-weight="600" text-anchor="middle">5. Final answer</text>
+<text x="64" y="2020" fill="#F4F4F5" font-size="16" font-weight="600" text-anchor="start">Huihui Qwythos 9B</text>
+<circle cx="530" cy="2014" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m526 2014 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="650" cy="2014" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m646 2014 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="770" cy="2014" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m766 2014 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="890" cy="2014" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m886 2014 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="1020" cy="2014" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m1016 2014 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<text x="64" y="2049" fill="#F4F4F5" font-size="16" font-weight="600" text-anchor="start">PINQWEN 9B</text>
+<circle cx="530" cy="2043" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m526 2043 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="650" cy="2043" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m646 2043 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="770" cy="2043" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m766 2043 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="890" cy="2043" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m886 2043 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="1020" cy="2043" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m1016 2043 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<text x="64" y="2078" fill="#F4F4F5" font-size="16" font-weight="600" text-anchor="start">Qwen2.5 Instruct 7B</text>
+<circle cx="530" cy="2072" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m526 2072 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="650" cy="2072" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m646 2072 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="770" cy="2072" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m766 2072 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="890" cy="2072" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m886 2072 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="1020" cy="2072" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m1016 2072 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<text x="64" y="2107" fill="#F4F4F5" font-size="16" font-weight="600" text-anchor="start">Qwythos Standard 9B</text>
+<circle cx="530" cy="2101" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m526 2101 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="650" cy="2101" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m646 2101 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="770" cy="2101" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m766 2101 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="890" cy="2101" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m886 2101 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="1020" cy="2101" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m1016 2101 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<text x="64" y="2136" fill="#F4F4F5" font-size="16" font-weight="600" text-anchor="start">Qwythos Heretic 9B</text>
+<circle cx="530" cy="2130" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m526 2130 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="650" cy="2130" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m646 2130 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="770" cy="2130" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m766 2130 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="890" cy="2130" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m886 2130 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="1020" cy="2130" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m1016 2130 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<text x="64" y="2165" fill="#F4F4F5" font-size="16" font-weight="600" text-anchor="start">GLM 9B</text>
+<circle cx="530" cy="2159" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m526 2159 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="650" cy="2159" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m646 2159 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="770" cy="2159" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m766 2159 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="890" cy="2159" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m886 2159 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="1020" cy="2159" r="8" fill="none" stroke="#7FE0B2" stroke-width="1.7"/><path d="m1016 2159 3 3 5-6" fill="none" stroke="#7FE0B2" stroke-width="1.8" stroke-linecap="round"/>
+<text x="56" y="2220" fill="#B2B4BE" font-size="15" font-weight="400" text-anchor="start">Stored static prefix: saved persona + enabled skills index + tool definitions + template formatting.</text>
+<text x="56" y="2244" fill="#B2B4BE" font-size="14" font-weight="400" text-anchor="start">Skill bodies are read on demand. Later live-cache counts may also include conversation history.</text>
+<text x="56" y="2268" fill="#B2B4BE" font-size="14" font-weight="400" text-anchor="start">Different questions reuse the verified static prefix. New prompts and attachments still require processing.</text>
+<text x="56" y="2292" fill="#B2B4BE" font-size="12.5" font-weight="400" text-anchor="start">750,000 context is configured; these cache probes populated about 28,000–36,000 tokens. CPU is scaled to 16 logical threads.</text>
+</svg>

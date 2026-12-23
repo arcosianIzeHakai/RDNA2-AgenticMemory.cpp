@@ -1,0 +1,225 @@
+{
+  "schema": "rdna2-local-model-artifacts/v1",
+  "observed_on": "2026-12-05",
+  "hash_method": "SHA-256 over complete files; streamed; hashes were recorded in two passes during the prior baseline capture",
+  "path_redaction": "Absolute host paths are intentionally omitted. model_root and projector_root are labels for the configured local roots.",
+  "roots": {
+    "model_root": "LOCAL_MODELS_ROOT",
+    "projector_root": "PROJECTORS_ROOT",
+    "moe_candidate_root": "LOCAL_MOE_CANDIDATE_ROOT"
+  },
+  "artifacts": [
+    {
+      "artifact_id": "local-glm-4-9b-chat-1m-q4ks",
+      "role": "model",
+      "file": "glm-4-9b-chat-1m.i1-Q4_K_S.gguf",
+      "root": "model_root",
+      "bytes": 5800613056,
+      "sha256": "7531A156D16E536279BD9484DEEC6174722B2B77DA9D5897A3CCE98A1470D7B6",
+      "gguf": {
+        "name": "Glm 4 9b Chat 1m",
+        "architecture": "chatglm",
+        "file_type_id": 14,
+        "file_type": "Q4_K_S",
+        "context_length": 1048576,
+        "block_count": 40,
+        "embedding_length": 4096
+      }
+    },
+    {
+      "artifact_id": "local-huihui-qwen35-9b-abliterated-q4km",
+      "role": "model",
+      "file": "Huihui-Qwen3.5-9B-abliterated.Q4_K_M.gguf",
+      "root": "model_root",
+      "bytes": 5627045248,
+      "sha256": "EA1858EF4DC4B648B8DBB44612962A0333E945060DD0545AC0F28D7C4416E4B3",
+      "gguf": {
+        "name": "Huihui Qwen3.5 9B Abliterated",
+        "architecture": "qwen35",
+        "file_type_id": 15,
+        "file_type": "Q4_K_M",
+        "context_length": 262144,
+        "block_count": 32,
+        "embedding_length": 4096
+      }
+    },
+    {
+      "artifact_id": "local-huihui-qwen35-9b-abliterated-projector-f16",
+      "role": "projector",
+      "file": "Huihui-Qwen3.5-9B-abliterated.mmproj-f16.gguf",
+      "root": "projector_root",
+      "bytes": 918166016,
+      "sha256": "56F07FF42FC9AB24FC06A93DCE5A48FB2DBE08BFF1A1C6E519D50AF450820148",
+      "gguf": {
+        "name": "Huihui Qwen3.5 9B Abliterated",
+        "architecture": "clip",
+        "file_type_id": 1,
+        "file_type": "F16"
+      }
+    },
+    {
+      "artifact_id": "local-huihui-qwythos-9b-abliterated-q4k",
+      "role": "model",
+      "file": "Huihui-Qwythos-9B-Claude-Mythos-5-1M-abliterated-Q4_K.gguf",
+      "root": "model_root",
+      "bytes": 5780091040,
+      "sha256": "11D81CE53C9F1003E9332652D7BE00B7F343BBB4345AAFEBA450EC1BEB2D6DD5",
+      "gguf": {
+        "name": "Huihui Qwythos 9B Claude Mythos 5 1M Abliterated MTP",
+        "architecture": "qwen35",
+        "file_type_id": 15,
+        "file_type": "Q4_K_M",
+        "context_length": 1048576,
+        "block_count": 33,
+        "embedding_length": 4096
+      }
+    },
+    {
+      "artifact_id": "local-huihui-qwythos-9b-projector-q8",
+      "role": "projector",
+      "file": "Huihui-Qwythos-9B-Claude-Mythos-5-1M-abliterated.mmproj-Q8_0.gguf",
+      "root": "projector_root",
+      "bytes": 624230112,
+      "sha256": "B1144B6B9FC2891F4783ECAD1439C22F569B30869D67222E50AD6D06CA3A5153",
+      "gguf": {
+        "name": "Huihui Qwythos 9B Claude Mythos 5 1M Abliterated",
+        "architecture": "clip",
+        "file_type_id": 7,
+        "file_type": "Q8_0"
+      }
+    },
+    {
+      "artifact_id": "local-pinqwen-35-9b-q4ks",
+      "role": "model",
+      "file": "PINQWEN-3.5-9B-1M-BF16.i1-Q4_K_S.gguf",
+      "root": "model_root",
+      "bytes": 5488554688,
+      "sha256": "286F68A8031F89850288BCE6A8E7E378E5374295485D9BCB919223FA044DEFC9",
+      "gguf": {
+        "name": "PINQWEN 3.5 9B 1M BF16",
+        "architecture": "qwen35",
+        "file_type_id": 14,
+        "file_type": "Q4_K_S",
+        "context_length": 1048576,
+        "block_count": 33,
+        "embedding_length": 4096
+      }
+    },
+    {
+      "artifact_id": "local-pinqwen-35-9b-projector-q8",
+      "role": "projector",
+      "file": "PINQWEN-3.5-9B-1M-BF16.mmproj-Q8_0.gguf",
+      "root": "projector_root",
+      "bytes": 624229792,
+      "sha256": "C634A3FA5A03F68748E7F832C0B5F29E73D03B7E7AA91FEA7AA72C7334B7D3D9",
+      "gguf": {
+        "name": "PINQWEN 3.5 9B 1M BF16",
+        "architecture": "clip",
+        "file_type_id": 7,
+        "file_type": "Q8_0"
+      }
+    },
+    {
+      "artifact_id": "local-qwen25-7b-instruct-q4ks",
+      "role": "model",
+      "file": "Qwen2.5-7B-Instruct-1M-Q4_K_S.gguf",
+      "root": "model_root",
+      "bytes": 4457769568,
+      "sha256": "DCBF00558D4877027C3705B09A084AA511171E44AFB5959B6E59F86607079BD1",
+      "gguf": {
+        "name": "Qwen2.5 7B Instruct 1M",
+        "architecture": "qwen2",
+        "file_type_id": 14,
+        "file_type": "Q4_K_S",
+        "context_length": 1010000,
+        "block_count": 28,
+        "embedding_length": 3584
+      }
+    },
+    {
+      "artifact_id": "local-qwen35-9b-projector-q8",
+      "role": "projector",
+      "file": "Qwen3.5-9B.mmproj-Q8_0.gguf",
+      "root": "projector_root",
+      "bytes": 624229696,
+      "sha256": "6AE4061987ABCCB86185F3B4E2AE0E4C6375BFD3DC98C4E473EDA7545877155C",
+      "gguf": {
+        "name": "Qwen3.5 9B",
+        "architecture": "clip",
+        "file_type_id": 7,
+        "file_type": "Q8_0"
+      }
+    },
+    {
+      "artifact_id": "local-qwythos-9b-heretic-q4ks",
+      "role": "model",
+      "file": "Qwythos-9B-Claude-Mythos-5-1M-heretic-abliterated.i1-Q4_K_S.gguf",
+      "root": "model_root",
+      "bytes": 5357920096,
+      "sha256": "68D9F410C6D085DC90EDC4C1A9C0AD0DB9C47118027C72964E5210019B955687",
+      "gguf": {
+        "name": "Qwythos 9B Claude Mythos 5 1M Heretic Abliterated",
+        "architecture": "qwen35",
+        "file_type_id": 14,
+        "file_type": "Q4_K_S",
+        "context_length": 1048576,
+        "block_count": 33,
+        "embedding_length": 4096
+      }
+    },
+    {
+      "artifact_id": "local-qwythos-heretic-projector-q8",
+      "role": "projector",
+      "file": "Qwythos-9B-Claude-Mythos-5-1M-heretic-abliterated.mmproj-Q8_0.gguf",
+      "root": "projector_root",
+      "bytes": 624229792,
+      "sha256": "1081E25B59FBF04E317671A4CE8DB0ADEFFC0B8FCA33D04422D95D9F00734C40",
+      "gguf": {
+        "name": "Qwythos 9B Claude Mythos 5 1M Heretic Abliterated",
+        "architecture": "clip",
+        "file_type_id": 7,
+        "file_type": "Q8_0"
+      }
+    },
+    {
+      "artifact_id": "local-qwythos-standard-9b-q4km",
+      "role": "model",
+      "file": "Qwythos-9B-Claude-Mythos-5-1M-Q4_K_M.gguf",
+      "root": "model_root",
+      "bytes": 5629108896,
+      "sha256": "5C09E7F207D2FD9069C802FF77632FA7CDAFFE7FB5BA40FF9F060AAEAA09ACD5",
+      "gguf": {
+        "name": "Qwythos 9B Claude Mythos 5 1M",
+        "architecture": "qwen35",
+        "file_type_id": 15,
+        "file_type": "Q4_K_M",
+        "context_length": 1048576,
+        "block_count": 32,
+        "embedding_length": 4096
+      }
+    },
+    {
+      "artifact_id": "local-mellum21-12b-a25b-instruct-q8",
+      "role": "model",
+      "file": "Mellum2.1-12B-A2.5B-Instruct-Q8_0.gguf",
+      "root": "moe_candidate_root",
+      "bytes": 12925416544,
+      "sha256": "C4EBA6DC2F00F77ABFF179042CF334C50544A1896B37B46F0E3AA5D0026D6F57",
+      "gguf": {
+        "name": "Mellum2.1 12B A2.5B Instruct",
+        "architecture": "mellum",
+        "file_type_id": 7,
+        "file_type": "Q8_0",
+        "context_length": 131072,
+        "block_count": 28,
+        "embedding_length": 2304,
+        "attention_head_count": 32,
+        "attention_head_count_kv": 4,
+        "expert_count": 64,
+        "expert_used_count": 8,
+        "sliding_window": 1024,
+        "tensor_count": 339
+      }
+    }
+  ]
+}

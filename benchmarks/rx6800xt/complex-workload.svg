@@ -1,0 +1,179 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1030" viewBox="0 0 1800 1030"><title>Complex multi-prompt workload metrics</title><rect width="100%" height="100%" fill="#101820"/>
+<text x="40" y="69" fill="#ffd580" font-family="Segoe UI,Arial,sans-serif" font-size="37">COMPLEX WORKLOAD · ZERO OF SIX QUALIFIED</text>
+<text x="40" y="109" fill="#a4b5c5" font-family="Segoe UI,Arial,sans-serif" font-size="22">RX 6800 XT · 750k configured context · 8 CPU threads · exact workload field checks</text>
+<text x="40" y="143" fill="#ffd580" font-family="Segoe UI,Arial,sans-serif" font-size="19">Prefill includes synchronous snapshot I/O. Cached/new/generated = sums across requests per prompt.</text>
+<text x="40" y="197" fill="#63e4b8" font-family="Segoe UI,Arial,sans-serif" font-size="17">Model / K,V</text>
+<text x="255" y="197" fill="#63e4b8" font-family="Segoe UI,Arial,sans-serif" font-size="17">Prompt</text>
+<text x="330" y="197" fill="#63e4b8" font-family="Segoe UI,Arial,sans-serif" font-size="17">Cached, sum</text>
+<text x="480" y="197" fill="#63e4b8" font-family="Segoe UI,Arial,sans-serif" font-size="17">New, sum</text>
+<text x="610" y="197" fill="#63e4b8" font-family="Segoe UI,Arial,sans-serif" font-size="17">Prefill t/s</text>
+<text x="750" y="197" fill="#63e4b8" font-family="Segoe UI,Arial,sans-serif" font-size="17">Generated</text>
+<text x="895" y="197" fill="#63e4b8" font-family="Segoe UI,Arial,sans-serif" font-size="17">Decode t/s</text>
+<text x="1020" y="197" fill="#63e4b8" font-family="Segoe UI,Arial,sans-serif" font-size="17">Tools</text>
+<text x="1100" y="197" fill="#63e4b8" font-family="Segoe UI,Arial,sans-serif" font-size="17">Accuracy</text>
+<text x="1210" y="197" fill="#63e4b8" font-family="Segoe UI,Arial,sans-serif" font-size="17">CPU peak</text>
+<text x="1320" y="197" fill="#63e4b8" font-family="Segoe UI,Arial,sans-serif" font-size="17">RAM GB</text>
+<text x="1460" y="197" fill="#63e4b8" font-family="Segoe UI,Arial,sans-serif" font-size="17">VRAM GB</text>
+<text x="1600" y="197" fill="#63e4b8" font-family="Segoe UI,Arial,sans-serif" font-size="17">Pass</text>
+<text x="1690" y="197" fill="#63e4b8" font-family="Segoe UI,Arial,sans-serif" font-size="17">TTFT s</text>
+<rect x="30" y="215" width="1740" height="50" fill="#16232e"/>
+<text x="40" y="235" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">Huihui Qwythos</text>
+<text x="255" y="235" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">1</text>
+<text x="330" y="235" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">394,910</text>
+<text x="480" y="235" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">20,635</text>
+<text x="610" y="235" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">348.17</text>
+<text x="750" y="235" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">8,995</text>
+<text x="895" y="235" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">69.68</text>
+<text x="1020" y="235" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">12</text>
+<text x="1100" y="235" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">No final</text>
+<text x="1210" y="235" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">8.0%</text>
+<text x="1320" y="235" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">3.388</text>
+<text x="1460" y="235" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">13.016</text>
+<text x="1600" y="235" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">FAIL</text>
+<text x="1690" y="235" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">N/A</text>
+<text x="40" y="254" fill="#a4b5c5" font-family="Segoe UI,Arial,sans-serif" font-size="12">q4_0 / q4_0</text>
+<text x="40" y="287" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">PINQWEN</text>
+<text x="255" y="287" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">1</text>
+<text x="330" y="287" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">203,765</text>
+<text x="480" y="287" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">18,953</text>
+<text x="610" y="287" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">384.87</text>
+<text x="750" y="287" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">5,280</text>
+<text x="895" y="287" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">73.20</text>
+<text x="1020" y="287" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">6</text>
+<text x="1100" y="287" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">6/13</text>
+<text x="1210" y="287" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">8.0%</text>
+<text x="1320" y="287" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">1.300</text>
+<text x="1460" y="287" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">12.738</text>
+<text x="1600" y="287" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">FAIL</text>
+<text x="1690" y="287" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">N/A</text>
+<text x="40" y="306" fill="#a4b5c5" font-family="Segoe UI,Arial,sans-serif" font-size="12">q4_0 / q4_0</text>
+<rect x="30" y="319" width="1740" height="50" fill="#16232e"/>
+<text x="40" y="339" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">Qwen2.5 Instruct</text>
+<text x="255" y="339" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">1</text>
+<text x="330" y="339" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">354,508</text>
+<text x="480" y="339" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">16,285</text>
+<text x="610" y="339" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">189.90</text>
+<text x="750" y="339" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">1,909</text>
+<text x="895" y="339" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">24.12</text>
+<text x="1020" y="339" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">12</text>
+<text x="1100" y="339" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">No final</text>
+<text x="1210" y="339" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">11.0%</text>
+<text x="1320" y="339" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">3.334</text>
+<text x="1460" y="339" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">15.192</text>
+<text x="1600" y="339" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">FAIL</text>
+<text x="1690" y="339" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">N/A</text>
+<text x="40" y="358" fill="#a4b5c5" font-family="Segoe UI,Arial,sans-serif" font-size="12">kvarn4 / kvarn4</text>
+<text x="40" y="391" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">Qwythos standard</text>
+<text x="255" y="391" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">1</text>
+<text x="330" y="391" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">198,718</text>
+<text x="480" y="391" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">19,150</text>
+<text x="610" y="391" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">415.23</text>
+<text x="750" y="391" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">2,516</text>
+<text x="895" y="391" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">70.68</text>
+<text x="1020" y="391" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">6</text>
+<text x="1100" y="391" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">5/13</text>
+<text x="1210" y="391" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">8.0%</text>
+<text x="1320" y="391" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">1.285</text>
+<text x="1460" y="391" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">13.016</text>
+<text x="1600" y="391" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">FAIL</text>
+<text x="1690" y="391" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">N/A</text>
+<text x="40" y="410" fill="#a4b5c5" font-family="Segoe UI,Arial,sans-serif" font-size="12">q4_0 / q4_0</text>
+<rect x="30" y="423" width="1740" height="50" fill="#16232e"/>
+<text x="40" y="443" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">Qwythos Heretic</text>
+<text x="255" y="443" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">1</text>
+<text x="330" y="443" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">381,673</text>
+<text x="480" y="443" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">21,141</text>
+<text x="610" y="443" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">434.60</text>
+<text x="750" y="443" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">6,463</text>
+<text x="895" y="443" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">73.73</text>
+<text x="1020" y="443" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">12</text>
+<text x="1100" y="443" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">No final</text>
+<text x="1210" y="443" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">8.0%</text>
+<text x="1320" y="443" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">1.275</text>
+<text x="1460" y="443" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">12.745</text>
+<text x="1600" y="443" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">FAIL</text>
+<text x="1690" y="443" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">N/A</text>
+<text x="40" y="462" fill="#a4b5c5" font-family="Segoe UI,Arial,sans-serif" font-size="12">q4_0 / q4_0</text>
+<text x="40" y="495" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">GLM Q4_K_S</text>
+<text x="255" y="495" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">1</text>
+<text x="330" y="495" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">89,951</text>
+<text x="480" y="495" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">18,655</text>
+<text x="610" y="495" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">267.45</text>
+<text x="750" y="495" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">211</text>
+<text x="895" y="495" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">21.00</text>
+<text x="1020" y="495" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">2</text>
+<text x="1100" y="495" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">0/13</text>
+<text x="1210" y="495" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">42.0%</text>
+<text x="1320" y="495" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">0.975</text>
+<text x="1460" y="495" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">15.176</text>
+<text x="1600" y="495" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">FAIL</text>
+<text x="1690" y="495" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">N/A</text>
+<text x="40" y="514" fill="#a4b5c5" font-family="Segoe UI,Arial,sans-serif" font-size="12">kvarn2 / kvarn2</text>
+<text x="40" y="600" fill="#a4b5c5" font-family="Segoe UI,Arial,sans-serif" font-size="18">Prompts 2 / 3 not reached. CPU/RAM use whole-case windows when per-prompt aggregates are unavailable.</text>
+<text x="40" y="630" fill="#a4b5c5" font-family="Segoe UI,Arial,sans-serif" font-size="18">Repeated cached prefixes count again. Full request metrics, strict field scoring and coverage: Markdown/JSON.</text>
+<text x="40" y="700" fill="#63e4b8" font-family="Segoe UI,Arial,sans-serif" font-size="24">SEPARATE CACHED LATENCY PROBES · seconds · no complex requalification</text>
+<text x="40" y="739" fill="#63e4b8" font-family="Segoe UI,Arial,sans-serif" font-size="16">Model</text>
+<text x="270" y="739" fill="#63e4b8" font-family="Segoe UI,Arial,sans-serif" font-size="16">HTTP open</text>
+<text x="390" y="739" fill="#63e4b8" font-family="Segoe UI,Arial,sans-serif" font-size="16">First SSE</text>
+<text x="520" y="739" fill="#63e4b8" font-family="Segoe UI,Arial,sans-serif" font-size="16">Generated</text>
+<text x="680" y="739" fill="#63e4b8" font-family="Segoe UI,Arial,sans-serif" font-size="16">Reasoning</text>
+<text x="840" y="739" fill="#63e4b8" font-family="Segoe UI,Arial,sans-serif" font-size="16">Visible</text>
+<text x="1000" y="739" fill="#63e4b8" font-family="Segoe UI,Arial,sans-serif" font-size="16">Tool announce</text>
+<text x="1160" y="739" fill="#63e4b8" font-family="Segoe UI,Arial,sans-serif" font-size="16">Model ready</text>
+<text x="1390" y="739" fill="#63e4b8" font-family="Segoe UI,Arial,sans-serif" font-size="16">Prepare → generated</text>
+<text x="40" y="773" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">Huihui Qwythos</text>
+<text x="270" y="773" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">1.305</text>
+<text x="390" y="773" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">2.364</text>
+<text x="520" y="773" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">2.364</text>
+<text x="680" y="773" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">2.364</text>
+<text x="840" y="773" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">—</text>
+<text x="1000" y="773" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">6.951</text>
+<text x="1160" y="773" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">8.448</text>
+<text x="1390" y="773" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">10.832</text>
+<text x="40" y="806" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">PINQWEN</text>
+<text x="270" y="806" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">1.071</text>
+<text x="390" y="806" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">2.137</text>
+<text x="520" y="806" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">2.137</text>
+<text x="680" y="806" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">2.137</text>
+<text x="840" y="806" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">4.774</text>
+<text x="1000" y="806" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">5.141</text>
+<text x="1160" y="806" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">6.596</text>
+<text x="1390" y="806" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">8.753</text>
+<text x="40" y="839" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">Qwen2.5 Instruct</text>
+<text x="270" y="839" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">4.025</text>
+<text x="390" y="839" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">5.469</text>
+<text x="520" y="839" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">5.789</text>
+<text x="680" y="839" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">—</text>
+<text x="840" y="839" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">—</text>
+<text x="1000" y="839" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">5.789</text>
+<text x="1160" y="839" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">6.609</text>
+<text x="1390" y="839" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">12.419</text>
+<text x="40" y="872" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">Qwythos standard</text>
+<text x="270" y="872" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">1.404</text>
+<text x="390" y="872" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">2.479</text>
+<text x="520" y="872" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">2.479</text>
+<text x="680" y="872" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">2.479</text>
+<text x="840" y="872" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">—</text>
+<text x="1000" y="872" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">3.472</text>
+<text x="1160" y="872" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">10.020</text>
+<text x="1390" y="872" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">12.519</text>
+<text x="40" y="905" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">Qwythos Heretic</text>
+<text x="270" y="905" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">1.325</text>
+<text x="390" y="905" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">2.351</text>
+<text x="520" y="905" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">2.351</text>
+<text x="680" y="905" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">2.351</text>
+<text x="840" y="905" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">—</text>
+<text x="1000" y="905" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">3.276</text>
+<text x="1160" y="905" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">8.164</text>
+<text x="1390" y="905" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">10.535</text>
+<text x="40" y="938" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">GLM Q4_K_S</text>
+<text x="270" y="938" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">5.922</text>
+<text x="390" y="938" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">12.943</text>
+<text x="520" y="938" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">18.927</text>
+<text x="680" y="938" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">—</text>
+<text x="840" y="938" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">—</text>
+<text x="1000" y="938" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">18.927</text>
+<text x="1160" y="938" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">7.371</text>
+<text x="1390" y="938" fill="#e8eef4" font-family="Segoe UI,Arial,sans-serif" font-size="17">26.318</text>
+<text x="40" y="1011" fill="#a4b5c5" font-family="Segoe UI,Arial,sans-serif" font-size="17">N/A: original request TTFT unmeasured. —: probe channel not observed. Prepare clock is not a UI click.</text>
+</svg>

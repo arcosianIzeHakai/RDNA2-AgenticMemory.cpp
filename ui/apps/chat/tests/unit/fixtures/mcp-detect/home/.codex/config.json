@@ -1,0 +1,11 @@
+{
+	"model": "a-model",
+	"mcp": {
+		"servers": {
+			"codex-server": {
+				"command": "python",
+				"args": ["server.py"]
+			}
+		}
+	}
+}

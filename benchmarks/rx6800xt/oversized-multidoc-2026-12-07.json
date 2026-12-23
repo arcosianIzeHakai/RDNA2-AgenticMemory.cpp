@@ -1,0 +1,59 @@
+{
+  "date": "2026-12-07",
+  "run_id": "run-20261207-215039",
+  "device": "AMD Radeon RX 6800 XT (ROCm0)",
+  "model": "Qwen3.8-9B-distill-heretic_nvfp4_q8_0.gguf",
+  "allocated_context_tokens": 32768,
+  "kv_cache": "q8_0/q8_0",
+  "temperature": 0.4,
+  "document_worker_max_tokens": 96,
+  "document_worker_initial_chunk_bytes": "min(2 MiB, max(32 KiB, 4 * context_tokens)); adaptively halved to fit rendered context",
+  "server_settings": {
+    "gpu_layers": 99,
+    "batch": 512,
+    "micro_batch": 16,
+    "threads": 8,
+    "batch_threads": 8,
+    "flash_attention": true,
+    "context_checkpoints": 16,
+    "checkpoint_min_step": 1024,
+    "max_output_tokens": 256
+  },
+  "input_case": "Two separate text parts; each document individually exceeds the configured context",
+  "documents": {
+    "document_a_tokens": 35073,
+    "document_b_tokens": 35069,
+    "chunk_count": 3,
+    "original_archive_verified": true
+  },
+  "first_response": {
+    "http_status": 200,
+    "ttft_seconds": 151.549,
+    "ttft_includes_internal_chunk_passes": true,
+    "initial_cache_state": "empty test cache; first request was cold",
+    "compacted_final_prompt_tokens": 2517,
+    "reported_cached_tokens": 20,
+    "generated_tokens": 137,
+    "exact_ids_paths_and_caveats_for_both_documents": true,
+    "context_size_error": false
+  },
+  "after_server_restart": {
+    "http_status": 200,
+    "ttft_seconds": 3.489,
+    "prompt_tokens": 3217,
+    "cached_or_restored_tokens": 2513,
+    "new_tokens": 704,
+    "generated_tokens": 144,
+    "rolling_snapshot_restored": true,
+    "snapshot_payload_bytes": 98949492,
+    "exact_ids_paths_and_caveats_for_both_documents": true
+  },
+  "limits": [
+    "One model and one 32768-token context were tested.",
+    "This was a direct headless server run, not a live Msty UI run.",
+    "The test covers text document parts, not arbitrary binary attachments or every client-side document extraction format.",
+    "The initial cache was empty; the first request was cold.",
+    "The first-response TTFT includes eight same-model internal chunk-reading passes.",
+    "This is not a guarantee of lossless semantic recall for arbitrary content or zero re-prefill after prompt changes."
+  ]
+}

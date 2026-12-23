@@ -1,0 +1,456 @@
+{
+  "schema": 1,
+  "as_of_utc": "2026-12-10T20:12:14.978320+00:00",
+  "sweep_status": "SWEEP_FINISHED",
+  "recorded_models": 38,
+  "planned_models": 38,
+  "workflow_request_count": 447,
+  "supplemental_component_request_count": 1,
+  "supplemental_component_receipt": {
+    "file": "b1-packaged-cold-component-2026-12-10.json",
+    "sha256": "076ffbb9421dc8a1f925f8e125f0f8fdcb55b5960b3e27d010f8ff3eb89c698f",
+    "scope": "One supplemental zero-cache packaged-runtime component; no MCP execution, warm request, full-workflow rerun, or new-feature qualification. Original 447 workflow request records and model-quality score remain unchanged."
+  },
+  "exact_filename_pairs": 7,
+  "historical_published_commit": "c68fdeb7b5ee3c3603b1955db32eacdb5eb55daf",
+  "historical_sources": {
+    "observations.json": {
+      "url": "https://raw.githubusercontent.com/nahshongraham97/RDNA2-16GB-Runtime/c68fdeb7b5ee3c3603b1955db32eacdb5eb55daf/benchmarks/rx6800xt/observations.json",
+      "sha256": "dcda50d508a29ac08a77c02729c5264aed9faa755bb3a551e9d66e8741586ce3",
+      "local_semantic_match": true
+    },
+    "rolling-response-ttft.json": {
+      "url": "https://raw.githubusercontent.com/nahshongraham97/RDNA2-16GB-Runtime/c68fdeb7b5ee3c3603b1955db32eacdb5eb55daf/benchmarks/rx6800xt/rolling-response-ttft.json",
+      "sha256": "b9d502b85480d59677266fcf4a5853480d2bab57a1ec0dca99d256f1df8bea79",
+      "local_semantic_match": true
+    },
+    "complex-workload.json": {
+      "url": "https://raw.githubusercontent.com/nahshongraham97/RDNA2-16GB-Runtime/c68fdeb7b5ee3c3603b1955db32eacdb5eb55daf/benchmarks/rx6800xt/complex-workload.json",
+      "sha256": "cf82585d68b0d7ddd1c34cf17e4dae1a43978d565143834c43be91f37608eeda",
+      "local_semantic_match": true
+    },
+    "q8-qualification.json": {
+      "url": "https://raw.githubusercontent.com/nahshongraham97/RDNA2-16GB-Runtime/c68fdeb7b5ee3c3603b1955db32eacdb5eb55daf/benchmarks/rx6800xt/q8-qualification.json",
+      "sha256": "2c15e5ac9a878572782693246a56221b4755b33bc1634c6aea94f64330565ca0",
+      "local_semantic_match": true
+    },
+    "model-qualification-update.json": {
+      "url": "https://raw.githubusercontent.com/nahshongraham97/RDNA2-16GB-Runtime/c68fdeb7b5ee3c3603b1955db32eacdb5eb55daf/benchmarks/rx6800xt/model-qualification-update.json",
+      "sha256": "6b7e5e21d28a5d818d2a35c688a961620b3a510c11101f0c6539a71b82e21061",
+      "local_semantic_match": true
+    },
+    "rolling-cache-reboot-2026-12-07.json": {
+      "url": "https://raw.githubusercontent.com/nahshongraham97/RDNA2-16GB-Runtime/c68fdeb7b5ee3c3603b1955db32eacdb5eb55daf/benchmarks/rx6800xt/rolling-cache-reboot-2026-12-07.json",
+      "sha256": "00ee7bc70413ea82a97e384d363a37e69fd1408c9d3a93b8413d4c56e726e31c",
+      "local_semantic_match": true
+    },
+    "memory-archive-compaction.json": {
+      "url": "https://raw.githubusercontent.com/nahshongraham97/RDNA2-16GB-Runtime/c68fdeb7b5ee3c3603b1955db32eacdb5eb55daf/benchmarks/rx6800xt/memory-archive-compaction.json",
+      "sha256": "021b00aeb139c6cc30b4e5d4d604c5dc73004b0589f3d6655bd81ddc218497c6",
+      "local_semantic_match": true
+    },
+    "v0.2.1-runtime-manifest.json": {
+      "url": "https://raw.githubusercontent.com/nahshongraham97/RDNA2-16GB-Runtime/c68fdeb7b5ee3c3603b1955db32eacdb5eb55daf/docs/rdna2/windows-release/v0.2.1-runtime-manifest.json",
+      "sha256": "8c025c601ed3c9df2b6f4904f5dbb65d5e420e01e129d2e74eb90f51cf519719",
+      "local_semantic_match": true
+    },
+    "v0.2.0-runtime-manifest.json": {
+      "url": "https://raw.githubusercontent.com/nahshongraham97/RDNA2-16GB-Runtime/c68fdeb7b5ee3c3603b1955db32eacdb5eb55daf/docs/rdna2/windows-release/v0.2.0-runtime-manifest.json",
+      "sha256": "b5378fbc17e2f0912a85ec7a331a79ed958f5a79c3623014eba1c758b5749f23",
+      "local_semantic_match": true
+    },
+    "q8-qualification.md": {
+      "url": "https://raw.githubusercontent.com/nahshongraham97/RDNA2-16GB-Runtime/c68fdeb7b5ee3c3603b1955db32eacdb5eb55daf/benchmarks/rx6800xt/q8-qualification.md",
+      "sha256": "bd7c90612a727da1a31946080029e89f2be828d6637a76260e5f669f972707a8",
+      "local_semantic_match": null
+    },
+    "model-qualification-update.md": {
+      "url": "https://raw.githubusercontent.com/nahshongraham97/RDNA2-16GB-Runtime/c68fdeb7b5ee3c3603b1955db32eacdb5eb55daf/benchmarks/rx6800xt/model-qualification-update.md",
+      "sha256": "64c1404c85b11e0509711415f25b9a71e6ee3571b60f2bfe4b4cde5e01a2eb92",
+      "local_semantic_match": null
+    }
+  },
+  "pairs": [
+    {
+      "model": "B1-9B.Q8_0.gguf",
+      "filename_match_only_not_weight_hash_equivalence": true,
+      "actual_weight_types": {
+        "Q8_0": 258,
+        "F32": 184
+      },
+      "historical": {
+        "prefill": {
+          "rate": null,
+          "scope": "N/R: rate not recorded",
+          "derived": false,
+          "context": 262144,
+          "ngl": 99,
+          "weights": "Q8_0",
+          "kv": "q8_0/q8_0",
+          "source_id": "q8-qualification.json",
+          "json_pointer": "/workload_smoke_tests/0",
+          "date": "2026-12-06",
+          "workload_status": "stage1_workload_failure_retained",
+          "binary_hash": null
+        },
+        "decode": {
+          "rate": 40.87,
+          "scope": "reported cold first request",
+          "derived": false,
+          "context": 262144,
+          "ngl": 99,
+          "weights": "Q8_0",
+          "kv": "q8_0/q8_0",
+          "source_id": "q8-qualification.json",
+          "json_pointer": "/workload_smoke_tests/0",
+          "date": "2026-12-06",
+          "workload_status": "stage1_workload_failure_retained",
+          "binary_hash": null
+        }
+      },
+      "new": {
+        "prefill": 371.3856036215759,
+        "decode": 43.782555227186386,
+        "source_arm": "supplemental packaged canonical request",
+        "context_requested": 262144,
+        "context_actual": 262144,
+        "ngl": 99,
+        "kv": "q8_0/q8_0",
+        "normal_workload_status": "FAIL_REPORT_ACCURACY",
+        "source_request_sha256": "4fe410faa355865faf904d7eeab9be1425a7f0eeccccf0a4981b809c227a1d7f",
+        "scope": "Completed canonical zero-cache first-request observation only; prior-arm samples are explicitly labeled."
+      }
+    },
+    {
+      "model": "DeepSeek-V4-Pro-Qwen3.5-9B-Tema_Q-Abliterated.Q8_0.gguf",
+      "filename_match_only_not_weight_hash_equivalence": true,
+      "actual_weight_types": {
+        "Q8_0": 258,
+        "F32": 184
+      },
+      "historical": {
+        "prefill": {
+          "rate": null,
+          "scope": "N/R: rate not recorded",
+          "derived": false,
+          "context": null,
+          "ngl": null,
+          "weights": "Q8_0",
+          "kv": "q8_0/q8_0",
+          "source_id": "q8-qualification.json",
+          "json_pointer": "/workload_smoke_tests/1",
+          "date": "2026-12-06",
+          "workload_status": "stage1_workload_failure_retained",
+          "binary_hash": null
+        },
+        "decode": {
+          "rate": 41.07,
+          "scope": "cached request 2; NOT cold",
+          "derived": false,
+          "context": null,
+          "ngl": null,
+          "weights": "Q8_0",
+          "kv": "q8_0/q8_0",
+          "source_id": "q8-qualification.json",
+          "json_pointer": "/workload_smoke_tests/1",
+          "date": "2026-12-06",
+          "workload_status": "stage1_workload_failure_retained",
+          "binary_hash": null
+        }
+      },
+      "new": {
+        "prefill": 370.7562652818605,
+        "decode": 41.94033529772968,
+        "source_arm": "prior forced-stress arm; canonical first-zero-cache rate component ONLY",
+        "context_requested": 262144,
+        "context_actual": null,
+        "ngl": 99,
+        "kv": "q8_0/q8_0",
+        "normal_workload_status": "FAIL_REPORT_ACCURACY",
+        "source_request_sha256": "ee0a9e471347fe489e3d425bc19c763c3b67a5dbb02542a59850443db1479329",
+        "scope": "Completed canonical zero-cache first-request observation only; prior-arm samples are explicitly labeled."
+      }
+    },
+    {
+      "model": "DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-q8_0.gguf",
+      "filename_match_only_not_weight_hash_equivalence": true,
+      "actual_weight_types": {
+        "Q8_0": 210,
+        "F32": 232
+      },
+      "historical": {
+        "prefill": {
+          "rate": null,
+          "scope": "N/R: rate not recorded",
+          "derived": false,
+          "context": null,
+          "ngl": null,
+          "weights": "Q8_0",
+          "kv": "q8_0/q8_0",
+          "source_id": "q8-qualification.json",
+          "json_pointer": "/workload_smoke_tests/2",
+          "date": "2026-12-06",
+          "workload_status": "requests_1_2_complete_complex_workload_unrecorded",
+          "binary_hash": null
+        },
+        "decode": {
+          "rate": 40.19,
+          "scope": "reported cold first request",
+          "derived": false,
+          "context": null,
+          "ngl": null,
+          "weights": "Q8_0",
+          "kv": "q8_0/q8_0",
+          "source_id": "q8-qualification.json",
+          "json_pointer": "/workload_smoke_tests/2",
+          "date": "2026-12-06",
+          "workload_status": "requests_1_2_complete_complex_workload_unrecorded",
+          "binary_hash": null
+        }
+      },
+      "new": {
+        "prefill": 376.6129844906868,
+        "decode": 41.75914894027546,
+        "source_arm": "prior forced-stress arm; canonical first-zero-cache rate component ONLY",
+        "context_requested": 262144,
+        "context_actual": null,
+        "ngl": 99,
+        "kv": "q8_0/q8_0",
+        "normal_workload_status": "FAIL_REPORT_MISSING",
+        "source_request_sha256": "40f1ce94fd77042d3b24c9cee0876874d7d06ebbc19d1251d5631627a5756e26",
+        "scope": "Completed canonical zero-cache first-request observation only; prior-arm samples are explicitly labeled."
+      }
+    },
+    {
+      "model": "empero-ai_Qwythos-9B-v2-Q8_0.gguf",
+      "filename_match_only_not_weight_hash_equivalence": true,
+      "actual_weight_types": {
+        "Q8_0": 210,
+        "F32": 232
+      },
+      "historical": {
+        "prefill": {
+          "rate": 43.05,
+          "scope": "direct inference; coldness unconfirmed",
+          "derived": false,
+          "context": 500000,
+          "ngl": 22,
+          "weights": "Q8_0",
+          "kv": "q8_0/q8_0",
+          "source_id": "q8-qualification.json",
+          "json_pointer": "/direct_500k_passes/0",
+          "date": "2026-12-06",
+          "workload_status": "load_inference_cache_clean",
+          "binary_hash": null
+        },
+        "decode": {
+          "rate": 14.41,
+          "scope": "direct inference; coldness unconfirmed",
+          "derived": false,
+          "context": 500000,
+          "ngl": 22,
+          "weights": "Q8_0",
+          "kv": "q8_0/q8_0",
+          "source_id": "q8-qualification.json",
+          "json_pointer": "/direct_500k_passes/0",
+          "date": "2026-12-06",
+          "workload_status": "load_inference_cache_clean",
+          "binary_hash": null
+        }
+      },
+      "new": {
+        "prefill": null,
+        "decode": null,
+        "source_arm": "N/R: no accepted zero-cache first-request rate",
+        "context_requested": 500000,
+        "context_actual": null,
+        "ngl": 22,
+        "kv": "q8_0/q8_0",
+        "normal_workload_status": "RESOURCE_LIMITED_UNSCORED",
+        "source_request_sha256": null,
+        "scope": "Completed canonical zero-cache first-request observation only; prior-arm samples are explicitly labeled."
+      }
+    },
+    {
+      "model": "Qwen3.5-9B-Claude-3xMerge-UNCENSORED-heretic.Q8_0.gguf",
+      "filename_match_only_not_weight_hash_equivalence": true,
+      "actual_weight_types": {
+        "Q8_0": 258,
+        "F32": 184
+      },
+      "historical": {
+        "prefill": {
+          "rate": 74.75,
+          "scope": "direct inference; coldness unconfirmed",
+          "derived": false,
+          "context": 500000,
+          "ngl": 22,
+          "weights": "Q8_0",
+          "kv": "q8_0/q8_0",
+          "source_id": "q8-qualification.json",
+          "json_pointer": "/direct_500k_passes/1",
+          "date": "2026-12-06",
+          "workload_status": "load_inference_cache_clean",
+          "binary_hash": null
+        },
+        "decode": {
+          "rate": 14.64,
+          "scope": "direct inference; coldness unconfirmed",
+          "derived": false,
+          "context": 500000,
+          "ngl": 22,
+          "weights": "Q8_0",
+          "kv": "q8_0/q8_0",
+          "source_id": "q8-qualification.json",
+          "json_pointer": "/direct_500k_passes/1",
+          "date": "2026-12-06",
+          "workload_status": "load_inference_cache_clean",
+          "binary_hash": null
+        }
+      },
+      "new": {
+        "prefill": null,
+        "decode": null,
+        "source_arm": "N/R: no accepted zero-cache first-request rate",
+        "context_requested": 500000,
+        "context_actual": 500224,
+        "ngl": 22,
+        "kv": "q8_0/q8_0",
+        "normal_workload_status": "RESOURCE_LIMITED_UNSCORED",
+        "source_request_sha256": null,
+        "scope": "Completed canonical zero-cache first-request observation only; prior-arm samples are explicitly labeled."
+      }
+    },
+    {
+      "model": "Qwen3.8-9B-distill-heretic_nvfp4_q8_0.gguf",
+      "filename_match_only_not_weight_hash_equivalence": true,
+      "actual_weight_types": {
+        "NVFP4": 200,
+        "F32": 577,
+        "Q8_0": 50
+      },
+      "historical": {
+        "prefill": {
+          "rate": 499.2059061621434,
+          "scope": "cold first request; rate derived from prompt timer",
+          "derived": true,
+          "context": 262144,
+          "ngl": 99,
+          "weights": "mixed NVFP4/Q8_0 per current header; historical filename matched, weight hash not supplied",
+          "kv": "q8_0/q8_0",
+          "source_id": "rolling-cache-reboot-2026-12-07.json",
+          "json_pointer": "/pre_patch_long_context_run/requests/0",
+          "date": "2026-12-07",
+          "workload_status": "Repeated compaction and exact pre/post-restart recall completed, with two SSD restore admissions refused under the available-RAM reserve.",
+          "binary_hash": "not recorded"
+        },
+        "decode": {
+          "rate": 69.35,
+          "scope": "reported cold first request",
+          "derived": false,
+          "context": 262144,
+          "ngl": 99,
+          "weights": "mixed NVFP4/Q8_0 per current header; historical filename matched, weight hash not supplied",
+          "kv": "q8_0/q8_0",
+          "source_id": "rolling-cache-reboot-2026-12-07.json",
+          "json_pointer": "/pre_patch_long_context_run/requests/0",
+          "date": "2026-12-07",
+          "workload_status": "Repeated compaction and exact pre/post-restart recall completed, with two SSD restore admissions refused under the available-RAM reserve.",
+          "binary_hash": "not recorded"
+        }
+      },
+      "new": {
+        "prefill": 827.1394676676625,
+        "decode": 64.45315102093431,
+        "source_arm": "current normal36-task baseline/delta",
+        "context_requested": 262144,
+        "context_actual": 262144,
+        "ngl": 99,
+        "kv": "q8_0/q8_0",
+        "normal_workload_status": "INCOMPLETE_TOOL_WORKFLOW",
+        "source_request_sha256": null,
+        "scope": "Completed canonical zero-cache first-request observation only; prior-arm samples are explicitly labeled."
+      }
+    },
+    {
+      "model": "Qwythos-9B-Claude-Mythos-5-1M-uncensored-heretic-Q8_0.gguf",
+      "filename_match_only_not_weight_hash_equivalence": true,
+      "actual_weight_types": {
+        "Q8_0": 178,
+        "F32": 177,
+        "BF16": 72
+      },
+      "historical": {
+        "prefill": {
+          "rate": 57.23,
+          "scope": "direct inference; coldness unconfirmed",
+          "derived": false,
+          "context": 500000,
+          "ngl": 21,
+          "weights": "Q8_0",
+          "kv": "q8_0/q8_0",
+          "source_id": "q8-qualification.json",
+          "json_pointer": "/direct_500k_passes/2",
+          "date": "2026-12-06",
+          "workload_status": "load_inference_cache_clean",
+          "binary_hash": null
+        },
+        "decode": {
+          "rate": 14.03,
+          "scope": "direct inference; coldness unconfirmed",
+          "derived": false,
+          "context": 500000,
+          "ngl": 21,
+          "weights": "Q8_0",
+          "kv": "q8_0/q8_0",
+          "source_id": "q8-qualification.json",
+          "json_pointer": "/direct_500k_passes/2",
+          "date": "2026-12-06",
+          "workload_status": "load_inference_cache_clean",
+          "binary_hash": null
+        }
+      },
+      "new": {
+        "prefill": null,
+        "decode": null,
+        "source_arm": "N/R: no accepted zero-cache first-request rate",
+        "context_requested": 500000,
+        "context_actual": null,
+        "ngl": 21,
+        "kv": "q8_0/q8_0",
+        "normal_workload_status": "RESOURCE_LIMITED_UNSCORED",
+        "source_request_sha256": null,
+        "scope": "Completed canonical zero-cache first-request observation only; prior-arm samples are explicitly labeled."
+      }
+    }
+  ],
+  "patches_integrated": 14,
+  "source": {
+    "repository": "https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp",
+    "compiled_source_snapshot": "0745953c36a14e646d4e44d7d7ea1525d3946dfd",
+    "embedded_build_commit": "5bbd49641fe8ae699e31c1e1e419e0bf956fa05f",
+    "embedded_build_identifier": "5bbd49641-dirty",
+    "embedded_build_dirty": true,
+    "embedded_build_number": 14401,
+    "native_version": "1.1.1",
+    "packaging_source_commit": null,
+    "packaging_commit_scope": "Final package manifests record their own committed packaging source.",
+    "upstream_repository": "https://github.com/ggml-org/llama.cpp",
+    "upstream_commit": "d521ac526c4ab4e6669b1ef66a8903282e026e21"
+  },
+  "toolchain": {
+    "distribution": "TheRock",
+    "rocm_version": "10.2.0",
+    "distribution_package_version": "10.2.0rc2",
+    "commit": "9a27442c51d1857d642a0990bdd5de19a55226aa"
+  },
+  "limits": [
+    "No ROCm 7.x tests were rerun. No percentage speedups or matched A/B attribution are computed.",
+    "Exact filenames are paired; different quantizations/variants are not substituted. Historical weight hashes are not established by filename matching.",
+    "Three historical direct-inference prefill rates have unconfirmed coldness. The Tema historical decode rate is cached request 2, not cold.",
+    "Historical derived prefill uses new tokens divided by published prompt seconds, not a GPU-kernel-only timer.",
+    "New rate bars require an accepted completed canonical zero-cache first request. A reused same-build component retains its prior workload-arm label.",
+    "Contexts, offload, prompt size, cache state, workload, source and toolchain differ. Bars do not isolate any patch or compiler effect.",
+    "Missing values are N/R and have no value bar; they are not zero-throughput measurements."
+  ]
+}

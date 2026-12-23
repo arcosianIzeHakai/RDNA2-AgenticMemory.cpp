@@ -1,0 +1,237 @@
+{
+  "schema": 1,
+  "release": "v0.2.1-HIP-Runtime",
+  "architecture": "Windows x64 / AMD gfx1030",
+  "build_source_commit": "b0d88fdc599c154d9346d8ebc21d13ef82c67684",
+  "compiler": "AMD ROCm 7.2 Clang via Ninja; Visual Studio 2022 toolchain environment",
+  "rocm": "7.2",
+  "build_origin": "D:\\Codex\\work\\build-memory-hip-fixed",
+  "rebuilt_runtime_artifacts": [
+    {
+      "path": "bin/ggml-base.dll",
+      "bytes": 942080,
+      "sha256": "4c0d8f5dbcf8d9509321d5447135570e5bdeb0ff79c1abb927e6ab3f72cc96e3",
+      "origin": "D: local HIP build, source b0d88fdc599c154d9346d8ebc21d13ef82c67684"
+    },
+    {
+      "path": "bin/ggml-cpu-alderlake.dll",
+      "bytes": 1567232,
+      "sha256": "42b0382b4579c619a96f90478a63779dd3b64171adf5471a013821a84a6e7ac2",
+      "origin": "D: local HIP build, source b0d88fdc599c154d9346d8ebc21d13ef82c67684"
+    },
+    {
+      "path": "bin/ggml-cpu-cannonlake.dll",
+      "bytes": 1804800,
+      "sha256": "9c0a76380c12700b22761b496372278d9f6936aaaf56a24bff5bdad61d7f2248",
+      "origin": "D: local HIP build, source b0d88fdc599c154d9346d8ebc21d13ef82c67684"
+    },
+    {
+      "path": "bin/ggml-cpu-cascadelake.dll",
+      "bytes": 1777152,
+      "sha256": "0313325e88fd1a9fbe8ba4879288a251df43fb22ee72645fb76e1132fa04b47d",
+      "origin": "D: local HIP build, source b0d88fdc599c154d9346d8ebc21d13ef82c67684"
+    },
+    {
+      "path": "bin/ggml-cpu-cooperlake.dll",
+      "bytes": 1786880,
+      "sha256": "290c5d81d8ed70604a15becff19ae214ad9744f4b3883adc392a3a4bdcdcd99a",
+      "origin": "D: local HIP build, source b0d88fdc599c154d9346d8ebc21d13ef82c67684"
+    },
+    {
+      "path": "bin/ggml-cpu-haswell.dll",
+      "bytes": 1572864,
+      "sha256": "c38d355f1d86334fa719a718fe907d68c8d7c39261bac9bc79eb361ed5777753",
+      "origin": "D: local HIP build, source b0d88fdc599c154d9346d8ebc21d13ef82c67684"
+    },
+    {
+      "path": "bin/ggml-cpu-icelake.dll",
+      "bytes": 1783808,
+      "sha256": "d3666728f5d8b0b7388325a984c6d9030232b05423278a4e3c9afc7274ff719b",
+      "origin": "D: local HIP build, source b0d88fdc599c154d9346d8ebc21d13ef82c67684"
+    },
+    {
+      "path": "bin/ggml-cpu-ivybridge.dll",
+      "bytes": 1448960,
+      "sha256": "373ce69b6436802e726a3a20a5376ad707b5bac159534e176e3184c1237f60dd",
+      "origin": "D: local HIP build, source b0d88fdc599c154d9346d8ebc21d13ef82c67684"
+    },
+    {
+      "path": "bin/ggml-cpu-piledriver.dll",
+      "bytes": 1442816,
+      "sha256": "96fd7353aa62f7f7dc04670658d7bf255a1922accd0fad1ec5cf1a4fa6089953",
+      "origin": "D: local HIP build, source b0d88fdc599c154d9346d8ebc21d13ef82c67684"
+    },
+    {
+      "path": "bin/ggml-cpu-sandybridge.dll",
+      "bytes": 1419264,
+      "sha256": "a17abef7c4f6ec07785dc9656ecbedda2979f3579a72a13b9af856de7528028e",
+      "origin": "D: local HIP build, source b0d88fdc599c154d9346d8ebc21d13ef82c67684"
+    },
+    {
+      "path": "bin/ggml-cpu-sapphirerapids.dll",
+      "bytes": 2079232,
+      "sha256": "22ba920262fdbf918e8b269ec94536abee0aa4939e0f7aac915d898c6e642113",
+      "origin": "D: local HIP build, source b0d88fdc599c154d9346d8ebc21d13ef82c67684"
+    },
+    {
+      "path": "bin/ggml-cpu-skylakex.dll",
+      "bytes": 1798656,
+      "sha256": "e9ce5dd0fd4cfd51d1278b0af1545798fdc2568ff11e21684205479ab3e1d74f",
+      "origin": "D: local HIP build, source b0d88fdc599c154d9346d8ebc21d13ef82c67684"
+    },
+    {
+      "path": "bin/ggml-cpu-sse42.dll",
+      "bytes": 1045504,
+      "sha256": "cef3f9af115f3f033be4e6c20bab95da052c67975165b5ac79e9d8f09b124a97",
+      "origin": "D: local HIP build, source b0d88fdc599c154d9346d8ebc21d13ef82c67684"
+    },
+    {
+      "path": "bin/ggml-cpu-x64.dll",
+      "bytes": 1039872,
+      "sha256": "755c8081609ac2136ee09abde96ebfbebf9dcb063755894ce2e9b7f4b7a33eb5",
+      "origin": "D: local HIP build, source b0d88fdc599c154d9346d8ebc21d13ef82c67684"
+    },
+    {
+      "path": "bin/ggml-cpu-zen4.dll",
+      "bytes": 1793536,
+      "sha256": "b75415deda019a49c162ee95544951564b243591c2988c3e418b1ab1a5747587",
+      "origin": "D: local HIP build, source b0d88fdc599c154d9346d8ebc21d13ef82c67684"
+    },
+    {
+      "path": "bin/ggml-hip.dll",
+      "bytes": 150754304,
+      "sha256": "466f539420bd6b822c214d7e7ab4b83388a666afc8e5e52364581784199a2911",
+      "origin": "D: local HIP build, source b0d88fdc599c154d9346d8ebc21d13ef82c67684"
+    },
+    {
+      "path": "bin/ggml.dll",
+      "bytes": 87040,
+      "sha256": "471038144dc84ae3fc6ecc968485b23bf7ac6f0507c2aedcd71dbfa994e49872",
+      "origin": "D: local HIP build, source b0d88fdc599c154d9346d8ebc21d13ef82c67684"
+    },
+    {
+      "path": "bin/llama-cli-impl.dll",
+      "bytes": 1463808,
+      "sha256": "1ff988d7fd983405cff2d16092f326e7988b97f9d806e5152918965773a016d2",
+      "origin": "D: local HIP build, source b0d88fdc599c154d9346d8ebc21d13ef82c67684"
+    },
+    {
+      "path": "bin/llama-cli.exe",
+      "bytes": 9728,
+      "sha256": "5f3cf1d6256255d7e4de7587c73c25b1751573c2864259ef472498d000371556",
+      "origin": "D: local HIP build, source b0d88fdc599c154d9346d8ebc21d13ef82c67684"
+    },
+    {
+      "path": "bin/llama-common.dll",
+      "bytes": 7325184,
+      "sha256": "fff4994660bf755d1fe206828c9a0038a25312e5746b556b41f4d1e7656a2d2a",
+      "origin": "D: local HIP build, source b0d88fdc599c154d9346d8ebc21d13ef82c67684"
+    },
+    {
+      "path": "bin/llama-server-impl.dll",
+      "bytes": 10651648,
+      "sha256": "dce6532099eb7e2e13821cfaa2a6cab258702bfa92217f7065377b0663d25ca0",
+      "origin": "D: local HIP build, source b0d88fdc599c154d9346d8ebc21d13ef82c67684"
+    },
+    {
+      "path": "bin/llama-server.exe",
+      "bytes": 9728,
+      "sha256": "a2012c9e3fa24482b38d4d72f281e888d46b00b8b53c8cf8cc9c1e8c07fc23cc",
+      "origin": "D: local HIP build, source b0d88fdc599c154d9346d8ebc21d13ef82c67684"
+    },
+    {
+      "path": "bin/llama.dll",
+      "bytes": 6014976,
+      "sha256": "ab05bf6b97005d7e29fb8ebb0d9e34ec3f58775f445ea1cf85ede8e3755ae289",
+      "origin": "D: local HIP build, source b0d88fdc599c154d9346d8ebc21d13ef82c67684"
+    },
+    {
+      "path": "bin/mtmd.dll",
+      "bytes": 3437568,
+      "sha256": "846de1c67005ab0edd4ae308acfd64d444b33665f7a20891a4aca9e6f653f95e",
+      "origin": "D: local HIP build, source b0d88fdc599c154d9346d8ebc21d13ef82c67684"
+    }
+  ],
+  "carried_forward_rocm_dependencies": [
+    {
+      "path": "bin/amd_comgr.dll",
+      "bytes": 127259600,
+      "sha256": "40c7140c856b4f8a496022be1dee0c7207007b63e3b6f4128257e57fbd860125",
+      "origin": "Carried forward unchanged from v0.2.0 package"
+    },
+    {
+      "path": "bin/amdhip64_7.dll",
+      "bytes": 17362896,
+      "sha256": "88b123ef499b39cae2593df15940e086e745f3e782d2b04c09bba2e9872a6cc1",
+      "origin": "Carried forward unchanged from v0.2.0 package"
+    },
+    {
+      "path": "bin/hipblas.dll",
+      "bytes": 820176,
+      "sha256": "aa2f9e35be480574e124fd8b217ad892b896970fbdde0deb612338acb482ddf6",
+      "origin": "Carried forward unchanged from v0.2.0 package"
+    },
+    {
+      "path": "bin/hiprtc-builtins0717.dll",
+      "bytes": 1044432,
+      "sha256": "50b5f99bc1d5cd50b520194afcd9a9dd1cde60ea20856be81e8b2b0bc3765b75",
+      "origin": "Carried forward unchanged from v0.2.0 package"
+    },
+    {
+      "path": "bin/hiprtc0717.dll",
+      "bytes": 1386960,
+      "sha256": "b3ae32f987ddc36511bde306d4ac5c87c55a88993f9c7102376118eaa563f15a",
+      "origin": "Carried forward unchanged from v0.2.0 package"
+    },
+    {
+      "path": "bin/libhipblas.dll",
+      "bytes": 820176,
+      "sha256": "aa2f9e35be480574e124fd8b217ad892b896970fbdde0deb612338acb482ddf6",
+      "origin": "Carried forward unchanged from v0.2.0 package"
+    },
+    {
+      "path": "bin/libhipblaslt.dll",
+      "bytes": 2653136,
+      "sha256": "13a3e4b39be61312710bcde83a12a50b044d06843fd3f96aeeab443e4452e363",
+      "origin": "Carried forward unchanged from v0.2.0 package"
+    },
+    {
+      "path": "bin/libomp.dll",
+      "bytes": 856064,
+      "sha256": "1e4222f195d84e7355109d778e751dfe3c085e42c947f7fe3d7853181329dd40",
+      "origin": "Carried forward unchanged from v0.2.0 package"
+    },
+    {
+      "path": "bin/libtensilelite-host.dll",
+      "bytes": 4195280,
+      "sha256": "8688fadcab56eec40a6d149014ac4f652f22a54405b6a4a6eb9d42eb3ad4908a",
+      "origin": "Carried forward unchanged from v0.2.0 package"
+    },
+    {
+      "path": "bin/origami.dll",
+      "bytes": 442832,
+      "sha256": "ede5ab3213437fbdb8c9b8cd58e2211e639659c3385987391f3749d01ce67b7b",
+      "origin": "Carried forward unchanged from v0.2.0 package"
+    },
+    {
+      "path": "bin/rocblas.dll",
+      "bytes": 21097424,
+      "sha256": "4b81e1f965345dffe05d6f459b712f3e7911b1dd61af84de5f2912643987ccaf",
+      "origin": "Carried forward unchanged from v0.2.0 package"
+    },
+    {
+      "path": "bin/rocm_kpack.dll",
+      "bytes": 193488,
+      "sha256": "83e48ad7cc08bae2971f814fdef49d19b6f698a4b7acd3ce9e022982f4a3fbfd",
+      "origin": "Carried forward unchanged from v0.2.0 package"
+    },
+    {
+      "path": "bin/rocsolver.dll",
+      "bytes": 29413840,
+      "sha256": "029b40779ce0eb014b91dda2dc25723f69a303a5a029d6c25550ee2787b85c58",
+      "origin": "Carried forward unchanged from v0.2.0 package"
+    }
+  ],
+  "launcher_and_preset_assets": "Carried forward unchanged from v0.2.0; installed desktop launcher was not modified.",
+  "qualification_scope": "One headerless standard Chat Completions restart/cache smoke test on one model and one memory-archive CTest fixture. The six-model setting and launcher configuration was carried forward; no all-model qualification rerun is claimed."
+}

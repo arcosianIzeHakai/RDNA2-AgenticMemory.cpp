@@ -1,0 +1,373 @@
+{
+  "date": "2026-12-06",
+  "hardware": "RX 6800 XT 16 GB, Ryzen 7 7800X3D, 16 GB system RAM",
+  "global": "8 CPU threads, batch 512, max output 32768, Flash Attention, SSD cache enabled; isolated test runtime",
+  "candidate_kv": "q8_0 / q8_0",
+  "candidate_models": [
+    {
+      "name": "Mellum2.1 Instruct",
+      "weight": "Q6_K",
+      "context": 131072,
+      "status": "PASS AFTER RETRIES",
+      "result": "Exact CSV totals after tool corrections; post-reload fact recall passed.",
+      "cache": "ssd",
+      "cached": 31239,
+      "new": 152,
+      "prefill": 80.1,
+      "generated": 96,
+      "decode": 109.43,
+      "ttft": 2.906
+    },
+    {
+      "name": "Mellum2.1 Thinking",
+      "weight": "Q6_K_L",
+      "context": 131072,
+      "status": "PARTIAL",
+      "result": "CSV values were corrected after retries, but an initial final answer omitted requested facts; SSD fact restore was later verified.",
+      "cache": "live_plan",
+      "cached": 35885,
+      "new": 452,
+      "prefill": 166.13,
+      "generated": 531,
+      "decode": 98.72,
+      "ttft": 4.035
+    },
+    {
+      "name": "Moon-Beam Research",
+      "weight": "Q8_0",
+      "context": 131072,
+      "status": "PASS ON TARGETED POST-GUARD RETEST",
+      "result": "The guarded PowerShell workflow returned exact CSV totals and regions in one calculation call. After a fresh server process, SSD restored 30,808 cached tokens; the model recalled all requested facts exactly. Earlier pre-fix attempts failed, so this is a targeted retest, not a broad model qualification.",
+      "cache": "ssd",
+      "cached": 30808,
+      "new": 689,
+      "prefill": 363.73,
+      "generated": 185,
+      "decode": 155.61,
+      "ttft": 2.869
+    },
+    {
+      "name": "Moon-Beam-2",
+      "weight": "Q8_0",
+      "context": 2350000,
+      "status": "PASS",
+      "result": "Completed the multi-call CSV task with exact totals and regions; SSD reload recalled the saved fact.",
+      "cache": "ssd",
+      "cached": 38090,
+      "new": 506,
+      "prefill": 225.91,
+      "generated": 384,
+      "decode": 29.76,
+      "ttft": 3.594
+    },
+    {
+      "name": "Moon-Beam Preview",
+      "weight": "Q8_0",
+      "context": 131072,
+      "status": "FAILED COMPLEX TASK",
+      "result": "Returned SQL/plain text and wrong headers; forced tool call did not yield a validated result.",
+      "cache": "live",
+      "cached": 33281,
+      "new": 66,
+      "prefill": 67.78,
+      "generated": 356,
+      "decode": 142.04,
+      "ttft": 1.499
+    },
+    {
+      "name": "Moon-Beam 8B A1B",
+      "weight": "Q8_0",
+      "context": 131072,
+      "status": "FAILED COMPLEX TASK",
+      "result": "Invalid property/sum commands continued across retries; no validated final answer.",
+      "cache": "live",
+      "cached": 32785,
+      "new": 271,
+      "prefill": 380.61,
+      "generated": 390,
+      "decode": 152.3,
+      "ttft": 1.195
+    },
+    {
+      "name": "LFM Qwen3.8 NEO MAX",
+      "weight": "Q8_0",
+      "context": 128000,
+      "status": "FAILED COMPLEX TASK",
+      "result": "Returned shell/PowerShell code as prose, then incorrect grouping; no successful native tool result.",
+      "cache": "ssd",
+      "cached": 29492,
+      "new": 2588,
+      "prefill": 792.36,
+      "generated": 2557,
+      "decode": 121.63,
+      "ttft": 3.506
+    },
+    {
+      "name": "LFM Hermes v3",
+      "weight": "Q8_0",
+      "context": 128000,
+      "status": "FAILED COMPLEX TASK",
+      "result": "Repeated an earlier READY answer, then requested an unavailable memory tool.",
+      "cache": "live",
+      "cached": 29314,
+      "new": 46,
+      "prefill": 44.56,
+      "generated": 243,
+      "decode": 94.16,
+      "ttft": 3.797
+    },
+    {
+      "name": "Qwen3.6 FableVibes",
+      "weight": "Q5_K_M",
+      "context": 262144,
+      "status": "PASS WITH VISION CAVEAT",
+      "result": "CSV totals, image topic, and SSD-reloaded facts passed; specific model names in the image were inaccurate.",
+      "cache": "ssd",
+      "cached": 31145,
+      "new": 503,
+      "prefill": 157.28,
+      "generated": 146,
+      "decode": 85.65,
+      "ttft": 4.633
+    },
+    {
+      "name": "LFM2.5 Base",
+      "weight": "Q8_0",
+      "context": 128000,
+      "status": "FAILED COMPLEX TASK",
+      "result": "Produced code as prose and invalid PowerShell; the runtime repetition guard stopped the output loop.",
+      "cache": "ssd",
+      "cached": 30814,
+      "new": 1170,
+      "prefill": 525.25,
+      "generated": 1359,
+      "decode": 126.97,
+      "ttft": 3.261
+    },
+    {
+      "name": "LFM Hermes v2",
+      "weight": "Q8_0",
+      "context": 128000,
+      "status": "FAILED COMPLEX TASK",
+      "result": "The required-tool attempt generated about 29k tokens without a tool call; after restart the SSD cache restored and the fact was recalled.",
+      "cache": "ssd",
+      "cached": 29324,
+      "new": 229,
+      "prefill": 152.7,
+      "generated": 50,
+      "decode": 133.25,
+      "ttft": 2.383
+    }
+  ],
+  "original_max_q4_loads": [
+    {
+      "name": "GLM Q4_K_S",
+      "kv": "KVarN2 / KVarN2",
+      "context": 1048576,
+      "ubatch": 64,
+      "load": 6.75,
+      "working_set": 3.6,
+      "free_min": 6.73
+    },
+    {
+      "name": "Huihui Qwythos",
+      "kv": "q4_0 / q4_0",
+      "context": 1048576,
+      "ubatch": 16,
+      "load": 5.28,
+      "working_set": 1.03,
+      "free_min": 9.51
+    },
+    {
+      "name": "PINQWEN",
+      "kv": "q4_0 / q4_0",
+      "context": 1048576,
+      "ubatch": 16,
+      "load": 5.28,
+      "working_set": 1.03,
+      "free_min": 9.53
+    },
+    {
+      "name": "Qwen2.5 Instruct",
+      "kv": "KVarN4 / KVarN4",
+      "context": 1010000,
+      "ubatch": 64,
+      "load": 5.29,
+      "working_set": 5.43,
+      "free_min": 4.83
+    },
+    {
+      "name": "Qwythos Heretic",
+      "kv": "q4_0 / q4_0",
+      "context": 1048576,
+      "ubatch": 16,
+      "load": 5.28,
+      "working_set": 1.03,
+      "free_min": 9.45
+    },
+    {
+      "name": "Qwythos standard",
+      "kv": "q4_0 / q4_0",
+      "context": 1048576,
+      "ubatch": 16,
+      "load": 6.66,
+      "working_set": 1.03,
+      "free_min": 9.45
+    }
+  ],
+  "original_max_q8_failures": [
+    {
+      "name": "GLM Q4_K_S",
+      "context": 1048576,
+      "ubatch": 64,
+      "failure": "GPU KV allocation failed: 43,520 MiB requested."
+    },
+    {
+      "name": "Huihui Qwythos",
+      "context": 1048576,
+      "ubatch": 16,
+      "failure": "10 GB host guard stopped load; 8.86 GB process working set, 1.53 GB free RAM minimum."
+    },
+    {
+      "name": "PINQWEN",
+      "context": 1048576,
+      "ubatch": 16,
+      "failure": "10 GB host guard stopped load; 8.59 GB process working set, 2.02 GB free RAM minimum."
+    },
+    {
+      "name": "Qwen2.5 Instruct",
+      "context": 1010000,
+      "ubatch": 64,
+      "failure": "GPU KV allocation failed: 29,348 MiB requested."
+    },
+    {
+      "name": "Qwythos Heretic",
+      "context": 1048576,
+      "ubatch": 16,
+      "failure": "10 GB host guard stopped load; 8.59 GB process working set, 1.99 GB free RAM minimum."
+    },
+    {
+      "name": "Qwythos standard",
+      "context": 1048576,
+      "ubatch": 16,
+      "failure": "10 GB host guard stopped load; 8.87 GB process working set, 1.65 GB free RAM minimum."
+    }
+  ],
+  "heretic_diagnostic": [
+    {
+      "request": "Cold first tool request",
+      "cache": "none",
+      "cached": 0,
+      "new": 2447,
+      "generated": 899,
+      "prefill": 569.26,
+      "decode": 78.32,
+      "ttft": 4.611,
+      "wall": 16.077,
+      "result": "Guessed CSV headers and emitted invalid PowerShell."
+    },
+    {
+      "request": "Tool-error retry 1",
+      "cache": "ssd",
+      "cached": 2345,
+      "new": 1152,
+      "generated": 565,
+      "prefill": 481.49,
+      "decode": 77.91,
+      "ttft": 2.449,
+      "wall": 9.688,
+      "result": "Retried with guessed UnitPrice and invalid .Sum.ToString()."
+    },
+    {
+      "request": "Tool-error retry 2",
+      "cache": "ssd",
+      "cached": 3503,
+      "new": 709,
+      "generated": 412,
+      "prefill": 405.72,
+      "decode": 77.96,
+      "ttft": 1.8,
+      "wall": 7.072,
+      "result": "Changed the expression but misused grouped output and totals."
+    },
+    {
+      "request": "Tool-error retry 3",
+      "cache": "live",
+      "cached": 4623,
+      "new": 134,
+      "generated": 394,
+      "prefill": 183.5,
+      "decode": 77.43,
+      "ttft": 0.778,
+      "wall": 5.854,
+      "result": "Still shadowed the group variable and used an invalid sum expression; not executed."
+    }
+  ],
+  "conclusion": "No new model preset is promoted. The post-guard retest demonstrates that the updated PowerShell guidance and guard can support a successful targeted CSV calculation and SSD-restored fact recall on Moon-Beam Research. Six earlier candidate runs failed, one was partial, and three had positive or caveated results; only Moon-Beam Research was rerun against the updated bridge. The six original models still have their configured 750k context in Msty; their q4/q4 maximum-context runs were allocation/load checks only. The separate original six-model 750k complex CSV stage remains failed as documented in the existing README.",
+  "moonresearch_postguard": {
+    "model": "Moon-Beam Research",
+    "weight": "Q8_0",
+    "kv": "q8_0 / q8_0",
+    "context": 131072,
+    "startup_load_s": 11.04,
+    "load_process_working_set_peak_gb": 0.521,
+    "load_min_free_ram_gb": 9.55,
+    "workflow": "One sequential CSV read, one raw PowerShell calculation tool call, exact final answer; then process restart and no-tool recall of the same facts.",
+    "result": "PASS on this targeted post-guard run. The first pre-fix attempt had failed with repeated PowerShell syntax errors. This result does not qualify the other models or the full Msty tool suite.",
+    "responses": [
+      {
+        "request": "CSV read",
+        "cache_source": "ssd",
+        "cached": 12288,
+        "new": 17878,
+        "prefill": 1043.02,
+        "generated": 55,
+        "decode": 154.26,
+        "ttft": 17.89,
+        "visible_ttft": null
+      },
+      {
+        "request": "PowerShell calculation",
+        "cache_source": "live",
+        "cached": 30220,
+        "new": 113,
+        "prefill": 228.52,
+        "generated": 406,
+        "decode": 155.05,
+        "ttft": 0.966,
+        "visible_ttft": null
+      },
+      {
+        "request": "Final answer",
+        "cache_source": "live",
+        "cached": 30738,
+        "new": 80,
+        "prefill": 155.54,
+        "generated": 617,
+        "decode": 155.95,
+        "ttft": 1.017,
+        "visible_ttft": 4.327
+      },
+      {
+        "request": "After process reload; SSD recall",
+        "cache_source": "ssd",
+        "cached": 30808,
+        "new": 689,
+        "prefill": 363.73,
+        "generated": 185,
+        "decode": 155.61,
+        "ttft": 2.869,
+        "visible_ttft": 3.635
+      }
+    ],
+    "correct_values": {
+      "ticket": "ORBIT-482",
+      "rows": 6,
+      "total_units": 21,
+      "total_gross_sales": 398.5,
+      "highest_grossing_region": "South",
+      "highest_grossing_units": 8,
+      "highest_grossing_sales": 137.0
+    }
+  }
+}

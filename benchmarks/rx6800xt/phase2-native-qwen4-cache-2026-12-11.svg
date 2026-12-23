@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1540" height="2280" viewBox="0 0 1540 2280"><rect width="100%" height="100%" fill="#101217"/>
+<text x="40" y="58" font-family="Segoe UI,sans-serif" font-size="36" font-weight="700" fill="#f3f1ef">Qwen4: SSD verification and profile observations</text>
+<text x="40" y="104" font-family="Segoe UI,sans-serif" font-size="26" font-weight="700" fill="#efac78">FEATURE PASS ONLY — no complex workload pass / no 95% throughput acceptance</text>
+<text x="40" y="146" font-family="Segoe UI,sans-serif" font-size="23" font-weight="400" fill="#b0b5bf">500K requested / 500,224 allocated • NGL 99 • Q8 / Q8 KV • 134 tool definitions • spec OFF</text>
+<text x="40" y="183" font-family="Segoe UI,sans-serif" font-size="23" font-weight="400" fill="#b0b5bf">b 512 / ub 64 / 8 threads • DIO / PLE lazy • temp 0.4 / top-k 20 / min-p 0 / max 32,768</text>
+<rect x="28" y="210" width="1484" height="285" fill="#191d24"/>
+<text x="48" y="247" font-family="Segoe UI,sans-serif" font-size="27" font-weight="700" fill="#f3f1ef">First successful component: 00:23:42 UTC / TTFT seconds</text>
+<text x="48" y="292" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#f3f1ef">Cold first model / reasoning</text>
+<rect x="410" y="272" width="780" height="27" fill="#343a45"/>
+<rect x="410" y="272" width="736.2856436000147" height="27" fill="#e26761"/>
+<text x="1210" y="292" font-family="Segoe UI,sans-serif" font-size="23" font-weight="700" fill="#e26761">84.956 s</text>
+<text x="48" y="337" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#f3f1ef">Restart first model / reasoning</text>
+<rect x="410" y="317" width="780" height="27" fill="#343a45"/>
+<rect x="410" y="317" width="14.065044933340687" height="27" fill="#efac78"/>
+<text x="1210" y="337" font-family="Segoe UI,sans-serif" font-size="23" font-weight="700" fill="#efac78">1.623 s</text>
+<text x="48" y="382" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#f3f1ef">Cold first visible</text>
+<rect x="410" y="362" width="780" height="27" fill="#343a45"/>
+<rect x="410" y="362" width="746.4443991333513" height="27" fill="#e26761"/>
+<text x="1210" y="382" font-family="Segoe UI,sans-serif" font-size="23" font-weight="700" fill="#e26761">86.128 s</text>
+<text x="48" y="427" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#f3f1ef">Restart first visible</text>
+<rect x="410" y="407" width="780" height="27" fill="#343a45"/>
+<rect x="410" y="407" width="24.218188800002583" height="27" fill="#efac78"/>
+<text x="1210" y="427" font-family="Segoe UI,sans-serif" font-size="23" font-weight="700" fill="#efac78">2.794 s</text>
+<text x="48" y="478" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#b0b5bf">Same request SHA; cold 32,048 new / 0 cached → restart 4 new / 32,044 SSD cached.</text>
+<rect x="28" y="515" width="1484" height="220" fill="#191d24"/>
+<text x="48" y="553" font-family="Segoe UI,sans-serif" font-size="27" font-weight="700" fill="#f3f1ef">Completed token components</text>
+<text x="48" y="599" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#f3f1ef">Cold decode</text>
+<rect x="410" y="579" width="780" height="27" fill="#343a45"/>
+<rect x="410" y="579" width="720.6347107880584" height="27" fill="#e26761"/>
+<text x="1210" y="599" font-family="Segoe UI,sans-serif" font-size="23" font-weight="700" fill="#e26761">44.347 tok/s</text>
+<text x="48" y="644" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#f3f1ef">Restart decode</text>
+<rect x="410" y="624" width="780" height="27" fill="#343a45"/>
+<rect x="410" y="624" width="721.037725028653" height="27" fill="#efac78"/>
+<text x="1210" y="644" font-family="Segoe UI,sans-serif" font-size="23" font-weight="700" fill="#efac78">44.372 tok/s</text>
+<text x="48" y="698" font-family="Segoe UI,sans-serif" font-size="23" font-weight="400" fill="#f3f1ef">Cold prefill 391.487 tok/s; both responses 54 tokens (52 reasoning + 2 visible).</text>
+<text x="48" y="729" font-family="Segoe UI,sans-serif" font-size="21" font-weight="400" fill="#b0b5bf">Restart new-token prefill 10.565 tok/s covers only 4 tokens; not a cold-throughput comparison.</text>
+<rect x="28" y="755" width="1484" height="325" fill="#191d24"/>
+<text x="48" y="795" font-family="Segoe UI,sans-serif" font-size="27" font-weight="700" fill="#f3f1ef">Successful real-state restore / overlapping intervals</text>
+<text x="48" y="842" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#f3f1ef">Whole restore operation</text>
+<rect x="410" y="822" width="780" height="27" fill="#343a45"/>
+<rect x="410" y="822" width="730.5772499999999" height="27" fill="#efac78"/>
+<text x="1210" y="842" font-family="Segoe UI,sans-serif" font-size="23" font-weight="700" fill="#efac78">749.310 ms</text>
+<text x="48" y="885" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#f3f1ef">Native engine total</text>
+<rect x="410" y="865" width="780" height="27" fill="#343a45"/>
+<rect x="410" y="865" width="618.494955" height="27" fill="#e26761"/>
+<text x="1210" y="885" font-family="Segoe UI,sans-serif" font-size="23" font-weight="700" fill="#e26761">634.354 ms</text>
+<text x="48" y="928" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#f3f1ef">Read I/O interval</text>
+<rect x="410" y="908" width="780" height="27" fill="#343a45"/>
+<rect x="410" y="908" width="609.4224825" height="27" fill="#e26761"/>
+<text x="1210" y="928" font-family="Segoe UI,sans-serif" font-size="23" font-weight="700" fill="#e26761">625.049 ms</text>
+<text x="48" y="979" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#f3f1ef">Generation 769.049 MB; actual bytes read 934.109 MB; I/O empty 252.742 ms.</text>
+<text x="48" y="1020" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#f3f1ef">Device copy 502.732 MB / 44.754 ms; parser 25.649 ms.</text>
+<text x="48" y="1058" font-family="Segoe UI,sans-serif" font-size="21" font-weight="400" fill="#b0b5bf">Read 1 MiB / QD 8; write 4 MiB / QD 1; unbuffered. Hash CPU time N/R; intervals are not additive.</text>
+<text x="40" y="1139" font-family="Segoe UI,sans-serif" font-size="27" font-weight="700" fill="#efac78">Earlier failures preserved separately</text>
+<text x="40" y="1179" font-family="Segoe UI,sans-serif" font-size="23" font-weight="400" fill="#f3f1ef">Attempt 1: capture JSON metadata boundary error; no completed response.</text>
+<text x="40" y="1218" font-family="Segoe UI,sans-serif" font-size="23" font-weight="400" fill="#f3f1ef">Attempt 2: checkpoint-workspace restore rejected; cold + fallback responses completed.</text>
+<text x="40" y="1269" font-family="Segoe UI,sans-serif" font-size="23" font-weight="400" fill="#f3f1ef">Shared workspace peak: cold 58.138 MB / restart 127.098 MB (limit 201.327 MB).</text>
+<text x="40" y="1308" font-family="Segoe UI,sans-serif" font-size="23" font-weight="400" fill="#f3f1ef">Owned RSS peak: cold 1.936 GB / restart 1.501 GB; no guard stop observed.</text>
+<text x="40" y="1347" font-family="Segoe UI,sans-serif" font-size="23" font-weight="400" fill="#b0b5bf">Windows Available minima 5.548 / 6.510 GB; commit headroom 31.843 / 32.175 GB.</text>
+<rect x="28" y="1375" width="1484" height="435" fill="#191d24"/>
+<text x="48" y="1415" font-family="Segoe UI,sans-serif" font-size="27" font-weight="700" fill="#f3f1ef">Later instrumented build / controlled profile pair</text>
+<text x="48" y="1455" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#b0b5bf">Observed rows only. Same request; first pass used an earlier binary. Pair shares one current binary.</text>
+<text x="48" y="1501" font-family="Segoe UI,sans-serif" font-size="22" font-weight="700" fill="#f3f1ef">Restore observation</text>
+<text x="640" y="1501" font-family="Segoe UI,sans-serif" font-size="22" font-weight="700" fill="#f3f1ef">Model TTFT</text>
+<text x="900" y="1501" font-family="Segoe UI,sans-serif" font-size="22" font-weight="700" fill="#f3f1ef">Operation</text>
+<text x="1165" y="1501" font-family="Segoe UI,sans-serif" font-size="22" font-weight="700" fill="#f3f1ef">Engine</text>
+<text x="48" y="1545" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#f3f1ef">00:51:10 current build</text>
+<text x="640" y="1545" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#efac78">1.893401 s</text>
+<text x="900" y="1545" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#f3f1ef">972.337 ms</text>
+<text x="1165" y="1545" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#f3f1ef">863.0040 ms</text>
+<text x="48" y="1589" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#f3f1ef">buffered-current</text>
+<text x="640" y="1589" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#efac78">1.849830 s</text>
+<text x="900" y="1589" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#f3f1ef">916.159 ms</text>
+<text x="1165" y="1589" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#f3f1ef">788.4892 ms</text>
+<text x="48" y="1633" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#f3f1ef">unbuffered-prior</text>
+<text x="640" y="1633" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#efac78">1.775298 s</text>
+<text x="900" y="1633" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#f3f1ef">856.799 ms</text>
+<text x="1165" y="1633" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#f3f1ef">736.3665 ms</text>
+<text x="48" y="1690" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#f3f1ef">Each controlled arm: 32,044 SSD cached + 4 new; 54 generated; no guard stop.</text>
+<text x="48" y="1728" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#f3f1ef">Pair wire/CID/cache namespace and frame lengths match. Profiles restored byte-exact: TRUE.</text>
+<text x="48" y="1766" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#efac78">One ordered pair; both read + write geometry change. Not isolated causality or a &gt;=95% result.</text>
+<text x="40" y="1875" font-family="Segoe UI,sans-serif" font-size="27" font-weight="700" fill="#efac78">Controlled pair: recorded work and remaining overhead</text>
+<text x="40" y="1917" font-family="Segoe UI,sans-serif" font-size="23" font-weight="400" fill="#f3f1ef">Both: 257,039 read_at API calls; 934.109 MB read; 165.061 MB reread.</text>
+<text x="40" y="1956" font-family="Segoe UI,sans-serif" font-size="23" font-weight="400" fill="#f3f1ef">Physical I/O requests: 3,564 buffered / 892 unbuffered (different block sizes).</text>
+<text x="40" y="1995" font-family="Segoe UI,sans-serif" font-size="23" font-weight="400" fill="#f3f1ef">Read: buffered 256 KiB / QD 8 versus unbuffered 1 MiB / QD 8.</text>
+<text x="40" y="2034" font-family="Segoe UI,sans-serif" font-size="23" font-weight="400" fill="#f3f1ef">Write: unbuffered 2 MiB / QD 8 versus unbuffered 4 MiB / QD 1.</text>
+<text x="40" y="2072" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#b0b5bf">Leaf work is summed worker wall time, NOT CPU time; hash CPU remains N/R. Intervals overlap.</text>
+<text x="40" y="2133" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#b0b5bf">Two earlier failure stages remain separate. Full cold/restart/pair TTFT, token, resource and module pins in JSON.</text>
+<text x="40" y="2176" font-family="Segoe UI,sans-serif" font-size="23" font-weight="400" fill="#efac78">No complex tool-workload pass, repeated-size matrix, matched denominator, adoption or speedup claim.</text>
+<text x="40" y="2216" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#b0b5bf">Engine/metadata batching is a separate untested candidate. These measurements are not substituted for its results.</text>
+<text x="40" y="2257" font-family="Segoe UI,sans-serif" font-size="22" font-weight="400" fill="#b0b5bf">Native cache feature works in these short components; Phase 2 storage performance acceptance remains open.</text>
+</svg>

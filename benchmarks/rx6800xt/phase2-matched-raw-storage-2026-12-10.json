@@ -1,0 +1,261 @@
+{
+  "schema": 1,
+  "status": "PROVISIONAL_GEOMETRY_MATCHED_INDEPENDENT_RAW",
+  "runtime_acceptance_passed": null,
+  "captured_utc": "2026-12-10T22:59:27Z",
+  "volume": {
+    "label": "D: cache work volume",
+    "device": "X15 SSD 1TB",
+    "reported_bus": "NVMe",
+    "filesystem": "NTFS",
+    "logical_sector_bytes": 512,
+    "physical_sector_bytes": 4096,
+    "negotiated_pcie_generation": 3,
+    "negotiated_pcie_lanes": 4,
+    "controller_maximum_pcie_generation": 3,
+    "controller_maximum_pcie_lanes": 4
+  },
+  "tool": {
+    "repo": "https://github.com/microsoft/diskspd",
+    "release": "v2.3",
+    "source_commit": "5e7025bfc9d1364f185d4c30963d7ac79195435e",
+    "executable_sha256": "dd4e57e1e8ccaf5d6437938f8aab7f17e9a1e6d8fba8a093006b7cadf16faea2",
+    "official_asset_sha256": "18609981e8b04b4f645f1fd182ad0541615fe71722de36a9a933c54f747218a3",
+    "authenticode_status": "Valid",
+    "signer_subject": "CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
+  },
+  "settings": {
+    "block_bytes": 1048576,
+    "queue_depth": 8,
+    "threads": 1,
+    "mode": "unbuffered overlapped sequential",
+    "disable_os_cache_verified_in_XML": true,
+    "io_priority": 3,
+    "write_through": false,
+    "duration_seconds_per_case": 5,
+    "warmup_seconds": 0,
+    "repeats_per_size_direction": 1
+  },
+  "rows": [
+    {
+      "size_bytes": 104865792,
+      "direction": "read",
+      "initialization_seconds_excluded": 0.048507200001040474,
+      "subprocess_wall_seconds": 5.134485599999607,
+      "final_flush_seconds": null,
+      "tool_peak_resident_bytes": 14819328,
+      "combined_tool_harness_peak_resident_bytes": 41283584,
+      "minimum_windows_available_bytes": 8140857344,
+      "minimum_system_commit_headroom_bytes": 49816735744,
+      "rates": [
+        {
+          "measured_seconds": 5.01,
+          "read_bytes": 16096690176,
+          "write_bytes": 0,
+          "read_decimal_MBps": 3212.9122107784433,
+          "write_decimal_MBps": 0.0
+        }
+      ],
+      "xml_sha256": "f1f01a0a307a21d53ae2e291e558b93edb6107662e5b7e50c3ec5740fe1ed47d",
+      "verdict": "RAW_COMPONENT_ONLY_NOT_RUNTIME_ACCEPTANCE"
+    },
+    {
+      "size_bytes": 104865792,
+      "direction": "write",
+      "initialization_seconds_excluded": 0.048507200001040474,
+      "subprocess_wall_seconds": 5.1340293000030215,
+      "final_flush_seconds": 0.0009213999983330723,
+      "tool_peak_resident_bytes": 25288704,
+      "combined_tool_harness_peak_resident_bytes": 52137984,
+      "minimum_windows_available_bytes": 8226103296,
+      "minimum_system_commit_headroom_bytes": 49915142144,
+      "rates": [
+        {
+          "measured_seconds": 5.0,
+          "read_bytes": 0,
+          "write_bytes": 15753805824,
+          "read_decimal_MBps": 0.0,
+          "write_decimal_MBps": 3150.7611648
+        }
+      ],
+      "xml_sha256": "d63b33678a110ab83708351abcb65c3a1ac6f89264a22679258a9696d0608214",
+      "verdict": "RAW_COMPONENT_ONLY_NOT_RUNTIME_ACCEPTANCE"
+    },
+    {
+      "size_bytes": 1073750016,
+      "direction": "read",
+      "initialization_seconds_excluded": 0.4118140999999014,
+      "subprocess_wall_seconds": 5.132171399996878,
+      "final_flush_seconds": null,
+      "tool_peak_resident_bytes": 14798848,
+      "combined_tool_harness_peak_resident_bytes": 41816064,
+      "minimum_windows_available_bytes": 8343457792,
+      "minimum_system_commit_headroom_bytes": 50032177152,
+      "rates": [
+        {
+          "measured_seconds": 5.01,
+          "read_bytes": 16101933056,
+          "write_bytes": 0,
+          "read_decimal_MBps": 3213.9586938123757,
+          "write_decimal_MBps": 0.0
+        }
+      ],
+      "xml_sha256": "41cf46b3f3b905068ddd47ec9f0dc95c1c53531d9ccf87d6903ec4e493fc425d",
+      "verdict": "RAW_COMPONENT_ONLY_NOT_RUNTIME_ACCEPTANCE"
+    },
+    {
+      "size_bytes": 1073750016,
+      "direction": "write",
+      "initialization_seconds_excluded": 0.4118140999999014,
+      "subprocess_wall_seconds": 5.133856600001309,
+      "final_flush_seconds": 0.0004788999976881314,
+      "tool_peak_resident_bytes": 25292800,
+      "combined_tool_harness_peak_resident_bytes": 52396032,
+      "minimum_windows_available_bytes": 8317784064,
+      "minimum_system_commit_headroom_bytes": 50045685760,
+      "rates": [
+        {
+          "measured_seconds": 5.0,
+          "read_bytes": 0,
+          "write_bytes": 15694036992,
+          "read_decimal_MBps": 0.0,
+          "write_decimal_MBps": 3138.8073984000002
+        }
+      ],
+      "xml_sha256": "5e8bc18f08231e8588d6c4118e5060b91839e711215121e2d8a53d5dba03066f",
+      "verdict": "RAW_COMPONENT_ONLY_NOT_RUNTIME_ACCEPTANCE"
+    },
+    {
+      "size_bytes": 3221241856,
+      "direction": "read",
+      "initialization_seconds_excluded": 1.2248069000015676,
+      "subprocess_wall_seconds": 5.131427899999835,
+      "final_flush_seconds": null,
+      "tool_peak_resident_bytes": 14802944,
+      "combined_tool_harness_peak_resident_bytes": 41967616,
+      "minimum_windows_available_bytes": 8341876736,
+      "minimum_system_commit_headroom_bytes": 49949040640,
+      "rates": [
+        {
+          "measured_seconds": 5.01,
+          "read_bytes": 16133390336,
+          "write_bytes": 0,
+          "read_decimal_MBps": 3220.2375920159684,
+          "write_decimal_MBps": 0.0
+        }
+      ],
+      "xml_sha256": "ce293dde177ccb9517ee8185e0a03f639542731d328a048216e9a5ab09c04623",
+      "verdict": "RAW_COMPONENT_ONLY_NOT_RUNTIME_ACCEPTANCE"
+    },
+    {
+      "size_bytes": 3221241856,
+      "direction": "write",
+      "initialization_seconds_excluded": 1.2248069000015676,
+      "subprocess_wall_seconds": 5.133647700000438,
+      "final_flush_seconds": 0.0007468999974662438,
+      "tool_peak_resident_bytes": 25296896,
+      "combined_tool_harness_peak_resident_bytes": 52543488,
+      "minimum_windows_available_bytes": 8323735552,
+      "minimum_system_commit_headroom_bytes": 49912958976,
+      "rates": [
+        {
+          "measured_seconds": 5.01,
+          "read_bytes": 0,
+          "write_bytes": 15615393792,
+          "read_decimal_MBps": 0.0,
+          "write_decimal_MBps": 3116.845068263473
+        }
+      ],
+      "xml_sha256": "33b9054e55ad10f036d5df202bea28c27d7e90d4ec2a261ede85550d59f149b2",
+      "verdict": "RAW_COMPONENT_ONLY_NOT_RUNTIME_ACCEPTANCE"
+    }
+  ],
+  "limitations": [
+    "One geometry-matched raw set only; final native95%release evidence remains incomplete.",
+    "Exact file lengths/block/QD/mode match engine component geometry, but DiskSpd uses repeated whole-block timed sweeps, not a finite framed export/restore lifecycle.",
+    "-Su disables OS caching, not write-through. Explicit post-write final FlushFileBuffers durations are separate, not silently included in the disk-only timed rate.",
+    "No long sustained/SLC exhaustion/thermal claim, and no definitive SSDGC or software attribution.",
+    "Only D NVMe benchmarked; C PCIe3x4 inventory remains unbenchmarked.",
+    "Native emergency guard and stronger outer qualification guard are distinct. Actualouterminima are recorded; no standalone native/model memory claim."
+  ],
+  "totals": {
+    "read_bytes": 48332013568,
+    "write_bytes_timed": 47063236608,
+    "untimed_initialization_bytes": 4399857664,
+    "minimum_windows_available_bytes": 8140857344,
+    "minimum_system_commit_headroom_bytes": 49816735744,
+    "tool_peak_resident_bytes": 25296896,
+    "combined_tool_harness_peak_resident_bytes": 52543488,
+    "combined_tool_harness_resident_guard_bytes": 201326592,
+    "guard_passed": true
+  },
+  "source_results_sha256": "471f03cc138ca05b2a6c50db99126ad6639656c026f5a73a679a92c3adfde43f",
+  "hardware_link_evidence": {
+    "captured_utc": "2026-12-10T21:49:01.0984073Z",
+    "method": "Read-only Windows PnP properties, no drive benchmark or configuration change",
+    "rows": [
+      {
+        "drive": "D",
+        "model": "X15 SSD 1TB",
+        "current_speed_code": 3,
+        "current_width": 4,
+        "maximum_speed_code": 3,
+        "maximum_width": 4,
+        "interpreted_link": "PCIe3.0 x4",
+        "mapping_evidence": "Win32_DiskDrive/Get-Disk bus number and DiskDrive PnP parent",
+        "throughput_measured": true
+      },
+      {
+        "drive": "C",
+        "model": "Corsair MP400 1TB",
+        "current_speed_code": 3,
+        "current_width": 4,
+        "maximum_speed_code": 3,
+        "maximum_width": 4,
+        "interpreted_link": "PCIe3.0 x4",
+        "mapping_evidence": "Win32_DiskDrive/Get-Disk bus number and DiskDrive PnP parent",
+        "throughput_measured": false
+      }
+    ],
+    "source_receipt_sha256": "e43640fa12faad22c81645b545e9cf0048e9553a72cbeec3acb1281d80faadf0",
+    "speed_code_source": "https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddk/ns-ntddk-_pci_express_link_status_register",
+    "c_drive_measured_rate": null,
+    "interpretation": "Both controllers negotiate PCIe3.0 x4, matching their reported maximum generation/width. D measured approximately3.2GB/s read is consistent with this interface; properties show no lower-generation/narrow-link fallback. This alone does not isolate the throughput bottleneck. C was not benchmarked."
+  },
+  "current_runtime_acceptance_policy": {
+    "threshold": 0.95,
+    "caller_may_lower_threshold": false,
+    "source": "Owner amendment to master line146; currentSHA256007c7c13df2d12a739f907848a96e1d8326061f44ed1d7a1f5a42521142f471f",
+    "raw_measurements_reexecuted": false
+  },
+  "resource_guard_scope": {
+    "recorded_guard": "External2GiBAvailable +192MiBsystemcommitheadroom +192MiBcombinedrawtool/harnessRSS (stricter than14GBownedRSS)",
+    "initial_system_commit_headroom_recorded": true,
+    "raw_guard_all_requested_components_verified": true,
+    "runtime_native_guard_tested": false,
+    "native_io_policy_separate": "512MiBemergencyfloor/14GBRSS/shared192MiBtickets; no native model runs inthis raw component"
+  },
+  "report_title": "Fresh independent raw component at exact engine-framed file lengths",
+  "chart_title": "Phase 2: fresh raw component at framed lengths",
+  "chart_warning": "GEOMETRY MATCHED \u2014 no end-to-end save/restore or 95% acceptance claim",
+  "file_size_labels": [
+    "100 MiB*",
+    "1 GiB*",
+    "3 GiB*"
+  ],
+  "runner_postrun_sha256": "f974dba4b94206b32c137ee83ca201198b1a4c9510b2f304cffd4f047c6a7538",
+  "chart_guard_note": "Outer guards passed: RSS 52.543 MB; Available 8.141 GB; commit 49.817 GB.",
+  "report_scope_note": "* Exact physical lengths:104,865,792 /1,073,750,016 /3,221,241,856 bytes (100MiB+8KiB /1GiB+8KiB /3GiB+16KiB), matching the prior CPU engine component geometry. One fresh5second window per direction/size, same1MiB/QD8/unbuffered profile. This demonstrates nearby raw sample rates, not controlled attribution of native stalls or sustained SSD behavior. DiskSpd repeats whole-block sequential sweeps and amortizes setup/flush; engine snapshots are finite framed exports with integrity, copy, publication and durableflush. Those access/lifecycle differences remain explicit; this alone cannot close the95%end-to-end gate. Native engine reference source is the separate initial component; this raw set contains no native save/restore or GPU/model measurements.",
+  "chart_final_note": "* Files:104,865,792 /1,073,750,016 /3,221,241,856 bytes; timed sweeps differ from one-pass export.",
+  "engine_geometry_reference": {
+    "source_head": "34bdeb59290068f062639eb2a0ef8ccaa72d633c",
+    "source_provenance_sha256": "6a6f6cc85df0ddcdeec3e66331b9e4b79b13b09e44ee08e8bfe0fedb05589044",
+    "raw_stdout_sha256": "0241b754448d92e532c9bbc6db8f455eabd7503e0af808c0347fcfbb54032b7f",
+    "framed_bytes": [
+      104865792,
+      1073750016,
+      3221241856
+    ],
+    "scope": "Initial CPU native-engine component, separate receipt; geometry match is not full lifecycle equivalence or95percent acceptance"
+  }
+}

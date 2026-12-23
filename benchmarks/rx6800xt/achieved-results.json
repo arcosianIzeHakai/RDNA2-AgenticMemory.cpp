@@ -1,0 +1,85 @@
+{
+  "source": "saved accepted cache-phase records",
+  "new_model_runs": 0,
+  "derived_metrics_are_labelled": true,
+  "results": [
+    {
+      "model": "Huihui Qwythos",
+      "cached_tokens": 28704,
+      "new_tokens": 500,
+      "generated_tokens": 159,
+      "request_seconds": 5.974608000004082,
+      "new_token_prefill_tokens_per_second": 298.61246730940013,
+      "generation_tokens_per_second": 69.84703499336453,
+      "cached_share_of_input_percent": 98.28790576633338,
+      "initial_capture_seconds": 69.9353814999995,
+      "observed_initial_capture_to_restore_request_time_ratio": 11.705434314678337,
+      "derived_total_input_tokens_per_request_wall_second": 4888.0194315643885
+    },
+    {
+      "model": "PINQWEN",
+      "cached_tokens": 28704,
+      "new_tokens": 466,
+      "generated_tokens": 139,
+      "request_seconds": 5.438651199998276,
+      "new_token_prefill_tokens_per_second": 301.2307149316704,
+      "generation_tokens_per_second": 72.79287262829743,
+      "cached_share_of_input_percent": 98.40246828933836,
+      "initial_capture_seconds": 68.44118990000425,
+      "observed_initial_capture_to_restore_request_time_ratio": 12.584221231180617,
+      "derived_total_input_tokens_per_request_wall_second": 5363.462176064765
+    },
+    {
+      "model": "Qwen2.5 Instruct",
+      "cached_tokens": 28445,
+      "new_tokens": 46,
+      "generated_tokens": 14,
+      "request_seconds": 4.044928999996046,
+      "new_token_prefill_tokens_per_second": 287.8400110130091,
+      "generation_tokens_per_second": 30.042730005985437,
+      "cached_share_of_input_percent": 99.83854550559826,
+      "initial_capture_seconds": 74.49088289999781,
+      "observed_initial_capture_to_restore_request_time_ratio": 18.415869079548898,
+      "derived_total_input_tokens_per_request_wall_second": 7043.634140433084
+    },
+    {
+      "model": "Qwythos standard",
+      "cached_tokens": 28730,
+      "new_tokens": 464,
+      "generated_tokens": 83,
+      "request_seconds": 4.7062011000089115,
+      "new_token_prefill_tokens_per_second": 301.42788467784897,
+      "generation_tokens_per_second": 69.57501544225953,
+      "cached_share_of_input_percent": 98.41063232170994,
+      "initial_capture_seconds": 70.90453820000403,
+      "observed_initial_capture_to_restore_request_time_ratio": 15.066193877662764,
+      "derived_total_input_tokens_per_request_wall_second": 6203.304826889935
+    },
+    {
+      "model": "Qwythos Heretic",
+      "cached_tokens": 28781,
+      "new_tokens": 503,
+      "generated_tokens": 308,
+      "request_seconds": 7.7766510999936145,
+      "new_token_prefill_tokens_per_second": 318.201170195874,
+      "generation_tokens_per_second": 73.66942107113418,
+      "cached_share_of_input_percent": 98.28233847834996,
+      "initial_capture_seconds": 66.4073492000025,
+      "observed_initial_capture_to_restore_request_time_ratio": 8.539324748677105,
+      "derived_total_input_tokens_per_request_wall_second": 3765.6311982447105
+    },
+    {
+      "model": "GLM Q4_K_S",
+      "cached_tokens": 35459,
+      "new_tokens": 39,
+      "generated_tokens": 10,
+      "request_seconds": 5.217415199993411,
+      "new_token_prefill_tokens_per_second": 214.85472515122467,
+      "generation_tokens_per_second": 21.55316927380188,
+      "cached_share_of_input_percent": 99.89013465547355,
+      "initial_capture_seconds": 123.36795939999865,
+      "observed_initial_capture_to_restore_request_time_ratio": 23.64541725568524,
+      "derived_total_input_tokens_per_request_wall_second": 6803.752172156977
+    }
+  ]
+}

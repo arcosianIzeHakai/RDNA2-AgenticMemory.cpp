@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="2300" viewBox="0 0 1800 2300">
+<rect width="1800" height="2300" fill="#0b0b0e"/><path d="M0 0H1800V18H0Z" fill="#ff513f"/><path d="M1470 18H1800V430Z" fill="#ff513f"/>
+<text x="95" y="105" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="54" font-weight="700" text-anchor="start">ROLLING CACHE AFTER FRESH REBOOT</text>
+<text x="96" y="158" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="28" font-weight="400" text-anchor="start">262K allocated context  |  Qwen3.8-9B  |  RX 6800 XT  |  q8_0/q8_0 KV</text>
+<text x="96" y="201" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="22" font-weight="400" text-anchor="start">Patched completion snapshots: live reuse and SSD restore verified after server restart</text>
+<text x="1650" y="112" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="46" font-weight="700" text-anchor="middle">FRESH</text>
+<text x="1650" y="164" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="24" font-weight="700" text-anchor="middle">REBOOT</text>
+<text x="1650" y="207" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="22" font-weight="700" text-anchor="middle">TESTED</text>
+<rect x="95" y="244" width="455" height="48" rx="24" fill="#15151b" stroke="#2c2d36" stroke-width="2"/>
+<text x="322.5" y="276" fill="#52e3a4" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="700" text-anchor="middle">ROLLING RESTORE AFTER RESTART</text>
+<rect x="570" y="244" width="430" height="48" rx="24" fill="#15151b" stroke="#2c2d36" stroke-width="2"/>
+<text x="785.0" y="276" fill="#52e3a4" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="700" text-anchor="middle">EXACT FACT RECALL</text>
+<rect x="1020" y="244" width="660" height="48" rx="24" fill="#15151b" stroke="#2c2d36" stroke-width="2"/>
+<text x="1350.0" y="276" fill="#ffb43b" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="700" text-anchor="middle">2 LONG-RUN RAM-RESERVE REFUSALS</text>
+<rect x="70" y="330" width="1660" height="565" rx="26" fill="#15151b" stroke="#2c2d36" stroke-width="2"/>
+<text x="105" y="383" fill="#ff513f" font-family="Segoe UI,Arial,sans-serif" font-size="32" font-weight="700" text-anchor="start">STREAMED LIVE AND RESTART ROLLING CACHE</text>
+<text x="105" y="425" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="20" font-weight="400" text-anchor="start">TTFT = request start to first visible content delta. First row seeds an initially empty isolated cache.</text>
+<text x="110" y="485" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" text-anchor="start">RESPONSE</text>
+<text x="410" y="485" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" text-anchor="start">PROMPT</text>
+<text x="570" y="485" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" text-anchor="start">CACHED</text>
+<text x="770" y="485" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" text-anchor="start">NEW</text>
+<text x="920" y="485" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" text-anchor="start">OUTPUT</text>
+<text x="1100" y="485" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" text-anchor="start">TTFT</text>
+<text x="1280" y="485" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" text-anchor="start">TOTAL</text>
+<text x="1480" y="485" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" text-anchor="start">SOURCE / RESULT</text>
+<path d="M105 503H1695" stroke="#2c2d36" stroke-width="2"/>
+<rect x="95" y="518" width="1610" height="74" rx="14" fill="#1b1b22"/>
+<text x="122" y="563" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600" text-anchor="start">Cold cache seed</text>
+<text x="422" y="563" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" text-anchor="start">5,000</text>
+<text x="582" y="563" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600" text-anchor="start">0</text>
+<text x="782" y="563" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" text-anchor="start">5,000</text>
+<text x="932" y="563" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" text-anchor="start">4</text>
+<text x="1112" y="563" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600" text-anchor="start">10.039 s</text>
+<text x="1292" y="563" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" text-anchor="start">10.641 s</text>
+<text x="1492" y="563" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" text-anchor="start">empty cache</text>
+<rect x="95" y="606" width="1610" height="74" rx="14" fill="#1b1b22"/>
+<text x="122" y="651" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600" text-anchor="start">Live follow-up</text>
+<text x="422" y="651" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" text-anchor="start">5,028</text>
+<text x="582" y="651" fill="#52e3a4" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600" text-anchor="start">4,996</text>
+<text x="782" y="651" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" text-anchor="start">32</text>
+<text x="932" y="651" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" text-anchor="start">54</text>
+<text x="1112" y="651" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600" text-anchor="start">1.201 s</text>
+<text x="1292" y="651" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" text-anchor="start">2.734 s</text>
+<text x="1492" y="651" fill="#52e3a4" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" text-anchor="start">live prefix; recall passed</text>
+<rect x="95" y="694" width="1610" height="74" rx="14" fill="#1b1b22"/>
+<text x="122" y="739" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600" text-anchor="start">After server restart</text>
+<text x="422" y="739" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" text-anchor="start">5,106</text>
+<text x="582" y="739" fill="#52e3a4" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600" text-anchor="start">5,024</text>
+<text x="782" y="739" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" text-anchor="start">82</text>
+<text x="932" y="739" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" text-anchor="start">54</text>
+<text x="1112" y="739" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600" text-anchor="start">3.106 s</text>
+<text x="1292" y="739" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" text-anchor="start">4.848 s</text>
+<text x="1492" y="739" fill="#52e3a4" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" text-anchor="start">SSD; recall passed</text>
+<text x="105" y="802" fill="#55a7ff" font-family="Segoe UI,Arial,sans-serif" font-size="19" font-weight="600" text-anchor="start">Completed snapshot saves: 0.547 s (5,003 tokens)  |  0.786 s (5,081 tokens)  |  1.017 s (5,159 tokens)</text>
+<text x="105" y="839" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" text-anchor="start">Saves are synchronous after generation; they affect response completion, not first-visible-token TTFT.</text>
+<rect x="70" y="925" width="1660" height="770" rx="26" fill="#15151b" stroke="#2c2d36" stroke-width="2"/>
+<text x="105" y="980" fill="#ff513f" font-family="Segoe UI,Arial,sans-serif" font-size="32" font-weight="700" text-anchor="start">262,144-CONTEXT COMPACTION RUN</text>
+<text x="105" y="1021" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="20" font-weight="400" text-anchor="start">Predates the completion-snapshot patch; tests the earlier compaction path and is reported separately.</text>
+<rect x="105" y="1042" width="480" height="42" rx="20" fill="#211a12" stroke="#ffb43b"/>
+<text x="345" y="1070" fill="#ffb43b" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" text-anchor="middle">COMPACTION + RECALL PASS; 2 RESTORE REFUSALS</text>
+<text x="108" y="1127" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" text-anchor="start">STAGE</text>
+<text x="370" y="1127" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" text-anchor="start">PROMPT</text>
+<text x="565" y="1127" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" text-anchor="start">CACHED</text>
+<text x="770" y="1127" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" text-anchor="start">NEW</text>
+<text x="970" y="1127" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" text-anchor="start">PROMPT TIME</text>
+<text x="1190" y="1127" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" text-anchor="start">DECODE</text>
+<text x="1430" y="1127" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" text-anchor="start">SOURCE</text>
+<path d="M105 1145H1695" stroke="#2c2d36" stroke-width="2"/>
+<rect x="95" y="1158" width="1610" height="52" rx="11" fill="#1b1b22"/>
+<text x="118" y="1192" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="600" text-anchor="start">Turn 1 cold</text>
+<text x="380" y="1192" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">27,730</text>
+<text x="575" y="1192" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="600" text-anchor="start">0</text>
+<text x="780" y="1192" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">27,730</text>
+<text x="980" y="1192" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">55.548 s</text>
+<text x="1200" y="1192" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">69.35 tok/s</text>
+<text x="1440" y="1192" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">none</text>
+<rect x="95" y="1219" width="1610" height="52" rx="11" fill="#1b1b22"/>
+<text x="118" y="1253" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="600" text-anchor="start">Turn 2</text>
+<text x="380" y="1253" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">99,426</text>
+<text x="575" y="1253" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="600" text-anchor="start">190</text>
+<text x="780" y="1253" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">99,236</text>
+<text x="980" y="1253" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">259.507 s</text>
+<text x="1200" y="1253" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">55.24 tok/s</text>
+<text x="1440" y="1253" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">SSD setup</text>
+<rect x="95" y="1280" width="1610" height="52" rx="11" fill="#1b1b22"/>
+<text x="118" y="1314" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="600" text-anchor="start">Turn 3</text>
+<text x="380" y="1314" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">170,968</text>
+<text x="575" y="1314" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="600" text-anchor="start">26,663</text>
+<text x="780" y="1314" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">144,305</text>
+<text x="980" y="1314" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">500.243 s</text>
+<text x="1200" y="1314" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">44.92 tok/s</text>
+<text x="1440" y="1314" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">SSD turn</text>
+<rect x="95" y="1341" width="1610" height="52" rx="11" fill="#1b1b22"/>
+<text x="118" y="1375" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="600" text-anchor="start">Turn 4</text>
+<text x="380" y="1375" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">172,427</text>
+<text x="575" y="1375" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="600" text-anchor="start">98,213</text>
+<text x="780" y="1375" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">74,214</text>
+<text x="980" y="1375" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">317.127 s</text>
+<text x="1200" y="1375" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">44.40 tok/s</text>
+<text x="1440" y="1375" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">SSD turn</text>
+<rect x="95" y="1402" width="1610" height="52" rx="11" fill="#1b1b22"/>
+<text x="118" y="1436" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="600" text-anchor="start">Turn 5 compacted</text>
+<text x="380" y="1436" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">76,255</text>
+<text x="575" y="1436" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="600" text-anchor="start">190</text>
+<text x="780" y="1436" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">76,065</text>
+<text x="980" y="1436" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">197.011 s</text>
+<text x="1200" y="1436" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">57.66 tok/s</text>
+<text x="1440" y="1436" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">SSD setup</text>
+<rect x="95" y="1463" width="1610" height="52" rx="11" fill="#1b1b22"/>
+<text x="118" y="1497" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="600" text-anchor="start">Recall pre-restart</text>
+<text x="380" y="1497" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">72,933</text>
+<text x="575" y="1497" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="600" text-anchor="start">187</text>
+<text x="780" y="1497" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">72,746</text>
+<text x="980" y="1497" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">176.861 s</text>
+<text x="1200" y="1497" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">59.48 tok/s</text>
+<text x="1440" y="1497" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">live checkpoint</text>
+<rect x="95" y="1524" width="1610" height="52" rx="11" fill="#1b1b22"/>
+<text x="118" y="1558" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="600" text-anchor="start">Recall post-restart</text>
+<text x="380" y="1558" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">72,490</text>
+<text x="575" y="1558" fill="#52e3a4" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="600" text-anchor="start">71,740</text>
+<text x="780" y="1558" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">750</text>
+<text x="980" y="1558" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">10.100 s</text>
+<text x="1200" y="1558" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">59.26 tok/s</text>
+<text x="1440" y="1558" fill="#52e3a4" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="400" text-anchor="start">SSD</text>
+<text x="105" y="1626" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" text-anchor="start">85% compaction triggered; projections: 39,929 and 32,882 tokens; exact fact recalled before and after restart.</text>
+<text x="105" y="1657" fill="#ffb43b" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="600" text-anchor="start">SSD restore refused at 39,937 and 72,933 tokens; standard prefill preserved the complete prompt.</text>
+<rect x="70" y="1725" width="1660" height="390" rx="26" fill="#15151b" stroke="#2c2d36" stroke-width="2"/>
+<text x="105" y="1780" fill="#ff513f" font-family="Segoe UI,Arial,sans-serif" font-size="32" font-weight="700" text-anchor="start">FRESH-REBOOT MEMORY BASELINE</text>
+<text x="105" y="1821" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="20" font-weight="400" text-anchor="start">Captured before Msty or a model runtime was running. Values are separate time samples.</text>
+<text x="105" y="1900" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="700" text-anchor="start">INSTALLED DIMM</text>
+<text x="105" y="1948" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="25" font-weight="700" text-anchor="start">16.000 GiB</text>
+<text x="425" y="1900" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="700" text-anchor="start">WINDOWS VISIBLE</text>
+<text x="425" y="1948" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="25" font-weight="700" text-anchor="start">15.114 GiB</text>
+<text x="745" y="1900" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="700" text-anchor="start">AVAILABLE 18:15</text>
+<text x="745" y="1948" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="25" font-weight="700" text-anchor="start">9.509 GiB</text>
+<text x="1065" y="1900" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="700" text-anchor="start">AVAILABLE 18:17</text>
+<text x="1065" y="1948" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="25" font-weight="700" text-anchor="start">9.279 GiB</text>
+<text x="1385" y="1900" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="700" text-anchor="start">AVAILABLE 18:19</text>
+<text x="1385" y="1948" fill="#f4f5f7" font-family="Segoe UI,Arial,sans-serif" font-size="25" font-weight="700" text-anchor="start">9.710 GiB</text>
+<text x="105" y="2022" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" text-anchor="start">Small patched-build test: 0 RAM-reserve refusals; long-run refusal timestamps have no free-RAM sample.</text>
+<text x="105" y="2055" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" text-anchor="start">Hardware-reserved/UMA memory and driver attribution were not measured; launcher and presets were unchanged.</text>
+<text x="95" y="2205" fill="#aab0bf" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="400" text-anchor="start">Cold first use is expected. Compaction rewrites text; only compatible cached prefixes are reusable.</text>
+<text x="95" y="2240" fill="#ff513f" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="600" text-anchor="start">Full measured data and scope: rolling-cache-reboot-2026-12-07.json and .md</text>
+</svg>

@@ -1,0 +1,12 @@
+{
+  "authority": "Owner instruction relayed by root",
+  "recorded_utc": "2026-12-10T15:44:21.285840+00:00",
+  "direct_owner_quote": null,
+  "root_relay_exact": "archiveintegrity+SSDrestorationverifiedon4models,SKIPrepeatedchecksforremainingmodelseffectiveNOW; featuresstayON/maincompactionstilltested.",
+  "scope": "Skip repeated archive-integrity and SSD-restoration verification for remaining models in the current sweep; preserve four actual prior proofs. Archive, SSD caching and compaction features stay enabled; main-workflow compaction remains tested.",
+  "skipped_component_result": {
+    "passed": null,
+    "category": "skipped_owner_already_verified"
+  },
+  "new_pass_claim": false
+}

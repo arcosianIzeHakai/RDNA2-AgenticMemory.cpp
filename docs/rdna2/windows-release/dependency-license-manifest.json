@@ -1,0 +1,242 @@
+{
+  "licenses": [
+    {
+      "component": "BeeLlama.cpp / ggml / native changes",
+      "license": "MIT",
+      "notice_file": "licenses/BeeLlama-MIT.txt",
+      "sha256": "5944dfcda6aabf6c7dfbd0380ea2ce33154f04673947c938f6aea2603bb1a823",
+      "primary_source": "https://github.com/Anbeeld/beellama.cpp/blob/6e10ebe3a87e712911b7c9e0f9f36d7abd2a3552/LICENSE",
+      "provenance": "Exact included-runtime upstream notice"
+    },
+    {
+      "component": "rocBLAS",
+      "license": "MIT",
+      "notice_file": "licenses/rocblas-LICENSE.txt",
+      "sha256": "1ed3230c0f9788007710f9c203808d59e4952d8bdd333ead975d2ceed08c7049",
+      "primary_source": "https://github.com/ROCm/rocm-libraries/tree/8faffed0f978198ccf6fcfbd57e8db6afc83f35f",
+      "provenance": "Exact matching TheRock distribution component notice; some header dependency notices retained conservatively"
+    },
+    {
+      "component": "hipBLAS",
+      "license": "MIT",
+      "notice_file": "licenses/hipblas-LICENSE.txt",
+      "sha256": "9a78a90bcd69d57887f69758f83b0c95324c3a6479fcb15979fe802a24dbd479",
+      "primary_source": "https://github.com/ROCm/rocm-libraries/tree/8faffed0f978198ccf6fcfbd57e8db6afc83f35f",
+      "provenance": "Exact matching TheRock distribution component notice; some header dependency notices retained conservatively"
+    },
+    {
+      "component": "hipBLASLt / TensileLite",
+      "license": "MIT",
+      "notice_file": "licenses/hipblaslt-LICENSE.txt",
+      "sha256": "154c97d6c124961d3186428271aa08779df4a3feddc0a52bf1e582337b152610",
+      "primary_source": "https://github.com/ROCm/rocm-libraries/tree/8faffed0f978198ccf6fcfbd57e8db6afc83f35f",
+      "provenance": "Exact matching TheRock distribution component notice; some header dependency notices retained conservatively"
+    },
+    {
+      "component": "rocSOLVER",
+      "license": "MIT",
+      "notice_file": "licenses/rocsolver-LICENSE.txt",
+      "sha256": "b9bb9a226633f2810ae746845f89bc1acff3796d3207e20199d117f0226dac61",
+      "primary_source": "https://github.com/ROCm/rocm-libraries/tree/8faffed0f978198ccf6fcfbd57e8db6afc83f35f",
+      "provenance": "Exact matching TheRock distribution component notice; some header dependency notices retained conservatively"
+    },
+    {
+      "component": "hipBLAS-common",
+      "license": "MIT",
+      "notice_file": "licenses/hipblas-common-LICENSE.txt",
+      "sha256": "154c97d6c124961d3186428271aa08779df4a3feddc0a52bf1e582337b152610",
+      "primary_source": "https://github.com/ROCm/rocm-libraries/tree/8faffed0f978198ccf6fcfbd57e8db6afc83f35f",
+      "provenance": "Exact matching TheRock distribution component notice; some header dependency notices retained conservatively"
+    },
+    {
+      "component": "half",
+      "license": "MIT",
+      "notice_file": "licenses/half-LICENSE.txt",
+      "sha256": "1269110471a5506d5cc9c115c57b855206f69a90cc57bbbf27860907067ed946",
+      "primary_source": "https://github.com/ROCm/rocm-libraries/tree/8faffed0f978198ccf6fcfbd57e8db6afc83f35f",
+      "provenance": "Exact matching TheRock distribution component notice; some header dependency notices retained conservatively"
+    },
+    {
+      "component": "Composable Kernel",
+      "license": "MIT",
+      "notice_file": "licenses/composablekernel-LICENSE.txt",
+      "sha256": "99ec4452f4047b6c53016a502bf94451eb317eff5aab5f63cebc16f94020d64f",
+      "primary_source": "https://github.com/ROCm/rocm-libraries/tree/8faffed0f978198ccf6fcfbd57e8db6afc83f35f",
+      "provenance": "Exact matching TheRock distribution component notice; some header dependency notices retained conservatively"
+    },
+    {
+      "component": "hipCUB",
+      "license": "BSD-3-Clause and included modification notices",
+      "notice_file": "licenses/hipcub-LICENSE.txt",
+      "sha256": "32993f06ea38edb607611015d45eef055649e081fd0a64c5ca94644534279837",
+      "primary_source": "https://github.com/ROCm/rocm-libraries/tree/8faffed0f978198ccf6fcfbd57e8db6afc83f35f",
+      "provenance": "Exact matching TheRock distribution component notice; some header dependency notices retained conservatively"
+    },
+    {
+      "component": "rocPRIM",
+      "license": "MIT",
+      "notice_file": "licenses/rocprim-LICENSE.txt",
+      "sha256": "154c97d6c124961d3186428271aa08779df4a3feddc0a52bf1e582337b152610",
+      "primary_source": "https://github.com/ROCm/rocm-libraries/tree/8faffed0f978198ccf6fcfbd57e8db6afc83f35f",
+      "provenance": "Exact matching TheRock distribution component notice; some header dependency notices retained conservatively"
+    },
+    {
+      "component": "rocThrust",
+      "license": "Apache-2.0 / bundled component notices",
+      "notice_file": "licenses/rocthrust-LICENSE.txt",
+      "sha256": "eb3d7b5485466acbd81f2b496f595ab637d2792e268206b27d99e793bdb67549",
+      "primary_source": "https://github.com/ROCm/rocm-libraries/tree/8faffed0f978198ccf6fcfbd57e8db6afc83f35f",
+      "provenance": "Exact matching TheRock distribution component notice; some header dependency notices retained conservatively"
+    },
+    {
+      "component": "AMD COMGR / LLVM components",
+      "license": "Apache-2.0 WITH LLVM-exception plus included notices",
+      "notice_file": "licenses/AMD-COMGR-LICENSE.txt",
+      "sha256": "efa88a0f81075b46f0b5eed592d8c575a7014ba402b912da68926766464f9513",
+      "primary_source": "https://github.com/ROCm/llvm-project/tree/bdc35841c97ff51400273b91d7bc05c96e19c2d9",
+      "provenance": "Exact matching TheRock COMGR distribution notice"
+    },
+    {
+      "component": "LLVM OpenMP runtime",
+      "license": "Apache-2.0 WITH LLVM-exception plus included notices",
+      "notice_file": "licenses/LLVM-OpenMP-LICENSE.txt",
+      "sha256": "fdad1758a9e1f9d5a81e18879b3406772115edc92c24bfa36b70c654f325e8e4",
+      "primary_source": "https://github.com/llvm/llvm-project",
+      "provenance": "Exact included libomp distribution notice from BeeLlama release"
+    },
+    {
+      "component": "HIP / CLR runtime and HIPRTC",
+      "license": "MIT",
+      "notice_file": "licenses/HIP-CLR-LICENSE.txt",
+      "sha256": "b185aaa652b0bf066c37a0d6314ce4bf4521e4a3c9bf46edd2f6a777ac522223",
+      "primary_source": "https://github.com/ROCm/rocm-systems/blob/43fa692e568e65a1fb84f2d1c74415b042839f10/projects/clr/LICENSE.md",
+      "provenance": "Primary source license from pinned distribution component or identified bundled dependency family"
+    },
+    {
+      "component": "HIP common interfaces",
+      "license": "MIT",
+      "notice_file": "licenses/HIP-LICENSE.txt",
+      "sha256": "b185aaa652b0bf066c37a0d6314ce4bf4521e4a3c9bf46edd2f6a777ac522223",
+      "primary_source": "https://github.com/ROCm/rocm-systems/blob/43fa692e568e65a1fb84f2d1c74415b042839f10/projects/hip/LICENSE.md",
+      "provenance": "Primary source license from pinned distribution component or identified bundled dependency family"
+    },
+    {
+      "component": "TheRock packaging",
+      "license": "MIT",
+      "notice_file": "licenses/TheRock-LICENSE.txt",
+      "sha256": "7728762ecd3256782c89e28b1887727a484deda6356887ef2f2898598e950cb8",
+      "primary_source": "https://github.com/ROCm/TheRock/blob/9a27442c51d1857d642a0990bdd5de19a55226aa/LICENSE",
+      "provenance": "Primary source license from pinned distribution component or identified bundled dependency family"
+    },
+    {
+      "component": "rocm-kpack runtime / architecture packs",
+      "license": "MIT",
+      "notice_file": "licenses/rocm-kpack-LICENSE.txt",
+      "sha256": "e071e8c7d920817b6415f4b87c115c6aefafe137e36843b3723f28dde5f484c3",
+      "primary_source": "https://github.com/ROCm/rocm-systems/blob/43fa692e568e65a1fb84f2d1c74415b042839f10/shared/kpack/LICENSE",
+      "provenance": "Primary source license from pinned distribution component or identified bundled dependency family"
+    },
+    {
+      "component": "Origami GEMM selection",
+      "license": "MIT",
+      "notice_file": "licenses/Origami-LICENSE.txt",
+      "sha256": "b185aaa652b0bf066c37a0d6314ce4bf4521e4a3c9bf46edd2f6a777ac522223",
+      "primary_source": "https://github.com/ROCm/rocm-libraries/blob/8faffed0f978198ccf6fcfbd57e8db6afc83f35f/shared/origami/LICENSE.md",
+      "provenance": "Primary source license from pinned distribution component or identified bundled dependency family"
+    },
+    {
+      "component": "Tensile generated ROCm code objects",
+      "license": "MIT",
+      "notice_file": "licenses/Tensile-LICENSE.txt",
+      "sha256": "b185aaa652b0bf066c37a0d6314ce4bf4521e4a3c9bf46edd2f6a777ac522223",
+      "primary_source": "https://github.com/ROCm/rocm-libraries/blob/8faffed0f978198ccf6fcfbd57e8db6afc83f35f/shared/tensile/LICENSE.md",
+      "provenance": "Primary source license from pinned distribution component or identified bundled dependency family"
+    },
+    {
+      "component": "LLVM compiler components",
+      "license": "Apache-2.0 WITH LLVM-exception",
+      "notice_file": "licenses/LLVM-LICENSE.txt",
+      "sha256": "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee",
+      "primary_source": "https://github.com/ROCm/llvm-project/blob/bdc35841c97ff51400273b91d7bc05c96e19c2d9/llvm/LICENSE.TXT",
+      "provenance": "Primary source license from pinned distribution component or identified bundled dependency family"
+    },
+    {
+      "component": "JSON for Modern C++",
+      "license": "MIT",
+      "notice_file": "licenses/nlohmann-json-LICENSE.txt",
+      "sha256": "46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603",
+      "primary_source": "https://github.com/nlohmann/json/blob/v3.12.0/LICENSE.MIT",
+      "provenance": "Primary source license from pinned distribution component or identified bundled dependency family"
+    },
+    {
+      "component": "Zstandard related compiler/runtime notices",
+      "license": "BSD-3-Clause",
+      "notice_file": "licenses/Zstandard-LICENSE.txt",
+      "sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8",
+      "primary_source": "https://github.com/facebook/zstd/blob/v1.5.7/LICENSE",
+      "provenance": "Primary source license from pinned distribution component or identified bundled dependency family"
+    },
+    {
+      "component": "Native vendored cpp-httplib/LICENSE",
+      "license": "MIT",
+      "notice_file": "licenses/vendor-cpp-httplib-LICENSE",
+      "sha256": "bb546eae5924d8ee842e0e567e6d533c5824bdebccf605f99a5b3429034e6697",
+      "primary_source": "https://github.com/Anbeeld/beellama.cpp/tree/6e10ebe3a87e712911b7c9e0f9f36d7abd2a3552/vendor",
+      "provenance": "Pinned native source dependency notice"
+    },
+    {
+      "component": "Native vendored hash/rotate-bits/LICENSE.md",
+      "license": "MIT",
+      "notice_file": "licenses/vendor-hash-rotate-bits-LICENSE.md",
+      "sha256": "6d1a68e8ae5085d15a5c4f8dc1363b7bf256756b3a49cbaf29fe7f7a49eae4e3",
+      "primary_source": "https://github.com/Anbeeld/beellama.cpp/tree/6e10ebe3a87e712911b7c9e0f9f36d7abd2a3552/vendor",
+      "provenance": "Pinned native source dependency notice"
+    },
+    {
+      "component": "Native vendored hash/sha256/LICENSE",
+      "license": "Public-domain",
+      "notice_file": "licenses/vendor-hash-sha256-LICENSE",
+      "sha256": "24836bd0f33996623060eabeb765fb0b091bcbca47e6e6e9493385df8ce9e30a",
+      "primary_source": "https://github.com/Anbeeld/beellama.cpp/tree/6e10ebe3a87e712911b7c9e0f9f36d7abd2a3552/vendor",
+      "provenance": "Pinned native source dependency notice"
+    },
+    {
+      "component": "Native vendored hash/xxhash/LICENSE",
+      "license": "BSD-2-Clause",
+      "notice_file": "licenses/vendor-hash-xxhash-LICENSE",
+      "sha256": "a2973411d278045bde3c7161b911e0680d53e2d73d6457c77068d2e55d816d67",
+      "primary_source": "https://github.com/Anbeeld/beellama.cpp/tree/6e10ebe3a87e712911b7c9e0f9f36d7abd2a3552/vendor",
+      "provenance": "Pinned native source dependency notice"
+    },
+    {
+      "component": "Native vendored stb/stb_image.h",
+      "license": "MIT OR Public-domain",
+      "notice_file": "licenses/stb-image-LICENSE.txt",
+      "sha256": "79058ef78fa76316a78499d99fb301e5565cfb91f099ca6853e413060b48c790",
+      "primary_source": "https://github.com/Anbeeld/beellama.cpp/tree/6e10ebe3a87e712911b7c9e0f9f36d7abd2a3552/vendor/stb/stb_image.h",
+      "provenance": "Exact license block extracted from pinned native source header; no application code"
+    },
+    {
+      "component": "Native vendored miniaudio/miniaudio.h",
+      "license": "MIT-0 OR Unlicense",
+      "notice_file": "licenses/miniaudio-LICENSE.txt",
+      "sha256": "6c36f269eb9346c1bc9d857250bd6a1132a5e65e700bea99ea1836c1658cf13b",
+      "primary_source": "https://github.com/Anbeeld/beellama.cpp/tree/6e10ebe3a87e712911b7c9e0f9f36d7abd2a3552/vendor/miniaudio/miniaudio.h",
+      "provenance": "Exact license block extracted from pinned native source header; no application code"
+    },
+    {
+      "component": "Native vendored sheredom/subprocess.h",
+      "license": "Unlicense",
+      "notice_file": "licenses/subprocess-LICENSE.txt",
+      "sha256": "89860eba470df892c1e7d713b357a648626d0717c150f5f72cd12f29ecb1d8a0",
+      "primary_source": "https://github.com/Anbeeld/beellama.cpp/tree/6e10ebe3a87e712911b7c9e0f9f36d7abd2a3552/vendor/sheredom/subprocess.h",
+      "provenance": "Exact license block extracted from pinned native source header; no application code"
+    }
+  ],
+  "redistribution_basis": "Verbatim MIT, Apache-2.0/LLVM-exception, BSD and component notice files retained for included public upstream/TheRock/native components",
+  "microsoft_runtime_bundled": false,
+  "external_MSVC_prerequisite": "https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist",
+  "external_AMD_display_driver_required": true,
+  "model_weights_projectors_templates_bundled": false,
+  "webUI_assets_in_this_native_package": false
+}

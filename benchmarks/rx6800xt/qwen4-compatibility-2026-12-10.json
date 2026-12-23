@@ -1,0 +1,162 @@
+{
+  "schema": 1,
+  "status": "pass",
+  "date": "2026-12-10T13:52:04.421637+00:00",
+  "workload_label": "Prior model/tokenizer/template/PLE compatibility and reasoning; NOT complex tool workflow",
+  "device": "AMD Radeon RX 6800 XT / ROCm0 / gfx1030",
+  "model": "Qwen4-35B-A3B-10GB-REAP25-UD-Q4_K_XL.gguf",
+  "binary_sha256": "e56264866bb5756d0d26122215cbbd06fcde55c377c8ec2c326eaaf063c07195",
+  "source_commit": "5bbd49641fe8ae699e31c1e1e419e0bf956fa05f",
+  "source_checkpoint": "0745953c36a14e646d4e44d7d7ea1525d3946dfd",
+  "upstream_commit": "d521ac526c4ab4e6669b1ef66a8903282e026e21",
+  "runtime_files": [
+    {
+      "name": "llama-server.exe",
+      "size_bytes": 9728,
+      "sha256": "e56264866bb5756d0d26122215cbbd06fcde55c377c8ec2c326eaaf063c07195"
+    },
+    {
+      "name": "llama-server-impl.dll",
+      "size_bytes": 10703872,
+      "sha256": "510cc50122b60c4d36c2f974b369069d4496599c2018575be0212674ef7ac8fd"
+    },
+    {
+      "name": "llama-common.dll",
+      "size_bytes": 6750208,
+      "sha256": "f54afa496ea39cd79f96408e29f302517cf3cfa1cc2a8729de72fedf22d0af20"
+    },
+    {
+      "name": "llama.dll",
+      "size_bytes": 5771264,
+      "sha256": "a2ae371365950fab0f09801f32d0358bbe9c28c9c2b3fdee822b32addff88880"
+    },
+    {
+      "name": "ggml-hip.dll",
+      "size_bytes": 105215488,
+      "sha256": "8b1f913d278c3926ac9c7223d54b2a242d219254463cb5d15e409cfe2146c2b5"
+    },
+    {
+      "name": "ggml-base.dll",
+      "size_bytes": 924160,
+      "sha256": "1c2746c1e4c67172c5635dbfafa79f8b5dcf2a06cd7b9bfd117b37f4256be45a"
+    },
+    {
+      "name": "ggml-cpu.dll",
+      "size_bytes": 2008576,
+      "sha256": "8873a44feb8d47b0ff5073c293cf336630d8d80811b4ce097eeca86d50c4b87a"
+    },
+    {
+      "name": "ggml.dll",
+      "size_bytes": 79872,
+      "sha256": "877712ff6c26ef7cb6e8392913414cf062664fba8b3031544b465a29db85e5a1"
+    },
+    {
+      "name": "mtmd.dll",
+      "size_bytes": 3124224,
+      "sha256": "874742c542a71a8fb08ec3c53b89dbb7bdcdd1b556a2b7946b66d45c719ad510"
+    }
+  ],
+  "requested_context": 500000,
+  "allocated_context": 500224,
+  "configuration": {
+    "weight_quantization": "mixed UD-Q4_K_XL, existing owner-permitted weight format",
+    "cache_type_k": "q8_0",
+    "cache_type_v": "q8_0",
+    "gpu_layers": 99,
+    "batch": 512,
+    "micro_batch": 64,
+    "threads": 8,
+    "batch_threads": 8,
+    "temperature": 0.4,
+    "max_output_tokens": 32768,
+    "parallel": 1,
+    "load_mode": "dio",
+    "lazy_mode": "on",
+    "ordinary_flash_attention": true,
+    "fused_sparse_kv_rows_on_hip": false,
+    "mtp_enabled": false,
+    "lora_applied": false,
+    "presets_changed": false,
+    "binary_build_tree_dirty": true,
+    "seed": 20261210,
+    "context_checkpoints": 32,
+    "checkpoint_min_step": 8192,
+    "kv_unified": false
+  },
+  "setup": {
+    "persona_present": true,
+    "skills": 9,
+    "tools": 134,
+    "private_content_published": false
+  },
+  "requests": [
+    {
+      "index": 1,
+      "phase": "prior compatibility; non-complex",
+      "prompt_tokens_raw_before_compaction": null,
+      "prompt_tokens": 32099,
+      "cached_tokens": 0,
+      "new_tokens": 32099,
+      "generated_tokens": 150,
+      "prefill_tps": 341.2138180636739,
+      "decode_tps": 42.6024431500418,
+      "first_sse_s": 94.82133380000596,
+      "first_model_delta_s": 94.82164909999119,
+      "first_model_text_s": 94.82164909999119,
+      "first_reasoning_s": 94.82164909999119,
+      "first_visible_s": 96.6160460000101,
+      "first_tool_s": null,
+      "http_status": 200,
+      "stream_complete": true,
+      "actual_tool_calls": 0
+    }
+  ],
+  "compaction": {
+    "tested": false,
+    "raw_before_tokens": null,
+    "projected_after_tokens": null,
+    "removed_completed_tool_steps": null,
+    "projection_persisted": null,
+    "note": "No mid-tool compaction assertion belongs to this prior compatibility run; new gate remains pending."
+  },
+  "checks": {
+    "http_200": true,
+    "stream_complete": true,
+    "no_stream_error": true,
+    "actual_qwen4exp": true,
+    "external_ple_loaded": true,
+    "ple_lazy_enabled": true,
+    "ple_host_mapped": true,
+    "q8_kv_actual": true,
+    "ctx_500224": true,
+    "supported_reasoning": true,
+    "exact_arithmetic_391": true,
+    "corrected_guard_no_stops": true,
+    "runtime_ram_below14GB": true,
+    "windows_reserve_at_least2GiB": true
+  },
+  "resources": {
+    "peak_resident_bytes_guarded": 2015678464,
+    "minimum_system_available_bytes_guarded": 3308347392,
+    "peak_resident_bytes_entire500k_process": 1539891200,
+    "peak_private_commit_bytes_entire500k_process": 15113920512,
+    "private_commit_includes_gpu_backing_store": true,
+    "ple_file_bytes": 11520258240,
+    "ple_virtual_host_mapping_mib": 10986.57,
+    "primary_q8_kv_mib": 5190.31,
+    "indexer_q8_kv_mib": 1297.58,
+    "model_gpu_buffer_mib": 7524.32
+  },
+  "limitations": [
+    "Completed prior compatibility run only; no complex-tool or mid-tool compaction acceptance claim.",
+    "750k attempt not accepted; physical-memory admission fell below the required reserve.",
+    "One observation; no matched patch-only performance attribution or broad numerical claim.",
+    "Resident guard 14 GB + available reserve 2 GiB; systemwide other-process quota remains Phase 3.",
+    "Runtime hashes identify actual dirty 5bb build; 0745953 is later source checkpoint, not a new rebuild.",
+    "Historical same-version ledger diagnostic used ub16/auto; it is not current ub64/dio/np1 preset evidence."
+  ],
+  "raw_evidence_sha256": {
+    "qualification_result": "53c2d538c9a0f4d8df0bb68b42924eb5216f973175e4d59154d40a71127ee06c",
+    "binary_provenance": "c4e7f9846bc40147af4ad7ac4a9d5ae6a3500dfd94bf5ab89cf96182366bf565"
+  }
+}
