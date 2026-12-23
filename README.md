@@ -128,3 +128,19 @@ Benchmark host: **RX 6800 XT · Ryzen 7 7800X3D · 16 GB DDR5-5200 · Windows ·
 ---
 
 Built on [**BeeLlama.cpp**](https://github.com/Anbeeld/beellama.cpp) and [**llama.cpp**](https://github.com/ggml-org/llama.cpp). Licensed under [**MIT**](LICENSE). Original upstream README: [`README.upstream.md`](README.upstream.md).
+
+
+
+### Primary Download
+- **Primary:** `RDNA2-16GB-Windows-HIP-gfx1030-v0.2.4-updated.zip` (`219,435,913` bytes, SHA-256: `b2f427b1b43c27542de99152f3a035bfde2a1cd590130783b7e030670736730d`)
+- **Superseded:** `RDNA2-16GB-Windows-HIP-gfx1030-v0.2.4.zip` (`220,651,174` bytes, SHA-256: `6aa079efd280a776df8a48a475347a5fa7ff207427805567e9817c431000ef2b`)
+
+### Provenance & Verification Status
+- **Tag drift notice:** Tag `v0.2.4` points to `10e779ec` (prior to docs reconciliation and the updated ZIP). Both ZIPs were built from the pre-recovery dirty tree (`build\phase7-rocm102`, 2026-12-22), where sequential `ctest` passed **416/416** (`test-kv-palette` #276 passed in `0.36 s`).
+- Commit `3a846396` later restored 47 Argus/UI/test/packaging files into `main` without a fresh ROCm GPU rebuild (`fresh_rocm_build: false`; CPU configure + syntax + 42 component checks passed). Re-tagging to a single rebuilt commit requires a fresh clone and ROCm 10.2 toolchain.
+- See `docs/releases/v0.2.4-windows-hip.md` for full provenance, KV codec source inventory (13 modules in tree; `ActiveKV` not standalone), and API scope (Chat Completions + `/v1/runtime` + `/v1/memory/*`).
+
+### Key Metrics (RX 6800 XT / gfx1030, Windows HIP)
+- **Qwen4-35B-A3B-REAP25:** `78.15 tok/s` non-speculative (`72.31 tok/s` w/ LoRA = `0.925×`)
+- **Measured bandwidth:** `458 GB/s` (`89.5%` of nominal 512 GB/s, max occupancy, zero spills; ~5% headroom not ruled out)
+- **SSSD (CPU-only single-path suffix-automaton drafter, enabled in all 36 presets):** `2.54×` high-acceptance replay (`0.913`), `−4.3%` adversarial low-acceptance (post-gate), `+20.6%` wall time (slower) on 5-turn agent replay pre-gate, `−7%` prose
