@@ -1,5 +1,20 @@
 # Changelog
 
+## RDNA2 Windows HIP runtime v0.2.5.1 - Argus pause fix, commit-floor & overflow guards, fresh metadata
+
+- **Argus Pause overwrite fix:** `runtime::commit_round_table()` preserves
+  authoritative `paused` control state under `mutex_` (`test-argus-workflow`:
+  `0.36 s` PASS, down from `30.53 s` timeout).
+- **Storage admission consistency & overflow safety:** Added
+  `LLAMA_COMMIT_FLOOR_BYTES` checks to `llama-storage-stream.cpp` and
+  `llama-storage.cpp`; guarded `floor + workspace` and `pages * PageSize`
+  against `uint64_t` overflow across `server-auto-ssd.h` and core storage.
+- **Fresh metadata & test suite:** Regenerated `runtime-dependencies.json`
+  for the actual `24` `bin/` files (no stale hashes, no absent `libomp.dll`);
+  synced `create_portable_release.py` and `validate_portable_release.py` for
+  `GGML_OPENMP=OFF`. `ctest`: **`409/420` passed (`97.4%`)**, `0` skipped.
+  Built cleanly from `333c620` (TheRock ROCm `10.2.0`, `Clang 24.0.0`, `gfx1030`).
+
 ## RDNA2 Windows HIP runtime v0.2.5 - unlocked RAM limits, SSSD default off, clean tag
 
 - **Unlocked RAM limits by default:** Removed hardcoded 14 GB decimal ceiling and

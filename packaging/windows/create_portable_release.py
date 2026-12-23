@@ -19,7 +19,7 @@ VERSION = json.loads((Path(__file__).resolve().parent / 'version.json').read_tex
 PACKAGE = VERSION['package']
 NATIVE = ('llama-server.exe', 'llama-tool-worker.exe', 'llama-server-impl.dll', 'llama-cli.exe', 'llama-cli-impl.dll',
           'llama-common.dll', 'llama.dll', 'mtmd.dll', 'ggml.dll', 'ggml-base.dll',
-          'ggml-cpu.dll', 'ggml-hip.dll', 'libomp.dll')
+          'ggml-cpu.dll', 'ggml-hip.dll')
 DYNAMIC = ('amd_comgr.dll', 'hiprtc0717.dll', 'hiprtc-builtins0717.dll')
 SYSTEM = set(('kernel32 user32 gdi32 advapi32 shell32 shlwapi ole32 oleaut32 ntdll ws2_32 '
               'bcrypt crypt32 setupapi psapi version winmm comdlg32 rpcrt4 secur32 dbghelp d3d11 dxgi winhttp userenv').split())
