@@ -1,8 +1,11 @@
 #pragma once
+#include "server-media-cache.h"
+#include "../common/environment-lock.h"
 // Private server-only persistence; no common/llama/HIP ABI or parameter changes.
 #include "hash/hash.h"
 #include "nlohmann/json.hpp"
 #include "../../src/llama-storage-stream.h"
+#include "../../src/llama-storage-chain.h"
 extern "C" {
 #include "hash/sha256/sha256.h"
 }
@@ -17,6 +20,7 @@ extern "C" {
 #include <functional>
 #include <atomic>
 #include <memory>
+#include <mutex>
 #include <vector>
 #include <set>
 #include <sstream>
@@ -39,13 +43,26 @@ extern "C" {
 namespace server_auto_ssd {
 using json = nlohmann::json;
 namespace fs = std::filesystem;
-// Decimal GB: disk ceiling is independent of the bounded streaming workspace.
-constexpr uint64_t max_file_limit = 80000000000ull;
+// Structural format ceiling: file offsets are represented by signed 64-bit
+// offsets throughout the storage readers/writers. Policy quotas are separate.
+constexpr uint64_t max_file_limit = llama_storage::maximum_file_offset;
+// Legacy fixture/source compatibility only; configure() never applies this
+// as a universal quota. New generic policies use 0 (disk admitted).
 constexpr uint64_t max_model_limit = 80000000000ull;
 constexpr uint64_t disk_reserve = 20000000000ull;
 constexpr uint64_t disk_commit_margin = 1024ull*1024;
-inline bool disk_admit(uint64_t bytes,uint64_t available) {
- return bytes>0 && bytes<=available && available-bytes>=disk_reserve+disk_commit_margin;
+inline uint64_t disk_admitted_limit(uint64_t configured,uint64_t fallback) {
+ return configured==0?fallback:configured;
+}
+inline bool bounded_add_fits(uint64_t current,uint64_t addition,uint64_t limit) {
+ return current<=limit && addition<=limit-current;
+}
+inline bool disk_admit(uint64_t bytes,uint64_t available,uint64_t reserve=disk_reserve) {
+ return bytes>0 && bytes<=available && reserve<=UINT64_MAX-disk_commit_margin &&
+  available-bytes>=reserve+disk_commit_margin;
+}
+inline bool has_disk_floor(uint64_t available,uint64_t reserve) {
+ return reserve<=UINT64_MAX-disk_commit_margin && available>=reserve+disk_commit_margin;
 }
 // Keep a 512 MiB emergency free-RAM floor. The bounded transfer workspace is
 // accounted separately so an otherwise eligible snapshot is not refused by
@@ -147,8 +164,8 @@ inline fs::path default_policy_file(std::string &reason) {
   const auto data=root/L"data";fs::create_directories(data);
   const auto policy=root/L"policy.json";
   const json initial={{"schema",policy_schema},{"prefix_mode",prefix_mode},
-      {"cache_dir",data.u8string()},{"max_file_bytes",max_file_limit},
-      {"max_model_bytes",max_model_limit},{"reserve_ram_bytes",ram_reserve},{"entries",json::array()}};
+      {"cache_dir",data.u8string()},{"max_file_bytes",0},
+      {"max_model_bytes",0},{"reserve_disk_bytes",0},{"reserve_ram_bytes",ram_reserve},{"entries",json::array()}};
   const auto bytes=initial.dump(2);
   HANDLE file=CreateFileW(policy.c_str(),GENERIC_WRITE,FILE_SHARE_READ,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
   if(file==INVALID_HANDLE_VALUE){if(GetLastError()==ERROR_FILE_EXISTS || GetLastError()==ERROR_ALREADY_EXISTS)return policy;throw std::runtime_error("could not create default SSD policy");}
@@ -171,7 +188,7 @@ inline std::string runtime_policy_path(std::string &reason) {
  return default_policy_file(reason).u8string();
 }
 inline const char * admission_reason(uint64_t bytes,uint64_t free_ram,uint64_t resident=0) {
- if(bytes==0 || bytes>max_file_limit)return "snapshot exceeds the 80 GB file limit or is empty";
+ if(bytes==0 || bytes>max_file_limit)return "snapshot exceeds the signed file-offset bound or is empty";
  if(free_ram<stream_workspace+ram_reserve)return "bounded SSD workspace would violate the available-RAM reserve";
  if(resident>process_ram_limit-stream_workspace)return "bounded SSD workspace would exceed the process RAM allowance";
  return nullptr;
@@ -190,7 +207,62 @@ inline bool post_save_admit(uint64_t free_ram,uint64_t resident=0) { return free
 inline bool valid_policy_ram_reserve(uint64_t configured) { return configured==ram_reserve || configured==legacy_ram_reserve; }
 inline size_t uncached_tokens(size_t incoming,size_t reused) { return reused<=incoming?incoming-reused:incoming; }
 inline bool exact_prefix(size_t incoming,size_t saved,size_t common) { return saved>0 && saved<=max_prefix_count && incoming>saved && common==saved; }
+enum class restore_outcome { cold_start, cache_miss, restore_failed, live_reuse, restored };
+struct restore_decision {
+ restore_outcome outcome=restore_outcome::cold_start;
+ bool fail_closed=false;
+ std::string reason;
+};
+inline const char * restore_outcome_name(restore_outcome outcome) {
+ switch(outcome) {
+  case restore_outcome::cold_start:return "cold_start";
+  case restore_outcome::cache_miss:return "cache_miss";
+  case restore_outcome::restore_failed:return "restore_failed";
+  case restore_outcome::live_reuse:return "live_reuse";
+  case restore_outcome::restored:return "restored";
+ }
+ return "unknown";
+}
+inline restore_decision decide_restore(bool saw_generation,size_t expected_prefix_tokens,
+        size_t committed_prefix_tokens,size_t live_prefix_tokens,std::string reason={},
+        bool generation_lookup_failed=false) {
+ restore_decision result;
+ const size_t covered=std::max(committed_prefix_tokens,live_prefix_tokens);
+ if(generation_lookup_failed) {
+  result.outcome=restore_outcome::restore_failed;
+  result.fail_closed=true;
+  result.reason=reason.empty()?"scoped snapshot generation could not be inspected":std::move(reason);
+ } else if(expected_prefix_tokens>covered) {
+  result.outcome=restore_outcome::restore_failed;
+  result.fail_closed=true;
+  result.reason=reason.empty()?"known reusable prefix was not restored or retained live":std::move(reason);
+ } else if(committed_prefix_tokens>0) {
+  result.outcome=restore_outcome::restored;
+  result.reason=reason.empty()?"compatible SSD prefix restored":std::move(reason);
+ } else if(live_prefix_tokens>0) {
+  result.outcome=restore_outcome::live_reuse;
+  result.reason=reason.empty()?"existing live prompt prefix remains reusable":std::move(reason);
+ } else if(saw_generation) {
+  result.outcome=restore_outcome::cache_miss;
+  result.reason=reason.empty()?"no saved prefix matches this request":std::move(reason);
+ } else {
+  result.outcome=restore_outcome::cold_start;
+  result.reason=reason.empty()?"no prior snapshot generation exists":std::move(reason);
+ }
+ return result;
+}
+inline bool generation_present(bool flat_manifest_exists,bool chain_head_exists) {
+ return flat_manifest_exists || chain_head_exists;
+}
 inline bool can_restore(bool enabled,bool processing,bool selected,bool same_task,bool generating,size_t live,size_t processed,size_t queued) { (void)live;return enabled && !generating && queued==0 && (!processing || (selected && same_task && processed==0)); }
+// 1124 - experiment isolation: suppress auto-SSD restore while capture stays
+// on, so the RAM prompt cache is the only restore source. Unset or empty keeps
+// the default behavior; 0/false/off/no disables it.
+inline bool restore_enabled_from_env(const char * value) {
+ if(value==nullptr||*value=='\0')return true;
+ const std::string text(value);
+ return !(text=="0"||text=="false"||text=="off"||text=="no");
+}
 // The disk cache may be more useful than an unrelated warm auxiliary request.
 // Compare causal prefix lengths, never total live-token counts or tool hashes.
 inline bool prefer_restore(size_t saved,size_t live_common,size_t incoming) { return incoming>1 && saved>0 && saved<incoming && saved<=max_prefix_count && saved>std::min(live_common,incoming-1); }
@@ -259,6 +331,125 @@ inline bool sha_file_cng(const fs::path &p,uint64_t limit,std::string &result) {
 inline std::string sha_file(const fs::path &p,uint64_t limit=UINT64_MAX) {
  std::string result;if(sha_file_cng(p,limit,result))return result;return sha_file_legacy(p,limit);
 }
+
+// 1262 - portable KV "cartridges". A cartridge is a named, model-bound copy of
+// the shared setup-prefix generation (the "trained KV cache" payload a trainer
+// or a previous run produced): manifest.json plus the exact logical payload.
+// Importing it into another cache root recreates the generation there, and the
+// ordinary setup-prefix restore path consumes it by prefix_sha256. The runtime
+// never trains a cartridge; it only moves and validates one.
+inline constexpr uint64_t cartridge_schema = 1;
+inline constexpr uint64_t max_cartridge_manifest_bytes = 256ull * 1024;
+
+inline bool cartridge_identity_matches(const json & manifest, const llama_storage_chain::identity & id) {
+ return manifest.is_object() && manifest.value("profile_id",std::string())==id.profile_id &&
+        manifest.value("model_id",std::string())==id.model_id &&
+        manifest.value("config_id",std::string())==id.config_id;
+}
+
+// Reads the shared setup generation of `root` and writes the cartridge. Returns
+// false with a reason when there is no generation or it cannot be copied.
+inline bool export_cartridge(const std::string &root, const llama_storage_chain::identity &id,
+        const std::string &branch, const fs::path &directory, std::string &reason) {
+ reason.clear();
+ try {
+  llama_storage_chain::options options;
+  auto source=llama_storage_chain::reader::try_open_head(root,id,branch,options);
+  if(!source){reason="no setup-prefix generation to export";return false;}
+  const auto info=source->info();
+  if(!info.logical_bytes || info.logical_bytes>llama_storage::maximum_file_offset){
+   reason="setup-prefix generation is empty or not representable";return false;
+  }
+  std::error_code ec;fs::create_directories(directory,ec);
+  if(ec){reason="cartridge directory cannot be created";return false;}
+  const auto payload=directory/"payload.bin";
+  {
+   std::ofstream out(payload,std::ios::binary|std::ios::trunc);
+   if(!out){reason="cartridge payload cannot be created";return false;}
+   source->visit_verified(0,info.logical_bytes,[&](uint64_t,const unsigned char *data,size_t bytes){
+    out.write(reinterpret_cast<const char *>(data),std::streamsize(bytes));
+   });
+   if(!out){reason="cartridge payload write failed";return false;}
+  }
+  const auto payload_sha=sha_file(payload);
+  if(!hex64(payload_sha)){reason="cartridge payload hash failed";return false;}
+  const json manifest{{"schema",cartridge_schema},{"kind","kv_cartridge_v1"},
+   {"profile_id",id.profile_id},{"model_id",id.model_id},{"config_id",id.config_id},
+   {"prefix_sha256",info.prefix_hash},{"logical_bytes",info.logical_bytes},
+   {"block_bytes",info.block_bytes},{"user_metadata",info.user_metadata},
+   {"user_metadata_sha256",digest(info.user_metadata)},
+   {"payload_file","payload.bin"},{"payload_sha256",payload_sha}};
+  const auto text=manifest.dump(2)+"\n";
+  if(text.size()>max_cartridge_manifest_bytes){reason="cartridge manifest exceeds bound";return false;}
+  std::ofstream out(directory/"manifest.json",std::ios::binary|std::ios::trunc);
+  out<<text;
+  if(!out){reason="cartridge manifest write failed";return false;}
+  return true;
+ } catch(const std::exception &ex){reason=ex.what();return false;}
+}
+
+// Validates the manifest against `id` and recreates the shared setup generation
+// under `root`. An identical existing prefix is accepted; a different one is
+// refused. On success `prefix` receives the cartridge prefix.
+inline bool import_cartridge(const std::string &root, const llama_storage_chain::identity &id,
+        const std::string &branch, const fs::path &directory, std::string &prefix, std::string &reason) {
+ reason.clear();prefix.clear();
+ try {
+  std::ifstream in(directory/"manifest.json",std::ios::binary);
+  if(!in){reason="cartridge manifest is missing";return false;}
+  const std::string text((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());
+  if(text.empty() || text.size()>max_cartridge_manifest_bytes){reason="cartridge manifest is empty or exceeds bound";return false;}
+  const json manifest=json::parse(text);
+  if(storage_integer(manifest,"schema")!=cartridge_schema || manifest.value("kind",std::string())!="kv_cartridge_v1"){
+   reason="unsupported cartridge format";return false;
+  }
+  if(!cartridge_identity_matches(manifest,id)){reason="cartridge belongs to another model identity";return false;}
+  const auto prefix_sha=manifest.value("prefix_sha256",std::string());
+  const auto payload_sha=manifest.value("payload_sha256",std::string());
+  const auto metadata=manifest.value("user_metadata",std::string());
+  const uint64_t logical=storage_integer(manifest,"logical_bytes");
+  const uint64_t block=storage_integer(manifest,"block_bytes");
+  if(!hex64(prefix_sha) || !hex64(payload_sha)){reason="cartridge identity is not a SHA-256";return false;}
+  if(!logical || logical>llama_storage::maximum_file_offset || block<65536 || block>64ull*1024*1024 || (block&(block-1))){
+   reason="cartridge geometry is outside bounds";return false;
+  }
+  if(metadata.size()>64*1024 || digest(metadata)!=manifest.value("user_metadata_sha256",std::string())){
+   reason="cartridge metadata hash differs";return false;
+  }
+  const auto payload_name=manifest.value("payload_file",std::string());
+  if(payload_name.empty() || payload_name.find("..")!=std::string::npos ||
+          payload_name.find('/')!=std::string::npos || payload_name.find('\\')!=std::string::npos){
+   reason="cartridge payload name is invalid";return false;
+  }
+  const auto payload=directory/fs::u8path(payload_name);
+  if(!fs::is_regular_file(payload) || fs::file_size(payload)!=logical){reason="cartridge payload size differs";return false;}
+  if(sha_file(payload)!=payload_sha){reason="cartridge payload hash differs";return false;}
+  {
+   llama_storage_chain::options existing_options;
+   auto existing=llama_storage_chain::reader::try_open_head(root,id,branch,existing_options);
+   if(existing){
+    if(existing->info().prefix_hash!=prefix_sha){reason="another setup-prefix generation already owns this branch";return false;}
+    prefix=prefix_sha;return true;
+   }
+  }
+  llama_storage_chain::options options;
+  options.block_bytes=block;
+  auto writer=llama_storage_chain::writer::create(root,id,branch,std::string(),std::string(),std::string(),
+   prefix_sha,logical,options,true,metadata);
+  std::ifstream payload_in(payload,std::ios::binary);
+  std::vector<char> buffer(1024*1024);
+  while(payload_in){
+   payload_in.read(buffer.data(),std::streamsize(buffer.size()));
+   const auto bytes=size_t(payload_in.gcount());
+   if(!bytes)break;
+   writer->append(buffer.data(),bytes);
+  }
+  if(payload_in.bad()){writer->cancel_and_drain();reason="cartridge payload read failed";return false;}
+  const auto node=writer->finish_and_publish();
+  if(node.prefix_hash!=prefix_sha){reason="imported cartridge prefix changed";return false;}
+  prefix=prefix_sha;return true;
+ } catch(const std::exception &ex){reason=ex.what();return false;}
+}
 inline json facts(const std::string & path) {
  const auto name=canonical(path);
 #if defined(_WIN32)
@@ -269,45 +460,69 @@ inline json facts(const std::string & path) {
  throw std::runtime_error("native SSD policy is Windows-only");
 #endif
 }
-// Native-owned external shard generations. Pins precede model loading and remain
-// alive through every copied cache policy; no launcher/policy-supplied hash is trusted.
-struct auxiliary_inputs {
- json manifest;
+// The native loader and its copied cache policies share the read pin.
+struct input_generation {
+ std::string path;
+ json identity;
 #if defined(_WIN32)
- struct generation {
-  HANDLE handle=INVALID_HANDLE_VALUE; std::string path; BY_HANDLE_FILE_INFORMATION info{};
-  ~generation(){if(handle!=INVALID_HANDLE_VALUE)CloseHandle(handle);}
- };
- std::vector<std::shared_ptr<generation>> files;
- static bool same(const BY_HANDLE_FILE_INFORMATION &a,const BY_HANDLE_FILE_INFORMATION &b) {
-  return a.dwVolumeSerialNumber==b.dwVolumeSerialNumber && a.nFileIndexHigh==b.nFileIndexHigh && a.nFileIndexLow==b.nFileIndexLow &&
-   a.nFileSizeHigh==b.nFileSizeHigh && a.nFileSizeLow==b.nFileSizeLow &&
-   a.ftLastWriteTime.dwHighDateTime==b.ftLastWriteTime.dwHighDateTime && a.ftLastWriteTime.dwLowDateTime==b.ftLastWriteTime.dwLowDateTime;
- }
+ HANDLE handle=INVALID_HANDLE_VALUE;
+ BY_HANDLE_FILE_INFORMATION info{};
+ ~input_generation(){if(handle!=INVALID_HANDLE_VALUE)CloseHandle(handle);}
 #endif
+ input_generation()=default;
+ input_generation(const input_generation &)=delete;
+ input_generation &operator=(const input_generation &)=delete;
+
  void validate() const {
 #if defined(_WIN32)
-  for(const auto &f:files){
-   BY_HANDLE_FILE_INFORMATION held{},current{};
-   HANDLE probe=CreateFileW(fs::u8path(f->path).c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
-   if(probe==INVALID_HANDLE_VALUE)throw std::runtime_error("external shard path generation unavailable");
-   const bool ok=GetFileInformationByHandle(f->handle,&held) && GetFileInformationByHandle(probe,&current) && same(f->info,held) && same(f->info,current);
-   CloseHandle(probe);if(!ok)throw std::runtime_error("external shard generation changed; reload model before SSD reuse");
-  }
+  const auto same=[](const BY_HANDLE_FILE_INFORMATION &a,const BY_HANDLE_FILE_INFORMATION &b) {
+   return a.dwVolumeSerialNumber==b.dwVolumeSerialNumber && a.nFileIndexHigh==b.nFileIndexHigh && a.nFileIndexLow==b.nFileIndexLow &&
+    a.nFileSizeHigh==b.nFileSizeHigh && a.nFileSizeLow==b.nFileSizeLow &&
+    a.ftLastWriteTime.dwHighDateTime==b.ftLastWriteTime.dwHighDateTime && a.ftLastWriteTime.dwLowDateTime==b.ftLastWriteTime.dwLowDateTime;
+  };
+  BY_HANDLE_FILE_INFORMATION held{},current{};
+  HANDLE probe=CreateFileW(fs::u8path(path).c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
+  if(probe==INVALID_HANDLE_VALUE)throw std::runtime_error("model input generation is unavailable");
+  const bool ok=GetFileInformationByHandle(handle,&held) && GetFileInformationByHandle(probe,&current) && same(info,held) && same(info,current);
+  CloseHandle(probe);
+  if(!ok)throw std::runtime_error("model input generation changed; reload model before SSD reuse");
 #endif
  }
+
+ static std::shared_ptr<const input_generation> prepare(const std::string &name) {
+#if defined(_WIN32)
+  auto file=std::make_shared<input_generation>();
+  file->path=canonical(name);
+  file->handle=CreateFileW(fs::u8path(file->path).c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
+  if(file->handle==INVALID_HANDLE_VALUE || !GetFileInformationByHandle(file->handle,&file->info) || (file->info.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY))
+   throw std::runtime_error("cannot pin model input generation");
+  file->identity=facts(file->path);
+  file->identity["sha256"]=sha_file(fs::u8path(file->path),file->identity.at("size").get<uint64_t>());
+  file->validate();
+  return file;
+#else
+  (void)name;
+  return {};
+#endif
+ }
+};
+
+// Native-owned external shard generations. No launcher-supplied hash is trusted.
+struct auxiliary_inputs {
+ json manifest;
+ std::vector<std::shared_ptr<const input_generation>> files;
+ void validate() const {
+  for(const auto & file:files)file->validate();
+ }
+
  static std::shared_ptr<auxiliary_inputs> prepare(std::vector<std::string> &paths,int lazy_mode,const json &speculation=json::object()) {
   if(paths.size()<2 && speculation.empty())return {};
 #if defined(_WIN32)
   auto result=std::make_shared<auxiliary_inputs>();json rows=json::array();std::set<std::string> seen{canonical(paths.front())};
   for(size_t i=1;i<paths.size();++i){
    const auto name=canonical(paths[i]);if(!seen.insert(name).second)continue;
-   auto file=std::make_shared<generation>();file->path=name;
-   file->handle=CreateFileW(fs::u8path(name).c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
-   if(file->handle==INVALID_HANDLE_VALUE || !GetFileInformationByHandle(file->handle,&file->info) || (file->info.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY))throw std::runtime_error("cannot pin external model shard generation");
-   // Existing accelerated SHA helper streams only64KiB at a time. The live read
-   // handle denies write/delete throughout hashing, model load and cache reuse.
-   auto row=facts(name);row["sha256"]=sha_file(fs::u8path(name));
+   auto file=input_generation::prepare(name);
+   auto row=file->identity;
    row["volume_serial"]=file->info.dwVolumeSerialNumber;
    row["file_index"]=(uint64_t(file->info.nFileIndexHigh)<<32)|file->info.nFileIndexLow;
    rows.push_back(std::move(row));result->files.push_back(std::move(file));paths[i]=name;
@@ -357,10 +572,13 @@ inline void copy_range(std::istream &in,std::ostream &out,uint64_t bytes) {
 }
 constexpr uint32_t draft_magic=0x54464453,draft_stream_version=2;
 constexpr uint64_t max_spec_state=16ull*1024*1024;
-inline size_t append_draft_file(const fs::path &file,const fs::path &draft,const std::vector<uint8_t> &spec) {
+inline size_t append_draft_file(const fs::path &file,const fs::path &draft,const std::vector<uint8_t> &spec,
+        uint64_t reserve=disk_reserve,uint64_t per_file_limit=max_file_limit) {
  const uint64_t bytes=draft.empty()?0:fs::file_size(draft);if(spec.size()>max_spec_state)throw std::runtime_error("speculative appendix exceeds bounded workspace");
- if(bytes>max_file_limit-24-spec.size() || fs::file_size(file)>max_file_limit-24-bytes-spec.size())throw std::runtime_error("speculative snapshot exceeds file limit");
- if(bytes && !disk_admit(bytes,fs::space(file.parent_path()).available))throw std::runtime_error("draft append would cross disk reserve");
+ if(per_file_limit>max_file_limit || per_file_limit<24 || spec.size()>per_file_limit-24 ||
+    bytes>per_file_limit-24-spec.size() || fs::file_size(file)>per_file_limit-24-bytes-spec.size())
+  throw std::runtime_error("speculative snapshot exceeds file limit");
+ if(bytes && !disk_admit(bytes,fs::space(file.parent_path()).available,reserve))throw std::runtime_error("draft append would cross disk reserve");
  std::ofstream out(file,std::ios::binary|std::ios::app);if(!out)throw std::runtime_error("cannot append speculative state");
  const uint32_t magic=draft_magic,version=draft_stream_version;const uint64_t n_spec=spec.size();
  out.write(reinterpret_cast<const char*>(&magic),4);out.write(reinterpret_cast<const char*>(&version),4);out.write(reinterpret_cast<const char*>(&bytes),8);
@@ -368,12 +586,13 @@ inline size_t append_draft_file(const fs::path &file,const fs::path &draft,const
  out.write(reinterpret_cast<const char*>(&n_spec),8);if(n_spec)out.write(reinterpret_cast<const char*>(spec.data()),std::streamsize(n_spec));out.flush();if(!out)throw std::runtime_error("incomplete speculative appendix");return size_t(24+bytes+n_spec);
 }
 struct draft_appendix {std::unique_ptr<draft_file> native;std::vector<uint8_t> spec;size_t bytes=0;};
-inline draft_appendix read_draft_file(const fs::path &file,size_t offset) {
- draft_appendix result;const uint64_t size=fs::file_size(file);if(size>max_file_limit || offset>size)throw std::runtime_error("draft appendix offset/file exceeds limit");if(offset==size)return result;
+inline draft_appendix read_draft_file(const fs::path &file,size_t offset,uint64_t reserve=disk_reserve,uint64_t per_file_limit=max_file_limit) {
+ draft_appendix result;if(per_file_limit>max_file_limit || per_file_limit<24)throw std::runtime_error("invalid draft file limit");
+ const uint64_t size=fs::file_size(file);if(size>per_file_limit || offset>size)throw std::runtime_error("draft appendix offset/file exceeds limit");if(offset==size)return result;
  std::ifstream in(file,std::ios::binary);in.seekg(std::streamoff(offset));uint32_t magic=0,version=0;uint64_t bytes=0,n_spec=0;
  in.read(reinterpret_cast<char*>(&magic),4);in.read(reinterpret_cast<char*>(&version),4);in.read(reinterpret_cast<char*>(&bytes),8);
- if(!in || magic!=draft_magic || version!=draft_stream_version || size-offset<24 || bytes>size-offset-24 || bytes>max_file_limit)throw std::runtime_error("invalid streamed draft appendix");
- if(bytes && !disk_admit(bytes,fs::space(file.parent_path()).available))throw std::runtime_error("draft extraction would cross disk reserve");
+ if(!in || magic!=draft_magic || version!=draft_stream_version || size-offset<24 || bytes>size-offset-24 || bytes>per_file_limit)throw std::runtime_error("invalid streamed draft appendix");
+ if(bytes && !disk_admit(bytes,fs::space(file.parent_path()).available,reserve))throw std::runtime_error("draft extraction would cross disk reserve");
  if(bytes){result.native=std::make_unique<draft_file>(file);std::ofstream out(result.native->path,std::ios::binary|std::ios::trunc);copy_range(in,out,bytes);out.flush();if(!out)throw std::runtime_error("incomplete extracted draft state");}
  in.read(reinterpret_cast<char*>(&n_spec),8);if(!in || n_spec>max_spec_state || n_spec!=size-offset-24-bytes)throw std::runtime_error("invalid speculative state length");
  result.spec.resize(size_t(n_spec));if(n_spec)in.read(reinterpret_cast<char*>(result.spec.data()),std::streamsize(n_spec));if(!in)throw std::runtime_error("truncated speculative state");result.bytes=size_t(24+bytes+n_spec);return result;
@@ -385,6 +604,26 @@ inline std::string module_path(const std::string & name) {
  std::array<wchar_t,32768> b{};const auto n=GetModuleFileNameW(m,b.data(),DWORD(b.size()));if(!n || n>=b.size())throw std::runtime_error("module path unavailable");return fs::path(std::wstring(b.data(),n)).u8string();
 #else
  (void)name;throw std::runtime_error("native SSD policy is Windows-only");
+#endif
+}
+// The identity must describe the runtime that is actually executing. A
+// statically linked build legitimately loads fewer shared modules than the
+// packaged ROCm build, and hardcoding the packaged set made the SSD feature
+// unreachable there. Every module present in this process is pinned; none is
+// invented and none that exists is skipped.
+inline std::vector<std::string> loaded_runtime_modules() {
+#if defined(_WIN32)
+ static const char * known[]={"llama-server.exe","llama-server-impl.dll","llama-common.dll","llama.dll","ggml-hip.dll","ggml-cpu.dll","ggml.dll"};
+ std::vector<std::string> out;
+ for(const char * n:known){
+  const std::string name(n);
+  if(name=="llama-server.exe"){out.push_back(name);continue;}
+  std::wstring w(name.begin(),name.end());
+  if(GetModuleHandleW(w.c_str())!=nullptr)out.push_back(name);
+ }
+ return out;
+#else
+ return {};
 #endif
 }
 inline bool allowed_model(const std::string & id) {
@@ -683,27 +922,138 @@ inline json storage_metrics_json(const llama_storage::stream_metrics &metrics) {
 struct policy {
  bool enabled=false;bool capture_pending=false;
  fs::path dir,state,manifest,storage_profile_root;std::string model_id,fingerprint,model_slot,kind="setup",prefix_hash,last_capture,last_tool_hash;
- std::shared_ptr<llama_storage::stream_reader> storage_reader;
+ std::shared_ptr<llama_storage::verified_reader> storage_reader;
+ std::string chain_profile,chain_chat,chain_branch,chain_setup_prefix,chain_restore_parent,chain_restore_prior,chain_restore_chat;
+ // Borrowed only during a synchronous idle export; producer destruction must
+ // drain all I/O/hash workers before the caller clears this callback context.
+ llama_storage_abort_callback transient_abort=nullptr;
+ void *transient_abort_data=nullptr;
  std::shared_ptr<void> legacy_reader_pin;
  llama_storage::stream_result storage_state;
  bool framed_state=false;
  json last_stream_metrics=json::object();
  std::shared_ptr<const auxiliary_inputs> auxiliary;
- json identity;uint64_t max_model=max_model_limit,max_file=max_file_limit;
+ std::shared_ptr<const input_generation> projector;
+ json identity;uint64_t max_model=UINT64_MAX,max_file=max_file_limit;
+ // 1159 - environment lock. The components the policy does not own are set by
+ // the runtime before configure(); the key is derived from the validated
+ // identity plus those facts and becomes part of the in-memory fingerprint
+ // (the host launcher keeps owning the policy file's own fingerprint).
+ // Guards the environment-lock fields below. refresh_environment_lock() writes
+ // them on the main loop while /props reads them from an HTTP thread; policy
+ // copies share the mutex because they describe the same environment.
+ mutable std::shared_ptr<std::mutex> environment_mutex = std::make_shared<std::mutex>();
+ std::string environment_tool_manifest;
+ std::vector<std::string> environment_adapters;
+ std::map<std::string,std::string> environment_extras;
+ std::string environment_lock_key;
+ common_environment_manifest environment_manifest;
+ // True when the live adapter stack or steering generation differs from the
+ // one this policy was configured with. A change retires the environment
+ // identity: the next configure derives a new lock, so old snapshots fail
+ // their environment check as a validated miss instead of being restored.
+ bool environment_changed(const std::vector<std::string> & adapters, const std::string & steering) const {
+  if (adapters != environment_adapters) return true;
+  return steering != steering_generation;
+ }
+ // A snapshot must carry the environment lock whenever the live environment
+ // can differ from the byte-identical unadapted/unsteered runtime. With an
+ // adapter or steering active, a snapshot without the field cannot be
+ // validated, so it is refused as a miss - never restored. With neither
+ // active the identity is byte-identical to the old runtime and the field
+ // stays optional for old snapshots.
+ bool environment_lock_required() const {
+  return !environment_adapters.empty() || !steering_generation.empty();
+ }
+ bool environment_lock_mismatch(const json & metadata) const {
+  std::lock_guard<std::mutex> lock(*environment_mutex);
+  if (metadata.contains("environment_lock")) {
+   return metadata.at("environment_lock") != environment_lock_key;
+  }
+  return environment_lock_required();
+ }
+ static json environment_manifest_json(const common_environment_manifest & manifest) {
+  json out=json::object();
+  out["model"]=manifest.model;out["chat_template"]=manifest.chat_template;
+  out["tool_manifest"]=manifest.tool_manifest;out["adapters"]=manifest.adapters;
+  out["runtime"]=manifest.runtime;json extras=json::object();
+  for(const auto &kv:manifest.extras)extras[kv.first]=kv.second;
+  out["extras"]=std::move(extras);
+  return out;
+ }
+ json environment_status() const {
+  std::lock_guard<std::mutex> lock(*environment_mutex);
+  return {{"key",environment_lock_key},{"schema",common_environment_lock::schema_version},
+          {"manifest",environment_manifest_json(environment_manifest)}};
+ }
+ void refresh_environment_lock(const json & templates) {
+  common_environment_manifest manifest;
+  manifest.model = common_environment_identity("model",
+          identity.contains("model") ? identity.at("model").dump() : std::string());
+  manifest.chat_template = common_environment_identity("chat-template",
+          templates.value("default_sha256", std::string()) + ":" +
+          templates.value("tool_use_sha256", std::string()));
+  manifest.tool_manifest = common_environment_identity("tool-manifest",
+          environment_tool_manifest.empty() ? std::string("unannotated") : environment_tool_manifest);
+  manifest.adapters = environment_adapters;
+  manifest.runtime = common_environment_identity("runtime",
+          (identity.contains("runtime_files") ? identity.at("runtime_files").dump() : std::string()) + "\n" +
+          (identity.contains("config") ? identity.at("config").dump() : std::string()) + "\n" +
+          (identity.contains("env") ? identity.at("env").dump() : std::string()));
+  for(const auto &extra:environment_extras) manifest.extras[extra.first]=extra.second;
+  manifest.extras["prefix_mode"]=prefix_mode;
+  manifest.extras["steering_generation"]=steering_generation.empty()?std::string("none"):steering_generation;
+  manifest.extras["media_cache_dir"]=(storage_profile_root/"media").u8string();
+  if(!environment_media_schema.empty()) manifest.extras["media_cache_schema"]=environment_media_schema;
+  const std::string key=common_environment_lock_key(manifest);
+  std::lock_guard<std::mutex> lock(*environment_mutex);
+  environment_manifest=manifest;
+  environment_lock_key=key;
+ }
+ std::string environment_media_schema;
+ // Absent policy field preserves the historic 20 GB reserve. New generic
+ // policies write zero, retaining only the commit margin.
+ uint64_t reserve_disk_bytes=disk_reserve;
+ // 1263 - optional compressed setup prefix. Off by default: the on-disk node
+ // format only changes when an operator enables it, and every reader accepts
+ // both the legacy and the compressed format.
+ bool compress_chain_prefix=false;
  double last_export_ms=0,last_hash_ms=0,last_prior_validation_ms=0,last_commit_ms=0;
  void disable(){enabled=false;capture_pending=false;storage_reader.reset();legacy_reader_pin.reset();framed_state=false;}
  static void verify_file(json & expected,const std::string & actual,bool header) {
   const auto got=facts(actual);for(const auto *k:{"path","size","mtime"})if(expected.at(k)!=got.at(k))throw std::runtime_error(std::string("identity mismatch: ")+k);
   if(header){const auto n=expected.at("header_bytes").get<uint64_t>();if(n<24 || n>64ull*1024*1024 || n>got.at("size").get<uint64_t>())throw std::runtime_error("GGUF header limit");std::ifstream f(fs::u8path(actual),std::ios::binary);char magic[4]{};f.read(magic,4);if(std::string(magic,4)!="GGUF" || sha_file(fs::u8path(actual),n)!=expected.at("header_sha256"))throw std::runtime_error("GGUF header mismatch");}
  }
- bool configure(const std::string & path,const std::string & model,const std::string & mmproj,const json & config,const json & templates,std::string & reason,const std::function<std::string(const std::string&)> & resolve_module=module_path,const std::shared_ptr<const auxiliary_inputs> &actual_auxiliary={}) {
+ bool configure(const std::string & path,const std::string & model,const std::string & mmproj,const json & config,const json & templates,std::string & reason,const std::function<std::string(const std::string&)> & resolve_module=module_path,const std::shared_ptr<const auxiliary_inputs> &actual_auxiliary={},
+        const std::shared_ptr<const input_generation> &actual_projector={}) {
    // SSD prompt reuse is a required runtime feature. The legacy
    // MSTY_AUTO_SSD_CACHE_DISABLED variable is intentionally ignored so an
    // application setting cannot silently turn capture/restore off.
-   disable();auxiliary=actual_auxiliary;try {
+   disable();auxiliary=actual_auxiliary;projector=actual_projector;try {
+   if(mmproj.empty() != (projector == nullptr) || (projector && projector->path!=canonical(mmproj)))
+    throw std::runtime_error("loaded projector generation is missing or mismatched");
+   if(projector){
+    projector->validate();
+    std::ifstream file(fs::u8path(projector->path),std::ios::binary);
+    char magic[4]{};
+    if(projector->identity.at("size").get<uint64_t>()<24 || !file.read(magic,4) || std::string_view(magic,4)!="GGUF")
+     throw std::runtime_error("invalid GGUF projector header");
+   }
    const auto policy_path=canonical(path);const auto root=read_json(fs::u8path(policy_path));
-   max_file=root.at("max_file_bytes").get<uint64_t>();
-    if(!valid_policy_entries(root) || root.at("prefix_mode")!=prefix_mode || max_file==0 || max_file>max_file_limit || !valid_policy_ram_reserve(root.at("reserve_ram_bytes").get<uint64_t>()))throw std::runtime_error("policy schema/limits/count");
+   const uint64_t configured_file=root.contains("max_file_bytes")?storage_integer(root,"max_file_bytes"):0;
+   const uint64_t configured_model=root.contains("max_model_bytes")?storage_integer(root,"max_model_bytes"):0;
+   max_file=disk_admitted_limit(configured_file,max_file_limit);
+   bool legacy_positive_cap=configured_file>0 || configured_model>0;
+   if(root.contains("entries") && root.at("entries").is_array())for(const auto &candidate:root.at("entries"))
+    if(candidate.is_object() && candidate.contains("max_model_bytes") && storage_integer(candidate,"max_model_bytes")>0)legacy_positive_cap=true;
+   reserve_disk_bytes=root.contains("reserve_disk_bytes")
+     ? storage_integer(root,"reserve_disk_bytes") : (legacy_positive_cap?disk_reserve:0);
+   if(root.contains("compress_prefix_chain") && !root.at("compress_prefix_chain").is_boolean())
+    throw std::runtime_error("compress_prefix_chain must be a boolean");
+   compress_chain_prefix=root.contains("compress_prefix_chain") && root.at("compress_prefix_chain").get<bool>();
+    if(!valid_policy_entries(root) || root.at("prefix_mode")!=prefix_mode || max_file>max_file_limit ||
+       reserve_disk_bytes>UINT64_MAX-disk_commit_margin || !valid_policy_ram_reserve(root.at("reserve_ram_bytes").get<uint64_t>()))throw std::runtime_error("policy schema/limits/count");
+   const uint64_t root_model_limit=disk_admitted_limit(configured_model,UINT64_MAX);
    dir=fs::u8path(canonical(cache_io_path(fs::u8path(root.at("cache_dir").get<std::string>())).u8string()));if(!fs::is_directory(dir))throw std::runtime_error("cache directory unavailable");storage_profile_root=dir;
    std::set<std::string> ids;const json *entry=nullptr;
    for(const auto &e:root.at("entries")){const auto id=e.at("model_id").get<std::string>();ids.insert(id);if(e.at("identity").at("model").at("path")==canonical(model)){entry=&e;model_id=id;}}
@@ -715,14 +1065,7 @@ struct policy {
     if(header_bytes<24)throw std::runtime_error("GGUF header limit");
     {std::ifstream mf(fs::u8path(canonical_model),std::ios::binary);char magic[4]{};mf.read(magic,4);if(std::string(magic,4)!="GGUF")throw std::runtime_error("invalid GGUF header");}
     model_facts["header_bytes"]=header_bytes;model_facts["header_sha256"]=sha_file(fs::u8path(canonical_model),header_bytes);
-    json mm_facts=nullptr;
-    if(!mmproj.empty()){
-     const auto canonical_mm=canonical(mmproj);mm_facts=facts(canonical_mm);
-     const auto mm_hdr=std::min<uint64_t>(64ull*1024*1024,mm_facts.at("size").get<uint64_t>());
-     if(mm_hdr<24)throw std::runtime_error("GGUF header limit");
-     {std::ifstream pf(fs::u8path(canonical_mm),std::ios::binary);char magic[4]{};pf.read(magic,4);if(std::string(magic,4)!="GGUF")throw std::runtime_error("invalid GGUF projector header");}
-     mm_facts["header_bytes"]=mm_hdr;mm_facts["header_sha256"]=sha_file(fs::u8path(canonical_mm),mm_hdr);
-    }
+    const json mm_facts=projector ? projector->identity : json(nullptr);
     json runtime_files=json::array(),env_json=json::object();
     static const std::set<std::string> allowed_env={"GGML_CUDA_ENABLE_UNIFIED_MEMORY","GGML_CUDA_NO_PINNED","GGML_KVARN_RDNA2_WINDOW","GGML_KVARN_RDNA2_WINDOW_DECODE","HIP_VISIBLE_DEVICES","HSA_OVERRIDE_GFX_VERSION","LLAMA_ARG_CONTEXT_SHIFT","LLAMA_QWEN2_K_CENTER_PREFIX","ROCBLAS_USE_HIPBLASLT"};
     if(!root.at("entries").empty()){
@@ -730,28 +1073,47 @@ struct policy {
      runtime_files=ref_identity.at("runtime_files");
      for(const auto &kv:ref_identity.at("env").items()){const auto &key=kv.key();if(allowed_env.count(key)==0)throw std::runtime_error("unsupported identity environment key");const char *v=std::getenv(key.c_str());env_json[key]=v?v:"";}
     }else{
-     for(const auto *n:{"llama-server.exe","llama-server-impl.dll","llama-common.dll","llama.dll","ggml-hip.dll"}){auto f=facts(resolve_module(n));f["name"]=n;f["sha256"]=sha_file(fs::u8path(f.at("path").get<std::string>()));runtime_files.push_back(std::move(f));}
+     for(const auto & n:loaded_runtime_modules()){auto f=facts(resolve_module(n));f["name"]=n;f["sha256"]=sha_file(fs::u8path(f.at("path").get<std::string>()));runtime_files.push_back(std::move(f));}
      for(const auto &key:allowed_env){const char *v=std::getenv(key.c_str());env_json[key]=v?v:"";}
     }
     model_id="unlisted-"+digest(canonical_model).substr(0,16)+".gguf";
     identity={{"model_id",model_id},{"model",model_facts},{"mmproj",mm_facts},{"runtime_files",runtime_files},{"config",config},{"env",env_json},{"prefix_mode",prefix_mode}};
     bind_auxiliary(identity,auxiliary,false);
     fingerprint=digest(identity.dump());
-    max_model=root.value("max_model_bytes",max_model_limit);
+    max_model=root_model_limit;
    }else{
     identity=entry->at("identity");if(identity.at("model_id")!=model_id)throw std::runtime_error("model id mismatch");fingerprint=entry->at("fingerprint").get<std::string>();if(!hex64(fingerprint) || digest(identity.dump())!=fingerprint || identity.at("prefix_mode")!=prefix_mode)throw std::runtime_error("identity fingerprint mismatch");
     // Legacy max_total_bytes is deliberately ignored: models never share a
     // logical allowance. Keep every generation, including orphans, model-local.
-    max_model=entry->value("max_model_bytes",root.value("max_model_bytes",max_model_limit));
+    max_model=entry->contains("max_model_bytes")
+      ? disk_admitted_limit(storage_integer(*entry,"max_model_bytes"),UINT64_MAX)
+      : root_model_limit;
     bind_auxiliary(identity,auxiliary,true);
     verify_file(identity.at("model"),model,true);
-    if(mmproj.empty()){if(!identity.at("mmproj").is_null())throw std::runtime_error("projector mismatch");}else verify_file(identity.at("mmproj"),mmproj,true);
+    auto & expected_projector=identity.at("mmproj");
+    if(projector){
+     // Old policies were verified against the header alone. Upgrade their
+     // projector fingerprint in memory before looking up any state.
+     const bool has_digest=expected_projector.contains("sha256");
+     verify_file(expected_projector,mmproj,!has_digest || expected_projector.contains("header_sha256"));
+     if(has_digest && expected_projector.at("sha256")!=projector->identity.at("sha256"))
+      throw std::runtime_error("projector content hash mismatch");
+     expected_projector=projector->identity;
+     fingerprint=digest(identity.dump());
+    }else if(!expected_projector.is_null())throw std::runtime_error("projector mismatch");
     for(const auto&v:identity.at("config").items())if(!config.contains(v.key()) || config.at(v.key())!=v.value())throw std::runtime_error("config mismatch: "+v.key()+" expected="+v.value().dump()+" actual="+(config.contains(v.key())?config.at(v.key()).dump():"missing"));if(identity.at("config").size()!=config.size())throw std::runtime_error("config key count mismatch");(void)templates; // Soft content signatures are validated by exact token prefix, not policy invalidation.
    }
-   if(max_model==0 || max_model>max_model_limit)throw std::runtime_error("per-model cache limit");
+   // 1159 - environment lock, computed after the host policy's own identity
+   // checks passed. It joins the in-memory identity so every snapshot this
+   // runtime writes is keyed by it and validated against it at restore.
+   refresh_environment_lock(templates);
+   identity["environment_lock"]=environment_lock_key;
+   identity["environment_manifest"]=environment_manifest_json(environment_manifest);
+   fingerprint=digest(identity.dump());
+   if(max_model==0)throw std::runtime_error("per-model cache limit");
    std::set<std::string> modules;
-   for(auto &f:identity.at("runtime_files")){const auto name=f.at("name").get<std::string>();if(!modules.insert(name).second)throw std::runtime_error("duplicate runtime module");verify_file(f,resolve_module(name),false);if(sha_file(fs::u8path(f.at("path").get<std::string>()))!=f.at("sha256"))throw std::runtime_error("runtime module hash mismatch");}
-   for(const auto *n:{"llama-server.exe","llama-server-impl.dll","llama-common.dll","llama.dll","ggml-hip.dll"})if(!modules.count(n))throw std::runtime_error("missing runtime identity");
+   for(auto &f:identity.at("runtime_files")){const auto name=f.at("name").get<std::string>();if(!modules.insert(name).second)throw std::runtime_error("duplicate runtime module");std::string resolved;try{resolved=resolve_module(name);}catch(const std::exception &e){throw std::runtime_error("policy runtime module '"+name+"' is not part of this build: "+e.what());}verify_file(f,resolved,false);if(sha_file(fs::u8path(f.at("path").get<std::string>()))!=f.at("sha256"))throw std::runtime_error("runtime module hash mismatch");}
+   for(const auto & n:loaded_runtime_modules())if(!modules.count(n))throw std::runtime_error("missing runtime identity");
    for(const auto &kv:identity.at("env").items()){const auto &key=kv.key();if(std::set<std::string>{"GGML_CUDA_ENABLE_UNIFIED_MEMORY","GGML_CUDA_NO_PINNED","GGML_KVARN_RDNA2_WINDOW","GGML_KVARN_RDNA2_WINDOW_DECODE","HIP_VISIBLE_DEVICES","HSA_OVERRIDE_GFX_VERSION","LLAMA_ARG_CONTEXT_SHIFT","LLAMA_QWEN2_K_CENTER_PREFIX","ROCBLAS_USE_HIPBLASLT"}.count(key)==0)throw std::runtime_error("unsupported identity environment key");const char *v=std::getenv(key.c_str());if(kv.value()!=(v?v:""))throw std::runtime_error("runtime environment mismatch");}
    dir=cache_io_path(dir/"models"/digest(model_id));fs::create_directories(dir);
    if(entry && entry->contains("cache_dir") && canonical(cache_io_path(fs::u8path(entry->at("cache_dir").get<std::string>())).u8string())!=canonical(dir.u8string()))throw std::runtime_error("per-model cache namespace mismatch");
@@ -759,7 +1121,7 @@ struct policy {
   }catch(const std::exception &e){reason=e.what();return false;}
  }
  void select_kind(const std::string &k) {
-  if(!allowed_kind(k))throw std::runtime_error("invalid cache kind");kind=k;model_slot=digest(model_id+":"+kind);manifest=dir/("auto-v3-"+model_slot+".json");state.clear();storage_reader.reset();legacy_reader_pin.reset();framed_state=false;
+  if(!allowed_kind(k))throw std::runtime_error("invalid cache kind");kind=k;model_slot=digest(model_id+":"+kind+(steering_generation.empty()?"":":"+steering_generation));manifest=dir/("auto-v3-"+model_slot+".json");state.clear();storage_reader.reset();legacy_reader_pin.reset();framed_state=false;
   try{
    const auto old=read_json(manifest);const auto n=old.at("state_file").get<std::string>();
    if(old.at("model_id")!=model_id || old.at("kind")!=kind)return;
@@ -767,15 +1129,154 @@ struct policy {
    else if(old.at("schema")==4){const auto value=storage_descriptor(old.at("storage"));if(storage_generation_name(n,model_slot,storage_hex(value.root)))state=dir/n;}
   }catch(...){}
  }
+ // Activation steering generation. Empty means "no steering": the snapshot identity
+ // is then byte-identical to the unsteered runtime, so an existing cache stays valid.
+ std::string steering_generation;
+ bool has_chain_scope() const {
+  return !chain_profile.empty() && !chain_chat.empty() && !chain_branch.empty();
+ }
+ llama_storage_chain::identity chain_identity() const {
+  // The steering generation is part of the chain identity: a snapshot that was
+  // written under one steering configuration must never be restored for another.
+  // With no steering the identity is byte-identical to the unsteered runtime.
+  return {digest(chain_profile),model_id,steering_generation.empty()?fingerprint:(fingerprint+":"+steering_generation),kind=="setup"?std::string():digest(chain_chat)};
+ }
+ // The cross-chat restore hint (set only from a verified radix prefix match)
+ // reuses another chat's chain for the prior-branch read. The snapshot metadata
+ // and exact token prefix are still fully validated before any state is used.
+ llama_storage_chain::identity chain_identity_for_restore() const {
+  auto identity=chain_identity();
+  if(kind!="setup" && !chain_restore_chat.empty())identity.conversation_id=digest(chain_restore_chat);
+  return identity;
+ }
+ std::string chain_branch_key() const {
+  return kind=="setup"?std::string("shared"):digest(chain_branch+":"+kind);
+ }
+ std::string chain_branch_key(const std::string &branch) const {
+  return kind=="setup"?std::string("shared"):digest(branch+":"+kind);
+ }
+ fs::path chain_root() const { return dir/"prefix-chain-v1"; }
+ bool has_snapshot_generation() const {
+  std::error_code ec;
+  const auto status=fs::symlink_status(manifest,ec);
+  bool found=false;
+  if(ec!=std::errc::no_such_file_or_directory && status.type()!=fs::file_type::not_found) {
+   if(ec || fs::is_symlink(status) || !fs::is_regular_file(status))
+    throw std::runtime_error("snapshot manifest path is not an owned regular file");
+   found=true;
+  }
+  if(!has_chain_scope())return found;
+  if(chain_restore_parent.size()>512 || chain_restore_prior.size()>512 || chain_restore_chat.size()>512)
+   throw std::runtime_error("prefix-chain restore branch exceeds bound");
+  const auto root=chain_root().u8string();
+  if(llama_storage_chain::head_exists(root,chain_identity(),chain_branch_key()))found=true;
+  if(kind!="setup") {
+   if(!chain_restore_parent.empty() && chain_restore_parent!=chain_branch && chain_restore_parent.size()<=512 &&
+      llama_storage_chain::head_exists(root,chain_identity(),chain_branch_key(chain_restore_parent)))found=true;
+   if(!chain_restore_prior.empty() && chain_restore_prior!=chain_branch && chain_restore_prior!=chain_restore_parent &&
+      llama_storage_chain::head_exists(root,chain_identity_for_restore(),chain_branch_key(chain_restore_prior)))found=true;
+   auto shared=chain_identity();shared.conversation_id.clear();
+   if(llama_storage_chain::head_exists(root,shared,"shared"))found=true;
+  }
+  return found;
+ }
+ llama_storage_chain::options chain_options() const {
+  llama_storage_chain::options result;
+  result.stream.cache_root=storage_profile_root.u8string();
+  result.stream.reserve_disk_bytes=reserve_disk_bytes;
+  result.stream.maximum_logical_bytes=max_file;
+  result.stream.integrity_chunk_bytes=2ull*1024*1024;
+  result.stream.abort=transient_abort;result.stream.abort_data=transient_abort_data;
+  result.maximum_logical_bytes=max_file;
+  uint64_t legacy=0;
+  for(const auto &entry:fs::directory_iterator(dir)) {
+   const auto name=entry.path().filename().u8string();
+   if((name.rfind("auto-v3-",0)==0 || name.rfind("auto-v4-",0)==0) && entry.path().extension()==".bin") {
+    const auto bytes=entry.file_size();
+    if(!bounded_add_fits(legacy,bytes,max_model))throw std::runtime_error("legacy generations exhaust per-model chain allowance");
+    legacy+=bytes;
+   }
+  }
+  result.maximum_storage_bytes=max_model-legacy; // legacy <= max_model was checked above.
+  result.compress_blocks=compress_chain_prefix;
+  return result;
+ }
+ // 1262 - export/import a portable KV cartridge of the shared setup generation.
+ // The manifest binds the model identity and the prefix identity; the ordinary
+ // setup-prefix restore path consumes an imported cartridge by prefix_sha256.
+ bool export_setup_cartridge(const std::string &directory, std::string &reason) const {
+  auto shared=chain_identity();shared.conversation_id.clear();
+  return export_cartridge(chain_root().u8string(),shared,"shared",fs::u8path(directory),reason);
+ }
+ bool import_setup_cartridge(const std::string &directory, std::string &reason) {
+  auto shared=chain_identity();shared.conversation_id.clear();
+  std::string prefix;
+  if(!import_cartridge(chain_root().u8string(),shared,"shared",fs::u8path(directory),prefix,reason))return false;
+  chain_setup_prefix=prefix;
+  return true;
+ }
+ void validate_inputs() const {
+  if(auxiliary)auxiliary->validate();
+  if(projector)projector->validate();
+ }
+ bool cached_chain_metadata(json &meta,bool verify_payload,
+        const llama_storage::stream_options *trace_options) {
+  if(!has_chain_scope())return false;
+  if(chain_restore_parent.size()>512 || chain_restore_prior.size()>512 || chain_restore_chat.size()>512)
+   throw std::runtime_error("prefix-chain restore branch exceeds bound");
+  auto options=chain_options();
+  if(trace_options){options.stream.trace_sink=trace_options->trace_sink;options.stream.trace_data=trace_options->trace_data;}
+  auto source=llama_storage_chain::reader::try_open_head(chain_root().u8string(),chain_identity(),chain_branch_key(),options);
+  // A response branch starts with the immutable parent's durable prefix. Read
+  // its head only when this child has no head; a corrupt child head is fatal
+  // and must never be hidden by an older parent generation.
+  if(!source && kind!="setup" && !chain_restore_parent.empty() && chain_restore_parent!=chain_branch) {
+   source=llama_storage_chain::reader::try_open_head(chain_root().u8string(),chain_identity(),
+       chain_branch_key(chain_restore_parent),options);
+  }
+  // Regeneration can fork from an input-only parent with no snapshot.
+  // The prior response is still subject to token and model verification.
+  if(!source && kind!="setup" && !chain_restore_prior.empty() &&
+      chain_restore_prior!=chain_branch && chain_restore_prior!=chain_restore_parent) {
+   source=llama_storage_chain::reader::try_open_head(chain_root().u8string(),chain_identity_for_restore(),
+       chain_branch_key(chain_restore_prior),options);
+  }
+  if(!source)return false;
+  validate_inputs();
+  auto candidate=json::parse(source->info().user_metadata);
+  const auto count=storage_integer(candidate,"tokens");
+  if(candidate.at("schema")!=5 || candidate.at("model_id")!=model_id || candidate.at("kind")!=kind ||
+     candidate.at("fingerprint")!=fingerprint || candidate.at("prefix_mode")!=prefix_mode ||
+     environment_lock_mismatch(candidate) ||
+     !count || count>max_prefix_count || candidate.at("prefix_sha256")!=source->info().prefix_hash)
+   throw std::runtime_error("prefix-chain native metadata mismatch (environment lock stored=" +
+           (candidate.contains("environment_lock")?candidate.at("environment_lock").get<std::string>():std::string("absent")) +
+           " current=" + environment_lock_key + ")");
+  const auto value=source->descriptor();
+  if(value.logical_bytes>max_file)throw std::runtime_error("prefix-chain native length exceeds policy");
+  if(const auto refusal=admission_detail(value.logical_bytes,available_ram(),process_ram());!refusal.empty())
+   throw std::runtime_error(refusal);
+  if(verify_payload)source->verify_all();
+  candidate["storage"]=storage_json(value);
+  candidate["state_bytes"]=value.physical_bytes;
+  candidate["state_file"]="chain-"+source->info().node_id+".logical";
+  state=chain_root()/candidate.at("state_file").get<std::string>();
+  storage_state=value;storage_reader=std::move(source);framed_state=true;meta=std::move(candidate);
+  return true;
+ }
  bool cached_metadata(json &meta,std::string &reason,const std::string &tools="",bool verify_payload=true,
         const llama_storage::stream_options *trace_options=nullptr) {
   (void)tools; // Soft signature: unchanged causal prefixes remain reusable after tool edits.
   storage_reader.reset();legacy_reader_pin.reset();framed_state=false;
   try{
-   if(auxiliary)auxiliary->validate();meta=read_json(manifest);
+   if(cached_chain_metadata(meta,verify_payload,trace_options))return true;
+   validate_inputs();
+   meta=read_json(manifest);
    const auto schema=storage_integer(meta,"schema"),count=storage_integer(meta,"tokens");
    if((schema!=3 && schema!=4) || meta.at("model_id")!=model_id || meta.at("prefix_mode")!=prefix_mode ||
-      meta.at("kind")!=kind || meta.at("fingerprint")!=fingerprint || !count || count>max_prefix_count)
+      meta.at("kind")!=kind || meta.at("fingerprint")!=fingerprint ||
+      environment_lock_mismatch(meta) ||
+      !count || count>max_prefix_count)
     throw std::runtime_error("snapshot header mismatch");
    const auto name=meta.at("state_file").get<std::string>();std::string legacy_hash;
    if(schema==3){legacy_hash=meta.at("state_sha256").get<std::string>();if(!hex64(legacy_hash) || name!="auto-v3-"+model_slot+"-"+legacy_hash+".bin")throw std::runtime_error("legacy snapshot generation name mismatch");}
@@ -792,6 +1293,7 @@ struct policy {
    if(schema==3){if(sha_file(owned)!=legacy_hash)throw std::runtime_error("legacy snapshot hash mismatch");}
    else{
     llama_storage::stream_options options;options.cache_root=storage_profile_root.u8string();
+    options.reserve_disk_bytes=reserve_disk_bytes;
     if(trace_options){options.trace_sink=trace_options->trace_sink;options.trace_data=trace_options->trace_data;}
     auto reader=llama_storage::stream_reader::open(owned.u8string(),storage_state,options);
     if(verify_payload)reader->verify_all();storage_reader=std::move(reader);framed_state=true;
@@ -800,12 +1302,125 @@ struct policy {
   }catch(const std::exception&e){storage_reader.reset();legacy_reader_pin.reset();framed_state=false;reason=e.what();return false;}
  }
  bool budget_model(uint64_t newbytes) const {
-  uint64_t total=0;for(const auto &f:fs::directory_iterator(dir)){const auto n=f.path().filename().u8string();if((n.rfind("auto-v3-",0)==0 || n.rfind("auto-v4-",0)==0) && f.path().extension()==".bin" && f.path()!=state){const auto size=f.file_size();if(size>max_model-total)return false;total+=size;}}return newbytes<=max_model-total;
+  uint64_t total=0;for(const auto &f:fs::directory_iterator(dir)){const auto n=f.path().filename().u8string();if((n.rfind("auto-v3-",0)==0 || n.rfind("auto-v4-",0)==0) && f.path().extension()==".bin" && f.path()!=state){const auto size=f.file_size();if(!bounded_add_fits(total,size,max_model))return false;total+=size;}}return bounded_add_fits(total,newbytes,max_model);
  }
  json storage_status() const { return last_stream_metrics; }
 
+ template<class Save> bool publish_chain_stream(uint64_t logical_bytes,const json &frames,const std::string &prefix,
+        size_t tokens,const std::string &tools,Save save,std::string &reason,bool preserve_longer_head) {
+  last_export_ms=last_hash_ms=last_prior_validation_ms=last_commit_ms=0;
+  last_stream_metrics=json::object();
+  try {
+   validate_inputs();
+   if(!enabled || !has_chain_scope() || chain_restore_parent.size()>512 || !tokens || tokens>max_prefix_count || !hex64(prefix) || !hex64(tools))
+    throw std::runtime_error("prefix-chain save metadata refused");
+   if(!frames.is_object() || frames.size()!=5 || !frames.at("has_spec").is_boolean())
+    throw std::runtime_error("prefix-chain native frame schema mismatch");
+   const auto target=storage_integer(frames,"target_bytes"),checkpoint=storage_integer(frames,"checkpoint_bytes"),
+    draft=storage_integer(frames,"draft_bytes"),spec=storage_integer(frames,"spec_bytes");
+   const bool has_spec=frames.at("has_spec").get<bool>();uint64_t total=target;
+   const auto add=[&](uint64_t count){if(!bounded_add_fits(total,count,max_file_limit))throw std::runtime_error("prefix-chain frame length overflow");total+=count;};
+   if(target<12 || target>max_file_limit || (draft && draft<12) || spec>max_spec_state || (!has_spec && (draft || spec)))
+    throw std::runtime_error("invalid prefix-chain native frame lengths");
+   add(checkpoint);if(has_spec){add(24);add(draft);add(spec);}
+   if(total!=logical_bytes || !logical_bytes || logical_bytes>max_file)
+    throw std::runtime_error("prefix-chain logical length mismatch");
+   if(const auto refusal=admission_detail(logical_bytes,available_ram(),process_ram());!refusal.empty())throw std::runtime_error(refusal);
+   auto control=llama_storage::shared_workspace().try_acquire(2ull*1024*1024);
+   if(!control)throw std::runtime_error("prefix-chain publisher metadata workspace is busy");
+   auto options=chain_options();
+   if(!disk_admit(llama_storage::stream_physical_size_bound(logical_bytes,options.stream),fs::space(dir).available,reserve_disk_bytes))
+    throw std::runtime_error("SSD free-space reserve refused before prefix-chain staging");
+   auto previous=llama_storage_chain::reader::try_open_head(chain_root().u8string(),chain_identity(),chain_branch_key(),options);
+   std::unique_ptr<llama_storage_chain::reader> restore_parent;
+   std::string head_id,parent_id,parent_prefix;
+   if(previous) {
+    head_id=previous->info().node_id;
+    const auto old=json::parse(previous->info().user_metadata);
+    if(old.at("fingerprint")!=fingerprint || old.at("kind")!=kind)throw std::runtime_error("prefix-chain previous native identity mismatch");
+    if(previous->info().prefix_hash==prefix && storage_integer(old,"tokens")==tokens && old.at("frames")==frames && old.at("tool_schema_sha256")==tools) {
+     previous->verify_all();last_capture=prefix;last_tool_hash=tools;
+     last_stream_metrics={{"operation","retained_verified_chain"}};reason="retained identical authenticated prefix-chain generation";return true;
+    }
+    if(preserve_longer_head && storage_integer(old,"tokens")>=tokens) {
+     previous->verify_all();
+     reason="retained existing valid same-branch head with token count >= requested";return false;
+    }
+    if((kind=="setup" || kind.rfind("rolling_",0)==0) && storage_integer(old,"tokens")>tokens && old.at("tool_schema_sha256")!=tools) {
+     previous->verify_all();reason="retained larger complete prefix-chain setup for auxiliary request";return false;
+    }
+    if(kind!="setup"){parent_id=head_id;parent_prefix=previous->info().prefix_hash;}
+   }
+   // If this is a new child branch, retain its same-conversation parent as
+   // immutable ancestry and publish only the child's head. A child head wins
+   // above; an unreadable/corrupt parent is an error, not a cache miss.
+   if(!previous && kind!="setup" && !chain_restore_parent.empty() &&
+      chain_restore_parent!=chain_branch) {
+    restore_parent=llama_storage_chain::reader::try_open_head(chain_root().u8string(),chain_identity(),
+        chain_branch_key(chain_restore_parent),options);
+    if(restore_parent) {
+     const auto inherited=json::parse(restore_parent->info().user_metadata);
+     const auto inherited_tokens=storage_integer(inherited,"tokens");
+     if(inherited.at("schema")!=5 || inherited.at("model_id")!=model_id || inherited.at("kind")!=kind ||
+        inherited.at("fingerprint")!=fingerprint || inherited.at("prefix_mode")!=prefix_mode ||
+        !inherited_tokens || inherited_tokens>max_prefix_count ||
+        inherited.at("prefix_sha256")!=restore_parent->info().prefix_hash)
+      throw std::runtime_error("prefix-chain parent native metadata mismatch");
+     // A compacted child prompt may be shorter than its immutable parent
+     // snapshot. The parent is chain ancestry and a block-reuse source, not a
+     // promise that its entire token sequence prefixes the child. Restore
+     // still checks the child's exact token prefix and safe checkpoint before
+     // using any recurrent state.
+     parent_id=restore_parent->info().node_id;parent_prefix=restore_parent->info().prefix_hash;
+    }
+   }
+   if(!previous && parent_id.empty() && kind!="setup" && hex64(chain_setup_prefix)) {
+    auto shared=chain_identity();shared.conversation_id.clear();
+    auto setup=llama_storage_chain::reader::try_open_head(chain_root().u8string(),shared,"shared",options);
+    if(setup && setup->info().prefix_hash==chain_setup_prefix) {
+     const auto setup_native=json::parse(setup->info().user_metadata);
+     if(setup_native.at("kind")=="setup" && setup_native.at("fingerprint")==fingerprint &&
+        storage_integer(setup_native,"tokens")<=tokens) {
+      parent_id=setup->info().node_id;parent_prefix=chain_setup_prefix;
+     }
+    }
+   }
+   const json native={{"schema",5},{"prefix_mode",prefix_mode},{"kind",kind},{"model_id",model_id},
+    {"fingerprint",fingerprint},{"environment_lock",environment_lock_key},
+    {"environment_manifest",environment_manifest_json(environment_manifest)},
+    {"tokens",tokens},{"tool_schema_sha256",tools},{"prefix_sha256",prefix},{"frames",frames}};
+   storage_reader.reset();legacy_reader_pin.reset();
+   auto writer=llama_storage_chain::writer::create(chain_root().u8string(),chain_identity(),chain_branch_key(),
+     parent_id,head_id,parent_prefix,prefix,logical_bytes,options,kind=="setup",native.dump());
+   auto started=std::chrono::steady_clock::now();
+   const auto wrote=save(*writer);
+   last_export_ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
+   if(wrote!=logical_bytes)throw std::runtime_error("prefix-chain producer byte count mismatch");
+   if(!post_save_admit(available_ram(),process_ram()) || !has_disk_floor(fs::space(dir).available,reserve_disk_bytes))
+    throw std::runtime_error("post-save prefix-chain resource reserve refused; previous head preserved");
+   started=std::chrono::steady_clock::now();const auto node=writer->finish_and_publish();
+   last_commit_ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
+   last_capture=prefix;last_tool_hash=tools;
+   // The authenticated node includes native frames. Its atomic head is the
+   // sole authority; no second pointer/manifest transaction can become stale.
+   last_stream_metrics=storage_metrics_json(node.pack_metrics);
+   last_stream_metrics["operation"]="prefix_chain_publish";
+   last_stream_metrics["metrics_scope"]="new_pack_io_only";
+   last_stream_metrics["snapshot_logical_bytes"]=logical_bytes;
+   last_stream_metrics["new_pack_physical_bytes"]=node.new_pack_bytes;
+   last_stream_metrics["reachable_pack_bytes"]=node.reachable_pack_bytes;
+   last_stream_metrics["node_id"]=node.node_id;
+   last_stream_metrics["parent_node_id"]=node.parent_node_id;
+   reason="saved prefix-chain generation";return true;
+  }catch(const std::exception &error){reason=error.what();return false;}
+ }
+
  template<class Save> bool publish_stream(uint64_t logical_bytes,const json &frames,const std::string &prefix,
-        size_t tokens,const std::string &tools,Save save,std::string &reason) {
+        size_t tokens,const std::string &tools,Save save,std::string &reason,bool preserve_longer_head=false) {
+  if(preserve_longer_head && !has_chain_scope()) {
+   reason="preserve_longer_head requires a same-branch prefix-chain scope";return false;
+  }
+  if(has_chain_scope())return publish_chain_stream(logical_bytes,frames,prefix,tokens,tools,save,reason,preserve_longer_head);
   last_export_ms=last_hash_ms=last_prior_validation_ms=last_commit_ms=0;
   last_stream_metrics=json::object();
 #if !defined(_WIN32)
@@ -818,7 +1433,7 @@ struct policy {
   };
   bool payload_published=false;
   try {
-   if(auxiliary)auxiliary->validate();
+   validate_inputs();
    if(!enabled || !tokens || tokens>max_prefix_count || !hex64(prefix) || !hex64(tools) || !hex64(model_slot))
     throw std::runtime_error("stream save metadata refused");
    if(!frames.is_object() || frames.size()!=5 || !frames.at("has_spec").is_boolean())
@@ -827,7 +1442,7 @@ struct policy {
     draft=storage_integer(frames,"draft_bytes"),spec=storage_integer(frames,"spec_bytes");
    const bool has_spec=frames.at("has_spec").get<bool>();
    uint64_t total=target;
-   const auto add=[&](uint64_t count){if(count>max_file_limit-total)throw std::runtime_error("stream frame length overflow");total+=count;};
+   const auto add=[&](uint64_t count){if(!bounded_add_fits(total,count,max_file_limit))throw std::runtime_error("stream frame length overflow");total+=count;};
    if(target<12 || target>max_file_limit || (draft && draft<12) || spec>max_spec_state || (!has_spec && (draft || spec)))
     throw std::runtime_error("invalid stream frame lengths");
    add(checkpoint);if(has_spec){add(24);add(draft);add(spec);}
@@ -894,6 +1509,8 @@ struct policy {
     }
    }
    llama_storage::stream_options options;options.cache_root=storage_profile_root.u8string();
+   options.reserve_disk_bytes=reserve_disk_bytes;
+   options.abort=transient_abort;options.abort_data=transient_abort_data;
    // Smaller authenticated leaves bound sparse token/checkpoint discovery
    // over-read; the 48 MiB transfer ring and stored per-file geometry remain.
    options.integrity_chunk_bytes=2ull*1024*1024;
@@ -906,11 +1523,11 @@ struct policy {
     if((name.rfind("auto-v3-",0)==0 || name.rfind("auto-v4-",0)==0) && entry.path().extension()==".bin") {
      if(previous && name==previous_name)continue;
      const uint64_t bytes=entry.file_size();
-     if(bytes>max_model-occupied)throw std::runtime_error("per-model cache budget refused");occupied+=bytes;
+     if(!bounded_add_fits(occupied,bytes,max_model))throw std::runtime_error("per-model cache budget refused");occupied+=bytes;
     }
    }
-   if(physical_bound>max_model-occupied)throw std::runtime_error("per-model cache budget refused");
-   if(!disk_admit(physical_bound,fs::space(dir).available))throw std::runtime_error("SSD free-space reserve refused: atomic stream staging must leave at least 20 GB free");
+   if(!bounded_add_fits(occupied,physical_bound,max_model))throw std::runtime_error("per-model cache budget refused");
+   if(!disk_admit(physical_bound,fs::space(dir).available,reserve_disk_bytes))throw std::runtime_error("SSD free-space reserve refused: configured disk reserve would be crossed");
    const auto temporary=dir/("auto-v4-pending-"+publication_nonce()+".bin");
    auto writer=llama_storage::stream_writer::create(temporary.u8string(),options);
    uint64_t wrote=0;
@@ -919,7 +1536,7 @@ struct policy {
    const auto result=writer->finish();
    if(result.logical_bytes!=logical_bytes || result.physical_bytes>physical_bound || result.physical_bytes>max_file)
     throw std::runtime_error("finished stream descriptor length mismatch");
-   if(!post_save_admit(available_ram(),process_ram()) || fs::space(dir).available<disk_reserve+disk_commit_margin)
+   if(!post_save_admit(available_ram(),process_ram()) || !has_disk_floor(fs::space(dir).available,reserve_disk_bytes))
     throw std::runtime_error("post-save resource reserve refused: previous snapshot preserved");
    // Stage every allocating value before replacing the pointer. There is no
    // exception/JSON allocation after successful pointer publication.
@@ -929,7 +1546,9 @@ struct policy {
    if(corrupt_manifest)metrics["manifest_recovery"]={{"action","quarantined_regular_pointer"},{"reason",quarantine_reason}};
    const auto quarantine=parent.name+manifest.stem().wstring()+L".corrupt-"+fs::u8path(publication_nonce()).wstring()+L".json";
    const json meta={{"schema",4},{"prefix_mode",prefix_mode},{"kind",kind},{"model_id",model_id},
-    {"fingerprint",fingerprint},{"tokens",tokens},{"tool_schema_sha256",tools},{"prefix_sha256",prefix},
+    {"fingerprint",fingerprint},{"environment_lock",environment_lock_key},
+    {"environment_manifest",environment_manifest_json(environment_manifest)},
+    {"tokens",tokens},{"tool_schema_sha256",tools},{"prefix_sha256",prefix},
     {"state_file",name},{"state_bytes",result.physical_bytes},{"storage",storage_json(result)},{"frames",frames}};
    {
     timer clock{last_commit_ms};writer->publish_as(generation.u8string());payload_published=true;
@@ -952,7 +1571,7 @@ struct policy {
    double &elapsed;std::chrono::steady_clock::time_point started=std::chrono::steady_clock::now();
    ~phase_timer(){elapsed+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();}
   };
-  try{if(auxiliary)auxiliary->validate();}catch(const std::exception&e){reason=e.what();disable();return false;}
+  try{validate_inputs();}catch(const std::exception&e){reason=e.what();disable();return false;}
   if(!enabled || tokens==0 || tokens>max_prefix_count || !hex64(prefix) || !hex64(tools)){reason="save metadata refused";return false;}
   if(estimated>max_file){reason="snapshot exceeds this policy's per-file limit";return false;}
   if(const auto refusal=admission_detail(estimated,available_ram(),process_ram());!refusal.empty()){reason=refusal;return false;}
@@ -982,7 +1601,7 @@ struct policy {
   const auto previous=state;fs::path generation;bool published=false,created=false;
   try{
    if(!budget_model(estimated))throw std::runtime_error("per-model cache budget refused");
-   if(!disk_admit(estimated,fs::space(dir).available))throw std::runtime_error("SSD free-space reserve refused: atomic snapshot staging must leave at least 20 GB free");
+   if(!disk_admit(estimated,fs::space(dir).available,reserve_disk_bytes))throw std::runtime_error("SSD free-space reserve refused: configured disk reserve would be crossed");
    std::error_code stale;fs::remove(tmp,stale);if(stale)throw std::runtime_error("pending cache cannot be replaced");fs::remove(meta_tmp,stale);if(stale)throw std::runtime_error("pending metadata cannot be replaced");
    uint64_t wrote=0;{phase_timer timer{last_export_ms};wrote=save(tmp);}if(wrote==0 || !fs::exists(tmp))throw std::runtime_error("native save failed");const uint64_t bytes=fs::file_size(tmp);
    if(!saved_size_matches(wrote,bytes,estimated))throw std::runtime_error("saved size mismatch: wrote="+std::to_string(wrote)+" bytes="+std::to_string(bytes)+" estimate="+std::to_string(estimated));
@@ -990,9 +1609,9 @@ struct policy {
    // The payload is already written/accounted. Keep the operation reserve,
    // rather than charging that same payload again against available memory.
    const auto free_after_save=available_ram();if(!post_save_admit(free_after_save,process_ram()))throw std::runtime_error("post-save RAM reserve refused: available="+std::to_string(free_after_save)+" required="+std::to_string(ram_reserve));
-   if(fs::space(dir).available<disk_reserve+disk_commit_margin)throw std::runtime_error("post-save SSD free-space reserve refused: previous snapshots preserved");
+   if(!has_disk_floor(fs::space(dir).available,reserve_disk_bytes))throw std::runtime_error("post-save SSD free-space reserve refused: previous snapshots preserved");
    std::string h;{phase_timer timer{last_hash_ms};h=sha_file(tmp);}const std::string name="auto-v3-"+model_slot+"-"+h+".bin";generation=dir/name;
-   const json meta={{"schema",3},{"prefix_mode",prefix_mode},{"kind",kind},{"model_id",model_id},{"fingerprint",fingerprint},{"tokens",tokens},{"tool_schema_sha256",tools},{"prefix_sha256",prefix},{"state_file",name},{"state_bytes",bytes},{"state_sha256",h}};
+   const json meta={{"schema",3},{"prefix_mode",prefix_mode},{"kind",kind},{"model_id",model_id},{"fingerprint",fingerprint},{"environment_lock",environment_lock_key},{"tokens",tokens},{"tool_schema_sha256",tools},{"prefix_sha256",prefix},{"state_file",name},{"state_bytes",bytes},{"state_sha256",h}};
    bool same_generation=false;if(fs::exists(generation)){phase_timer timer{last_hash_ms};same_generation=sha_file(generation)==h;}
    {
    phase_timer timer{last_commit_ms};

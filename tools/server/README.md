@@ -427,6 +427,32 @@ Recommended `--cors-origins` setting, depending on where the server runs:
 
 Related flags: `--cors-origins`, `--cors-methods`, `--cors-headers`, `--cors-credentials` / `--no-cors-credentials`. Background and rationale: [#25655](https://github.com/ggml-org/llama.cpp/pull/25655).
 
+### Native SSSD draft-width trial
+
+Shared-KV tree verification is available for isolated evaluation with
+`LLAMA_EXPERIMENTAL_DRAFT_TREE=1`. The experimental route requires native
+SSSD, one public sequence, unified ordinary KV, a supported dense model,
+and the ordinary target sampler. Its scratch sequences are reserved by
+the runtime. The route uses exact historical continuations and commits
+only the accepted path. Unsupported requests use the ordinary verifier.
+The [1227 evidence](../../evidence/1227-shared-kv-tree-2026-12-17/README.md)
+records real CPU sampler, alternate-path, cancellation, and SSD restart
+checks. GPU speed qualification remains open, and the default is off.
+
+For a controlled comparison, start an isolated worker with
+`LLAMA_ONLINE_DRAFT_WIDTH_TRIAL` pointing to a local JSON plan. Use
+`schema` 1, the exact `cache_fingerprint`, a 64-character lowercase
+hexadecimal `allocation_salt`, and integer `baseline_cap` and
+`candidate_cap` values. The baseline must match the configured native SSSD
+draft width. The candidate must be positive and smaller. An identified
+conversation keeps the same assignment across requests and worker restarts
+with the same plan and cache identity.
+
+The trial covers native SSSD without a separate draft context or an active
+effort override. It emits the plan hash, arm, width, cached tokens, draft
+acceptance, and decode time in the worker log. Use matching rendered prompts
+and outputs to evaluate a speed result.
+
 ### Running behind a proxy
 
 If your host reaches the internet through a corporate proxy, export `HTTP_PROXY` and `HTTPS_PROXY` before running commands that download models (e.g. `export HTTPS_PROXY=http://proxy.example.com:8080`). Hosts listed in `NO_PROXY` and loopback addresses are contacted directly.
@@ -2623,6 +2649,19 @@ Example of an error:
     }
 }
 ```
+
+## Idle ROCm numerical checks
+
+After pending SSD snapshots are durable, an idle ROCm worker can check a
+resident Q8_0 projection against an independent scalar calculation. It rotates
+across eligible layers, checks up to 16 output rows per sample, and attempts a
+new check after five minutes if the worker stays awake and idle. Foreground
+work, sleep, and resource admission take priority.
+
+If two independent checks of the same projection diverge, subsequent inference
+requests to that worker receive a service-unavailable error. The worker log
+records the failing sample. A worker restart clears the in-process quarantine,
+and SSD snapshots remain available for reuse.
 
 ## Sleeping on Idle
 

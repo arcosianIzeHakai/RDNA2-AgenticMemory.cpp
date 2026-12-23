@@ -173,65 +173,85 @@ llama_model_qwen2::graph::graph(const llm_graph_params & params) : llm_graph_con
     ggml_tensor * inp_out_ids = build_inp_out_ids();
 
     for (int il = 0; il < n_layer; ++il) {
+        // Layer input (= output of the previous layer), read by the
+        // embeddings-layer-input extraction path (1153 prefill capture).
+        res->t_layer_inp[il] = inpL;
         ggml_tensor * inpSA = inpL;
+        ggml_tensor * ffn_inp = nullptr;
 
-        // norm
-        cur = build_norm(inpL,
-                model.layers[il].attn_norm, NULL,
-                LLM_NORM_RMS, il);
-        cb(cur, "attn_norm", il);
+        if (!knapspec_skip_attn(il)) {
+            // norm
+            cur = build_norm(inpL,
+                    model.layers[il].attn_norm, NULL,
+                    LLM_NORM_RMS, il);
+            cb(cur, "attn_norm", il);
 
-        // self-attention
-        {
-            // compute Q and K and RoPE them
-            auto [Qcur, Kcur, Vcur] = build_qkv(model.layers[il], cur,
-                    n_embd_head, n_head, n_head_kv, il);
+            // self-attention
+            {
+                // compute Q and K and RoPE them
+                auto [Qcur, Kcur, Vcur] = build_qkv(model.layers[il], cur,
+                        n_embd_head, n_head, n_head_kv, il);
 
-            Qcur = build_rope(Qcur, inp_pos, il);
-            Kcur = build_rope(Kcur, inp_pos, il);
+                Qcur = build_rope(Qcur, inp_pos, il);
+                Kcur = build_rope(Kcur, inp_pos, il);
 
-            if (key_center_enabled) {
-                auto input = std::make_unique<codex_qwen2_key_center_input>(
-                    ctx0, model.layers[il].wk_b, n_embd_head, n_head_kv,
-                    model.get_rope_params(cparams, il), key_center_prefix, model.no_alloc());
-                ggml_tensor * center = input->tensor;
-                ggml_format_name(center, "qwen2_key_center-%d", il);
-                res->add_input(std::move(input));
-                Kcur = ggml_sub(ctx0, Kcur, center);
-                cb(Kcur, "Kcur_centered", il);
+                if (key_center_enabled) {
+                    auto input = std::make_unique<codex_qwen2_key_center_input>(
+                        ctx0, model.layers[il].wk_b, n_embd_head, n_head_kv,
+                        model.get_rope_params(cparams, il), key_center_prefix, model.no_alloc());
+                    ggml_tensor * center = input->tensor;
+                    ggml_format_name(center, "qwen2_key_center-%d", il);
+                    res->add_input(std::move(input));
+                    Kcur = ggml_sub(ctx0, Kcur, center);
+                    cb(Kcur, "Kcur_centered", il);
+                }
+
+                cb(Qcur, "Qcur", il);
+                cb(Kcur, "Kcur", il);
+                cb(Vcur, "Vcur", il);
+
+                cur = build_attn(inp_attn,
+                        model.layers[il].wo, model.layers[il].wo_b,
+                        Qcur, Kcur, Vcur, nullptr, nullptr, nullptr, 1.0f/sqrtf(float(n_embd_head)), il);
             }
-
-            cb(Qcur, "Qcur", il);
-            cb(Kcur, "Kcur", il);
-            cb(Vcur, "Vcur", il);
-
-            cur = build_attn(inp_attn,
-                    model.layers[il].wo, model.layers[il].wo_b,
-                    Qcur, Kcur, Vcur, nullptr, nullptr, nullptr, 1.0f/sqrtf(float(n_embd_head)), il);
+            if (il == n_layer - 1 && inp_out_ids) {
+                cur   = ggml_get_rows(ctx0,   cur, inp_out_ids);
+                inpSA = ggml_get_rows(ctx0, inpSA, inp_out_ids);
+            }
+            ffn_inp = ggml_add(ctx0, cur, inpSA);
+        } else {
+            ffn_inp = inpL;
+            if (il == n_layer - 1 && inp_out_ids) {
+                ffn_inp = ggml_get_rows(ctx0, ffn_inp, inp_out_ids);
+            }
         }
-        if (il == n_layer - 1 && inp_out_ids) {
-            cur   = ggml_get_rows(ctx0,   cur, inp_out_ids);
-            inpSA = ggml_get_rows(ctx0, inpSA, inp_out_ids);
-        }
-        ggml_tensor * ffn_inp = ggml_add(ctx0, cur, inpSA);
         cb(ffn_inp, "ffn_inp", il);
 
-        // feed-forward network
-        cur = build_norm(ffn_inp,
-                model.layers[il].ffn_norm, NULL,
-                LLM_NORM_RMS, il);
-        cb(cur, "ffn_norm", il);
+        if (!knapspec_skip_mlp(il)) {
+            // feed-forward network
+            cur = build_norm(ffn_inp,
+                    model.layers[il].ffn_norm, NULL,
+                    LLM_NORM_RMS, il);
+            cb(cur, "ffn_norm", il);
 
-        cur = build_ffn(cur,
-                model.layers[il].ffn_up,   NULL,
-                model.layers[il].ffn_gate, NULL,
-                model.layers[il].ffn_down, NULL,
-                NULL,
-                LLM_FFN_SILU, LLM_FFN_PAR, il);
-        cb(cur, "ffn_out", il);
+            cur = build_ffn(cur,
+                    model.layers[il].ffn_up,   NULL,
+                    model.layers[il].ffn_gate, NULL,
+                    model.layers[il].ffn_down, NULL,
+                    NULL,
+                    LLM_FFN_SILU, LLM_FFN_PAR, il);
+            cb(cur, "ffn_out", il);
 
-        cur = ggml_add(ctx0, cur, ffn_inp);
+            cur = ggml_add(ctx0, cur, ffn_inp);
+        } else {
+            cur = ffn_inp;
+        }
 
+        // Activation steering (CAA-style): the steering vector is added to the
+        // residual stream at the selected layer. It is a no-op unless a
+        // steering vector was installed for this layer.
+        cur = build_steering(cur, il);
+        cb(cur, "l_out_steered", il);
         cur = build_cvec(cur, il);
         cb(cur, "l_out", il);
 

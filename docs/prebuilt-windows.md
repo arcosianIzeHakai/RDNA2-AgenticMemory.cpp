@@ -2,11 +2,11 @@
 
 ## v0.2.2 package
 
-Download the [v0.2.2 Windows HIP ZIP](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/tag/v0.2.2-HIP-Runtime) and verify its published SHA-256 before extraction. This `gfx1030` package targets compatible RX 6800, RX 6800 XT, RX 6900 XT and RX 6950 XT systems; measured performance belongs to the RX 6800 XT test host.
+Download the [v0.2.2 Windows HIP ZIP](https://github.com/nahshongraham97/RDNA2-16GB-Runtime/releases/tag/v0.2.2-HIP-Runtime) and verify its published SHA-256 before extraction. This `gfx1030` package targets compatible RX 6800, RX 6800 XT, RX 6900 XT and RX 6950 XT systems; measured performance belongs to the RX 6800 XT test host.
 
 The ZIP is a curated, portable runtime bundle: native server and dependencies, HIP kernel data, runtime configuration, the 32-model preset catalog, browser UI, one-click launcher, optional Msty app patcher, license notices and integrity manifests. Model weights, projectors, source documentation, benchmark reports, historical bundles and test fixtures are kept outside the ZIP. They remain available in the source repository and release notes.
 
-The 32 saved profiles use contexts of 131,072 (1 model), 262,144 (28 models) and 500,000 (3 models). All use q8_0/q8_0 KV, temperature 0.4, eight CPU threads and 32,768 maximum output tokens. Model-specific GPU-layer counts and projector requirements are retained in [`packaging/windows/presets/models.json`](../packaging/windows/presets/models.json). All 32 models were loaded at their configured settings; workload accuracy is reported separately in the [Q8 qualification report](../benchmarks/rx6800xt/q8-qualification.md).
+The 36 saved profiles use contexts of 131,072 (3 models), 262,144 (29 models) and 500,000 (4 models). All use q8_0/q8_0 KV, temperature 0.4, eight CPU threads and 32,768 maximum output tokens. Model-specific GPU-layer counts and projector requirements are retained in [`packaging/windows/presets/models.json`](../packaging/windows/presets/models.json). All 36 models were loaded at their configured settings; workload accuracy is reported separately in the [Q8 qualification report](../benchmarks/rx6800xt/q8-qualification.md).
 
 ## Start
 
@@ -22,11 +22,11 @@ Close Msty Studio and run `Setup-Msty.cmd`. It detects supported app builds, sav
 
 ## Cache and storage behavior
 
-The native server manages SSD cache policy, transcript-derived identity, archive capture and 85% context compaction for supported OpenAI-compatible Chat Completions requests. The optional Msty integration adds stable app identity and UI model-selection behavior. Each model has an independent 80 GB allowance and 80 GB snapshot ceiling; there is no shared model quota. These are limits, not reserved capacity, and physical-space admission preserves 20 GB free. Snapshot I/O is bounded; the configured cap does not allocate an 80 GB RAM buffer.
+The native server manages SSD cache policy, transcript-derived identity, archive capture and 85% context compaction for supported OpenAI-compatible Chat Completions requests. The optional Msty integration adds stable app identity and UI model-selection behavior. A cache policy can specify optional per-model (`max_model_bytes`) and per-snapshot (`max_file_bytes`) caps and a configurable `reserve_disk_bytes` free-space floor. Zero or omitted values add no policy cap or reserve; available disk, RAM/workspace and storage-format limits still apply. Generic runtime policy has no universal 80 GB cache limit. Snapshot I/O is bounded; policy caps do not allocate matching RAM.
 
-Only a compatible causal prefix can be restored. New or rewritten prompt text is processed normally; identity changes, unavailable checkpoints, or resource/space admission can require new processing or refuse a save. The server does not silently lower model context or quantization. The 80 GB ceiling has not been stress-tested at its maximum. See [SSD streaming](ssd-streaming.md) and [cache scope](auto-ssd-limitations.md).
+Only a compatible causal prefix can be restored. New or rewritten prompt text is processed normally; identity changes, unavailable checkpoints, or resource/space admission can require new processing or refuse a save. The server does not silently lower model context or quantization. No maximum-size snapshot stress test is claimed. See [SSD streaming](ssd-streaming.md) and [cache scope](auto-ssd-limitations.md).
 
-The launcher uses eight logical CPUs and a 10,000,000,000-byte runtime-owned system-RAM cap. It preserves a 2,048 MiB global free-RAM floor and stops new loads at 2,304 MiB available. These are sampled safeguards rather than reserved memory; unrelated applications remain outside the owned-process total.
+The launcher uses eight logical CPUs and a 14,000,000,000-byte (14 GB decimal) runtime-owned system-RAM cap. It preserves a 2,048 MiB global free-RAM floor; the former 10 GB cap and 2,304 MiB new-load stop are superseded. These are sampled safeguards rather than reserved memory; unrelated applications remain outside the owned-process total.
 
 ## Release evidence
 

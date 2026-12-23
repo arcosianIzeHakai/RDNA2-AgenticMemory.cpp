@@ -6,6 +6,7 @@
 #include <bitset>
 #include <cassert>
 #include <cmath>
+#include <vector>
 
 // bump if necessary
 #define LLAMA_MAX_LAYERS  512
@@ -521,7 +522,7 @@ struct llama_hparams {
     uint32_t n_embd_out() const;
 
     // dimension of key/value embeddings for each head (per layer)
-    uint32_t n_embd_head_k(uint32_t il = 0) const;
+    LLAMA_API uint32_t n_embd_head_k(uint32_t il = 0) const;
     uint32_t n_embd_head_v(uint32_t il = 0) const;
 
     // dimension of key embeddings across all k-v heads
@@ -556,6 +557,15 @@ struct llama_hparams {
     bool has_kv(uint32_t il) const;
 
     uint32_t kv_source(uint32_t il) const;
+
+    // 1119 xKV: the trailing layers without their own K/V, from the
+    // LLM_KV_ATTENTION_SHARED_KV_LAYERS metadata (0 when the model does not
+    // share K/V).
+    uint32_t n_kv_shared_layers() const;
+
+    // 1119 xKV: per-layer shared source - -1 for a layer with its own K/V,
+    // otherwise the layer it reads. Empty when the model does not share K/V.
+    std::vector<int32_t> kv_shared_sources() const;
 
     bool has_rope(uint32_t il) const;
 

@@ -4,6 +4,14 @@ import { CONVERSATION_ID_SEPARATOR } from './stream.constants';
 const SUMMARY_PLACEHOLDER = '{{SUMMARY}}';
 
 export const COMPACTION = {
+	// Output cap of a summary automatic compaction requests.
+	AUTO_SUMMARY_MAX_TOKENS: 8192,
+	// Keep the compacted working set below this share so a long task can continue
+	// through repeated safe-boundary compactions without approaching the limit again.
+	AUTO_TARGET_RATIO: 0.4,
+	// Automatic context preparation runs before a model call once the exact
+	// rendered prompt reaches this share of the model's context.
+	AUTO_TRIGGER_RATIO: 0.85,
 	// Characters a token takes on average, to size text no request has measured yet.
 	CHARS_PER_TOKEN: 4,
 	// What a run reports when a response ran into the end of the model's context.

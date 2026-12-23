@@ -5,6 +5,7 @@
 #include "llama-memory.h"
 #include "llama-mmap.h"
 #include "llama-model.h"
+#include "llama-storage-workspace.h"
 
 #include "ggml-cpp.h"
 
@@ -72,6 +73,7 @@ struct moe_cache_lru {
     int32_t tail[n_class];
     std::vector<int8_t>  list_of; // [n_slots] class list of the slot
     int32_t n_filled = 0;         // slots that hold an expert
+    size_t  n_evictions = 0;      // occupied slots taken by a miss
 
     std::vector<float>   crf;      // [n_layer*n_expert]
     std::vector<int64_t> last_use; // [n_layer*n_expert] layer clock at the last use, -1 if not used
@@ -330,6 +332,7 @@ struct moe_cache_lru {
             const int32_t s = victim(il);
             if (key_of[s] >= 0) {
                 slot_map[key_layer(key_of[s])][key_expert(key_of[s])] = empty;
+                n_evictions++;
             } else {
                 n_filled++;
             }
@@ -505,6 +508,8 @@ struct moe_cache_reader {
 
     struct stage {
         ggml_backend_buffer_ptr buf;
+        // the staging slots are charged against the one 192 MiB I/O workspace
+        llama_storage::workspace_ticket workspace;
         std::vector<slot> slots;
         size_t next = 0; // slot of the next piece
     };
@@ -579,8 +584,18 @@ struct moe_cache_reader {
                 LLAMA_LOG_WARN("%s: no pinned buffer for %s, its experts are read through mmap\n", __func__, ggml_backend_name(backend));
                 continue;
             }
+            // the staging slots are I/O workspace: charge them against the same
+            // 192 MiB pool as the storage paths, so the two cannot over-commit it
+            llama_storage::workspace_ticket workspace =
+                llama_storage::shared_workspace().try_acquire(n_slots*slot_size);
+            if (!workspace) {
+                LLAMA_LOG_WARN("%s: no free I/O workspace for %zu MiB of staging on %s, its experts are read through mmap\n",
+                        __func__, n_slots*slot_size/1024/1024, ggml_backend_name(backend));
+                continue;
+            }
             stage & st = stages[backend];
             st.buf = std::move(buf);
+            st.workspace = std::move(workspace);
             for (int32_t i = 0; i < n_slots; ++i) {
                 st.slots.push_back({ base + i*slot_size, ggml_backend_event_new(dev), false });
             }
@@ -828,6 +843,23 @@ struct moe_cache_pins {
 
     bool empty() const {
         return ptrs.empty();
+    }
+
+    // pinned bytes of the regions this instance holds a handle on
+    size_t bytes() const {
+        if (handles.empty()) {
+            return 0;
+        }
+        table_t & t = table();
+        std::lock_guard<std::mutex> lock(t.mutex);
+        size_t n = 0;
+        for (const auto & key : handles) {
+            const auto it = t.entries.find(key);
+            if (it != t.entries.end()) {
+                n += it->second.size;
+            }
+        }
+        return n;
     }
 
     // with -lm auto (unless --no-host), page-lock the mmap'd data of these weights in place for faster uploads, up to half of the RAM minus 4 GiB (divided among GPUs on Windows)
@@ -2144,4 +2176,56 @@ std::map<ggml_backend_buffer_type_t, size_t> llama_moe_cache::memory_breakdown()
         }
     }
     return res;
+}
+
+llama_moe_cache_stats llama_moe_cache::get_stats() const {
+    const impl & g = *pimpl;
+    llama_moe_cache_stats s = {};
+
+    s.enabled = true;
+    s.direct_io = g.reader != nullptr;
+    s.direct_io_ok = g.reader == nullptr || g.reader->ok;
+    s.layers = 0;
+    s.groups = (uint32_t) g.groups.size();
+    for (const auto & d : g.devices) {
+        s.cache_bytes += d.buf_size;
+    }
+    for (const auto & gr : g.groups) {
+        s.slots += (uint32_t) gr.n_slots;
+        s.host_expert_bytes += gr.host_bytes;
+        s.evictions += gr.lru.n_evictions;
+    }
+    for (const auto & l : g.layers) {
+        if (l.ig >= 0) {
+            s.layers++;
+        }
+    }
+    if (g.reader) {
+        s.staging_bytes = (uint64_t) g.reader->stages.size()*moe_cache_reader::n_slots*moe_cache_reader::slot_size;
+        s.direct_io_bytes = g.reader->bytes;
+    }
+    s.pinned_host_bytes = g.pins.bytes();
+
+    const auto add = [](llama_moe_cache_stats & out, const impl::stats & st, bool small) {
+        out.hits   += st.hits;
+        out.misses += st.misses;
+        out.cpu_misses += st.cpu;
+        out.uploaded_bytes += st.bytes;
+        if (small) {
+            out.small_hits = st.hits;
+            out.small_misses = st.misses;
+            out.small_cpu_misses = st.cpu;
+            out.small_uploaded_bytes = st.bytes;
+        } else {
+            out.large_hits = st.hits;
+            out.large_misses = st.misses;
+            out.large_cpu_misses = st.cpu;
+            out.large_uploaded_bytes = st.bytes;
+        }
+    };
+    add(s, g.stats_small, true);
+    add(s, g.stats_large, false);
+    s.copied_experts = g.stats_copy.hits;
+    s.copied_bytes   = g.stats_copy.bytes;
+    return s;
 }

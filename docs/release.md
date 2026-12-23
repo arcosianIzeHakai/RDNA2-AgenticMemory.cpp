@@ -51,10 +51,53 @@ the package manifest, and emits an external SHA-256 file.
 
 The fork's versioned Windows HIP bundle is published by
 `.github/workflows/portable-windows-release.yml`. That manual workflow validates the staged
-v0.2.3 archive, exact source commit, every manifest hash and a measured-pass or
-documented owner-accepted qualification receipt before publishing the curated ZIP and SHA-256. The final build measured 89.379% of matched raw; the owner-accepted receipt keeps `strict_storage_gate_passed=false`. It never
+versioned archive, exact source commit, every manifest hash and a measured-pass or
+documented owner-accepted qualification receipt before publishing the curated ZIP and SHA-256. The historical qualification measured 89.379% of matched raw; the owner-accepted receipt keeps `strict_storage_gate_passed=false`. It never
 reuses the old v0.2.1 binaries or rebuilds a different native runtime. `release-dispatch.yml` excludes `*-HIP-Runtime` tags so these
 fork packages do not enter the upstream multi-platform llama.cpp build matrix.
+
+## Windows CPU variant policy (portable runtime dispatch only)
+
+**Owner decision (2026-12-16): the AVX-512 native artifact is NOT part of the
+release.** The portable runtime-dispatch bundle is the only shipped CPU form
+and already contains the Zen 4 (AVX-512) kernels: on this Zen 4 host the shipped
+dispatcher loads `ggml-cpu-zen4.dll` by default (verified; hiding the AVX-512
+variants loads `ggml-cpu-haswell.dll`). The standalone `-march=native` artifact
+is therefore **redundant**, and it is excluded for packaging simplicity - it is
+not "deferred with a lost gain". The corrected pinned comparison (9B Q8_0,
+ngl 0, 5 repetitions, `-t 8 -C 0x5555 --cpu-strict 1`) is decode parity
+(6.54 +/- 0.02 vs 6.55 +/- 0.05 tok/s) with prefill +26.6% for AVX-512
+(61.88 +/- 3.66 vs 48.86 +/- 0.34 tok/s at pp512); the earlier 4.85 +/- 2.54
+decode figure was noise-dominated and is superseded. The native
+`-march=native` build stays a local development artifact (`bin/native-avx512/`
+was the old staging name) and is not staged by
+`packaging/windows/create_portable_release.py`.
+
+- **Portable default (`bin/`):** built with `GGML_NATIVE=OFF`,
+  `GGML_CPU_ALL_VARIANTS=ON` and `GGML_BACKEND_DL=ON` (build directory
+  `build/release-portable`). It is a `ggml-cpu.dll` dispatcher plus one
+  `ggml-cpu-<variant>.dll` per x86 ISA level (`x64`, `sse42`, `sandybridge`,
+  `ivybridge`, `piledriver`, `haswell`, `skylakex`, `cannonlake`,
+  `cascadelake`, `icelake`, `cooperlake`, `zen4`, `alderlake`,
+  `sapphirerapids`). At load time it picks the highest variant the host CPU
+  supports, so the same archive runs on an SSE2-only machine and uses AVX-512
+  VNNI on Zen 4/5. Verified on the RX 6800 XT host: the default run loads
+  `ggml-cpu-zen4.dll`; hiding the AVX-512 variants loads `ggml-cpu-haswell.dll`;
+  hiding everything but `x64` loads the baseline, all without a crash. On the
+  15M test model pp512 was 31338 tok/s (zen4), 23763 (haswell) and 3444 (x64).
+- **Native AVX-512 artifact (development only, NOT shipped):** the
+  `-march=native` build for CPUs with AVX-512 VNNI/BF16 (Zen 4/5, Ice Lake and
+  newer). It was staged as `bin/native-avx512/` with a clearly named executable
+  (`llama-server-avx512.exe`) and its own DLL set. Per the owner decision above
+  it is excluded from the release as redundant (the portable dispatcher loads
+  the same Zen 4 kernels); do not add it back without a new owner decision.
+  If used locally it must not run on a CPU without AVX-512 VNNI: it is compiled
+  with the build host's ISA (`-march=native` on Zen 4).
+- The native build stays local-only in the development tree.
+  `packaging/windows/create_portable_release.py` packages the single `bin/`
+  tree from the tested build; there is no second artifact to wire and no
+  `RDNA2_CPU_VARIANT` launcher selection in the release (recorded in the
+  progress ledger).
 
 ## Version
 
@@ -175,7 +218,7 @@ passed. Local tests also do not demonstrate a hosted runner interruption or a
 complete release publication; those require observing the corresponding Actions
 run.
 
-## v0.2.3 owner-tested Windows package
+## v0.2.3 owner-tested Windows package (historical)
 
 The v0.2.3 recipe accepts the tested build directory, matching TheRock 10.2 SDK, verified notice-text package, eleven-artifact final native build receipt, a fresh D: output directory and the exact packaging commit. It never builds or starts a model. It checks the baseline hashes, follows native PE imports, adds explicitly dynamic COMGR/HIPRTC libraries, and copies matching gfx1030 rocBLAS/kernel-pack data with their relative layout. Older package DLLs are never copied. The notice package supplies verified license texts only.
 

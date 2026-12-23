@@ -2,13 +2,29 @@
 
 #include "server-task.h"
 
+#include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <exception>
+#include <functional>
+#include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 #include <unordered_set>
+
+class server_response_parse_failure : public std::runtime_error {
+    std::exception_ptr parse_error_;
+    std::exception_ptr callback_error_;
+public:
+    server_response_parse_failure(std::exception_ptr parse_error, std::exception_ptr callback_error);
+    const std::exception_ptr & parse_error() const noexcept { return parse_error_; }
+    const std::exception_ptr & callback_error() const noexcept { return callback_error_; }
+};
+
+using server_response_parse_failure_callback =
+        std::function<void(const server_task_result &, std::exception_ptr)>;
 
 // struct for managing server tasks
 // in most cases, use server_response_reader to post new tasks and retrieve results
@@ -18,8 +34,15 @@ private:
     bool running  = true; // set to false by terminate(), also before start_loop()
     bool sleeping = false;
     bool req_stop_sleeping = false;
+    bool idle_work_wakeup = false;
+    int64_t idle_retry_deadline_ms = 0;
     int64_t time_last_task = 0;
     int n_inflight = 0; // requests that keep the server awake, see wait_until_no_sleep()
+    size_t n_awake_leases = 0; // keep the worker awake while allowing quiescent idle work
+    // A cancellation epoch stays alive when a CPU-only idle job retains its
+    // predicate past the callback. Foreground admission permanently cancels
+    // the old epoch, even if the foreground request completes quickly.
+    std::shared_ptr<std::atomic<bool>> idle_stop = std::make_shared<std::atomic<bool>>(false);
 
     // queues
     std::deque<server_task> queue_tasks;
@@ -45,10 +68,15 @@ private:
     // callback functions
     std::function<bool(server_task &&, bool)> callback_new_task;
     std::function<void(void)>                 callback_update_slots;
+    std::function<bool(const std::function<bool()> &)> callback_idle_work;
+    std::function<int64_t(const std::function<bool()> &)> callback_sleeping_cpu_work;
+    std::function<bool()> callback_before_sleep;
+    std::function<void()> callback_before_stop;
     std::vector<std::function<void(bool)>>    callback_sleeping_state;
+    int64_t idle_maintenance_deadline_ms = 0;
 
 public:
-    ~server_queue() { worker_stop(); }
+    ~server_queue() { idle_stop->store(true); worker_stop(); }
 
     // Add a new task to the end of the queue
     int post(server_task && task, bool front = false);
@@ -70,6 +98,14 @@ public:
     // returns immediately if not sleeping
     // the server then stays awake until the caller calls release_inflight()
     void wait_until_no_sleep();
+    // Keep the worker awake independently of active request leases. This wakes
+    // an already sleeping worker, but does not make idle work ineligible.
+    // Pair every successful acquire with release_awake_lease().
+    bool acquire_awake_lease();
+    void release_awake_lease();
+    // Hold an awake worker without waking/reloading a sleeping model. Used by
+    // native unload flush RPCs, which must never load a model merely to exit.
+    bool try_hold_awake();
 
     // let the server sleep again once the caller no longer uses the server state
     void release_inflight();
@@ -108,10 +144,33 @@ public:
     // tasks declined by callback_new_task are put back in the queue once this returns
     void yield_to_queue(std::function<void()> && work);
 
+    // Invoke one bounded idle-work step from the model thread. The caller must
+    // call this only after confirming all slots/KV are quiescent. The queue
+    // additionally gates on no queued/deferred requests, no in-flight request
+    // setup, no yielding worker, and no termination. The callback receives a
+    // cooperative stop predicate that stays true after new work arrives.
+    // Its value may safely be copied into a background CPU job.
+    bool run_idle_work_if_quiescent();
+
+    // Wake start_loop after idle work is enqueued from another thread. The
+    // queue will still run it only through the model-thread quiescent hook.
+    void request_idle_work_wakeup();
+    // Backoff for a retained mandatory save; no busy retry thread is created.
+    void request_idle_work_retry(int64_t delay_ms);
+    // Optional periodic work wakes an awake queue at a monotonic deadline.
+    // An explicit sleep policy can still suspend the worker. Zero clears it.
+    void schedule_idle_maintenance(int64_t deadline_ms);
+
     // for metrics
     size_t queue_tasks_deferred_size() {
         std::unique_lock<std::mutex> lock(mutex_tasks);
         return queue_tasks_deferred.size();
+    }
+
+    // 1209 - all requests waiting for a slot (main + deferred + unhandled).
+    size_t pending_tasks_size() {
+        std::unique_lock<std::mutex> lock(mutex_tasks);
+        return queue_tasks.size() + queue_tasks_deferred.size() + queue_tasks_unhandled.size();
     }
 
     //
@@ -130,6 +189,32 @@ public:
     // Register the function to be called when all slots data is ready to be processed
     void on_update_slots(std::function<void(void)> callback) {
         callback_update_slots = std::move(callback);
+    }
+
+    // Register a bounded step callback. It runs only when the caller invokes
+    // run_idle_work_if_quiescent() on the model thread. Return true while more
+    // idle work remains; the queue schedules another idle pass unless real
+    // work arrived.
+    void on_idle_work(std::function<bool(const std::function<bool()> &)> callback) {
+        callback_idle_work = std::move(callback);
+    }
+
+    // Nonblocking CPU-only scheduling/collection after the sleep durability
+    // barrier and model unload. Never access model, slots or KV here. Positive
+    // return values rearm a private timer in milliseconds; zero disables it
+    // until the next sleep entry. The retained stop epoch is foreground-safe.
+    void on_sleeping_cpu_work(std::function<int64_t(const std::function<bool()> &)> callback) {
+        callback_sleeping_cpu_work = std::move(callback);
+    }
+
+    // Model-thread durability barriers, outside mutex_tasks. A failed sleep
+    // barrier retains live state and retries later; a stop barrier is one
+    // bounded best-effort drain before the model-thread loop returns.
+    void on_before_sleep(std::function<bool()> callback) {
+        callback_before_sleep = std::move(callback);
+    }
+    void on_before_stop(std::function<void()> callback) {
+        callback_before_stop = std::move(callback);
     }
 
     // Register callback for sleeping state change; multiple callbacks are allowed
@@ -236,15 +321,20 @@ struct server_response_reader {
 
     // return nullptr if should_stop() is true before receiving a result
     // note: if one error is received, it will stop further processing and return error result
-    server_task_result_ptr next(const std::function<bool()> & should_stop);
+    server_task_result_ptr next(const std::function<bool()> & should_stop,
+            const server_response_parse_failure_callback & on_parse_failure = {});
 
     struct batch_response {
         bool is_terminated = false; // if true, indicates that processing was stopped before all results were received
         std::vector<server_task_result_ptr> results;
         server_task_result_ptr error; // nullptr if no error
     };
-    // aggregate multiple results
-    batch_response wait_for_all(const std::function<bool()> & should_stop);
+    // Aggregate terminal results. When supplied, observe each non-error,
+    // non-terminal result as it arrives and continue collecting terminal
+    // results. Without an observer, an unexpected partial result is an error.
+    batch_response wait_for_all(const std::function<bool()> & should_stop,
+            const std::function<void(const server_task_result &)> & observe_partial = {},
+            const server_response_parse_failure_callback & on_parse_failure = {});
 
     void stop();
 };

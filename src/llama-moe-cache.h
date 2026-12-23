@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ggml-backend.h"
+#include "llama.h"
 
 #include <map>
 #include <memory>
@@ -84,6 +85,9 @@ public:
     void flush_uploads(ggml_backend_t backend);
 
     std::map<ggml_backend_buffer_type_t, size_t> memory_breakdown() const;
+
+    // cumulative counters and the current configuration, for telemetry
+    llama_moe_cache_stats get_stats() const;
 
 private:
     struct impl;

@@ -1,5 +1,14 @@
 #include "server-tools.h"
 #include "server-stream.h"
+#include "server-memory-archive.h"
+#include "server-tool-replay.h"
+#include "server-agent-safety.h"
+#include "server-standing-orders.h"
+#include "server-flight-recorder.h"
+#include "server-runtime-hub.h"
+#include "server-tool-call-recovery.h"
+#include "server-edit-transaction.h"
+#include "server-skill-macro-discovery.h"
 
 #include "subproc.h"
 #include "base64.hpp"
@@ -15,7 +24,9 @@
 #include <cstdint>
 #include <cstdlib>
 #include <algorithm>
+#include <deque>
 #include <iterator>
+#include <set>
 #include <unordered_set>
 #include <tuple>
 #include <functional>
@@ -23,6 +34,9 @@
 #include <mutex>
 #include <random>
 #include <climits>
+#include <string_view>
+
+#include "hash/hash.h"
 
 #if defined(_WIN32)
 #   ifndef NOMINMAX
@@ -1295,7 +1309,7 @@ struct server_tool_read_file : server_tool {
                 {"parameters", {
                     {"type", "object"},
                     {"properties", {
-                        {"path",       {{"type", "string"},  {"description", "Path to the file"}}},
+                        {"path",       {{"type", "string"},  {"description", "Path to the file"}, {"x-rdna-domain", "filesystem_path"}, {"x-rdna-mode", "read"}}},
                         {"start_line", {{"type", "integer"}, {"description", "First line to read, 1-based (default: 1)"}}},
                         {"end_line",   {{"type", "integer"}, {"description", "Last line to read, 1-based inclusive (default: end of file)"}}},
                         {"append_loc", {{"type", "boolean"}, {"description", "Prefix each line with its line number"}}},
@@ -1410,7 +1424,7 @@ struct server_tool_file_glob_search : server_tool {
                 {"parameters", {
                     {"type", "object"},
                     {"properties", {
-                        {"path",      {{"type", "string"},  {"description", "Base directory to search in"}}},
+                        {"path",      {{"type", "string"},  {"description", "Base directory to search in"}, {"x-rdna-domain", "filesystem_path"}, {"x-rdna-mode", "read"}}},
                         {"include",   {{"type", "string"},  {"description", "Glob pattern for files to include (e.g. \"*.cpp\" or \"src/**/*.cpp\"). Default: **"}}},
                         {"exclude",   {{"type", "string"},  {"description", "Glob pattern for files to exclude"}}},
                         {"type",      {{"type", "string"},  {"description", "Entry type to return: \"file\" (default), \"dir\" or \"all\""}}},
@@ -1523,7 +1537,7 @@ struct server_tool_grep_search : server_tool {
                 {"parameters", {
                     {"type", "object"},
                     {"properties", {
-                        {"path",                {{"type", "string"},  {"description", "File or directory to search in"}}},
+                        {"path",                {{"type", "string"},  {"description", "File or directory to search in"}, {"x-rdna-domain", "filesystem_path"}, {"x-rdna-mode", "read"}}},
                         {"pattern",             {{"type", "string"},  {"description", "Pattern to search for (regular expression unless literal is true)"}}},
                         {"include",             {{"type", "string"},  {"description", "Glob pattern to filter files (default: **)"}}},
                         {"exclude",             {{"type", "string"},  {"description", "Glob pattern to exclude files"}}},
@@ -1908,6 +1922,30 @@ struct tools_tasks {
         join(task);
     }
 
+    struct completed_wait_cache_entry {
+        int         id = 0;
+        std::string conv_id;
+        json        info;
+        std::string output_utf8;
+        std::string output_sha256;
+    };
+
+    void cache_completed(const tools_task & task, const std::string & utf8_output) {
+        std::lock_guard<std::mutex> lock(mutex);
+        cache_completed_unlocked(task, utf8_output);
+    }
+
+    bool find_completed(int id, const std::string & conv_id, completed_wait_cache_entry & out) {
+        std::lock_guard<std::mutex> lock(mutex);
+        for (auto it = completed_wait_cache.rbegin(); it != completed_wait_cache.rend(); ++it) {
+            if (it->id == id && it->conv_id == conv_id) {
+                out = *it;
+                return true;
+            }
+        }
+        return false;
+    }
+
     // drops a finished attached task, once its exec has its result
     void remove(tools_task & task) {
         {
@@ -1924,9 +1962,29 @@ struct tools_tasks {
     std::atomic<int> next_client_id{0};
 
 private:
+    static constexpr size_t MAX_COMPLETED_WAIT_CACHE = 64;
     std::mutex mutex;
     std::vector<tools_task_ptr> tasks;
+    std::deque<completed_wait_cache_entry> completed_wait_cache;
     std::mt19937 rng{std::random_device{}()};
+
+    void cache_completed_unlocked(const tools_task & task, const std::string & utf8_output) {
+        for (const auto & existing : completed_wait_cache) {
+            if (existing.id == task.id && existing.conv_id == task.conv_id) {
+                return;
+            }
+        }
+        completed_wait_cache_entry entry;
+        entry.id            = task.id;
+        entry.conv_id       = task.conv_id;
+        entry.info          = task.to_json();
+        entry.output_utf8   = utf8_output;
+        entry.output_sha256 = hash_sha256_hex(utf8_output.data(), utf8_output.size());
+        completed_wait_cache.push_back(std::move(entry));
+        while (completed_wait_cache.size() > MAX_COMPLETED_WAIT_CACHE) {
+            completed_wait_cache.pop_front();
+        }
+    }
 
     // a random id, so a client can not guess the tasks of another conversation
     int new_id() {
@@ -2235,6 +2293,8 @@ struct server_tool_exec_shell_command : server_tool {
         }
 
         const json result = tasks->to_json(task);
+        const tools_task_read cached_read = tools_task_read_output(task, 0, 256 * 1024);
+        tasks->cache_completed(task, console_output_to_utf8(cached_read.text));
         tasks->remove(task);
         std::string tail = string_format("\n[exit code: %d]", result.at("exit_code").get<int>());
         if (result.contains("timed_out")) {
@@ -2245,6 +2305,355 @@ struct server_tool_exec_shell_command : server_tool {
             return json();
         }
         return {{"plain_text_response", text + tail}};
+    }
+};
+
+//
+// code_exec: run a short snippet in a native interpreter
+//
+
+static constexpr size_t SERVER_TOOL_CODE_EXEC_MAX_OUTPUT_SIZE = 64 * 1024;
+static constexpr int    SERVER_TOOL_CODE_EXEC_MAX_TIMEOUT     = 60;
+static constexpr size_t SERVER_TOOL_CODE_EXEC_MAX_SOURCE      = 256 * 1024;
+
+static std::string code_exec_python_interpreter() {
+    if (const char * configured = std::getenv("LLAMA_CODE_EXEC_PYTHON"); configured && *configured) {
+        return configured;
+    }
+#if defined(_WIN32)
+    // The launcher is present on stock Windows even when python.exe is not on
+    // PATH; `py -3` selects a real interpreter.
+    wchar_t found[MAX_PATH];
+    if (SearchPathW(nullptr, L"python.exe", nullptr, MAX_PATH, found, nullptr)) return "python";
+    if (SearchPathW(nullptr, L"py.exe", nullptr, MAX_PATH, found, nullptr)) return "py";
+    return "python"; // a missing interpreter is reported in the receipt
+#else
+    return "python3";
+#endif
+}
+
+// 1167 - mechanical, semantics-preserving rewrites only. Each stage is one
+// bounded attempt; the caller re-validates after every stage and never runs an
+// unvalidated candidate.
+static std::string strip_markdown_fences(const std::string & source) {
+    const size_t open = source.find("```");
+    if (open == std::string::npos) return source;
+    const size_t body = source.find('\n', open);
+    if (body == std::string::npos) return source;
+    const size_t close = source.find("```", body + 1);
+    if (close == std::string::npos) return source;
+    return source.substr(body + 1, close - body - 1);
+}
+
+static std::string normalize_code_quotes(const std::string & source) {
+    // Typographic quotes and dashes are never valid code delimiters.
+    static const std::pair<const char *, const char *> pairs[] = {
+        {"\xe2\x80\x9c", "\""}, {"\xe2\x80\x9d", "\""},
+        {"\xe2\x80\x98", "'"}, {"\xe2\x80\x99", "'"},
+        {"\xe2\x80\x93", "-"}, {"\xe2\x80\x94", "-"},
+    };
+    std::string out = source;
+    for (const auto & pair : pairs) {
+        size_t at = 0;
+        while ((at = out.find(pair.first, at)) != std::string::npos) {
+            out.replace(at, std::strlen(pair.first), pair.second);
+            at += std::strlen(pair.second);
+        }
+    }
+    return out;
+}
+
+static std::string balance_code_brackets(const std::string & source) {
+    // String-aware. Unclosed opens are closed in reverse order; an unterminated
+    // string literal is terminated first so the appended closers are not
+    // swallowed by it.
+    std::string opens;
+    char quote = 0;
+    bool escape = false;
+    for (char c : source) {
+        if (quote) {
+            if (escape) escape = false;
+            else if (c == '\\') escape = true;
+            else if (c == quote) quote = 0;
+            continue;
+        }
+        if (c == '"' || c == '\'') { quote = c; continue; }
+        if (c == '(' || c == '[' || c == '{') opens.push_back(c);
+        else if (c == ')' || c == ']' || c == '}') {
+            const char want = c == ')' ? '(' : c == ']' ? '[' : '{';
+            if (!opens.empty() && opens.back() == want) opens.pop_back();
+        }
+    }
+    std::string out = source;
+    if (quote) out.push_back(quote);
+    for (auto it = opens.rbegin(); it != opens.rend(); ++it) {
+        out.push_back(*it == '(' ? ')' : *it == '[' ? ']' : '}');
+    }
+    return out;
+}
+
+static std::string add_block_colons(const std::string & source) {
+    static const char * keywords[] = {"if", "elif", "else", "for", "while", "def",
+                                      "class", "try", "except", "finally", "with"};
+    std::string out;
+    size_t start = 0;
+    while (start <= source.size()) {
+        const size_t end = source.find('\n', start);
+        std::string line = source.substr(start, end == std::string::npos ? std::string::npos : end - start);
+        size_t first = line.find_first_not_of(" \t");
+        const std::string trimmed = first == std::string::npos ? std::string() : line.substr(first);
+        bool header = false;
+        for (const char * keyword : keywords) {
+            const std::string k = keyword;
+            if (trimmed == k || trimmed.rfind(k + " ", 0) == 0 || trimmed.rfind(k + "(", 0) == 0) header = true;
+        }
+        if (header && line.find(':') == std::string::npos) line += ':';
+        out += line;
+        if (end == std::string::npos) break;
+        out += '\n';
+        start = end + 1;
+    }
+    return out;
+}
+
+bool server_tools_code_exec_rewrite(const std::string & language, const std::string & source,
+        const std::string & defect_code, int stage, std::string & out) {
+    out = source;
+    if (defect_code != "code_syntax_error" && defect_code != "code_ast_validation_failed") {
+        return false; // runtime defects are not mechanically rewritable
+    }
+    switch (stage) {
+        case 0: out = strip_markdown_fences(source); break;
+        case 1: out = balance_code_brackets(normalize_code_quotes(source)); break;
+        case 2:
+            if (language == "powershell") return false;
+            out = add_block_colons(source);
+            break;
+        default: return false;
+    }
+    return out != source;
+}
+
+bool server_tools_code_exec_plan(const json & params, code_exec_plan & plan, std::string & error) {
+    error.clear();
+    plan = {};
+    if (!params.is_object() || !params.contains("language") || !params.at("language").is_string() ||
+            !params.contains("code") || !params.at("code").is_string()) {
+        error = "language and code are required strings";
+        return false;
+    }
+    plan.language   = params.at("language").get<std::string>();
+    plan.stdin_data = params.at("code").get<std::string>();
+    if (plan.stdin_data.empty()) {
+        error = "code is empty";
+        return false;
+    }
+    if (plan.stdin_data.size() > SERVER_TOOL_CODE_EXEC_MAX_SOURCE) {
+        error = "code exceeds the 256 KiB source limit";
+        return false;
+    }
+    plan.timeout_secs = std::clamp(json_value(params, "timeout", 10), 1, SERVER_TOOL_CODE_EXEC_MAX_TIMEOUT);
+    plan.max_output   = std::min<size_t>(
+            static_cast<size_t>(std::max(json_value(params, "max_output_size", int(SERVER_TOOL_CODE_EXEC_MAX_OUTPUT_SIZE)), 1024)),
+            SERVER_TOOL_CODE_EXEC_MAX_OUTPUT_SIZE);
+    plan.cwd          = json_value(params, "cwd", std::string());
+    plan.repair_attempt = std::clamp(json_value(params, "repair_attempt", 0), 0, 2);
+    if (plan.language == "powershell") {
+#if defined(_WIN32)
+        plan.args = { "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "-" };
+#else
+        plan.args = { "pwsh", "-NoProfile", "-NonInteractive", "-Command", "-" };
+#endif
+    } else if (plan.language == "python") {
+        const std::string interpreter = code_exec_python_interpreter();
+        plan.args = interpreter == "py" ? std::vector<std::string>{ "py", "-3", "-I", "-" }
+                                        : std::vector<std::string>{ interpreter, "-I", "-" };
+    } else {
+        error = "unsupported language: " + plan.language;
+        return false;
+    }
+    // 1167 - syntactically invalid output never reaches the interpreter. The
+    // source is delivered on stdin, so this parse is the only thing that sees
+    // it before execution. A rejection enters the bounded rewrite loop: one
+    // mechanical stage per attempt, each followed by a fresh validation, and
+    // the remaining budget is the repair attempt carried from the last hint.
+    auto ast = server_agent_safety::validate_code_ast(plan.language, plan.stdin_data);
+    if (ast.valid) return true;
+    bool syntax_defect = false;
+    for (const auto & diagnostic : ast.diagnostics) {
+        if (diagnostic.code == "ast_syntax_error" || diagnostic.code == "powershell_syntax_error") syntax_defect = true;
+    }
+    if (!syntax_defect) {
+        error = "code_ast_validation_failed";
+        return false;
+    }
+    std::string current = plan.stdin_data;
+    std::string defect = "code_syntax_error";
+    for (int stage = plan.repair_attempt; stage < 3; ++stage) {
+        std::string next;
+        if (!server_tools_code_exec_rewrite(plan.language, current, defect, stage, next)) continue;
+        current = next;
+        plan.repairs.push_back("stage-" + std::to_string(stage));
+        ast = server_agent_safety::validate_code_ast(plan.language, current);
+        if (ast.valid) {
+            plan.stdin_data = current;
+            plan.repaired = true;
+            return true;
+        }
+    }
+    error = "code_ast_validation_failed";
+    return false;
+}
+
+json server_tools_code_exec_run(const code_exec_plan & plan,
+        const std::function<bool(const std::string &)> & on_chunk,
+        const std::function<bool()> & should_stop) {
+    const auto started = std::chrono::steady_clock::now();
+    const auto res     = run_subprocess(plan.args, plan.max_output, plan.timeout_secs, on_chunk,
+            /*combine_stderr=*/true, plan.cwd, &plan.stdin_data, should_stop);
+    const auto duration_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - started).count();
+    json receipt = {
+        {"language", plan.language},
+        {"interpreter", plan.args.empty() ? std::string() : plan.args.front()},
+        {"exit_code", res.exit_code},
+        {"timed_out", res.timed_out},
+        {"output", res.output},
+        {"duration_ms", duration_ms},
+        {"source_sha256", hash_sha256_hex(plan.stdin_data.data(), plan.stdin_data.size())},
+        {"repair_attempt", plan.repair_attempt},
+        {"repaired", plan.repaired},
+        {"repairs", plan.repairs},
+    };
+    if (res.exit_code == -1 && !res.timed_out) {
+        receipt["error"] = "interpreter could not be started: " + (plan.args.empty() ? std::string() : plan.args.front());
+    }
+    if (res.exit_code != 0 || res.timed_out) {
+        receipt["repair"] = server_tools_code_exec_repair_hint(
+                plan.language, res.exit_code, res.timed_out, res.output, plan.repair_attempt);
+    }
+    return receipt;
+}
+
+json server_tools_code_exec_repair_hint(
+        const std::string & language, int exit_code, bool timed_out,
+        const std::string & output, int attempt) {
+    attempt = std::clamp(attempt, 0, 2);
+    constexpr int max_attempts = 3;
+    std::string defect = "code_runtime_error";
+    std::string summary = "the interpreter exited with code " + std::to_string(exit_code);
+
+    if (exit_code == -1 && !timed_out) {
+        defect = "code_interpreter_unavailable";
+        summary = "the interpreter could not be started";
+    } else if (timed_out) {
+        defect = "code_timeout";
+        summary = "the interpreter was killed at the timeout";
+    } else {
+        std::string lower = output;
+        std::transform(lower.begin(), lower.end(), lower.begin(),
+                [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        const auto has = [&lower](const char * needle) {
+            return lower.find(needle) != std::string::npos;
+        };
+        if (language == "python") {
+            if (has("syntaxerror") || has("indentationerror")) {
+                defect = "code_syntax_error";
+                summary = "python rejected the source syntax";
+            } else if (has("nameerror")) {
+                defect = "code_name_error";
+                summary = "python raised NameError for an undefined name";
+            } else if (has("modulenotfounderror") || has("importerror")) {
+                defect = "code_import_error";
+                summary = "python could not import a required module";
+            } else if (has("typeerror")) {
+                defect = "code_type_error";
+                summary = "python raised TypeError for the given values";
+            }
+        } else if (language == "powershell") {
+            if (has("parsererror")) {
+                defect = "code_syntax_error";
+                summary = "powershell rejected the source syntax";
+            } else if (has("commandnotfoundexception")) {
+                defect = "code_command_missing";
+                summary = "powershell could not resolve a command";
+            }
+        }
+    }
+
+    const bool repairable = defect != "code_interpreter_unavailable";
+    const bool retry_allowed = repairable && attempt + 1 < max_attempts;
+    return {
+        {"repairable", repairable},
+        {"retry_allowed", retry_allowed},
+        {"attempt", attempt},
+        {"max_attempts", max_attempts},
+        {"defect_code", defect},
+        {"summary", summary},
+        {"hint", retry_allowed
+                ? "submit a corrected candidate with repair_attempt=" + std::to_string(attempt + 1)
+                : std::string("no further automatic retry")},
+    };
+}
+
+struct server_tool_code_exec : server_tool {
+    server_tool_code_exec() {
+        name            = "code_exec";
+        display_name    = "Execute code";
+        uses_cwd        = true;
+        permission_write = true;
+        support_stream  = true;
+    }
+
+    json get_definition() const override {
+        return {
+            {"type", "function"},
+            {"function", {
+                {"name", name},
+                {"description", "Execute a short code snippet in a native interpreter (PowerShell or Python) and "
+                                "return its output (stdout and stderr combined) with the exit code. The source is "
+                                "syntax-checked before anything runs."},
+                {"parameters", {
+                    {"type", "object"},
+                    {"properties", {
+                        {"description",     {{"type", "string"},  {"description", "Short plain-language description of what the code does, starting with a verb, e.g. 'Count lines in a file'. 3 to 10 words. Shown to the user."}}},
+                        {"language",        {{"type", "string"},  {"enum", json::array({"powershell", "python"})}, {"description", "Native interpreter to run the code with."}}},
+                        {"code",            {{"type", "string"},  {"description", "Code to execute. It is piped to the interpreter on stdin, never interpolated into a shell command line."}}},
+                        {"timeout",         {{"type", "integer"}, {"description", string_format("Timeout in seconds (default 10, max %d)", SERVER_TOOL_CODE_EXEC_MAX_TIMEOUT)}}},
+                        {"max_output_size", {{"type", "integer"}, {"description", string_format("Maximum output size in bytes (default %zu, max %zu)", SERVER_TOOL_CODE_EXEC_MAX_OUTPUT_SIZE, SERVER_TOOL_CODE_EXEC_MAX_OUTPUT_SIZE)}}},
+                        {"cwd",             {{"type", "string"},  {"description", "Working directory (defaults to the server working directory)."}}},
+                        {"repair_attempt",  {{"type", "integer"}, {"description", "Set to the attempt from the previous failed run's repair hint when resubmitting a corrected candidate (0-2)."}}},
+                    }},
+                    {"required", json::array({"description", "language", "code"})},
+                }},
+            }},
+        };
+    }
+
+    json invoke(json params, server_tool::stream * st, const std::function<bool()> & should_stop) const override {
+        code_exec_plan plan;
+        std::string    error;
+        if (!server_tools_code_exec_plan(params, plan, error)) {
+            return {{"error", error}};
+        }
+        if (st) {
+            const json receipt = server_tools_code_exec_run(plan,
+                    [st](const std::string & chunk) {
+                        st->push(chunk);
+                        return !st->alive || st->alive();
+                    },
+                    [st] { return st->alive && !st->alive(); });
+            if (st->alive && !st->alive()) {
+                return json();
+            }
+            std::string tail = string_format("\n[exit code: %d]", receipt.value("exit_code", -1));
+            if (receipt.value("timed_out", false)) {
+                tail += " [exit due to timed out]";
+            }
+            st->push(tail);
+            return json();
+        }
+        return server_tools_code_exec_run(plan, nullptr, should_stop);
     }
 };
 
@@ -2297,8 +2706,20 @@ struct server_tool_background_task : server_tool {
             return {{"plain_text_response", text.empty() ? "no background task" : text}};
         }
 
-        tools_task_ptr task = tasks->get(json_value(params, "task_id", 0), conv_id);
+        const int requested_id = json_value(params, "task_id", 0);
+        tools_task_ptr task = tasks->get(requested_id, conv_id);
         if (!task) {
+            tools_tasks::completed_wait_cache_entry cached;
+            if (action == "output" && tasks->find_completed(requested_id, conv_id, cached)) {
+                tools_task_read r;
+                r.text = cached.output_utf8;
+                r.next = cached.output_utf8.size();
+                return {
+                    {"plain_text_response", tools_task_report(r, cached.info)},
+                    {"wait_cached", true},
+                    {"output_sha256", cached.output_sha256},
+                };
+            }
             return {{"error", "no such background task in this conversation"}};
         }
         if (action == "stop") {
@@ -2331,7 +2752,7 @@ struct server_tool_write_file : server_tool {
                 {"parameters", {
                     {"type", "object"},
                     {"properties", {
-                        {"path",    {{"type", "string"}, {"description", "Path of the file to write"}}},
+                        {"path",    {{"type", "string"}, {"description", "Path of the file to write"}, {"x-rdna-domain", "filesystem_path"}, {"x-rdna-mode", "write"}}},
                         {"content", {{"type", "string"}, {"description", "Content to write"}}},
                     }},
                     {"required", json::array({"path", "content"})},
@@ -2377,7 +2798,8 @@ struct server_tool_edit_file : server_tool {
                 {"parameters", {
                     {"type", "object"},
                     {"properties", {
-                        {"path",  {{"type", "string"}, {"description", "Path to the file to edit"}}},
+                        {"path",  {{"type", "string"}, {"description", "Path to the file to edit"}, {"x-rdna-domain", "filesystem_path"}, {"x-rdna-mode", "read"}}},
+                        {"preview", {{"type", "boolean"}, {"description", "Plan the edit and return the diff without writing anything"}}},
                         {"edits", {
                             {"type", "array"},
                             {"description", "One or more exact text replacements to apply"},
@@ -2477,6 +2899,34 @@ struct server_tool_edit_file : server_tool {
 
         if (new_content == original_content) {
             return {{"error", "no changes made: the replacement(s) produced identical content"}};
+        }
+
+        // 1172 - on the host runtime the write is a two-phase journal
+        // transaction: the plan is validated against the file on disk, the
+        // commit keeps the pre-image as an automatic undo point, and a preview
+        // request writes nothing. Remote runtimes keep their own write path.
+        const bool local_runtime = json_value(params, "runtime", std::string()).empty();
+        const bool two_phase_enabled =
+                server_runtime_hub::RuntimeHub::instance().features().is_enabled("two_phase_edits");
+        if (local_runtime && two_phase_enabled) {
+            auto & journal = server_edit_transaction::shared_journal();
+            const std::string resolved = io->resolve(path);
+            const auto staged = journal.stage(resolved, new_content);
+            if (!staged.ok) {
+                return {{"error", "edit transaction refused: " + staged.error}};
+            }
+            if (json_value(params, "preview", false)) {
+                return {{"result", "preview only; nothing written"}, {"path", path},
+                        {"plan_id", staged.plan_id}, {"preview", staged.preview},
+                        {"edits_applied", (int) matched.size()}};
+            }
+            const auto committed = journal.commit(staged.plan_id);
+            if (!committed.ok) {
+                return {{"error", "edit transaction commit failed: " + committed.error}};
+            }
+            return {{"result", "file edited successfully"}, {"path", path},
+                    {"edits_applied", (int) matched.size()},
+                    {"undo_id", committed.undo_id}, {"preview", staged.preview}};
         }
 
         if (!io->write_file(path, new_content)) {
@@ -2803,6 +3253,274 @@ struct server_tools_res : server_http_res {
     }
 };
 
+namespace {
+
+constexpr size_t MCP_DISPATCH_SCHEMA_MAX_BYTES = 1024u * 1024u;
+constexpr size_t MCP_DISPATCH_ARGS_MAX_BYTES = 1024u * 1024u;
+
+std::string bounded_sha256(const std::string & value) {
+    return hash_sha256_hex(value.data(), value.size());
+}
+
+struct mcp_dispatch_rejection : std::runtime_error {
+    json receipt;
+
+    mcp_dispatch_rejection(const std::string & message, json value)
+        : std::runtime_error(message), receipt(std::move(value)) {}
+};
+
+size_t skip_json_space(std::string_view bytes, size_t pos) {
+    while (pos < bytes.size() && (bytes[pos] == ' ' || bytes[pos] == '\t' || bytes[pos] == '\r' || bytes[pos] == '\n')) ++pos;
+    return pos;
+}
+
+bool scan_json_string(std::string_view bytes, size_t start, size_t & end) {
+    if (start >= bytes.size() || bytes[start] != '"') return false;
+    bool escaped = false;
+    for (size_t i = start + 1; i < bytes.size(); ++i) {
+        const char ch = bytes[i];
+        if (escaped) {
+            escaped = false;
+        } else if (ch == '\\') {
+            escaped = true;
+        } else if (ch == '"') {
+            end = i + 1;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool scan_json_value(std::string_view bytes, size_t start, size_t & end) {
+    if (start >= bytes.size()) return false;
+    if (bytes[start] == '"') return scan_json_string(bytes, start, end);
+    if (bytes[start] != '{' && bytes[start] != '[') {
+        end = start;
+        while (end < bytes.size() && bytes[end] != ',' && bytes[end] != '}' && bytes[end] != ']' &&
+                bytes[end] != ' ' && bytes[end] != '\t' && bytes[end] != '\r' && bytes[end] != '\n') ++end;
+        return end > start;
+    }
+
+    size_t depth = 0;
+    bool in_string = false;
+    bool escaped = false;
+    for (size_t i = start; i < bytes.size(); ++i) {
+        const char ch = bytes[i];
+        if (in_string) {
+            if (escaped) escaped = false;
+            else if (ch == '\\') escaped = true;
+            else if (ch == '"') in_string = false;
+            continue;
+        }
+        if (ch == '"') {
+            in_string = true;
+        } else if (ch == '{' || ch == '[') {
+            ++depth;
+        } else if (ch == '}' || ch == ']') {
+            if (depth == 0) return false;
+            if (--depth == 0) {
+                end = i + 1;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool extract_raw_json_member(std::string_view bytes, std::string_view wanted, std::string & value) {
+    size_t pos = skip_json_space(bytes, 0);
+    if (pos >= bytes.size() || bytes[pos++] != '{') return false;
+    bool found = false;
+    while (true) {
+        pos = skip_json_space(bytes, pos);
+        if (pos >= bytes.size()) return false;
+        if (bytes[pos] == '}') return found;
+
+        const size_t key_start = pos;
+        size_t key_end = 0;
+        if (!scan_json_string(bytes, key_start, key_end)) return false;
+        // nlohmann/json's input overloads accept owning strings and streams,
+        // but not std::string_view on every supported version. Materialize
+        // only the bounded key slice after the scanner has found its end.
+        const std::string key_bytes(bytes.substr(key_start, key_end - key_start));
+        const json key_json = json::parse(key_bytes);
+        if (!key_json.is_string()) return false;
+        pos = skip_json_space(bytes, key_end);
+        if (pos >= bytes.size() || bytes[pos++] != ':') return false;
+        pos = skip_json_space(bytes, pos);
+        const size_t value_start = pos;
+        size_t value_end = 0;
+        if (!scan_json_value(bytes, value_start, value_end)) return false;
+        if (key_json.get<std::string>() == wanted) {
+            // Match nlohmann's last-key-wins behavior while retaining the
+            // exact source bytes selected from the request body.
+            value.assign(bytes.data() + value_start, value_end - value_start);
+            found = true;
+        }
+        pos = skip_json_space(bytes, value_end);
+        if (pos >= bytes.size()) return false;
+        if (bytes[pos] == ',') {
+            ++pos;
+            continue;
+        }
+        if (bytes[pos] == '}') return found;
+        return false;
+    }
+}
+
+json mcp_dispatch_reject_receipt(const std::string & tool_name, const std::string & capability,
+        const json & schema, const json & params, const std::string & reason) {
+    const std::string schema_bytes = schema.dump();
+    const std::string args_bytes = params.dump();
+    const std::string safe_tool_name = tool_name.substr(0, 128);
+    const json manifest = {
+        {"tool", safe_tool_name},
+        {"access", capability},
+        {"read_only", false},
+    };
+    const std::string material = json{
+        {"tool", safe_tool_name},
+        {"capability", manifest},
+        {"schema_sha256", bounded_sha256(schema_bytes)},
+        {"arguments_sha256", bounded_sha256(args_bytes)},
+        {"reason", reason},
+    }.dump();
+    return {
+        {"status", "rejected"},
+        {"capability", manifest},
+        {"schema_sha256", bounded_sha256(schema_bytes)},
+        {"arguments_sha256", bounded_sha256(args_bytes)},
+        {"reason_code", reason},
+        {"receipt_sha256", bounded_sha256(material)},
+    };
+}
+
+thread_local std::string active_mcp_flight_scope_hash;
+
+void record_mcp_dispatch_event(const server_mcp_tool_def & def, const json & params,
+        server_flight_recorder::reason why, server_flight_recorder::admission decision) {
+    const std::string args_bytes = params.dump();
+    const std::string tool_name = def.server_name + "/" + def.name;
+    const std::string schema_hash = bounded_sha256(def.input_schema.dump());
+    const std::string args_hash = bounded_sha256(args_bytes);
+    // Scope MCP faults to the active client conversation so the standard
+    // flight-recorder endpoint can retrieve them with native-tool events.
+    const std::string scope_hash = active_mcp_flight_scope_hash.empty()
+            ? bounded_sha256("mcp-tool-capability\n" + tool_name)
+            : active_mcp_flight_scope_hash;
+    const std::string operation_id = "req-" + bounded_sha256(tool_name + "\n" + schema_hash + "\n" + args_hash);
+    server_flight_recorder::record_fields fields;
+    fields.scope_hash = scope_hash;
+    fields.operation_id = operation_id;
+    fields.where = why == server_flight_recorder::reason::tool_error
+            ? server_flight_recorder::stage::tool_dispatch
+            : server_flight_recorder::stage::tool_preflight;
+    fields.decision = decision;
+    fields.why = why;
+    fields.payload_bytes = static_cast<int64_t>(std::min<size_t>(args_bytes.size(), INT64_MAX));
+    server_flight_recorder::shared_recorder().record(fields);
+}
+
+bool server_tools_mcp_preflight_impl(const server_mcp_tool_def & def, const json & params, json & receipt) {
+    const std::string tool_name = def.server_name + "/" + def.name;
+    const std::string schema_bytes = def.input_schema.is_null() ? std::string("{}") : def.input_schema.dump();
+    const std::string args_bytes = params.dump();
+    const bool read_only = def.has_annotations && def.read_only_hint && !def.destructive_hint;
+    const std::string action = read_only ? "read" : "write";
+    auto reject = [&](const std::string & code) {
+        receipt = mcp_dispatch_reject_receipt(tool_name, action, def.input_schema, params, code);
+        return false;
+    };
+
+    // MCP tools without trusted annotations are treated as write-capable. A
+    // declared readOnlyHint is used only when the server did not also declare
+    // the tool destructive. Keep the original schema and parameters
+    // untouched; validation must never coerce arguments for execution.
+    if (schema_bytes.size() > MCP_DISPATCH_SCHEMA_MAX_BYTES) return reject("schema_too_large");
+    if (args_bytes.size() > MCP_DISPATCH_ARGS_MAX_BYTES) return reject("arguments_too_large");
+    if (!params.is_object()) return reject("arguments_not_object");
+    if (!def.input_schema.is_null() && !def.input_schema.is_object()) return reject("schema_not_object");
+
+    // 1166 - compiled standing orders run in the same preflight as the CRepair
+    // gate, before the process boundary is crossed. No installed orders means
+    // no change to existing dispatch behavior.
+    {
+        nlohmann::json native_params;
+        try {
+            native_params = nlohmann::json::parse(params.dump());
+        } catch (...) {
+            native_params = nlohmann::json::object();
+        }
+        const auto order = server_standing_orders::check_shared_tool(tool_name, native_params);
+        if (order.blocked) {
+            receipt = mcp_dispatch_reject_receipt(tool_name, action, def.input_schema, params,
+                    "standing_order_violation");
+            receipt["standing_order"] = json::parse(order.to_json().dump());
+            return false;
+        }
+    }
+
+    json schema = def.input_schema;
+    if (schema.is_null() || schema.empty()) schema = {{"type", "object"}};
+
+    server_agent_safety::validation_result validation;
+    try {
+        // server-tools uses common_json while the independent safety module
+        // uses nlohmann::json. Round-trip only the bounded JSON payloads so
+        // validation receives an unambiguous data value instead of relying on
+        // iterator-based implicit conversion between the wrapper types.
+        const nlohmann::json strict_schema = nlohmann::json::parse(schema.dump());
+        const nlohmann::json strict_params = nlohmann::json::parse(params.dump());
+        validation = server_agent_safety::validate_tool_args_strict(strict_schema, strict_params);
+    } catch (...) {
+        return reject("schema_validation_failed");
+    }
+    if (!validation.valid) {
+        reject("schema_validation_failed");
+        // Keep a stable machine-readable diagnostic in the receipt while
+        // avoiding raw argument values or validator prose in the response.
+        receipt["validator_code"] = validation.diagnostics.empty()
+                ? "unspecified"
+                : validation.diagnostics.front().code;
+        return false;
+    }
+    if (validation.repaired) return reject("arguments_require_coercion");
+
+    if (params.contains("language") && params.at("language").is_string() &&
+            params.contains("code") && params.at("code").is_string()) {
+        const auto ast = server_agent_safety::validate_code_ast(
+                params.at("language").get<std::string>(), params.at("code").get<std::string>());
+        if (!ast.valid) return reject("code_ast_validation_failed");
+    }
+
+    receipt = json::object();
+    return true;
+}
+
+bool server_tools_extract_raw_params_impl(const std::string & body, std::string & raw_params) {
+    try {
+        if (!json::parse(body).is_object()) return false;
+        if (extract_raw_json_member(body, "params", raw_params)) return json::parse(raw_params).is_object();
+        raw_params = "{}";
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+} // namespace
+
+// Kept as a narrow, deterministic seam for the server component tests. The
+// live MCP dispatcher calls the same preflight before crossing the process
+// boundary.
+bool server_tools_mcp_preflight(const server_mcp_tool_def & def, const json & params, json & receipt) {
+    return server_tools_mcp_preflight_impl(def, params, receipt);
+}
+
+bool server_tools_extract_raw_params(const std::string & body, std::string & raw_params) {
+    return server_tools_extract_raw_params_impl(body, raw_params);
+}
+
 //
 // server_mcp_tool: exposes one tool from a running MCP server as a server_tool.
 //
@@ -2811,6 +3529,8 @@ struct server_mcp_tool : server_tool {
     std::string tool_name;
     server_mcp_tool_def def;
     server_mcp & mcp_mgr;
+    mutable server_agent_safety::CRepairDispatchGate crepair_gate;
+    mutable server_agent_safety::LoopCircuitBreaker loop_breaker;
 
     server_mcp_tool(server_mcp_tool_def d, server_mcp & mgr)
         : server_name(d.server_name)
@@ -2820,7 +3540,10 @@ struct server_mcp_tool : server_tool {
     {
         name = server_name + "_" + tool_name;
         display_name = name;
-        permission_write = false;
+        // A server-declared read-only annotation is honored only when the
+        // server did not also mark the tool destructive; otherwise the tool
+        // stays write-capable.
+        permission_write = !(def.has_annotations && def.read_only_hint && !def.destructive_hint);
         support_stream = false;
     }
 
@@ -2830,6 +3553,19 @@ struct server_mcp_tool : server_tool {
     json to_json() const override {
         json res = server_tool::to_json();
         res["mcp_server"] = server_name;
+        const bool read_only = !permission_write;
+        res["capability_manifest"] = {
+            {"schema", "mcp_tool_capability_v1"},
+            {"tool", server_name + "/" + tool_name},
+            // Annotations are attributed, never treated as verified facts:
+            // without them the tool stays conservatively write-capable.
+            {"access", read_only ? "read" : "write"}, {"read_only", read_only},
+            {"external_side_effect", read_only ? "none_declared" : "possible"},
+            {"classification_source", def.has_annotations ? "server_annotation" : "conservative_default"},
+            {"destructive_hint", def.destructive_hint},
+            {"open_world_hint", def.open_world_hint},
+            {"schema_sha256", bounded_sha256(def.input_schema.dump())},
+        };
         return res;
     }
 
@@ -2837,6 +3573,15 @@ struct server_mcp_tool : server_tool {
         json schema = def.input_schema;
         if (schema.is_null() || !schema.is_object()) {
             schema = json::object();
+        }
+        try {
+            const nlohmann::json native_schema = nlohmann::json::parse(schema.dump());
+            if (server_agent_safety::CRepairDispatchGate::supports_code_repair(native_schema)) {
+                schema = json::parse(server_agent_safety::CRepairDispatchGate::client_schema(native_schema).dump());
+            }
+        } catch (...) {
+            // Keep the source MCP schema unchanged if it cannot be represented
+            // by the strict CRepair schema adapter; dispatch will fail closed.
         }
         return {
             {"type", "function"},
@@ -2849,7 +3594,116 @@ struct server_mcp_tool : server_tool {
     }
 
     json invoke(json params, server_tool::stream *, const std::function<bool()> & should_stop) const override {
-        return mcp_mgr.call_tool(server_name, tool_name, params, should_stop);
+        json receipt;
+        json dispatch_params = params;
+        nlohmann::json breaker_args;
+        try { breaker_args = nlohmann::json::parse(params.dump()); }
+        catch (...) { breaker_args = nlohmann::json::object(); }
+        const std::string qualified_tool = server_name + "/" + tool_name;
+        const auto breaker_state = loop_breaker.check_attempt(qualified_tool, breaker_args);
+        if (breaker_state.blocked) {
+            receipt = mcp_dispatch_reject_receipt(qualified_tool, "write", def.input_schema, params,
+                    "loop_circuit_open");
+            receipt["loop_guard"] = {{"blocked", true}, {"failure_count", breaker_state.failure_count},
+                    {"tuple_sha256", breaker_state.tuple_hash}, {"hint", breaker_state.prunetir_hint}};
+            record_mcp_dispatch_event(def, params, server_flight_recorder::reason::circuit_breaker,
+                    server_flight_recorder::admission::refused);
+            throw mcp_dispatch_rejection("MCP tool call blocked after repeated identical failures", std::move(receipt));
+        }
+        bool preflight_ok = false;
+        bool code_capable_schema = false;
+        try {
+            code_capable_schema = server_agent_safety::CRepairDispatchGate::supports_code_repair(
+                    nlohmann::json::parse(def.input_schema.dump()));
+        } catch (...) {
+            code_capable_schema = false;
+        }
+        if (code_capable_schema) {
+            // 1166 - standing orders apply to code-capable MCP tools too; this
+            // path otherwise goes straight to CRepair and would skip them.
+            {
+                const auto order = server_standing_orders::check_shared_tool(qualified_tool, breaker_args);
+                if (order.blocked) {
+                    receipt = mcp_dispatch_reject_receipt(qualified_tool, "write", def.input_schema, params,
+                            "standing_order_violation");
+                    receipt["standing_order"] = json::parse(order.to_json().dump());
+                    record_mcp_dispatch_event(def, params,
+                            server_flight_recorder::reason::capability_denied,
+                            server_flight_recorder::admission::refused);
+                    throw mcp_dispatch_rejection("MCP tool call blocked by a standing order",
+                            std::move(receipt));
+                }
+            }
+            try {
+                nlohmann::json verified_args;
+                nlohmann::json gate_receipt;
+                preflight_ok = crepair_gate.preflight(server_name + "/" + tool_name,
+                        nlohmann::json::parse(def.input_schema.dump()), nlohmann::json::parse(params.dump()),
+                        verified_args, gate_receipt);
+                receipt = json::parse(gate_receipt.dump());
+                if (preflight_ok) dispatch_params = json::parse(verified_args.dump());
+            } catch (...) {
+                preflight_ok = false;
+                receipt = mcp_dispatch_reject_receipt(server_name + "/" + tool_name, "write",
+                        def.input_schema, params, "crepair_preflight_failed");
+            }
+        } else {
+            preflight_ok = server_tools_mcp_preflight_impl(def, params, receipt);
+        }
+        if (!preflight_ok) {
+            server_flight_recorder::reason why = server_flight_recorder::reason::tool_schema_invalid;
+            if (receipt.value("reason_code", std::string()) == "code_ast_validation_failed") {
+                why = server_flight_recorder::reason::ast_rejected;
+            }
+            const auto failure = loop_breaker.record_attempt(qualified_tool, breaker_args, false, "preflight_rejected");
+            if (failure.blocked) {
+                receipt["loop_guard"] = {{"blocked", true}, {"failure_count", failure.failure_count},
+                        {"tuple_sha256", failure.tuple_hash}, {"hint", failure.prunetir_hint}};
+                why = server_flight_recorder::reason::circuit_breaker;
+            }
+            record_mcp_dispatch_event(def, params, why, server_flight_recorder::admission::refused);
+            throw mcp_dispatch_rejection("MCP tool arguments rejected by pre-dispatch validation", std::move(receipt));
+        }
+        try {
+            json result = mcp_mgr.call_tool(server_name, tool_name, dispatch_params, should_stop);
+            const bool succeeded = !(result.is_object() && (result.value("isError", false) || result.contains("error")));
+            const auto outcome = loop_breaker.record_attempt(qualified_tool, breaker_args, succeeded,
+                    succeeded ? "success" : "tool_error");
+            if (!succeeded) {
+                record_mcp_dispatch_event(def, dispatch_params, server_flight_recorder::reason::tool_error,
+                        server_flight_recorder::admission::fallback);
+                // Execution feedback: a runtime failure of generated code opens
+                // the bounded repair chain instead of ending the lifecycle.
+                if (code_capable_schema && result.is_object()) {
+                    nlohmann::json post_receipt;
+                    try {
+                        nlohmann::json execution = {{"ok", false}};
+                        execution["exit_code"] = result.contains("exit_code") && result.at("exit_code").is_number_integer()
+                                ? result.at("exit_code").get<int>() : -1;
+                        execution["output"] = result.contains("error") && result.at("error").is_string()
+                                ? result.at("error").get<std::string>() : result.dump();
+                        crepair_gate.postflight(qualified_tool,
+                                nlohmann::json::parse(def.input_schema.dump()),
+                                nlohmann::json::parse(dispatch_params.dump()),
+                                execution, post_receipt);
+                        if (post_receipt.value("status", std::string()) == "rejected") {
+                            result["crepair_receipt"] = json::parse(post_receipt.dump());
+                        }
+                    } catch (...) {
+                    }
+                }
+                if (outcome.blocked && result.is_object()) {
+                    result["loop_guard"] = {{"blocked", true}, {"failure_count", outcome.failure_count},
+                            {"tuple_sha256", outcome.tuple_hash}, {"hint", outcome.prunetir_hint}};
+                }
+            }
+            return result;
+        } catch (...) {
+            loop_breaker.record_attempt(qualified_tool, breaker_args, false, "dispatch_exception");
+            record_mcp_dispatch_event(def, dispatch_params, server_flight_recorder::reason::tool_error,
+                    server_flight_recorder::admission::fallback);
+            throw;
+        }
     }
 };
 
@@ -2972,6 +3826,7 @@ static std::vector<std::unique_ptr<server_tool>> build_tools(tools_tasks * tasks
     tools.push_back(std::make_unique<server_tool_file_glob_search>());
     tools.push_back(std::make_unique<server_tool_grep_search>());
     tools.push_back(std::make_unique<server_tool_exec_shell_command>(tasks));
+    tools.push_back(std::make_unique<server_tool_code_exec>());
     tools.push_back(std::make_unique<server_tool_background_task>(tasks));
     tools.push_back(std::make_unique<server_tool_write_file>());
     tools.push_back(std::make_unique<server_tool_edit_file>());
@@ -2996,7 +3851,152 @@ static std::string get_header(const std::map<std::string, std::string> & headers
 }
 
 server_tools::server_tools() = default;
-server_tools::~server_tools() = default;
+server_tools::~server_tools() {
+    // The streaming early dispatch executor may still hold this registry
+    // through a captured reference. Stop and join it before the tools die.
+    if (runtime_dispatch_owner) {
+        server_runtime_hub::RuntimeHub::instance().shutdown_streaming_tools();
+    }
+}
+
+// 1171 - one tool boundary opens a shadow turn paired with the newest KV
+// checkpoint and commits it when the boundary closes. Nested boundaries join
+// the open turn (depth-counted inside RuntimeHub).
+struct tool_turn_guard {
+    std::string turn_id;
+    tool_turn_guard(const std::string & conversation_id, const std::string & branch_id)
+        : turn_id(server_runtime_hub::RuntimeHub::instance().begin_tool_turn(conversation_id, branch_id)) {}
+    ~tool_turn_guard() {
+        if (!turn_id.empty()) server_runtime_hub::RuntimeHub::instance().end_tool_turn(turn_id, true);
+    }
+};
+
+nlohmann::json server_tools::invoke_tool(const std::string & name, const nlohmann::json & params) {
+    tool_turn_guard turn(params.value("conversation_id", std::string()),
+            params.value("branch_id", std::string("main")));
+    server_tool & tool = find_tool(tools, name, false);
+    const json ordered = json::parse(params.dump());
+    return nlohmann::json::parse(tool.invoke(ordered, nullptr, nullptr).dump());
+}
+
+bool server_tools::preflight_read_only(const read_only_scope & scope, const std::string & name, const nlohmann::json & params,
+        nlohmann::json & definition, std::string & error) const {
+    definition = nullptr;
+    error.clear();
+    try {
+        if (!handle_post || runtime) throw std::runtime_error("native scoped reads require the configured in-process /tools handler");
+        if (name != "read_file" && name != "grep_search" && name != "file_glob_search" && name != "get_info")
+            throw std::runtime_error("tool is not an allowed native read-only builtin: " + name);
+        const server_tool * found = nullptr;
+        for (const auto & tool : tools) if (tool->name == name) {
+            if (found) throw std::runtime_error("native tool registration is ambiguous");
+            found = tool.get();
+        }
+        if (!found || found->type() != "server" || found->permission_write ||
+                !((name == "read_file" && dynamic_cast<const server_tool_read_file *>(found)) ||
+                  (name == "grep_search" && dynamic_cast<const server_tool_grep_search *>(found)) ||
+                  (name == "file_glob_search" && dynamic_cast<const server_tool_file_glob_search *>(found)) ||
+                  (name == "get_info" && dynamic_cast<const server_tool_get_info *>(found))))
+            throw std::runtime_error("native read-only builtin is not registered: " + name);
+        definition = nlohmann::json::parse(found->get_definition().dump());
+        if (definition.at("type") != "function" || definition.at("function").at("name") != name)
+            throw std::runtime_error("native tool definition does not match its registration");
+        auto schema = definition.at("function").at("parameters");
+        // These are registered argument-domain annotations, not validation
+        // keywords. Preserve them in the returned definition; remove only
+        // these known annotations from the private strict-validator copy.
+        std::function<void(nlohmann::json &)> remove_annotations = [&](nlohmann::json & node) {
+            if (!node.is_object()) return;
+            node.erase("x-rdna-domain");
+            node.erase("x-rdna-mode");
+            if (node.contains("properties") && node.at("properties").is_object())
+                for (auto & property : node["properties"].items()) remove_annotations(property.value());
+            if (node.contains("items")) remove_annotations(node["items"]);
+            if (node.contains("additionalProperties") && node.at("additionalProperties").is_object())
+                remove_annotations(node["additionalProperties"]);
+        };
+        remove_annotations(schema);
+        if (!schema.is_object() || schema.value("type", std::string()) != "object" ||
+                !schema.contains("properties") || !schema.at("properties").is_object())
+            throw std::runtime_error("native tool has no strict object argument schema");
+        // Caller context and unknown arguments must never be silently erased
+        // or rewritten by /tools before the native operation runs.
+        schema["additionalProperties"] = false;
+        for (const char * reserved : {"cwd", "runtime", "resp_type", "conversation_id", "profile_id", "branch_id"})
+            if (params.is_object() && params.contains(reserved))
+                throw std::runtime_error(std::string("caller cannot override trusted native context: ") + reserved);
+        const auto validation = server_agent_safety::validate_tool_args_strict(schema, params);
+        if (!validation.valid || validation.repaired) {
+            std::string reason = "native tool arguments failed strict schema validation";
+            if (!validation.diagnostics.empty()) reason += ": " + validation.diagnostics.front().message;
+            throw std::runtime_error(reason);
+        }
+        for (const auto & value : params.items()) {
+            const auto & property = schema.at("properties").at(value.key());
+            if (property.value("type", std::string()) == "integer" &&
+                    ((value.value().is_number_unsigned() && value.value().get<uint64_t>() > uint64_t(INT_MAX)) ||
+                     (!value.value().is_number_unsigned() &&
+                      (value.value().get<int64_t>() < INT_MIN || value.value().get<int64_t>() > INT_MAX))))
+                throw std::runtime_error("native integer argument exceeds its dispatch representation: " + value.key());
+        }
+        const auto archive_scope = server_memory_archive::archive::identity_from_request(
+            {{"X-Llama-Profile-Id", scope.profile_id}, {"X-Conversation-Id", scope.conversation_id},
+             {"X-Llama-Branch-Id", scope.branch_id}}, json::object());
+        if (!archive_scope || archive_scope.profile_id != scope.profile_id ||
+                archive_scope.conversation_id != scope.conversation_id || archive_scope.branch_id != scope.branch_id)
+            throw std::runtime_error("native scoped read requires exact valid archive profile/conversation/branch identity");
+        std::error_code ec;
+        const auto cwd = scope.working_directory.empty() ? fs::current_path(ec) : fs::u8path(scope.working_directory);
+        if (ec || !cwd.is_absolute()) throw std::runtime_error("trusted native working directory must be absolute");
+        const auto root = fs::canonical(cwd, ec);
+        if (ec || !fs::is_directory(root, ec) || ec) throw std::runtime_error("trusted native working directory is unavailable");
+        if (name != "get_info") {
+            const auto requested = fs::u8path(params.at("path").get<std::string>());
+            const auto resolved = fs::weakly_canonical(requested.is_absolute() ? requested : root / requested, ec);
+            if (ec) throw std::runtime_error("native read target cannot be resolved inside the workspace");
+            auto base = root.begin(), target = resolved.begin();
+            for (; base != root.end() && target != resolved.end(); ++base, ++target) {
+#if defined(_WIN32)
+                const auto a = base->native(), b = target->native();
+                if (CompareStringOrdinal(a.data(), int(a.size()), b.data(), int(b.size()), TRUE) != CSTR_EQUAL) break;
+#else
+                if (*base != *target) break;
+#endif
+            }
+            if (base != root.end()) throw std::runtime_error("native read target escapes the trusted workspace");
+        }
+        return true;
+    } catch (const std::exception & ex) { error = ex.what(); return false; }
+    catch (...) { error = "native read-only preflight failed"; return false; }
+}
+
+server_http_res_ptr server_tools::invoke_read_only_scoped(const read_only_scope & scope,
+        const std::string & name, const nlohmann::json & params, const std::function<bool()> & should_stop) {
+    const auto reject = [](int status, const std::string & reason) -> server_http_res_ptr {
+        auto response = std::make_unique<server_http_res>();
+        response->status = status;
+        response->data = safe_json_to_str(format_error_response(reason, ERROR_TYPE_INVALID_REQUEST));
+        return response;
+    };
+    try {
+        nlohmann::json definition;
+        std::string error;
+        if (!preflight_read_only(scope, name, params, definition, error)) return reject(400, error);
+        std::error_code ec;
+        const auto cwd = scope.working_directory.empty() ? fs::current_path(ec) : fs::u8path(scope.working_directory);
+        if (ec || !cwd.is_absolute()) return reject(400, "trusted native working directory must be absolute");
+        const auto root = fs::canonical(cwd, ec);
+        if (ec || !fs::is_directory(root, ec) || ec) return reject(400, "trusted native working directory is unavailable");
+        const std::function<bool()> cancel = should_stop ? should_stop : std::function<bool()>([] { return false; });
+        if (cancel()) return reject(499, "native scoped read was cancelled before dispatch");
+        server_http_req request{{}, {{"X-Llama-Profile-Id", scope.profile_id},
+            {"X-Llama-Conversation-Id", scope.conversation_id}, {"X-Conversation-Id", scope.conversation_id},
+            {"X-Llama-Branch-Id", scope.branch_id}, {"X-Tool-Cwd", root.u8string()}},
+            "/tools", {}, nlohmann::json{{"tool", name}, {"params", params}, {"stream", false}}.dump(), {}, cancel};
+        return handle_post(request);
+    } catch (const std::exception & ex) { return reject(400, ex.what()); }
+    catch (...) { return reject(400, "native scoped read failed before dispatch"); }
+}
 
 // the "<engine>:<image>" form owns a container lifecycle
 // anything else names an existing target, so only its spec is validated here at startup
@@ -3092,11 +4092,54 @@ void server_tools::setup(const std::vector<std::string> & enabled_tools,
 
     handle_post = [this](const server_http_req & req) -> server_http_res_ptr {
         auto res = std::make_unique<server_tools_res>();
+        const std::string previous_mcp_scope = active_mcp_flight_scope_hash;
+        struct restore_mcp_scope {
+            std::string previous;
+            ~restore_mcp_scope() { active_mcp_flight_scope_hash = std::move(previous); }
+        } restore_scope{previous_mcp_scope};
         try {
             json body = json::parse(req.body);
+            // 1171 - the whole /tools request is one tool boundary; every
+            // invocation inside it (streaming/early dispatch, code_exec,
+            // subagent) shares the paired shadow turn and KV checkpoint.
+            tool_turn_guard turn(body.value("conversation_id", std::string()),
+                    body.value("branch_id", std::string("main")));
+            std::string profile_id = get_header(req.headers, "x-llama-profile-id");
+            if (profile_id.empty()) profile_id = body.value("profile_id", std::string("default"));
+            std::string conversation_id = get_header(req.headers, "x-llama-conversation-id");
+            if (conversation_id.empty()) conversation_id = get_header(req.headers, "x-conversation-id");
+            if (conversation_id.empty()) conversation_id = body.value("conversation_id", std::string("default"));
+            std::string branch_id = get_header(req.headers, "x-llama-branch-id");
+            if (branch_id.empty()) branch_id = body.value("branch_id", std::string("main"));
+            active_mcp_flight_scope_hash = bounded_sha256(profile_id + "\n" + conversation_id + "\n" + branch_id);
             std::string tool_name = body.at("tool").get<std::string>();
             json params = body.value("params", json::object());
             bool stream = body.value("stream", false);
+
+            // 1178 - a read-only call may already have executed while the
+            // model was still generating. Consume that exact result once
+            // instead of running the tool a second time. The early execution
+            // used exactly the model-emitted arguments, so this only applies
+            // when the request does not inject or rewrite them (cwd, sandbox
+            // runtime, response type) and only for the plain response shape.
+            const bool early_eligible = !stream &&
+                    !params.is_null() && params.is_object() && !params.contains("cwd") &&
+                    get_header(req.headers, "x-tool-cwd").empty() &&
+                    get_header(req.headers, "x-tool-runtime").empty() &&
+                    !runtime &&
+                    get_header(req.headers, "x-resp-type").empty();
+            if (early_eligible) {
+                nlohmann::json early;
+                std::string early_reason;
+                if (server_runtime_hub::RuntimeHub::instance().consume_client_early_call(
+                        profile_id, conversation_id, tool_name,
+                        nlohmann::json::parse(params.dump()), early, early_reason, 2000)) {
+                    res->status = 200;
+                    res->data = safe_json_to_str(json::parse(early.dump()));
+                    res->headers["x-llama-tool-early"] = "hit";
+                    return res;
+                }
+            }
 
             // accept x-tool-cwd header to override of the process
             if (params.contains("cwd")) {
@@ -3142,6 +4185,20 @@ void server_tools::setup(const std::vector<std::string> & enabled_tools,
 
             server_tool & tool = find_tool(tools, tool_name, stream);
 
+            // Lenient schema coercion before the tool runs: stringly-typed
+            // arguments that parse exactly to the declared type are accepted.
+            {
+                const json definition = tool.get_definition();
+                if (definition.contains("function") && definition.at("function").contains("parameters")) {
+                    nlohmann::json coerced = nlohmann::json::parse(params.dump());
+                    const nlohmann::json schema = nlohmann::json::parse(
+                            definition.at("function").at("parameters").dump());
+                    if (server_tool_call_recovery::coerce_arguments_to_schema(schema, coerced)) {
+                        params = json::parse(coerced.dump());
+                    }
+                }
+            }
+
             if (stream) {
                 int id = res_id.fetch_add(1);
                 queue_res.add_waiting_task_id(id);
@@ -3180,13 +4237,271 @@ void server_tools::setup(const std::vector<std::string> & enabled_tools,
                     return true;
                 };
             } else {
-                json result = tool.invoke(params, nullptr, req.should_stop);
-                res->status = 200;
-                res->data   = safe_json_to_str(result);
+                const std::string raw_runtime = json_value(params, "runtime", std::string());
+                const bool replay_candidate = (((tool_name == "read_file" || tool_name == "grep_search" ||
+                        tool_name == "file_glob_search") &&
+                        params.is_object() && params.contains("path") && params.at("path").is_string()) ||
+                        tool_name == "get_info") &&
+                        tool.type() == "server" &&
+                        !runtime && raw_runtime.empty() && runtime_header.empty();
+                if (replay_candidate) {
+                    const std::string response_type = get_header(req.headers, "x-resp-type");
+                    std::string effective_cwd = json_value(params, "cwd", std::string());
+                    if (effective_cwd.empty()) effective_cwd = fs::current_path().u8string();
+                    std::error_code path_ec;
+                    fs::path cwd_path = fs::canonical(fs::u8path(effective_cwd), path_ec);
+                    if (!path_ec && fs::is_directory(cwd_path, path_ec) && !path_ec) {
+                        auto io = make_tools_io(params);
+                        const auto resolved = tool_name == "get_info"
+                                ? cwd_path
+                                : fs::canonical(fs::u8path(io->resolve(params.at("path").get<std::string>())), path_ec);
+                        const auto relative = resolved.lexically_relative(cwd_path);
+                        const bool within_cwd = tool_name == "get_info" ||
+                                (!path_ec && !relative.empty() && !relative.is_absolute() &&
+                                *relative.begin() != fs::path(".."));
+                        const bool target_is_file = !path_ec && fs::is_regular_file(resolved, path_ec) && !path_ec;
+                        const bool target_is_directory = !path_ec && fs::is_directory(resolved, path_ec) && !path_ec;
+                        const bool directory_replay = tool_name != "read_file" && target_is_directory;
+                        bool supported_replay_target = target_is_file || directory_replay;
+                        if (tool_name == "file_glob_search") {
+                            const std::string type = json_value(params, "type", std::string("file"));
+                            const int limit = json_value(params, "limit", SERVER_TOOL_FILE_SEARCH_MAX_RESULTS);
+                            supported_replay_target = directory_replay &&
+                                    (type == "file" || type == "dir" || type == "all") && limit >= 1;
+                        } else if (tool_name == "grep_search") {
+                            try {
+                                const std::string raw_pattern = json_value(params, "pattern", std::string());
+                                const bool literal = json_value(params, "literal", false);
+                                std::string checked_pattern = raw_pattern;
+                                if (literal) {
+                                    static const std::string specials = "\\^$.|?*+()[]{}";
+                                    std::string escaped;
+                                    escaped.reserve(raw_pattern.size() * 2);
+                                    for (char ch : raw_pattern) {
+                                        if (specials.find(ch) != std::string::npos) escaped += '\\';
+                                        escaped += ch;
+                                    }
+                                    checked_pattern = std::move(escaped);
+                                }
+                                std::regex checked(checked_pattern, json_value(params, "ignore_case", false)
+                                        ? std::regex::ECMAScript | std::regex::icase : std::regex::ECMAScript);
+                                (void) checked;
+                            } catch (...) {
+                                supported_replay_target = false;
+                            }
+                        }
+                        if (within_cwd && supported_replay_target) {
+                            server_memory_archive::archive archive;
+                            auto identity = server_memory_archive::archive::identity_from_request(req.headers, body);
+                            if (identity) {
+                                const bool explicit_branch = !get_header(req.headers, "x-llama-branch-id").empty() ||
+                                        (body.contains("branch_id") && body.at("branch_id").is_string()) ||
+                                        (body.contains("_llama_memory_archive") && body.at("_llama_memory_archive").is_object() &&
+                                         body.at("_llama_memory_archive").contains("branch_id"));
+                                if (!explicit_branch) {
+                                    std::string branch_error;
+                                    identity.branch_id = archive.active_branch(identity, branch_error);
+                                    if (!branch_error.empty() || identity.branch_id.empty()) {
+                                        throw std::runtime_error("read-only tool replay archive branch lookup failed: " + branch_error);
+                                    }
+                                }
+                                server_tool_replay::adapter replay(archive);
+                                std::string policy_error;
+                                std::set<std::string> replay_arguments = {"effective_cwd", "response_type"};
+                                json replay_envelope = {
+                                    {"path", resolved.u8string()},
+                                    {"effective_cwd", cwd_path.u8string()},
+                                    {"response_type", response_type},
+                                };
+                                if (tool_name == "read_file") {
+                                    // These values all change the bytes returned to the model.
+                                    // Store normalized effective defaults so omitted and explicit
+                                    // default arguments identify the same deterministic read.
+                                    replay_arguments.insert({"start_line", "end_line", "append_loc"});
+                                    replay_envelope["start_line"] = json_value(params, "start_line", 1);
+                                    replay_envelope["end_line"] = json_value(params, "end_line", -1);
+                                    replay_envelope["append_loc"] = json_value(params, "append_loc", false);
+                                } else if (tool_name == "grep_search") {
+                                    // A single-file grep result still prints the caller's path as
+                                    // its display name, so retain it in context even though the
+                                    // file identity itself uses the canonical path.
+                                    replay_arguments.insert({"pattern", "include", "exclude", "return_line_numbers",
+                                            "literal", "ignore_case", "context_lines", "offset"});
+                                    replay_envelope["pattern"] = json_value(params, "pattern", std::string());
+                                    replay_envelope["include"] = json_value(params, "include", std::string("**"));
+                                    replay_envelope["exclude"] = json_value(params, "exclude", std::string());
+                                    replay_envelope["return_line_numbers"] = json_value(params, "return_line_numbers", false);
+                                    replay_envelope["literal"] = json_value(params, "literal", false);
+                                    replay_envelope["ignore_case"] = json_value(params, "ignore_case", false);
+                                    replay_envelope["context_lines"] = std::max(0, json_value(params, "context_lines", 0));
+                                    replay_envelope["offset"] = std::max<int64_t>(0, json_value(params, "offset", int64_t{0}));
+                                } else if (tool_name == "file_glob_search") {
+                                    replay_arguments.insert({"include", "exclude", "type", "max_depth", "limit"});
+                                    replay_envelope["include"] = json_value(params, "include", std::string("**"));
+                                    replay_envelope["exclude"] = json_value(params, "exclude", std::string());
+                                    replay_envelope["type"] = json_value(params, "type", std::string("file"));
+                                    replay_envelope["max_depth"] = std::max(0, json_value(params, "max_depth", 0));
+                                    replay_envelope["limit"] = std::min(json_value(params, "limit", SERVER_TOOL_FILE_SEARCH_MAX_RESULTS),
+                                            static_cast<int>(SERVER_TOOL_FILE_SEARCH_MAX_RESULTS));
+                                }
+                                const bool registered = directory_replay
+                                        ? replay.register_read_only_directory_tool(tool_name, "path", cwd_path.u8string(),
+                                                policy_error, replay_arguments)
+                                        : replay.register_read_only_file_tool(tool_name, "path", cwd_path.u8string(),
+                                                policy_error, replay_arguments);
+                                if (!registered) {
+                                    throw std::runtime_error("read-only tool replay policy setup failed: " + policy_error);
+                                }
+                                json replay_context_fields = json::array({cwd_path.u8string(), response_type});
+                                if (tool_name == "grep_search") {
+                                    // grep_search prints the original path for a
+                                    // single-file result; read_file does not.
+                                    replay_context_fields.push_back(params.at("path").get<std::string>());
+                                }
+                                const std::string replay_context = replay_context_fields.dump();
+                                auto prepared = replay.prepare_dispatch(identity, tool_name, replay_envelope.dump(),
+                                        resolved.u8string(), replay_context);
+                                if (!prepared.ok && directory_replay && !prepared.observed.valid) {
+                                    // Directory replay is optional when the
+                                    // complete bounded tree cannot be safely
+                                    // fingerprinted (for example an unreadable
+                                    // entry, symlink, or oversized corpus). Keep
+                                    // the native live tool behavior in that
+                                    // case; archive lookup/integrity errors
+                                    // after a valid observation still fail closed.
+                                    const json result = tool.invoke(params, nullptr, req.should_stop);
+                                    res->status = 200;
+                                    res->data = safe_json_to_str(result);
+                                    return res;
+                                }
+                                if (!prepared.ok) throw std::runtime_error("read-only tool replay failed closed: " + prepared.error);
+                                server_tool_replay::dispatch_turn replay_turn;
+                                std::string replay_turn_error;
+                                std::string locked_request_sha256;
+                                for (int attempt = 0; !prepared.cached.hit && attempt < 3; ++attempt) {
+                                    const std::string request_sha256 = prepared.observed.request_sha256;
+                                    if (request_sha256 != locked_request_sha256) {
+                                        replay_turn.release();
+                                        if (!replay_turn.acquire(request_sha256, std::chrono::minutes(5), replay_turn_error,
+                                                [&req]() { return req.should_stop(); })) {
+                                            throw std::runtime_error("read-only tool replay wait failed: " + replay_turn_error);
+                                        }
+                                        locked_request_sha256 = request_sha256;
+                                    }
+                                    prepared = replay.prepare_dispatch(identity, tool_name, replay_envelope.dump(),
+                                            resolved.u8string(), replay_context);
+                                    if (!prepared.ok && directory_replay && !prepared.observed.valid) {
+                                        const json result = tool.invoke(params, nullptr, req.should_stop);
+                                        res->status = 200;
+                                        res->data = safe_json_to_str(result);
+                                        return res;
+                                    }
+                                    if (!prepared.ok) throw std::runtime_error("read-only tool replay recheck failed closed: " + prepared.error);
+                                    if (prepared.cached.hit || prepared.observed.request_sha256 == locked_request_sha256) break;
+                                }
+                                if (!prepared.cached.hit && prepared.observed.request_sha256 != locked_request_sha256) {
+                                    throw std::runtime_error("read-only tool target changed repeatedly during replay serialization");
+                                }
+                                server_tool_replay::replay_receipt receipt;
+                                std::string journal_error;
+                                bool replayed = prepared.cached.hit;
+                                std::string result_bytes;
+                                if (replayed) {
+                                    result_bytes = prepared.cached.bytes;
+                                    receipt = prepared.cached.receipt;
+                                } else {
+                                    bool successful = false;
+                                    bool cacheable = true;
+                                    std::string dispatch_error;
+                                    try {
+                                        const json result = tool.invoke(params, nullptr, req.should_stop);
+                                        successful = !(result.is_object() && (result.value("isError", false) || result.contains("error")));
+                                        result_bytes = safe_json_to_str(result);
+                                        // A recursive traversal that reports an unreadable/time-budget
+                                        // truncation is a valid tool response, but not a complete
+                                        // snapshot and therefore cannot certify a replay entry.
+                                        if (result.is_object() && result.contains("plain_text_response") &&
+                                                result.at("plain_text_response").is_string()) {
+                                            const auto text = result.at("plain_text_response").get<std::string>();
+                                            cacheable = text.find("[results truncated: time budget or unreadable directory]") == std::string::npos;
+                                        }
+                                    } catch (const std::exception & e) {
+                                        dispatch_error = e.what();
+                                        result_bytes = safe_json_to_str(format_error_response(e.what(), ERROR_TYPE_SERVER));
+                                    } catch (...) {
+                                        dispatch_error = "An unknown tool error occurred";
+                                        result_bytes = safe_json_to_str(format_error_response("An unknown tool error occurred", ERROR_TYPE_SERVER));
+                                    }
+                                    if (successful && !cacheable) {
+                                        res->status = 200;
+                                        res->data = result_bytes;
+                                        return res;
+                                    }
+                                    if (!replay.record_dispatch_result(prepared.observed, result_bytes, successful, receipt, journal_error)) {
+                                        throw std::runtime_error("read-only tool result journal failed closed: " + journal_error);
+                                    }
+                                    if (successful && receipt.replayable && !receipt.replayed) {
+                                        // Skill discovery observes a successful native execution,
+                                        // without changing the normalized replay identity or dispatching again.
+                                        const auto wire_args = body.value("params", json::object());
+                                        std::string observation_source, observation_error;
+                                        if (!server_skill_macro_discovery::observe_native_execution(archive, identity,
+                                                tool_name, wire_args, receipt, observation_source, observation_error)) {
+                                            SRV_DBG("skill macro observation unavailable for %s: %s\n",
+                                                    tool_name.c_str(), observation_error.c_str());
+                                        }
+                                    }
+                                    if (!successful) {
+                                        std::string detail = dispatch_error;
+                                        if (detail.empty() && result_bytes.size() <= 1024) {
+                                            detail = result_bytes;
+                                        }
+                                        throw std::runtime_error(
+                                                "read-only tool returned an error after journaling its non-replayable result" +
+                                                (detail.empty() ? std::string() : ": " + detail));
+                                    }
+                                }
+                                res->status = 200;
+                                // Carry the immutable replay receipt through a generic client
+                                // transcript. Chat requests unwrap this reserved envelope only
+                                // after archiving it, then the working-state publisher verifies
+                                // the receipt against the exact tool call, result, and branch.
+                                // Non-replayable tools never enter this branch.
+                                res->data = server_tool_replay::make_transcript_result_envelope(
+                                        result_bytes, receipt).dump();
+                                res->headers["x-llama-tool-replay"] = replayed ? "hit" : "miss";
+                                res->headers["x-llama-tool-replay-source"] = replayed
+                                        ? prepared.cached.source_id : receipt.source_id;
+                                res->headers["x-llama-tool-receipt"] = receipt.receipt_sha256;
+                            } else {
+                                json result = tool.invoke(params, nullptr, req.should_stop);
+                                res->status = 200;
+                                res->data = safe_json_to_str(result);
+                            }
+                        } else {
+                            json result = tool.invoke(params, nullptr, req.should_stop);
+                            res->status = 200;
+                            res->data = safe_json_to_str(result);
+                        }
+                    } else {
+                        json result = tool.invoke(params, nullptr, req.should_stop);
+                        res->status = 200;
+                        res->data = safe_json_to_str(result);
+                    }
+                } else {
+                    json result = tool.invoke(params, nullptr, req.should_stop);
+                    res->status = 200;
+                    res->data   = safe_json_to_str(result);
+                }
             }
         } catch (const common_json_error & e) {
             res->status = 400;
             res->data   = safe_json_to_str(format_error_response(e.what(), ERROR_TYPE_INVALID_REQUEST));
+        } catch (const mcp_dispatch_rejection & e) {
+            res->status = 400;
+            json error = format_error_response(e.what(), ERROR_TYPE_INVALID_REQUEST);
+            error["dispatch_receipt"] = e.receipt;
+            res->data = safe_json_to_str(error);
         } catch (const std::invalid_argument & e) {
             res->status = 404;
             res->data   = safe_json_to_str(format_error_response(e.what(), ERROR_TYPE_INVALID_REQUEST));
@@ -3285,15 +4600,38 @@ void server_tools::setup_tasks_routes() {
 
     // GET /tools/tasks/output?conv_id=c&id=n&from=offset: the output of a task since an offset
     handle_tasks_output = [this, res_error, find_task](const server_http_req & req) -> server_http_res_ptr {
-        tools_task_ptr task = find_task(req);
-        if (!task) {
-            return res_error(404, "no such background task in this conversation");
-        }
         size_t from = 0;
         try {
             from = std::stoull(req.get_param("from", "0"));
         } catch (...) {
             return res_error(400, "from must be an offset");
+        }
+        tools_task_ptr task = find_task(req);
+        if (!task) {
+            if (tasks) {
+                try {
+                    const int id = std::stoi(req.get_param("id"));
+                    const std::string conv_id = tools_task_conv_id(req.get_param("conv_id"));
+                    tools_tasks::completed_wait_cache_entry cached;
+                    if (!conv_id.empty() && tasks->find_completed(id, conv_id, cached)) {
+                        json data = cached.info;
+                        const size_t total = cached.output_utf8.size();
+                        const size_t clamped = std::min(from, total);
+                        const size_t count = std::min(total - clamped, SERVER_TOOL_TASK_OUTPUT_MAX_BYTES);
+                        data["output"]        = cached.output_utf8.substr(clamped, count);
+                        data["next"]          = clamped + count;
+                        data["skipped"]       = size_t(0);
+                        data["wait_cached"]   = true;
+                        data["output_sha256"] = cached.output_sha256;
+                        auto res = std::make_unique<server_http_res>();
+                        res->headers["x-llama-wait-cache"] = "hit";
+                        res->data = safe_json_to_str(data);
+                        return res;
+                    }
+                } catch (...) {
+                }
+            }
+            return res_error(404, "no such background task in this conversation");
         }
         const tools_task_read r = tools_task_read_output(*task, from, SERVER_TOOL_TASK_OUTPUT_MAX_BYTES);
         json data = tasks->to_json(*task);

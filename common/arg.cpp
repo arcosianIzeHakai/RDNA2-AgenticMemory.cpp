@@ -1972,11 +1972,18 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
     ).set_env("LLAMA_ARG_CHECKPOINT_MIN_SPACING_NT").set_examples({LLAMA_EXAMPLE_SERVER}));
     add_opt(common_arg(
         {"-cram", "--cache-ram"}, "N",
-        string_format("set the maximum cache size in MiB (default: %d, 0 for decision models, -1 - no limit, 0 - disable)"
+        string_format("set the maximum cache size in MiB, or 'auto' to follow live free RAM (default: %d, 0 for decision models, -1 - no limit, 0 - disable)"
             "[(more info)](https://github.com/ggml-org/llama.cpp/pull/16391)", params.cache_ram_mib),
-        [](common_params & params, int value) {
-            params.cache_ram_mib = value;
+        [](common_params & params, const std::string & value) {
             params.cache_ram_explicit = true;
+            if (value == "auto") {
+                // 125 - the budget is measured per model at launch and follows
+                // the session; cache_ram_mib stays the explicit cap.
+                params.cache_ram_auto = true;
+                return;
+            }
+            params.cache_ram_auto = false;
+            params.cache_ram_mib  = std::stoi(value);
         }
     ).set_env("LLAMA_ARG_CACHE_RAM").set_examples({LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}));
     add_opt(common_arg(
@@ -1995,6 +2002,22 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
             params.cache_idle_slots = value;
         }
     ).set_env("LLAMA_ARG_CACHE_IDLE_SLOTS").set_examples({LLAMA_EXAMPLE_SERVER}));
+    add_opt(common_arg(
+        {"--debug-force-frozen-layer-merge"},
+        {"--no-debug-force-frozen-layer-merge"},
+        "force the next frozen-layer compaction to merge prior layers from archived originals (diagnostic; default: off)",
+        [](common_params & params, bool value) {
+            params.debug_force_frozen_layer_merge = value;
+        }
+    ).set_examples({LLAMA_EXAMPLE_SERVER}));
+    add_opt(common_arg(
+        {"--debug-disable-archive-drafts"},
+        {"--no-debug-disable-archive-drafts"},
+        "disable archive-derived sources in the ngram-cache drafter (diagnostic A/B only; default: off)",
+        [](common_params & params, bool value) {
+            params.debug_disable_archive_drafts = value;
+        }
+    ).set_examples({LLAMA_EXAMPLE_SERVER}));
     add_opt(common_arg(
         {"--context-shift"},
         {"--no-context-shift"},
@@ -2288,6 +2311,41 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
             params.sampling.user_sampling_config |= common_params_sampling_config::COMMON_PARAMS_SAMPLING_CONFIG_TOP_K;
         }
     ).set_sampling().set_env("LLAMA_ARG_TOP_K"));
+    add_opt(common_arg(
+        {"--top-h"}, "N",
+        string_format("entropy-constrained top-h sampling on raw logits (default: %.2f, 1.0 = disabled)", (double)params.sampling.top_h),
+        [](common_params & params, const std::string & value) {
+            params.sampling.top_h = std::stof(value);
+        }
+    ).set_sampling().set_env("LLAMA_ARG_TOP_H"));
+    add_opt(common_arg(
+        {"--pool-dpp-pool"}, "N",
+        string_format("1142 PoolDPP candidate pool size, clamped to 2..10 (default: %d)", params.sampling.pool_dpp_pool),
+        [](common_params & params, int value) {
+            params.sampling.pool_dpp_pool = value;
+        }
+    ).set_sampling());
+    add_opt(common_arg(
+        {"--pool-dpp-bandwidth"}, "N",
+        string_format("1142 PoolDPP similarity bandwidth in logits, 0 = pool spread (default: %.2f)", (double) params.sampling.pool_dpp_bandwidth),
+        [](common_params & params, const std::string & value) {
+            params.sampling.pool_dpp_bandwidth = std::stof(value);
+        }
+    ).set_sampling());
+    add_opt(common_arg(
+        {"--esamp-latent-dim"}, "N",
+        string_format("1143 ESamp distilled latent dimensions (default: %d)", params.sampling.esamp_latent_dim),
+        [](common_params & params, int value) {
+            params.sampling.esamp_latent_dim = value;
+        }
+    ).set_sampling());
+    add_opt(common_arg(
+        {"--esamp-sigma"}, "N",
+        string_format("1143 ESamp latent perturbation scale (default: %.2f)", (double) params.sampling.esamp_sigma),
+        [](common_params & params, const std::string & value) {
+            params.sampling.esamp_sigma = std::stof(value);
+        }
+    ).set_sampling());
     add_opt(common_arg(
         {"--top-p"}, "N",
         string_format("top-p sampling (default: %.2f, 1.0 = disabled)", (double)params.sampling.top_p),
@@ -3112,6 +3170,13 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
         }
     ).set_env("LLAMA_ARG_MOE_CACHE_CPU_SHARE"));
     add_opt(common_arg(
+        {"--moe-router-delta"}, "PATH",
+        "path of a ReMoE router delta (MRDXDLT1) applied to the MoE router logits; the delta is bound to the model it was trained for (default: none, the base router)",
+        [](common_params & params, const std::string & value) {
+            params.moe_router_delta = value;
+        }
+    ).set_env("LLAMA_MOE_ROUTER_DELTA"));
+    add_opt(common_arg(
         {"-ncffn", "--n-cpu-ffn"}, "N",
         "keep the dense FFN weights of the first N layers in the CPU\n"
         "(dense models; for MoE expert weights use --n-cpu-moe)",
@@ -3217,6 +3282,15 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
         }
     ).set_env("LLAMA_ARG_FIT"));
     add_opt(common_arg(
+        { "--vram-preflight" },
+        { "--no-vram-preflight" },
+        string_format("refuse to load when the estimated VRAM need clearly exceeds free device memory (default: '%s')",
+            params.vram_preflight ? "on" : "off"),
+        [](common_params & params, bool value) {
+            params.vram_preflight = value;
+        }
+    ).set_env("LLAMA_ARG_VRAM_PREFLIGHT").set_examples({LLAMA_EXAMPLE_SERVER}));
+    add_opt(common_arg(
         { "-fitp", "--fit-print" }, "[on|off]",
         string_format("print the estimated required memory ('on' or 'off', default: '%s')", params.fit_params_print ? "on" : "off"),
         [](common_params & params, const std::string & value) {
@@ -3262,6 +3336,36 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
             params.fit_params_min_ctx = value;
         }
     ).set_env("LLAMA_ARG_FIT_CTX"));
+    add_opt(common_arg(
+        { "--fit-plan" }, "[on|off]",
+        string_format("probe the machine and the model, persist an MoE placement plan under the runtime data directory and log it; advisory, never edits a preset ('on' or 'off', default: '%s')", params.moe_fit_plan ? "on" : "off"),
+        [](common_params & params, const std::string & value) {
+            if (is_truthy(value)) {
+                params.moe_fit_plan = true;
+            } else if (is_falsey(value)) {
+                params.moe_fit_plan = false;
+            } else {
+                throw std::runtime_error(
+                    string_format("error: unknown value for --fit-plan: '%s'\n", value.c_str()));
+            }
+        }
+    ).set_env("LLAMA_ARG_FIT_PLAN"));
+    add_opt(common_arg(
+        { "--fit-apply" },
+        "apply the MoE placement plan's cache size and host-expert placement for this run only (implies --fit-plan)",
+        [](common_params & params) {
+            params.moe_fit_plan = true;
+            params.moe_fit_apply = true;
+        }
+    ).set_env("LLAMA_ARG_FIT_APPLY"));
+    add_opt(common_arg(
+        { "--fit-remeasure" },
+        "ignore a stored placement plan and measure again (implies --fit-plan)",
+        [](common_params & params) {
+            params.moe_fit_plan = true;
+            params.moe_fit_remeasure = true;
+        }
+    ).set_env("LLAMA_ARG_FIT_REMEASURE"));
     add_opt(common_arg(
         {"--check-tensors"},
         string_format("check model tensor data for invalid values (default: %s)", params.check_tensors ? "true" : "false"),
@@ -3794,6 +3898,13 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
         }
     ).set_examples({LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_UI_MCP_PROXY_ALLOW_PRIVATE_URLS"));
     add_opt(common_arg(
+        {"--mcp-serve"},
+        "serve the runtime's own MCP server over stdio and exit: archive_search, archive_get and runtime_status as JSON-RPC 2.0, one message per line; no model is loaded and no HTTP server is started (for external MCP clients such as the webpage chat interface)",
+        [](common_params & params) {
+            params.mcp_serve = true;
+        }
+    ).set_examples({LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_MCP_SERVE"));
+    add_opt(common_arg(
         {"--tools"}, "TOOL1,TOOL2,...",
         "experimental: whether to enable built-in tools for AI agents - do not enable in untrusted environments (default: no tools)\n"
         "specify \"all\" to enable all tools\n"
@@ -3814,6 +3925,30 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
             params.server_tools_runtime = value;
         }
     ).set_examples({LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_TOOLS_RUNTIME"));
+    add_opt(common_arg(
+        {"--runtime-extended-tools"},
+        "enable the RDNA2 extended runtime tool manifest (archive/working-state/inspection tools) in chat requests (default: disabled)\n"
+        "note: the privileged native-extension and shared-memory IPC capabilities stay disabled unless their own flags are given",
+        [](common_params & params) {
+            params.server_runtime_extended_tools = true;
+        }
+    ).set_examples({LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_RUNTIME_EXTENDED_TOOLS"));
+    add_opt(common_arg(
+        {"--runtime-extended-tools-allow-compile"},
+        "permit the native extension compile/load capability (compile_and_load_extension) (default: disabled)\n"
+        "note: requires a C++ compiler on PATH and a confirmed two-key authorization",
+        [](common_params & params) {
+            params.server_runtime_extended_tools_allow_compile = true;
+        }
+    ).set_examples({LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_RUNTIME_EXTENDED_TOOLS_ALLOW_COMPILE"));
+    add_opt(common_arg(
+        {"--runtime-extended-tools-allow-ipc"},
+        "permit the shared-memory IPC dispatch capability (ipc_dispatch) (default: disabled)\n"
+        "note: requires a confirmed two-key authorization",
+        [](common_params & params) {
+            params.server_runtime_extended_tools_allow_ipc = true;
+        }
+    ).set_examples({LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_RUNTIME_EXTENDED_TOOLS_ALLOW_IPC"));
     add_opt(common_arg(
         {"--allow-unauthenticated-tools"},
         "allow server tools, MCP servers or MCP proxy on a non-loopback address without an API key - only for trusted networks (default: disabled)",
@@ -4868,6 +5003,28 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
         }
     ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI, LLAMA_EXAMPLE_IMATRIX}).set_env("LLAMA_ARG_SPEC_DRAFT_MODEL"));
     add_opt(common_arg(
+        {"--draft-bitplane"},
+        "enable the bit-plane self-draft over the previous hidden state (experimental)",
+        [](common_params & params) {
+            if (params.speculative.types.size() == 1 &&
+                    params.speculative.types[0] == COMMON_SPECULATIVE_TYPE_NONE) {
+                params.speculative.types.clear();
+            }
+            params.speculative.types.push_back(COMMON_SPECULATIVE_TYPE_BITPLANE);
+        }
+    ).set_spec().set_env("LLAMA_ARG_DRAFT_BITPLANE"));
+    add_opt(common_arg(
+        {"--spec-bitplane-top-k"}, "N",
+        string_format("candidate tokens scored per bit-plane draft step (default: %d)", params.speculative.bitplane.top_k),
+        [](common_params & params, int value) { params.speculative.bitplane.top_k = value; }
+    ).set_spec());
+    add_opt(common_arg(
+        {"--spec-bitplane-normalize"},
+        string_format("score bit-plane candidates by per-block cosine instead of the raw dot (default: %s)",
+            params.speculative.bitplane.normalize ? "true" : "false"),
+        [](common_params & params) { params.speculative.bitplane.normalize = true; }
+    ).set_spec());
+    add_opt(common_arg(
         {"--spec-type"}, common_speculative_all_types_str(),
         string_format("comma-separated list of types of speculative decoding to use (default: %s)\n",
             common_speculative_type_name_str(params.speculative.types).c_str()),
@@ -4912,6 +5069,127 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
                 throw std::invalid_argument("ngram size N must be between 1 and 1024 inclusive");
             }
             params.speculative.ngram_mod.n_match = value;
+        }
+    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}));
+
+    add_opt(common_arg(
+        {"--spec-grammar-forced-n-max"}, "N",
+        string_format("maximum singleton grammar tokens to propose per verification batch (default: %d)",
+            params.speculative.grammar_forced.n_max),
+        [](common_params & params, int value) {
+            if (value < 1 || value > 1024) {
+                throw std::invalid_argument("grammar-forced n-max must be between 1 and 1024 inclusive");
+            }
+            params.speculative.grammar_forced.n_max = value;
+        }
+    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}));
+
+    add_opt(common_arg(
+        {"--spec-archive-suffix-n-max"}, "N",
+        string_format("maximum archive suffix proposal depth (default: %d)", params.speculative.archive_suffix.n_max),
+        [](common_params & params, int value) {
+            if (value < 1 || value > 1024) throw std::invalid_argument("archive-suffix n-max must be between 1 and 1024");
+            params.speculative.archive_suffix.n_max = value;
+        }
+    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}));
+
+    add_opt(common_arg(
+        {"--spec-archive-suffix-min-match"}, "N",
+        string_format("minimum verified source suffix match (default: %d)", params.speculative.archive_suffix.min_match),
+        [](common_params & params, int value) {
+            if (value < 1) throw std::invalid_argument("archive-suffix min-match must be positive");
+            params.speculative.archive_suffix.min_match = value;
+        }
+    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}));
+
+    add_opt(common_arg(
+        {"--spec-archive-suffix-resident-mib"}, "MiB",
+        string_format("resident CPU suffix index budget per sequence; not an archive size limit (default: %zu)",
+            params.speculative.archive_suffix.max_resident_bytes / (1024u * 1024u)),
+        [](common_params & params, int value) {
+            if (value < 1 || size_t(value) > std::numeric_limits<size_t>::max() / (1024u * 1024u)) {
+                throw std::invalid_argument("archive-suffix resident budget must fit positive MiB");
+            }
+            params.speculative.archive_suffix.max_resident_bytes = size_t(value) * 1024u * 1024u;
+        }
+    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}));
+
+    add_opt(common_arg(
+        {"--spec-replay-memo-n-max"}, "N",
+        string_format("maximum prior-completion tokens to propose per target verification batch (default: %d)",
+            params.speculative.replay_memo.n_max),
+        [](common_params & params, int value) {
+            if (value < 1 || value > 1024) throw std::invalid_argument("replay-memo n-max must be between 1 and 1024");
+            params.speculative.replay_memo.n_max = value;
+        }
+    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}));
+
+    add_opt(common_arg(
+        {"--spec-goose-n-max"}, "N",
+        string_format("maximum Goose spine draft tokens per step (default: %d)", params.speculative.goose.n_max),
+        [](common_params & params, int value) {
+            if (value < 1 || value > 64) throw std::invalid_argument("goose n-max must be between 1 and 64");
+            params.speculative.goose.n_max = value;
+        }
+    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}));
+    add_opt(common_arg(
+        {"--spec-goose-order"}, "N",
+        string_format("Goose adjacency context order (default: %zu)", params.speculative.goose.order),
+        [](common_params & params, int value) {
+            if (value < 1 || value > 16) throw std::invalid_argument("goose order must be between 1 and 16");
+            params.speculative.goose.order = size_t(value);
+        }
+    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}));
+    add_opt(common_arg(
+        {"--spec-goose-max-entries"}, "N",
+        string_format("Goose adjacency table capacity (default: %zu)", params.speculative.goose.max_entries),
+        [](common_params & params, int value) {
+            if (value < 16 || value > (1 << 20)) throw std::invalid_argument("goose max entries must be between 16 and 1048576");
+            params.speculative.goose.max_entries = size_t(value);
+        }
+    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}));
+    add_opt(common_arg(
+        {"--spec-jacobi-n-max"}, "N",
+        string_format("maximum Jacobi lookahead draft tokens per step (default: %d)", params.speculative.jacobi.n_max),
+        [](common_params & params, int value) {
+            if (value < 1 || value > 64) throw std::invalid_argument("jacobi n-max must be between 1 and 64");
+            params.speculative.jacobi.n_max = value;
+        }
+    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}));
+    add_opt(common_arg(
+        {"--spec-jacobi-window"}, "N",
+        string_format("Jacobi lookahead window size (default: %u)", params.speculative.jacobi.window),
+        [](common_params & params, int value) {
+            if (value < 2 || value > 64) throw std::invalid_argument("jacobi window must be between 2 and 64");
+            params.speculative.jacobi.window = (uint32_t) value;
+        }
+    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}));
+    add_opt(common_arg(
+        {"--spec-jacobi-max-iters"}, "N",
+        string_format("maximum Jacobi fixed-point iterations at prompt boundary (default: %u)", params.speculative.jacobi.max_iters),
+        [](common_params & params, int value) {
+            if (value < 1 || value > 32) throw std::invalid_argument("jacobi max-iters must be between 1 and 32");
+            params.speculative.jacobi.max_iters = (uint32_t) value;
+        }
+    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}));
+
+    add_opt(common_arg(
+        {"--spec-knapspec-n-max"}, "N",
+        string_format("maximum KnapSpec layer-skip draft tokens per step (default: %d)", params.speculative.knapspec.n_max),
+        [](common_params & params, int value) {
+            if (value < 1 || value > 64) throw std::invalid_argument("knapspec n-max must be between 1 and 64");
+            params.speculative.knapspec.n_max = value;
+        }
+    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}));
+    add_opt(common_arg(
+        {"--spec-knapspec-budget-ratio"}, "F",
+        string_format("KnapSpec target draft latency budget fraction (0.10-0.95, default: %.2f)", params.speculative.knapspec.budget_ratio),
+        [](common_params & params, const std::string & value) {
+            const double r = std::stod(value);
+            if (!std::isfinite(r) || r < 0.10 || r > 0.95) {
+                throw std::invalid_argument("knapspec budget-ratio must be between 0.10 and 0.95");
+            }
+            params.speculative.knapspec.budget_ratio = r;
         }
     ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}));
 

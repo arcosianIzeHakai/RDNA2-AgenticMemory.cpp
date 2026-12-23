@@ -1,10 +1,12 @@
 #include "server-connect.h"
+#include "server-log-service.h"
 #include "server-context.h"
 #include "server-http.h"
 #include "server-models.h"
 #include "server-cors-proxy.h"
 #include "server-stream.h"
 #include "server-tools.h"
+#include "server-runtime-hub.h"
 
 #include "arg.h"
 #include "build-info.h"
@@ -139,10 +141,11 @@ static bool server_prepare_params(common_params & params, server_role_type role_
         }
 
         if (params.n_parallel < 0) {
-            SRV_TRC("%s", "n_parallel is set to auto, using n_parallel = 4 and kv_unified = true\n");
-
-            params.n_parallel = 4;
-            params.kv_unified = true;
+            // Transactional SSD caching is defined for a single slot, and every
+            // shipped preset pins np=1. Auto therefore means one slot; an
+            // explicit --parallel above 1 keeps the fail-closed cache preflight.
+            SRV_TRC("%s", "n_parallel is set to auto, using n_parallel = 1\n");
+            params.n_parallel = 1;
         }
     }
 
@@ -182,7 +185,8 @@ static bool server_prepare_params(common_params & params, server_role_type role_
 }
 
 // the API of every server; a router points the handlers in routes at its proxies before calling this
-static void server_register_routes(server_http_context & ctx_http, server_routes & routes, bool model_selection_enabled = false) {
+static void server_register_routes(server_http_context & ctx_http, server_routes & routes,
+        bool model_selection_enabled = false, bool managed_worker = false) {
     ctx_http.get ("/health",                   ex_wrapper(routes.get_health)); // public endpoint (no API key check)
     ctx_http.get ("/v1/health",                ex_wrapper(routes.get_health)); // public endpoint (no API key check)
     // A read-only capability marker lets desktop adapters distinguish this
@@ -220,6 +224,19 @@ static void server_register_routes(server_http_context & ctx_http, server_routes
     ctx_http.post("/v1/messages",              ex_wrapper(routes.post_anthropic_messages)); // anthropic messages API
     ctx_http.post("/v1/memory/search",         ex_wrapper(routes.post_memory_search));
     ctx_http.post("/v1/memory/get",            ex_wrapper(routes.post_memory_get));
+    ctx_http.post("/v1/memory/compaction/status", ex_wrapper(routes.post_memory_compaction_status));
+    ctx_http.post("/v1/memory/citations/status", ex_wrapper(routes.post_memory_citation_status));
+    // One runtime control endpoint. Every runtime feature is an op on
+    // /v1/runtime; the hub owns the op table and dispatches to the original
+    // per-path handlers. Only this path is registered: no /v1/runtime/* route
+    // exists on the HTTP surface any more.
+    ctx_http.get ("/v1/runtime", ex_wrapper(routes.get_runtime_endpoint));
+    ctx_http.post("/v1/runtime", ex_wrapper(routes.post_runtime_endpoint));
+    ctx_http.del ("/v1/runtime", ex_wrapper(routes.del_runtime_endpoint));
+    if (!model_selection_enabled && managed_worker) {
+        // Native worker durability barrier; normal API authentication applies.
+        ctx_http.post("/internal/cache/flush", ex_wrapper(routes.post_cache_flush));
+    }
     ctx_http.post("/infill",                   ex_wrapper(routes.post_infill));
     ctx_http.post("/embedding",                ex_wrapper(routes.post_embeddings)); // legacy
     ctx_http.post("/embeddings",               ex_wrapper(routes.post_embeddings));
@@ -332,6 +349,27 @@ static bool server_setup_features(
             SRV_ERR("tools setup failed: %s\n", e.what());
             return false;
         }
+        // 1178 - the streaming early dispatch executor runs built-in read-only
+        // tools through this registry. The registry outlives the dispatcher
+        // (server_tools::~server_tools stops it).
+        auto & runtime_hub = server_runtime_hub::RuntimeHub::instance();
+        tools.mark_runtime_dispatch_owner();
+        runtime_hub.set_server_tool_executor(
+            [&tools](const std::string & name, const nlohmann::json & args) {
+                return tools.invoke_tool(name, args);
+            });
+        runtime_hub.set_scoped_server_tools(
+            [&tools](const server_runtime_hub::RuntimeHub::scoped_tool_context & scope,
+                    const std::string & name, const nlohmann::json & args,
+                    nlohmann::json & definition, std::string & error) {
+                return tools.preflight_read_only({scope.profile_id, scope.conversation_id, scope.branch_id, scope.working_directory},
+                        name, args, definition, error);
+            },
+            [&tools](const server_runtime_hub::RuntimeHub::scoped_tool_context & scope,
+                    const std::string & name, const nlohmann::json & args) {
+                return tools.invoke_read_only_scoped({scope.profile_id, scope.conversation_id, scope.branch_id, scope.working_directory},
+                        name, args);
+            });
         ctx_http.get ("/tools",           ex_wrapper(tools.handle_get));
         ctx_http.post("/tools",           ex_wrapper(tools.handle_post));
         ctx_http.get ("/tools/tasks/events", ex_wrapper(tools.handle_tasks_events));
@@ -567,6 +605,11 @@ static int server_run_router(common_params & params, int argc, char ** argv, con
 
     // note: this is guaranteed to out-live ctx_http and tools
     server_mcp mcp_mgr;
+    server_runtime_hub::RuntimeHub::instance().set_mcp_host(&mcp_mgr);
+    server_runtime_hub::RuntimeHub::instance().configure_runtime_tools(
+            params.server_runtime_extended_tools,
+            params.server_runtime_extended_tools_allow_compile,
+            params.server_runtime_extended_tools_allow_ipc);
 
     // the router loads no model, its context stays empty; the routes it does not proxy still need one
     server_context ctx_server;
@@ -583,6 +626,9 @@ static int server_run_router(common_params & params, int argc, char ** argv, con
     std::optional<server_models_routes> models_routes;
     try {
         models_routes.emplace(params, argc, argv);
+        // The board of directors loads, runs and unloads real model instances
+        // through this router's model manager.
+        models_routes->install_board_host();
     } catch (const std::exception & e) {
         SRV_ERR("failed to initialize router models: %s\n", e.what());
         return 1;
@@ -605,6 +651,25 @@ static int server_run_router(common_params & params, int argc, char ** argv, con
     routes.post_anthropic_count_tokens = models_routes->proxy_post;
     routes.post_memory_search          = models_routes->proxy_post;
     routes.post_memory_get             = models_routes->proxy_post;
+    routes.post_memory_compaction_status = models_routes->proxy_post;
+    routes.post_memory_citation_status   = models_routes->proxy_post;
+    // In router mode, forward /v1/runtime/* when ?model= or body["model"] is present; otherwise serve locally.
+    auto local_runtime_get  = routes.get_runtime_endpoint;
+    auto local_runtime_post = routes.post_runtime_endpoint;
+    routes.get_runtime_endpoint = [proxy = models_routes->proxy_get, local = std::move(local_runtime_get)](const server_http_req & req) {
+        return req.get_param("model").empty() ? local(req) : proxy(req);
+    };
+    routes.post_runtime_endpoint = [proxy = models_routes->proxy_post, local = std::move(local_runtime_post)](const server_http_req & req) {
+        try {
+            if (!req.body.empty()) {
+                const json body = json::parse(req.body);
+                if (body.is_object() && !json_value(body, "model", std::string()).empty()) {
+                    return proxy(req);
+                }
+            }
+        } catch (...) {}
+        return local(req);
+    };
     routes.post_infill                 = models_routes->proxy_post;
     routes.post_embeddings             = models_routes->proxy_post;
     routes.post_embeddings_oai         = models_routes->proxy_post;
@@ -645,6 +710,7 @@ static int server_run_router(common_params & params, int argc, char ** argv, con
         // stop the session GC first, it finalizes live sessions and wakes pending readers
         server_stream_session_manager_stop();
         if (models_routes.has_value()) {
+            models_routes->models.archive_service.stop();
             models_routes->stopping.store(true); // maybe redundant, but just to be safe
             models_routes->models.unload_all();
         }
@@ -661,6 +727,7 @@ static int server_run_router(common_params & params, int argc, char ** argv, con
 
     shutdown_handler = [&](int) {
         if (models_routes.has_value()) {
+            models_routes->models.archive_service.stop();
             // important to disconnect any SSE clients
             models_routes->stopping.store(true);
         }
@@ -696,6 +763,12 @@ static int server_run_router(common_params & params, int argc, char ** argv, con
         SRV_WRN("%s", "      please only use presets that you can trust! Unknown presets may be unsafe\n");
     }
 
+    // No model selection, load, wakeup or proxying occurs on this thread. A
+    // serving child owns its own CPU idle schedule, including while asleep.
+    models_routes->models.archive_service.start([](const std::function<bool()> & should_yield) {
+        return server_runtime_hub::RuntimeHub::instance().service_autonomous_archive_maintenance(should_yield);
+    });
+
     ctx_http.join(); // keep the main thread alive
 
     // when the HTTP server stops, clean up and exit
@@ -727,11 +800,48 @@ static int server_run_instance(common_params & params, server_role & role, commo
 
     // note: this is guaranteed to out-live ctx_http and tools
     server_mcp mcp_mgr;
+    server_runtime_hub::RuntimeHub::instance().set_mcp_host(&mcp_mgr);
+    server_runtime_hub::RuntimeHub::instance().configure_runtime_tools(
+            params.server_runtime_extended_tools,
+            params.server_runtime_extended_tools_allow_compile,
+            params.server_runtime_extended_tools_allow_ipc);
+
+    // 1264 - runtime LoRA loading by path: LLAMA_LORA_PATH (with an optional
+    // LLAMA_LORA_SCALE) is applied through the ordinary adapter path. Default
+    // off; a bad path or scale fails closed before the model is loaded.
+    if (const char * lora_path = std::getenv("LLAMA_LORA_PATH"); lora_path && *lora_path) {
+        const char * scale_value = std::getenv("LLAMA_LORA_SCALE");
+        const float scale = scale_value && *scale_value ? float(std::atof(scale_value)) : 1.0f;
+        if (!std::filesystem::is_regular_file(std::filesystem::u8path(lora_path)) ||
+                !(scale >= 0.0f && scale <= 10.0f)) {
+            SRV_ERR("LLAMA_LORA_PATH is not a readable adapter file or LLAMA_LORA_SCALE is outside [0, 10]: %s\n",
+                    lora_path);
+            return 1;
+        }
+        params.lora_adapters.push_back({ lora_path, scale, {}, {}, nullptr });
+        SRV_INF("LoRA adapter queued from LLAMA_LORA_PATH: %s (scale %.3f)\n", lora_path, scale);
+    }
 
     // struct that contains llama context and inference
     server_context ctx_server;
     server_routes  routes(params, ctx_server);
     server_tools   tools;
+
+    // 1253 - the runtime hub has no model of its own; the generative authoring
+    // route gets the server's internal completion path (default-off feature).
+    server_runtime_hub::RuntimeHub::instance().set_internal_completion(
+        [&routes](const std::string & prompt, int32_t max_tokens) {
+            return routes.run_internal_completion(prompt, max_tokens);
+        });
+    // 1225 - the runtime hub has no task queue either; an explicit KV checkpoint
+    // is posted from here and handled by the slot loop at a batch boundary.
+    server_runtime_hub::RuntimeHub::instance().set_checkpoint_control(
+        [&routes](int32_t id_slot, server_runtime_hub::RuntimeHub::kv_control_kind kind, const std::string & text,
+                nlohmann::json & data, std::string & error, const std::function<bool()> & should_stop) {
+            const server_control_action action = kind == server_runtime_hub::RuntimeHub::kv_control_kind::checkpoint
+                    ? SERVER_CONTROL_ACTION_CHECKPOINT : SERVER_CONTROL_ACTION_KV;
+            return routes.create_kv_checkpoint(id_slot, action, text, data, error, should_stop);
+        });
 
     server_http_context ctx_http;
     if (!ctx_http.init(params)) {
@@ -739,7 +849,7 @@ static int server_run_instance(common_params & params, server_role & role, commo
         return 1;
     }
 
-    server_register_routes(ctx_http, routes);
+    server_register_routes(ctx_http, routes, false, managed);
     server_register_stream_routes(ctx_http,
         server_stream_make_get_handler(),
         server_stream_make_lookup_handler(),
@@ -911,7 +1021,25 @@ static int server_run_instance(common_params & params, server_role & role, commo
 // entry points
 //
 
+// --mcp-serve: the runtime's own MCP server over stdio for external clients
+// (the webpage chat interface, editors). No model is loaded and no HTTP server
+// is started; the runtime hub provides the archive and status tools.
+static int server_run_mcp_serve() {
+    auto & hub = server_runtime_hub::RuntimeHub::instance();
+    hub.ensure_initialized();
+    server_mcp_native::server * mcp = hub.native_mcp_server();
+    if (mcp == nullptr) {
+        SRV_ERR("%s", "the runtime MCP server could not be initialized\n");
+        return 1;
+    }
+    SRV_INF("%s", "serving the runtime MCP server over stdio (--mcp-serve)\n");
+    return server_mcp_native::serve_stdio(*mcp, std::cin, std::cout);
+}
+
 static int server_run(common_params & params, int argc, char ** argv, server_role & role, const server_run_opts & opts) {
+    if (params.mcp_serve) {
+        return server_run_mcp_serve();
+    }
     common_models_handler models_handler;
 
     // -hf may name a preset repo, which makes this a router: settle that before deciding the role
@@ -962,6 +1090,25 @@ int llama_server(int argc, char ** argv) {
     common_params params;
 
     common_init();
+
+    // Feed the bounded in-app log ring (GET /v1/runtime?op=logs) before the
+    // ordinary console/file sink keeps running unchanged.
+    llama_log_set([](enum ggml_log_level level, const char * text, void * user_data) {
+        if (text != nullptr) {
+            server_log_service::level lvl = server_log_service::level::info;
+            switch (level) {
+                case GGML_LOG_LEVEL_DEBUG: lvl = server_log_service::level::debug; break;
+                case GGML_LOG_LEVEL_WARN:  lvl = server_log_service::level::warn;  break;
+                case GGML_LOG_LEVEL_ERROR: lvl = server_log_service::level::error; break;
+                case GGML_LOG_LEVEL_CONT:  lvl = server_log_service::level::debug; break;
+                default: break;
+            }
+            const std::string & tagged = server_log_service::current_feature();
+            server_log_service::buffer().add(lvl,
+                    tagged.empty() ? server_log_service::infer_feature(text) : tagged, text);
+        }
+        common_log_default_callback(level, text, user_data);
+    }, nullptr);
 
     // start the stream session manager GC right after common init, before any HTTP route can
     // touch it. lifecycle is symmetric, stop_gc() runs in clean_up() before backend free

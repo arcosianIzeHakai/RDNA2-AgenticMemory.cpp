@@ -120,6 +120,18 @@ extern "C" {
     // automatic fallback to sync copy if async is not supported
     GGML_API void ggml_backend_tensor_copy_async(ggml_backend_t backend_src, ggml_backend_t backend_dst, const struct ggml_tensor * src, struct ggml_tensor * dst);
 
+    // 1235 - split-input copy selection. GGML_SCHED_ASYNC_COPY is unset (keep the
+    // historical async-where-supported path), "0" (force synchronous copies) or
+    // "1" (prefer ggml_backend_tensor_copy_async). Pure parsing so the selection
+    // is testable without a model or backend.
+    enum ggml_backend_sched_copy_mode {
+        GGML_BACKEND_SCHED_COPY_AUTO  = -1,
+        GGML_BACKEND_SCHED_COPY_SYNC  =  0,
+        GGML_BACKEND_SCHED_COPY_ASYNC =  1,
+    };
+    GGML_API enum ggml_backend_sched_copy_mode ggml_backend_sched_copy_mode_from_env(const char * value);
+    GGML_API enum ggml_backend_sched_copy_mode ggml_backend_sched_copy_mode(void);
+
     GGML_API ggml_backend_dev_t ggml_backend_get_device(ggml_backend_t backend);
 
     //
@@ -502,6 +514,32 @@ extern "C" {
     GGML_API bool               ggml_backend_dev_is_meta       (ggml_backend_dev_t dev);
     GGML_API size_t             ggml_backend_meta_device_count (ggml_backend_dev_t meta_dev);
     GGML_API ggml_backend_dev_t ggml_backend_meta_device_get   (ggml_backend_dev_t meta_dev, size_t index);
+
+    //
+    // Per-shape kernel autotune hook [TAG_SHAPE_AUTOTUNE] (roadmap 1220)
+    //
+    // A backend that has more than one legal kernel for a shape can consult a
+    // table owned by the application. The hook is optional: with no hook
+    // registered the backend keeps its static default and nothing changes.
+    //
+
+    struct ggml_shape_autotune_hook {
+        // Best variant for `shape`, or -1 while the table cannot decide yet.
+        // `default_variant` is what the backend would use without the table.
+        int  (*select)(const char * shape, int n_variants, int default_variant, void * user);
+        // One measured timing of `variant` on `shape`, in microseconds.
+        void (*record)(const char * shape, int variant, double us, void * user);
+        void * user;
+    };
+
+    GGML_API void ggml_shape_autotune_set_hook(const struct ggml_shape_autotune_hook * hook);
+    GGML_API struct ggml_shape_autotune_hook ggml_shape_autotune_get_hook(void);
+
+    // Convenience wrappers used by the backends: select() returns the table's
+    // choice or `default_variant` when no hook is registered or nothing is
+    // decided; record() is a no-op without a hook.
+    GGML_API int  ggml_shape_autotune_select(const char * shape, int n_variants, int default_variant);
+    GGML_API void ggml_shape_autotune_record(const char * shape, int variant, double us);
 
     //
     // Utils

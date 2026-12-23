@@ -19,12 +19,14 @@
 struct server_mcp_server_config {
     std::string name; // config key, e.g. "filesystem"
     std::string command;
+    std::string url; // http(s) endpoint of a remote MCP server (helper node)
     std::vector<std::string> args;
     std::map<std::string, std::string> env; // merged over the parent env
     std::string cwd;
     int timeout_ms = 30000; // per-tool-call timeout
 
-    // throw on parse errors; missing "mcpServers" yields an empty list; entries without a "command" are skipped
+    // throw on parse errors; missing "mcpServers" yields an empty list; entries
+    // without a "command" or a "url" are skipped
     static std::vector<server_mcp_server_config> parse_from_json(const std::string & json_str);
     static std::vector<server_mcp_server_config> parse_cursor_format(const json & j);
 };
@@ -35,6 +37,13 @@ struct server_mcp_tool_def {
     std::string name; // bare tool name, no "<server>_" prefix
     std::string description;
     json input_schema; // JSON Schema for the arguments, or null
+    // MCP annotations as declared by this server. has_annotations=false means
+    // "unknown", never "safe"; the dispatcher stays write-capable then.
+    bool has_annotations  = false;
+    bool read_only_hint   = false;
+    bool destructive_hint = false;
+    bool idempotent_hint  = false;
+    bool open_world_hint  = false;
 };
 
 //
@@ -73,6 +82,11 @@ struct server_mcp_transport {
     json call_tool(const std::string & tool_name,
                    const json & arguments,
                    const std::function<bool()> & should_stop);
+
+    // Additive raw JSON-RPC seam for the 1176 native host. It sends one
+    // complete message and returns one reply; the client dispatch above is
+    // unchanged and still owns its own session.
+    json send_raw_rpc(const json & request, const std::function<bool()> & should_stop = nullptr);
 
 protected:
     // per-transport: send_rpc() holds it across the reply wait, so sharing it would stall every server behind one slow call. guards all members below.
@@ -126,6 +140,27 @@ private:
 };
 
 //
+// server_mcp_http: remote MCP server over HTTP (JSON-RPC POST; plain JSON or
+// SSE replies). This is the network transport a remote helper node uses; the
+// stdio transport remains the local default.
+//
+
+struct server_mcp_http : server_mcp_transport {
+    explicit server_mcp_http(const server_mcp_server_config & config);
+    ~server_mcp_http() override;
+
+    bool start() override;
+    void close() override;
+    bool is_alive() const override;
+
+private:
+    std::string url;
+    std::thread worker;
+    std::atomic<bool> running{false};
+    void loop();
+};
+
+//
 // server_mcp
 // declare before the HTTP context so it outlives every /tools handler.
 //
@@ -154,6 +189,11 @@ public:
     // flip the cancel flag so in-flight calls return; blocking teardown is in the destructor. call before the HTTP server drains.
     // note: multiple calls are idempotent
     void shutdown();
+
+    // Runtime inspection & stateful lifecycle management.
+    json status_snapshot() const;
+    bool restart_server(const std::string & server_name, std::string * err_out = nullptr);
+    bool refresh_tools(const std::string & server_name, std::string * err_out = nullptr);
 
 private:
     std::vector<server_mcp_server_config> configs;

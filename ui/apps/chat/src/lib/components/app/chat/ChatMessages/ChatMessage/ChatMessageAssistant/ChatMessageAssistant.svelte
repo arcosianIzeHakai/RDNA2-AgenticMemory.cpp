@@ -14,7 +14,13 @@
 	import { getChatMessageEditContext } from '#lib/contexts/index.ts';
 	import { MessageRole } from '#lib/enums/index.ts';
 	import { useProcessingState } from '#lib/hooks/use-processing-state.svelte.ts';
-	import { chatStore, modelsStore, serverStore, settingsStore } from '#lib/stores/index.ts';
+	import {
+		chatStore,
+		missionsStore,
+		modelsStore,
+		serverStore,
+		settingsStore
+	} from '#lib/stores/index.ts';
 	import { hasAgenticContent, modelLoadProgressText } from '#lib/utils/index.ts';
 
 	interface Props {
@@ -237,6 +243,7 @@
 				actionsPosition="left"
 				justify="start"
 				onContinue={currentConfig.enableContinueGeneration ? onContinue : undefined}
+				onMakeMission={() => missionsStore.seedFromMessage(message.content, 'assistant')}
 				onRawOutputToggle={(enabled) => (showRawOutput = enabled)}
 				{onRegenerate}
 				rawOutputEnabled={showRawOutput}

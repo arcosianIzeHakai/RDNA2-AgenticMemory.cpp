@@ -1,6 +1,82 @@
 # Changelog
 
+## RDNA2 Windows HIP runtime v0.2.4 - one runtime surface, logs, vision/video, adapters, MoE router delta
+
+- Runtime HTTP surface: every runtime feature is one endpoint, `/v1/runtime`
+  (GET/POST/DELETE; 84 ops, including `activity` and `events`). `GET /v1/runtime` returns the
+  op index, `?op=<name>` selects one, and POST takes
+  `{"op":...,"params":{...}}`; the old per-path forms return 404. Authentication
+  and per-op permissions are unchanged.
+- Runtime logs: a bounded in-process log ring with per-feature filtering and
+  levels trace..error (`GET /v1/runtime?op=logs...`; `DELETE` clears it), plus an
+  in-app Runtime settings section and Logs panel.
+- Vision and video: image inputs through a local mmproj work end to end and
+  video content parts decode through ffmpeg; repeated media hits the media cache
+  (282/276 ms vs 2,068 ms for the first encode). A multimodal crash in the chat
+  trace was fixed.
+- Adapters: real GGUF LoRA adapters load and apply (0.925x decode, 697 MiB
+  VRAM), and the adapter set/scales are part of the SSD environment lock - an
+  adapter-scale change is a validated miss, and the mandatory-restore 500 is
+  gone.
+- MoE: `--moe-router-delta PATH` loads an identity-bound router delta applied to
+  the router logits before gating (live-proven; a zero delta is bit-identical).
+  A trained delta remains external: measured +0.01%/+5.0% PPL and no headroom on
+  the already near-uniform router.
+- Speculation: MTP accepted 62.7% but ran at 0.535x (hardware-bound on a 16 GB
+  card) and stays off; the SSSD acceptance gate was fixed (2.54x agent replay,
+  -4.3% adversarial).
+- Palette at P>=32 is 20-29x slower (measured) and stays default-off.
+- Phase 9 #9 and #12 are qualified: the RAM budget shrinks under pressure, holds
+  and regrows; speed/RAM peaks were measured and the cross-process VRAM sampler
+  was corrected to the server's DXGI telemetry.
+- Prefix reuse is checkpoint-quantized (no exact token-level LCP trim) and the
+  auto-SSD identity is the whole prefix. This is a recorded design limitation.
+- Argus HUD (client-agnostic floating bubble): native WPF overlay (`RDNA2.Hud.ps1`)
+  launched automatically by the console/GUI launchers (opt out with `-NoHud` or the
+  GUI checkbox, or start standalone via the `Argus HUD` shortcut). Subscribes to
+  `GET /v1/runtime?op=events` (SSE, 8-client cap, 503 beyond, 1 s `op=activity` poll
+  fallback) with `X-Argus-Hud: 1` so it never triggers itself, stays hidden until the
+  first counted API request from any client, and exposes missions, DoD status, and
+  Round Table actions using existing `/v1/runtime` ops. Measured on Windows PowerShell
+  5.1: 127.71 MB private / 141.93 MB working set, 96.5 ms `/props` trigger latency,
+  101.1 ms clean exit on parent termination.
+- Missions drawer fix: opening the Missions drawer no longer triggers a Svelte
+  `$effect` refresh loop that flooded `/v1/runtime?op=argus` and
+  `definition-of-done` (causing browser RAM exhaustion and spurious
+  "Server is not running or unreachable" alerts), and Refresh now clears stale
+  errors on recovery. **Upgrade note:** existing browser tabs with an older
+  service worker cached must click **Reload** on the "Update available" banner
+  (or hard-refresh) to load the fixed UI bundle.
+- CPU helper models: the Settings -> CPU models cards apply a pick in one
+  action (choosing a file sets and loads it), show the model name instead of
+  the full path (the path stays in the tooltip), and re-read the server every
+  5 s while the section is open so another load, unload or client shows up.
+  The small-reasoning slot ships with no default model - the release does not
+  assume a reasoning model on the user's disk: choose one in Settings -> CPU
+  models, set `LLAMA_RUNTIME_SMALL_MODEL`, or list it in the workspace's
+  `cpu-models.json`.
+
+The package `RDNA2-16GB-Windows-HIP-gfx1030-v0.2.4` was re-identified from the
+v0.2.3 package by owner decision: it already shipped the current tree's
+binaries (build 14428, `ee7d75722-dirty`), so nothing was rebuilt. The v0.2.3
+notes remain in `docs/releases` as history.
+
 ## RDNA2 Windows HIP runtime v0.2.3 - Qwen4 support and decode optimizations
+
+- Release CPU policy: the portable runtime-dispatch bundle is the only shipped
+  CPU form. The separate native AVX-512 artifact is not included: a pinned,
+  five-repetition rerun measured decode at 6.54 +/- 0.02 tok/s (AVX-512) vs
+  6.55 +/- 0.05 (AVX2) - no decode difference - while prefill favored AVX-512
+  (61.88 vs 48.86 tok/s). The dispatcher already loads the Zen 4 kernels on
+  AVX-512 hosts, so the extra binary adds no proven decode speed.
+
+- SSSD: replaced the per-round suffix-array rebuild with an incremental suffix
+  automaton over a capped corpus window and added acceptance-adaptive
+  suspension with periodic re-probing. On fixed content at 262K the former
+  28.7% depth loss is gone (42,984 populated tokens: 44.23 vs 44.37 tok/s
+  no-spec) and the repetitive-work gains remain (+109% at 2K, +101% at 8K,
+  +98% at 32K). SSSD stays opt-in: it measured -10% on prose and -20.6% wall
+  time on a five-turn agent replay.
 
 - Added per-volume SSD calibration, bounded IOCP streaming, parallel CNG chunk
   integrity, transactional restoration, and bounded HIP staging registration.
@@ -38,6 +114,11 @@
   adoption gates, so speculative defaults remain off; repetition causality
   was not isolated. The isolated hipBLASLt trial established fallback on all
   15 captured vendor shapes, with no qualifying gain; its default remains 0.
+- Per-model presets now select SSSD (`spec-type: sssd`). This changes the
+  effective request settings relative to the notes above, which were written
+  while speculation was off by default. The snapshot identity covers the
+  speculative settings, so existing SSD snapshots miss once and are re-saved on
+  the next request; no prompt, archive or checkpoint data is lost.
 - Replaced reused ROCm 7.2 package binaries with the tested current build and
   matching runtime libraries/kernel data. Kept the portable runtime/CLI,
   one-click launchers, optional Msty patcher, preset catalog and notices;

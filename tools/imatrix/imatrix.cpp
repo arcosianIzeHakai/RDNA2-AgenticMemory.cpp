@@ -94,20 +94,25 @@ private:
 // remove any prefix and suffixes from the name
 // CUDA0#blk.0.attn_k.weight#0 => blk.0.attn_k.weight
 static std::string filter_tensor_name(const char * name) {
-    std::string wname;
-    const char * p = strchr(name, '#');
-    if (p != NULL) {
-        p = p + 1;
-        const char * q = strchr(p, '#');
-        if (q != NULL) {
-            wname = std::string(p, q - p);
-        } else {
-            wname = p;
-        }
-    } else {
-        wname = name;
+    const std::string full = name ? name : std::string();
+    // Runtime tensors may carry an id and a backend before the model name,
+    // e.g. "s3#ROCm0#blk.0.attn_q.weight". Keep the model tensor segment.
+    std::vector<std::string> parts;
+    size_t start = 0;
+    while (true) {
+        const size_t at = full.find('#', start);
+        parts.push_back(full.substr(start, at == std::string::npos ? std::string::npos : at - start));
+        if (at == std::string::npos) break;
+        start = at + 1;
     }
-    return wname;
+    for (const auto & part : parts) {
+        if (part.rfind("blk.", 0) == 0 || part == "output.weight" || part == "token_embd.weight" ||
+                part == "nextn.pre_projection.weight" || part == "nextn.post_projection.weight") {
+            return part;
+        }
+    }
+    // Legacy two-segment form: <prefix>#<tensor name>.
+    return parts.size() >= 2 ? parts[1] : full;
 }
 
 static void process_tensor_name(const std::string & input, std::string & layer, std::string & tensor) {
@@ -566,14 +571,14 @@ bool IMatrixCollector::collect_imatrix(struct ggml_tensor * t, bool ask, void * 
 
     const int32_t chunk_size = m_params.n_ctx / m_params.n_parallel;
 
+
     // when ask is true, the scheduler wants to know if we are interested in data from this tensor
     // if we return true, a follow-up call will be made with ask=false in which we can do the actual collection
     if (ask) {
         if (t->op == GGML_OP_MUL_MAT_ID) { return true; } // collect all indirect matrix multiplications
         if (t->op != GGML_OP_MUL_MAT) { return false; }
         // why are small batches ignored (<16 tokens)?
-        if (src1->ne[1] < 16 || src1->type != GGML_TYPE_F32) { return false; }
-        const bool is_output = wname == "output.weight" || wname == "token_embd.weight" || wname == "nextn.post_projection.weight";
+        if (src1->ne[1] < 16 || src1->type != GGML_TYPE_F32) { return false; }        const bool is_output = wname == "output.weight" || wname == "token_embd.weight" || wname == "nextn.post_projection.weight";
         const bool is_nextn  = wname == "nextn.pre_projection.weight";
         if (!(wname.substr(0, 4) == "blk." || (m_params.process_output && is_output) || (m_params.load_mtp && is_nextn))) { return false; }
 

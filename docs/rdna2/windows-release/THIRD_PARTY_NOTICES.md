@@ -41,14 +41,12 @@ conservatively even when a particular execution path does not use them.
 
 ## Runtime origins
 
-The four modified native modules are the exact locally qualified copies whose
-hashes appear in `source-equivalence.json` and `runtime-copy-manifest.json`.
-Their twelve public production source files were checked against the public
-fork. The other BeeLlama modules/CPU plugins are from the matching v0.5.1
-distribution. This is a mixed, qualified runtime package; no new binary rebuild
-or bit-for-bit reproducible-build claim is made. No Msty application executable,
-ASAR, derived application JavaScript, private configuration or user data is
-included.
+The native runtime is copied from the tested local build. Its artifact hashes,
+build identity and source commit are recorded in `build-provenance.json`.
+`runtime-dependencies.json` records the dependency origins and hashes.
+Packaging does not rebuild these binaries or establish bit-for-bit build
+reproducibility. No Msty application executable, ASAR, derived application
+JavaScript, private configuration or user data is included.
 
 The AMD components match the recorded TheRock distribution: umbrella package
 10.2.0rc2, TheRock commit `9a27442c51d1857d642a0990bdd5de19a55226aa`,

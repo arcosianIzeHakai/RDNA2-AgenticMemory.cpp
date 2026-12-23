@@ -116,6 +116,52 @@ def test_cors_options(cors_origins: str | None, cors_credentials: bool | None, o
 
 
 @pytest.mark.parametrize("origin", [
+    "chrome-extension://abcdefghijklmnop",
+    "moz-extension://12345678-1234-1234-1234-123456789abc",
+])
+@pytest.mark.parametrize("cors_origins", ["localhost", "https://a.example"])
+def test_cors_extension_origin_allowed(origin: str, cors_origins: str):
+    # browser extensions are installed local apps: their origin is always
+    # allowed and echoed, also in the strict localhost mode
+    global server
+    server.api_key = None
+    server.cors_origins = cors_origins
+    server.start()
+    res = server.make_request("OPTIONS", "/completions", headers={
+        "Origin": origin,
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "Authorization, Content-Type",
+    })
+    assert res.status_code == 200
+    assert res.headers["Access-Control-Allow-Origin"] == origin
+    assert res.headers["Vary"] == "Origin"
+    assert "GET" in res.headers["Access-Control-Allow-Methods"]
+    assert "POST" in res.headers["Access-Control-Allow-Methods"]
+    assert "DELETE" in res.headers["Access-Control-Allow-Methods"]
+    # default "*" covers Authorization and Content-Type
+    assert res.headers["Access-Control-Allow-Headers"] == "*"
+    res = server.make_request("GET", "/props", headers={"Origin": origin})
+    assert res.status_code == 200
+    assert res.headers["Access-Control-Allow-Origin"] == origin
+
+
+@pytest.mark.parametrize("cors_origins", ["localhost", "https://a.example"])
+def test_cors_foreign_http_origin_still_refused(cors_origins: str):
+    global server
+    server.api_key = None
+    server.cors_origins = cors_origins
+    server.start()
+    res = server.make_request("OPTIONS", "/completions", headers={
+        "Origin": "http://evil.example",
+        "Access-Control-Request-Method": "POST",
+    })
+    assert res.status_code == 200
+    assert "Access-Control-Allow-Origin" not in res.headers
+    res = server.make_request("GET", "/props", headers={"Origin": "http://evil.example"})
+    assert res.status_code == 403
+
+
+@pytest.mark.parametrize("origin", [
     "http://localhost",
     "http://localhost:8080",
     "http://127.0.0.1:3000",

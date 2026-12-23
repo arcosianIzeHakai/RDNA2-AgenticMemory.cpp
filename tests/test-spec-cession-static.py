@@ -40,9 +40,9 @@ def main() -> None:
         ),
     )
 
-    require_absent("include/llama.h", ("llama_sampler_grammar_is_active",))
-    require_absent("src/llama-sampler.cpp", ("llama_sampler_grammar_is_active",))
-
+    # llama_sampler_grammar_is_active is a current public grammar query consumed
+    # by common/sampling.cpp (grammar-aware acceptance); it is not a retired
+    # Bee verifier helper, so only the common_sampler wrappers stay retired.
     for relative_path in (
         "src/models/dflash_draft.cpp",
         "ggml/src/ggml-cuda/cross-ring-interleave.cu",

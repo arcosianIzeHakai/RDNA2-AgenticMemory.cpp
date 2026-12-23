@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <memory>
+#include <stdexcept>
 #include <thread>
 
 #define QUE_INF(fmt, ...) LOG_INF("que  %12.*s: " fmt, 12, __func__, __VA_ARGS__)
@@ -17,6 +19,19 @@
 #define RES_ERR(fmt, ...) LOG_ERR("res  %12.*s: " fmt, 12, __func__, __VA_ARGS__)
 #define RES_DBG(fmt, ...) LOG_DBG("res  %12.*s: " fmt, 12, __func__, __VA_ARGS__)
 
+server_response_parse_failure::server_response_parse_failure(std::exception_ptr parse_error,
+        std::exception_ptr callback_error)
+    : std::runtime_error([&] {
+        auto describe = [](const std::exception_ptr & value) {
+            try { if (value) std::rethrow_exception(value); }
+            catch (const std::exception & e) { return std::string(e.what()); }
+            catch (...) { return std::string("unknown exception"); }
+            return std::string("missing exception");
+        };
+        return "response parsing failed: " + describe(parse_error) +
+                "; raw-result archive callback failed: " + describe(callback_error);
+      }()), parse_error_(std::move(parse_error)), callback_error_(std::move(callback_error)) {}
+
 //
 // server_queue
 //
@@ -27,6 +42,7 @@ static bool task_resets_idle_timer(server_task_type type) {
 
 int server_queue::post(server_task && task, bool front) {
     std::unique_lock<std::mutex> lock(mutex_tasks);
+    idle_stop->store(true);
     GGML_ASSERT(task.id != -1);
     // if this is cancel task make sure to clean up pending tasks
     if (task.type == SERVER_TASK_TYPE_CANCEL) {
@@ -49,6 +65,7 @@ int server_queue::post(server_task && task, bool front) {
 
 int server_queue::post(std::vector<server_task> && tasks, bool front) {
     std::unique_lock<std::mutex> lock(mutex_tasks);
+    if (!tasks.empty()) idle_stop->store(true);
     bool reset_timer = false;
     for (auto & task : tasks) {
         if (task.id == -1) {
@@ -75,6 +92,7 @@ int server_queue::post(std::vector<server_task> && tasks, bool front) {
 
 void server_queue::defer(server_task && task) {
     std::unique_lock<std::mutex> lock(mutex_tasks);
+    idle_stop->store(true);
     QUE_DBG("defer task, id = %d\n", task.id);
     queue_tasks_deferred.push_back(std::move(task));
     time_last_task = ggml_time_ms();
@@ -114,6 +132,10 @@ void server_queue::pop_deferred_task(int id_slot) {
 
 void server_queue::wait_until_no_sleep() {
     std::unique_lock<std::mutex> lock(mutex_tasks);
+    idle_stop->store(true);
+    // Admit before notifying the sleeping owner: it must not re-enter sleep
+    // between announcing wake completion and this waiter regaining the lock.
+    n_inflight++;
     if (sleeping) {
         if (!req_stop_sleeping) {
             QUE_DBG("%s", "requesting to stop sleeping\n");
@@ -122,21 +144,71 @@ void server_queue::wait_until_no_sleep() {
         }
         QUE_DBG("%s", "waiting until no sleep\n");
         condition_tasks.wait(lock, [&]{
-            return !sleeping;
+            return !sleeping || !running;
         });
     }
-    n_inflight++;
+}
+
+bool server_queue::acquire_awake_lease() {
+    std::unique_lock<std::mutex> lock(mutex_tasks);
+    if (!running) return false;
+    ++n_awake_leases;
+    if (sleeping) {
+        if (!req_stop_sleeping) {
+            QUE_DBG("%s", "awake lease requesting to stop sleeping\n");
+            req_stop_sleeping = true;
+            condition_tasks.notify_one();
+        }
+        condition_tasks.wait(lock, [&] {
+            return !sleeping || !running;
+        });
+        if (!running) {
+            GGML_ASSERT(n_awake_leases > 0);
+            --n_awake_leases;
+            return false;
+        }
+    }
+    return true;
+}
+
+void server_queue::release_awake_lease() {
+    std::unique_lock<std::mutex> lock(mutex_tasks);
+    GGML_ASSERT(n_awake_leases > 0);
+    --n_awake_leases;
+    if (n_awake_leases == 0 && running && callback_idle_work) {
+        // The held lease deliberately did not block the idle hook. Rearm it
+        // on the final release in case the last idle notification was consumed
+        // while a real request lease still prevented work from running.
+        idle_work_wakeup = true;
+        condition_tasks.notify_one();
+    }
 }
 
 void server_queue::release_inflight() {
     std::unique_lock<std::mutex> lock(mutex_tasks);
     GGML_ASSERT(n_inflight > 0);
     n_inflight--;
+    // A completion can enqueue its first rolling save while the HTTP reader
+    // still counts as in flight. Re-arm idle work when that reader releases;
+    // otherwise the earlier wake can be consumed before export is eligible.
+    if (n_inflight == 0 && running && callback_idle_work) {
+        idle_work_wakeup = true;
+        condition_tasks.notify_one();
+    }
+}
+
+bool server_queue::try_hold_awake() {
+    std::unique_lock<std::mutex> lock(mutex_tasks);
+    if (!running || sleeping) return false;
+    idle_stop->store(true);
+    ++n_inflight;
+    return true;
 }
 
 void server_queue::terminate() {
     std::unique_lock<std::mutex> lock(mutex_tasks);
     running = false;
+    idle_stop->store(true);
     condition_tasks.notify_all();
 }
 
@@ -224,6 +296,64 @@ void server_queue::worker_stop() {
     worker.thread.join();
 }
 
+bool server_queue::run_idle_work_if_quiescent() {
+    std::function<bool(const std::function<bool()> &)> callback;
+    std::shared_ptr<std::atomic<bool>> stop;
+    {
+        std::unique_lock<std::mutex> lock(mutex_tasks);
+        // Awake leases keep the sleep timer from firing, but unlike active
+        // requests they must not prevent a bounded host-side idle export.
+        if (!running || !callback_idle_work || !queue_tasks.empty() || !queue_tasks_deferred.empty() ||
+                !queue_tasks_unhandled.empty() || n_inflight > 0 || worker.busy || worker.yielding) {
+            return false;
+        }
+        callback = callback_idle_work;
+        if (idle_stop->load()) idle_stop = std::make_shared<std::atomic<bool>>(false);
+        stop = idle_stop;
+    }
+
+    auto should_yield = [stop]() { return stop->load(); };
+    if (should_yield()) return false;
+
+    // Callback work executes on the caller (model) thread, with no queue lock
+    // held. Implementations must perform one bounded unit and poll should_yield.
+    const bool more_work = callback(should_yield);
+    if (more_work) {
+        std::unique_lock<std::mutex> lock(mutex_tasks);
+        if (running && queue_tasks.empty() && queue_tasks_deferred.empty() && queue_tasks_unhandled.empty() &&
+                n_inflight == 0) {
+            idle_work_wakeup = true;
+            condition_tasks.notify_one();
+        }
+    }
+    return true;
+}
+
+void server_queue::request_idle_work_wakeup() {
+    std::unique_lock<std::mutex> lock(mutex_tasks);
+    if (!running || !callback_idle_work) return;
+    idle_work_wakeup = true;
+    condition_tasks.notify_one();
+}
+
+void server_queue::request_idle_work_retry(int64_t delay_ms) {
+    std::unique_lock<std::mutex> lock(mutex_tasks);
+    if (!running || !callback_idle_work) return;
+    const int64_t deadline=ggml_time_ms()+std::clamp<int64_t>(delay_ms,10,5000);
+    if (!idle_retry_deadline_ms || deadline<idle_retry_deadline_ms) idle_retry_deadline_ms=deadline;
+    condition_tasks.notify_one();
+}
+
+void server_queue::schedule_idle_maintenance(int64_t deadline_ms) {
+    std::unique_lock<std::mutex> lock(mutex_tasks);
+    if (!running || sleeping || !callback_idle_work || idle_maintenance_deadline_ms == deadline_ms) return;
+    // Independent optional workers share the wakeup. A later shadow/scrub
+    // deadline must not erase an earlier archive worker check.
+    if (!deadline_ms || !idle_maintenance_deadline_ms || deadline_ms < idle_maintenance_deadline_ms)
+        idle_maintenance_deadline_ms = deadline_ms;
+    condition_tasks.notify_one();
+}
+
 void server_queue::yield_to_queue(std::function<void()> && work) {
     GGML_ASSERT(worker.thread.joinable() && "yield_to_queue() requires start_loop() to be running");
 
@@ -290,10 +420,29 @@ void server_queue::start_loop(int64_t idle_sleep_ms) {
     worker.yielding = false;
     worker.thread = std::thread([this]() { worker_loop(); });
 
+    // Drain on the owning thread on both normal exit and exception unwinding,
+    // before callers can tear down the backend/model. The deleter does not
+    // own/delete this queue; it only orders the worker join and final barrier.
+    auto finish_loop=[](server_queue * queue) noexcept {
+        {
+            std::lock_guard<std::mutex> lock(queue->mutex_tasks);
+            queue->idle_stop->store(true);
+        }
+        queue->worker_stop();
+        try {
+            if(queue->callback_before_stop)queue->callback_before_stop();
+        } catch(const std::exception & error) {
+            QUE_ERR("final model-thread durability barrier failed: %s\n",error.what());
+        } catch(...) {
+            QUE_ERR("%s","final model-thread durability barrier failed\n");
+        }
+    };
+    std::unique_ptr<server_queue,decltype(finish_loop)> finish_guard(this,finish_loop);
+
     constexpr auto max_wait_time = std::chrono::seconds(1);
     auto should_sleep = [&]() -> bool {
         // caller must hold mutex_tasks
-        if (idle_sleep_ms < 0 || n_inflight > 0) {
+        if (idle_sleep_ms < 0 || n_inflight > 0 || n_awake_leases > 0 || idle_work_wakeup || idle_retry_deadline_ms) {
             return false;
         }
         int64_t now = ggml_time_ms();
@@ -323,23 +472,71 @@ void server_queue::start_loop(int64_t idle_sleep_ms) {
         QUE_DBG("%s", "waiting for new tasks\n");
         while (true) {
             std::unique_lock<std::mutex> lock(mutex_tasks);
-            if (!running || !queue_tasks.empty()) {
+            const auto now = ggml_time_ms();
+            if (idle_retry_deadline_ms && now >= idle_retry_deadline_ms) {
+                idle_retry_deadline_ms=0;
+                idle_work_wakeup=true;
+            }
+            if (idle_maintenance_deadline_ms && now >= idle_maintenance_deadline_ms && !should_sleep()) {
+                idle_maintenance_deadline_ms = 0;
+                idle_work_wakeup = true;
+            }
+            if (!running || !queue_tasks.empty() || idle_work_wakeup) {
+                idle_work_wakeup = false;
                 break; // go back to process new tasks or terminate
             }
 
             // no tasks, check for sleeping state
             if (should_sleep()) {
+                if (callback_before_sleep) {
+                    lock.unlock();
+                    const bool ready = callback_before_sleep();
+                    lock.lock();
+                    if (!running) break;
+                    if (!ready) {
+                        // A zero sleep timeout must not spin on a refused
+                        // durable export. Real requests still wake promptly.
+                        condition_tasks.wait_for(lock, max_wait_time, [&] {
+                            return !running || !queue_tasks.empty() || idle_work_wakeup;
+                        });
+                        continue;
+                    }
+                    if (!queue_tasks.empty() || !queue_tasks_deferred.empty() ||
+                            !queue_tasks_unhandled.empty() || !should_sleep()) continue;
+                }
                 QUE_INF("%s", "entering sleeping state\n");
+                idle_maintenance_deadline_ms = 0;
                 sleeping = true;
                 // Call order cb0 -> cb1 -> cb{N}
                 for (auto & cb : callback_sleeping_state) {
                     cb(true);
                 }
                 req_stop_sleeping = false;
-                // wait until we are requested to exit sleeping state
-                condition_tasks.wait(lock, [&]{
-                    return (!running || req_stop_sleeping);
-                });
+                // A private CPU deadline services archive maintenance without
+                // waking/loading the model or entering update_slots(). Its
+                // first pass follows the mandatory durability barrier above.
+                int64_t cpu_deadline = callback_sleeping_cpu_work ? ggml_time_ms() : 0;
+                while (running && !req_stop_sleeping) {
+                    const bool quiescent = queue_tasks.empty() && queue_tasks_deferred.empty() &&
+                        queue_tasks_unhandled.empty() && n_inflight == 0 && !worker.busy && !worker.yielding;
+                    const auto cpu_now = ggml_time_ms();
+                    if (cpu_deadline && cpu_now >= cpu_deadline && quiescent) {
+                        if (idle_stop->load()) idle_stop = std::make_shared<std::atomic<bool>>(false);
+                        const auto stop = idle_stop;
+                        const auto callback = callback_sleeping_cpu_work;
+                        lock.unlock();
+                        const int64_t delay = stop->load() ? 0 : callback([stop] { return stop->load(); });
+                        lock.lock();
+                        cpu_deadline = delay > 0 ? ggml_time_ms() + std::min<int64_t>(delay, 86'400'000) : 0;
+                        continue;
+                    }
+                    if (cpu_deadline && quiescent) {
+                        condition_tasks.wait_for(lock, std::chrono::milliseconds(std::max<int64_t>(1, cpu_deadline - cpu_now)));
+                    } else {
+                        // Foreground admission suppresses polling entirely.
+                        condition_tasks.wait(lock);
+                    }
+                }
                 if (!running) { // may changed during sleep
                     break; // terminate
                 }
@@ -355,10 +552,21 @@ void server_queue::start_loop(int64_t idle_sleep_ms) {
                 break; // process new tasks
             } else {
                 // wait for new tasks or timeout for checking sleeping condition
-                bool res = condition_tasks.wait_for(lock, max_wait_time, [&]{
-                    return (!queue_tasks.empty() || !running);
+                const auto observed_retry = idle_retry_deadline_ms;
+                const auto observed_maintenance = idle_maintenance_deadline_ms;
+                auto wait_time=std::chrono::duration_cast<std::chrono::milliseconds>(max_wait_time);
+                for (const auto deadline : {observed_retry, observed_maintenance}) {
+                    if (deadline) {
+                        wait_time = std::min(wait_time, std::chrono::milliseconds(std::max<int64_t>(0, deadline - now)));
+                    }
+                }
+                bool res = condition_tasks.wait_for(lock, wait_time, [&]{
+                    return !queue_tasks.empty() || idle_work_wakeup || !running ||
+                        idle_retry_deadline_ms != observed_retry || idle_maintenance_deadline_ms != observed_maintenance;
                 });
                 if (res) {
+                    if (running && queue_tasks.empty() && !idle_work_wakeup) continue;
+                    idle_work_wakeup = false;
                     break; // new task arrived or terminate
                 }
                 // otherwise, loop again to check sleeping condition
@@ -366,7 +574,6 @@ void server_queue::start_loop(int64_t idle_sleep_ms) {
         }
     }
 
-    worker_stop();
 }
 
 void server_queue::cleanup_pending_task(int id_target) {
@@ -535,6 +742,7 @@ void server_response_reader::post_task(server_task && task, bool front) {
     task.index = 0;
     id_tasks.insert(task.id);
     states.push_back(task_result_state());
+    states.back().archive_identity = task.trace_archive_identity;
     queue_results.add_waiting_task_id(task.id);
     queue_tasks.post(std::move(task), front);
 }
@@ -547,10 +755,12 @@ void server_response_reader::post_tasks(std::vector<server_task> && tasks, const
     for (auto & task : tasks) {
         task.index = index++;
         states.push_back(task_result_state(session));
+        states.back().archive_identity = task.trace_archive_identity;
         // for child tasks
         for (auto & child_task : task.child_tasks) {
             child_task.index = index++;
             states.push_back(task_result_state(session));
+            states.back().archive_identity = child_task.trace_archive_identity;
         }
     }
     GGML_ASSERT(states.size() == id_tasks.size());
@@ -564,7 +774,8 @@ bool server_response_reader::has_next() const {
 
 // return nullptr if should_stop() is true before receiving a result
 // note: if one error is received, it will stop further processing and return error result
-server_task_result_ptr server_response_reader::next(const std::function<bool()> & should_stop) {
+server_task_result_ptr server_response_reader::next(const std::function<bool()> & should_stop,
+        const server_response_parse_failure_callback & on_parse_failure) {
     while (true) {
         server_task_result_ptr result = queue_results.recv_with_timeout(id_tasks, polling_interval_seconds);
         if (result == nullptr) {
@@ -582,7 +793,22 @@ server_task_result_ptr server_response_reader::next(const std::function<bool()> 
                 // update the generation state if needed
                 const size_t idx = result->index;
                 GGML_ASSERT(idx < states.size());
-                result->update(states[idx]);
+                try {
+                    result->update(states[idx]);
+                } catch (...) {
+                    const auto parse_error = std::current_exception();
+                    if (on_parse_failure) {
+                        try {
+                            on_parse_failure(*result, parse_error);
+                        } catch (...) {
+                            const auto callback_error = std::current_exception();
+                            stop();
+                            throw server_response_parse_failure(parse_error, callback_error);
+                        }
+                    }
+                    stop();
+                    std::rethrow_exception(parse_error);
+                }
             }
             if (result->is_stop()) {
                 received_count++;
@@ -594,18 +820,45 @@ server_task_result_ptr server_response_reader::next(const std::function<bool()> 
     // should not reach here
 }
 
-server_response_reader::batch_response server_response_reader::wait_for_all(const std::function<bool()> & should_stop) {
+server_response_reader::batch_response server_response_reader::wait_for_all(
+        const std::function<bool()> & should_stop,
+        const std::function<void(const server_task_result &)> & observe_partial,
+        const server_response_parse_failure_callback & on_parse_failure) {
     batch_response batch_res;
     batch_res.results.clear();
     batch_res.results.resize(id_tasks.size());
     while (has_next()) {
-        auto res = next(should_stop);
+        // next() traditionally checks cancellation only after a timed receive
+        // misses. An observer may consume a continuous stream of partials, so
+        // check at the aggregation boundary as well to avoid starving Stop.
+        if (observe_partial && should_stop()) {
+            batch_res.is_terminated = true;
+            return batch_res;
+        }
+        auto res = next(should_stop, on_parse_failure);
         if (res == nullptr) {
             batch_res.is_terminated = true;
             return batch_res;
         }
         if (res->is_error()) {
             batch_res.error = std::move(res);
+            return batch_res;
+        }
+        if (!res->is_stop()) {
+            if (observe_partial) {
+                // Do not catch observer exceptions: the caller must handle a
+                // failed durability callback instead of silently dropping
+                // partial output and continuing to a terminal result.
+                observe_partial(*res);
+                continue;
+            }
+            auto unexpected = std::make_unique<server_task_result_error>();
+            unexpected->id = res->id;
+            unexpected->index = res->index;
+            unexpected->err_type = ERROR_TYPE_SERVER;
+            unexpected->err_msg = "unexpected non-terminal result while collecting a complete response";
+            stop();
+            batch_res.error = std::move(unexpected);
             return batch_res;
         }
         const size_t idx = res->index;

@@ -86,11 +86,27 @@ ggml_backend_buffer_ptr llama_memory_bufs::alloc_buf(ggml_context * ctx, ggml_ba
     return buf;
 }
 
-ggml_backend_buffer_t llama_memory_bufs::emplace(ggml_context_ptr ctx, ggml_backend_buffer_type_t buft, const char * name) {
-    ggml_backend_buffer_ptr buf = alloc_buf(ctx.get(), buft, no_alloc, name);
-
-    // initialize the buffer to avoid NaNs in the padding
-    ggml_backend_buffer_clear(buf.get(), 0);
+ggml_backend_buffer_t llama_memory_bufs::emplace(ggml_context_ptr ctx, ggml_backend_buffer_type_t buft,
+        const char * name, bool demand_zero_cpu) {
+    ggml_backend_buffer_ptr buf;
+#ifdef _WIN32
+    constexpr size_t demand_zero_min_bytes = 64 * 1024 * 1024;
+    if (demand_zero_cpu && !no_alloc && buft == ggml_backend_cpu_buffer_type() &&
+            ggml_backend_alloc_ctx_tensors_from_buft_size(ctx.get(), buft) >= demand_zero_min_bytes) {
+        buf.reset(ggml_backend_alloc_ctx_tensors_cpu_demand_zero(ctx.get()));
+        if (!buf) {
+            throw std::runtime_error(std::string("failed to commit demand-zero buffer for ") + name);
+        }
+        has_demand_zero_cpu = true;
+    }
+#else
+    GGML_UNUSED(demand_zero_cpu);
+#endif
+    if (!buf) {
+        buf = alloc_buf(ctx.get(), buft, no_alloc, name);
+        // Preserve zero padding on buffers that do not start in kernel-supplied zero pages.
+        ggml_backend_buffer_clear(buf.get(), 0);
+    }
 
     bufs.emplace_back(std::move(ctx), std::move(buf));
 

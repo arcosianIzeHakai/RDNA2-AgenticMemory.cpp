@@ -1,4 +1,5 @@
 #include "llama-context.h"
+#include "llama-block-sparse.h"
 
 #include "ggml.h"
 #include "llama-arch.h"
@@ -20,6 +21,7 @@
 #include "llama-mmap.h"
 #include "llama-model.h"
 #include "llama-moe-cache.h"
+#include "llama-moe-router.h"
 #include "llama-ext.h"
 #include "llama-sampler.h"
 #include "llama.h"
@@ -398,6 +400,11 @@ llama_context::llama_context(
     t_start_us = model.t_start_us;
     t_load_us  = model.t_load_us;
 
+    // The activation steering state is owned by the context and shared with the
+    // graph builder. It starts disabled.
+    cparams.activation_steering = &steering_state;
+    cparams.knapspec_skip       = &knapspec_state;
+
     const auto & hparams = model.hparams;
 
     cparams.n_seq_max = std::max(1u, params.n_seq_max);
@@ -405,6 +412,15 @@ llama_context::llama_context(
         throw std::runtime_error("n_seq_max must be <= " + std::to_string(LLAMA_MAX_SEQ));
     }
 
+    // 1112 - block-sparse attention config for the graph. Gate off (the
+    // default) leaves a dense config, so no path changes.
+    {
+        const llama_block_sparse_config bs = llama_block_sparse_config_from_env();
+        cparams.block_sparse_enabled    = llama_block_sparse_dispatch_enabled();
+        cparams.block_sparse_block_size = bs.block_size;
+        cparams.block_sparse_top_k      = bs.top_k_blocks;
+        cparams.block_sparse_local      = bs.local_blocks;
+    }
     cparams.kv_tail_rollback_tokens = params.n_rs_seq;
     cparams.n_rs_seq = params.n_rs_seq;
     if (cparams.n_rs_seq > 0 && (!llm_arch_supports_rs_rollback(model.arch) || !hparams.causal_attn)) {
@@ -435,6 +451,14 @@ llama_context::llama_context(
 
     // +1: id n_layer() taps the output of the last layer ("input" of the head)
     cparams.embeddings_layer_inp.resize(hparams.n_layer() + 1, false);
+    if (params.embeddings_layer_inp_fraction >= 0.0f && hparams.n_layer() >= 2) {
+        // Reserve the capture graph now so a later runtime enable never grows
+        // the scheduler's buffers mid-run.
+        const uint32_t reserve_layer = std::clamp<uint32_t>(
+                (uint32_t) std::llround((double) params.embeddings_layer_inp_fraction * (double) hparams.n_layer()),
+                1, hparams.n_layer() - 1);
+        cparams.embeddings_layer_inp[reserve_layer] = true;
+    }
     cparams.embeddings_layer_inp_dev = false;
     cparams.embeddings_nextn_dev     = false;
     cparams.ctx_state_src            = nullptr;
@@ -816,6 +840,16 @@ llama_context::llama_context(
         }
     }
 
+    {
+        // 118 - default-off lm-head slice driven by a published allowed-token set.
+        const char * LLAMA_LM_HEAD_SLICE = getenv("LLAMA_LM_HEAD_SLICE");
+        cparams.lm_head_slice = LLAMA_LM_HEAD_SLICE ? (atoi(LLAMA_LM_HEAD_SLICE) != 0) : false;
+
+        if (cparams.lm_head_slice) {
+            LLAMA_LOG_INFO("%s: lm_head grammar slice enabled\n", __func__);
+        }
+    }
+
     // ref: https://github.com/ggml-org/llama.cpp/pull/17046#discussion_r2503085732
     cparams.n_ctx = GGML_PAD(cparams.n_ctx, 256);
 
@@ -1072,7 +1106,37 @@ llama_context::llama_context(
             moe_cache = std::make_unique<llama_moe_cache>(model, model.no_alloc(), backend_ptrs, backend_buft, cparams.moe_cache_size, cparams.moe_cache_cpu_share);
         }
 
+        // 1274 - the ReMoE router delta is optional and off unless a path is configured.
+        // Its tensors live next to the router weights, so a no_alloc context skips it.
+        if (params.moe_router_delta != nullptr && params.moe_router_delta[0] != '\0') {
+            if (model.no_alloc()) {
+                LLAMA_LOG_WARN("%s: router delta '%s' is not loaded in a no_alloc context\n", __func__, params.moe_router_delta);
+            } else {
+                moe_router = std::make_unique<llama_moe_router>(model, params.moe_router_delta);
+                cparams.moe_router = moe_router.get();
+            }
+        }
+
+        // Pre-reserve one layer-input extraction slot at startup (for decoder
+        // contexts) so enabling prefill_embedding_index at request time never
+        // frees and reallocates buf0 mid-run (which causes WDDM VRAM eviction
+        // and ~2.5x prefill slowdown near 16 GiB).
+        int32_t pre_reserve_lid = -1;
+        if (!model.no_alloc() && model.hparams.n_layer() >= 2 &&
+                cparams.pooling_type == LLAMA_POOLING_TYPE_NONE && !cparams.embeddings &&
+                llama_model_has_decoder(&model)) {
+            const uint32_t lid = std::clamp<uint32_t>(
+                    (uint32_t) std::llround(0.6 * (double) model.hparams.n_layer()),
+                    1, model.hparams.n_layer() - 1);
+            if (lid < cparams.embeddings_layer_inp.size() && !cparams.embeddings_layer_inp[lid]) {
+                cparams.embeddings_layer_inp[lid] = true;
+                pre_reserve_lid = (int32_t) lid;
+            }
+        }
         sched_reserve();
+        if (pre_reserve_lid >= 0) {
+            cparams.embeddings_layer_inp[(size_t) pre_reserve_lid] = false;
+        }
 
         if (!cparams.flash_attn) {
             if (ggml_is_quantized(params.type_v)) {
@@ -1097,6 +1161,7 @@ llama_context::~llama_context() {
     synchronize();
 
     // the MoE cache reads its counters from the devices
+    moe_router.reset();
     moe_cache.reset();
 
     // when training, ggml_opt allocates extra buffers through the scheduler, so the sizes no longer match the expectation
@@ -2298,6 +2363,35 @@ bool llama_context::get_causal_attn() const {
     return cparams.causal_attn;
 }
 
+void llama_context::set_next_allowed_tokens(const llama_token * tokens, size_t n_tokens) {
+    clear_next_allowed_tokens();
+
+    if (tokens == nullptr || n_tokens == 0 || n_tokens > LLAMA_NEXT_ALLOWED_MAX) {
+        return;
+    }
+
+    const int64_t n_vocab = model.vocab.n_tokens();
+
+    std::vector<llama_token> allowed(tokens, tokens + n_tokens);
+    std::sort(allowed.begin(), allowed.end());
+    allowed.erase(std::unique(allowed.begin(), allowed.end()), allowed.end());
+
+    // Out-of-range ids make the set unusable: fail closed to the dense head.
+    for (const llama_token id : allowed) {
+        if (id < 0 || (int64_t) id >= n_vocab) {
+            return;
+        }
+    }
+
+    next_allowed_tokens = std::move(allowed);
+    next_allowed_valid  = true;
+}
+
+void llama_context::clear_next_allowed_tokens() {
+    next_allowed_tokens.clear();
+    next_allowed_valid = false;
+}
+
 bool llama_context::set_sampler(llama_seq_id seq_id, llama_sampler * sampler) {
     if (!sampler && sampling.samplers.count(seq_id) == 0) {
         return true;
@@ -2488,6 +2582,9 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
         ret = status;
         return nullptr;
     }
+
+    // 1265 - publish the captured attention tensors, if any layer was captured
+    capture_attention(res);
 
     ret = GGML_STATUS_SUCCESS;
 
@@ -3021,9 +3118,20 @@ int llama_context::decode(const llama_batch_ext & batch_inp, bool compact_greedy
             n_outputs = n_outputs_new;
         }
 
+        // 118 - the allowed-token set applies to the last ubatch only: it is
+        // the set for the token that follows the whole batch.
+        next_allowed_in_ubatch = next_allowed_valid &&
+                (n_tokens_prev + (int64_t) ubatch.n_tokens == (int64_t) n_tokens_all);
+
         ggml_status status;
 
         const auto * res = process_ubatch(ubatch, ctx_type_to_graph_type(cparams.ctx_type), mctx.get(), status);
+
+        // consumed once, whether or not the graph could use it
+        if (next_allowed_in_ubatch) {
+            next_allowed_in_ubatch = false;
+            clear_next_allowed_tokens();
+        }
 
         if (!res) {
             // the last ubatch failed or was aborted -> remove all positions of that ubatch from the memory module
@@ -3471,12 +3579,15 @@ bool llama_context::extract_layer_inputs(const llm_graph_result * res, size_t to
         if (!cparams.embeddings_layer_inp[il]) {
             continue;
         }
+        // Capture is per layer and availability-guarded: a layer that this
+        // architecture does not expose (mellum) or whose buffer was not
+        // allocated is skipped, not fatal.
         if (!embd_layer_inp[il].has_data()) {
-            GGML_ABORT("output layer input buffer not allocated");
+            continue;
         }
         ggml_tensor * t = res->get_layer_inp((int) il);
         if (!t) {
-            GGML_ABORT("layer input tensor not found");
+            continue;
         }
 
         const size_t nbytes = ggml_nbytes(t);
@@ -3615,6 +3726,12 @@ uint32_t llama_context::graph_max_nodes() const {
     // every sampler builds n_outputs_max_per_seq chains, see llm_graph_context::build_sampling
     for (const auto & [seq_id, sampler] : sampling.samplers) {
         res += llama_sampler_backend_n_nodes(sampler) * cparams.n_outputs_max_per_seq;
+    }
+
+    // 118 - the allowed-token lm-head slice adds a gather (or packed weight input),
+    // a compact matmul, a transpose+copy, a fill and a scatter.
+    if (cparams.lm_head_slice) {
+        res += 32;
     }
 
     if (cparams.training) {
@@ -3786,6 +3903,9 @@ llm_graph_params llama_context::graph_params(
         /*.w_scales    =*/ &model.w_scales,
         /*.samplers    =*/ sampling.samplers,
         /*.n_outputs   =*/ n_outputs,
+        /*.knapspec_generation =*/ knapspec_state.generation,
+        /*.attention_capture =*/ attention_capture_layers,
+        /*.allowed_tokens =*/ next_allowed_valid && next_allowed_in_ubatch ? &next_allowed_tokens : nullptr,
         /*.cb          =*/ graph_get_cb(),
         /*.res         =*/ res,
     };
@@ -4787,7 +4907,7 @@ llama_state_seq_restore_plan * llama_context::state_seq_prepare_storage_buffer_f
 }
 
 llama_state_seq_restore_plan * llama_context::state_seq_prepare_stream(
-        const std::shared_ptr<llama_storage::stream_reader> & reader,
+        const std::shared_ptr<llama_storage::verified_reader> & reader,
         const char * source_path, llama_seq_id seq_id,
         llama_token * tokens_out, size_t n_token_capacity,
         size_t * n_token_count_out, size_t * n_bytes_out,
@@ -5139,6 +5259,15 @@ llama_memory_breakdown llama_context::memory_breakdown() const {
     return ret;
 }
 
+bool llama_context::moe_cache_stats(llama_moe_cache_stats & stats) const {
+    if (!moe_cache) {
+        stats = {};
+        return false;
+    }
+    stats = moe_cache->get_stats();
+    return true;
+}
+
 //
 // training
 //
@@ -5411,9 +5540,11 @@ llama_context_params llama_context_default_params() {
         /*.kvarn                       =*/ llama_kvarn_default_params(),
         /*.moe_cache_size              =*/ 0,
         /*.moe_cache_cpu_share         =*/ 0.0f,
+        /*.moe_router_delta            =*/ nullptr,
         /*.abort_callback              =*/ nullptr,
         /*.abort_callback_data         =*/ nullptr,
         /*.embeddings                  =*/ false,
+        /*.embeddings_layer_inp_fraction =*/ -1.0f,
         /*.offload_kqv                 =*/ true,
         /*.no_perf                     =*/ true,
         /*.op_offload                  =*/ true,
@@ -5748,6 +5879,144 @@ bool llama_get_causal_attn(const llama_context * ctx) {
     return ctx->get_causal_attn();
 }
 
+// 118 - the allowed-token set is consumed by the next decode and cleared.
+void llama_set_next_allowed_tokens(llama_context * ctx, const llama_token * tokens, size_t n_tokens) {
+    ctx->set_next_allowed_tokens(tokens, n_tokens);
+}
+
+void llama_clear_next_allowed_tokens(llama_context * ctx) {
+    ctx->clear_next_allowed_tokens();
+}
+
+// 1265 - opt-in attention capture. Nothing is captured by default.
+bool llama_set_attention_capture(llama_context * ctx, int32_t layer, float * buffer, size_t size) {
+    return ctx->set_attention_capture(layer, buffer, size);
+}
+
+const float * llama_get_attention_weights(const llama_context * ctx, int32_t layer, int32_t * n_head, int32_t * n_kv) {
+    return ctx->get_attention_weights(layer, n_head, n_kv);
+}
+
+// 1240 - direct K/V row access. The memory decides (the default refuses).
+bool llama_set_kv_row(llama_context * ctx, int32_t layer, uint32_t cell, llama_pos pos,
+        const float * k, size_t n_k, const float * v, size_t n_v) {
+    return ctx->set_kv_row(layer, cell, pos, k, n_k, v, n_v);
+}
+
+bool llama_get_kv_row(const llama_context * ctx, int32_t layer, uint32_t cell,
+        float * k, size_t n_k, float * v, size_t n_v) {
+    return ctx->get_kv_row(layer, cell, k, n_k, v, n_v);
+}
+
+bool llama_context::set_kv_row(int32_t layer, uint32_t cell, llama_pos pos,
+        const float * k, size_t n_k, const float * v, size_t n_v) {
+    if (layer < 0 || uint32_t(layer) >= model.hparams.n_layer_all) return false;
+    return memory && memory->set_kv_row(layer, cell, pos, k, n_k, v, n_v);
+}
+
+bool llama_context::get_kv_row(int32_t layer, uint32_t cell, float * k, size_t n_k, float * v, size_t n_v) const {
+    if (layer < 0 || uint32_t(layer) >= model.hparams.n_layer_all) return false;
+    return memory && memory->get_kv_row(layer, cell, k, n_k, v, n_v);
+}
+
+bool llama_context::set_attention_capture(int32_t layer, float * buffer, size_t size) {
+    if (layer < 0 || uint32_t(layer) >= model.hparams.n_layer_all) return false;
+    if (buffer != nullptr && size == 0) return false;
+    if (attention_captures.size() < model.hparams.n_layer_all) attention_captures.resize(model.hparams.n_layer_all);
+    auto & capture = attention_captures[size_t(layer)];
+    capture = {};
+    if (buffer != nullptr) {
+        capture.buffer = buffer;
+        capture.capacity = size;
+        attention_capture_layers.insert(layer);
+    } else {
+        attention_capture_layers.erase(layer);
+    }
+    // The capture set is part of the graph parameters, so a change prevents
+    // graph reuse on the next computation.
+    return true;
+}
+
+const float * llama_context::get_attention_weights(int32_t layer, int32_t * n_head, int32_t * n_kv) const {
+    if (layer < 0 || size_t(layer) >= attention_captures.size()) return nullptr;
+    const auto & capture = attention_captures[size_t(layer)];
+    if (!capture.ready) return nullptr;
+    if (n_head) *n_head = capture.n_head;
+    if (n_kv) *n_kv = capture.n_kv;
+    return capture.buffer;
+}
+
+const float * llama_context::get_attention_scores(int32_t layer, int32_t * n_head, int32_t * n_kv) const {
+    if (layer < 0 || size_t(layer) >= attention_captures.size()) return nullptr;
+    const auto & capture = attention_captures[size_t(layer)];
+    if (!capture.ready || capture.scores.empty()) return nullptr;
+    if (n_head) *n_head = capture.n_head;
+    if (n_kv) *n_kv = capture.n_kv;
+    return capture.scores.data();
+}
+
+void llama_context::capture_attention(const llm_graph_result * res) {
+    if (!res || attention_capture_layers.empty()) return;
+    const auto & captured = res->get_attn_captures();
+    if (captured.empty()) {
+        static bool warned = false;
+        if (!warned) { warned = true; LLAMA_LOG_WARN("%s: the graph result carries no attention captures\n", __func__); }
+        return;
+    }
+    // The graph may still be running asynchronously on a backend.
+    ggml_backend_sched_synchronize(sched.get());
+    if (attention_captures.size() < model.hparams.n_layer_all) attention_captures.resize(model.hparams.n_layer_all);
+    for (const auto & entry : captured) {
+        const int32_t il = entry.first;
+        if (il < 0 || size_t(il) >= attention_captures.size()) continue;
+        auto & capture = attention_captures[size_t(il)];
+        capture.ready = false;
+        // The softmax tensor is [n_kv, n_tokens, n_head, n_stream].
+        const ggml_tensor * weights = entry.second.weights;
+        if (weights == nullptr || weights->type != GGML_TYPE_F32 || weights->ne[0] <= 0 ||
+                weights->ne[1] <= 0 || weights->ne[2] <= 0) continue;
+        const auto has_buffer = [](const ggml_tensor * t) {
+            return (t->view_src ? t->view_src->buffer : t->buffer) != nullptr;
+        };
+        if (!has_buffer(weights)) {
+            LLAMA_LOG_WARN("%s: layer %d attention weights were not allocated\n", __func__, il);
+            continue;
+        }
+        const int64_t n_kv = weights->ne[0];
+        const int64_t n_head = weights->ne[2];
+        const size_t count = size_t(n_kv) * size_t(n_head);
+        const int64_t token = weights->ne[1] - 1; // last token of the ubatch
+        // The shape is reported even when the caller's buffer is too small.
+        capture.n_head = int32_t(n_head);
+        capture.n_kv = int32_t(n_kv);
+        if (capture.buffer && capture.capacity >= count) {
+            for (int64_t h = 0; h < n_head; ++h) {
+                ggml_backend_tensor_get(weights, capture.buffer + size_t(h) * size_t(n_kv),
+                        size_t(token) * weights->nb[1] + size_t(h) * weights->nb[2],
+                        size_t(n_kv) * sizeof(float));
+            }
+            capture.ready = true;
+        } else if (capture.buffer) {
+            static bool warned = false;
+            if (!warned) { warned = true; LLAMA_LOG_WARN("%s: layer %d capture buffer too small (%zu < %zu floats)\n", __func__, il, capture.capacity, count); }
+        }
+        // Reference copy of the scores for the in-tree reader test.
+        const ggml_tensor * scores = entry.second.scores;
+        if (scores && has_buffer(scores) && scores->type == GGML_TYPE_F32 && scores->ne[0] == n_kv &&
+                scores->ne[1] == weights->ne[1] && scores->ne[2] == n_head) {
+            capture.scores.resize(count);
+            const int64_t scores_token = scores->ne[1] - 1;
+            for (int64_t h = 0; h < n_head; ++h) {
+                ggml_backend_tensor_get(scores, capture.scores.data() + size_t(h) * size_t(n_kv),
+                        size_t(scores_token) * scores->nb[1] + size_t(h) * scores->nb[2],
+                        size_t(n_kv) * sizeof(float));
+            }
+        } else {
+            capture.scores.clear();
+        }
+    }
+}
+
 void llama_synchronize(llama_context * ctx) {
     ctx->synchronize();
 }
@@ -5814,6 +6083,231 @@ bool llama_set_embeddings_nextn_rows(llama_context * ctx, int64_t row0, int64_t 
 
 bool llama_set_ctx_state_src(llama_context * ctx, llama_context * ctx_src) {
     return ctx->set_ctx_state_src(ctx_src);
+}
+
+// ---------------------------------------------------------------------------
+// Activation steering (CAA-style hidden-state addition)
+// ---------------------------------------------------------------------------
+
+int32_t llama_context::set_activation_steering(int32_t layer, const float * vector, int32_t n_dims, float strength) {
+    return set_activation_steering_range(layer, vector, n_dims, strength, -1);
+}
+
+int32_t llama_context::set_activation_steering_range(int32_t layer, const float * vector, int32_t n_dims,
+        float strength, int32_t min_position) {
+    const int32_t n_embd_model  = (int32_t) model.hparams.n_embd;
+    const int32_t n_layer_model = (int32_t) model.hparams.n_layer_all;
+
+    if (layer < 0 || layer >= n_layer_model) {
+        LLAMA_LOG_WARN("%s: steering layer %d is out of range [0, %d)\n", __func__, layer, n_layer_model);
+        return 0;
+    }
+    if (!vector || n_dims <= 0 || n_dims != n_embd_model) {
+        // A wrong-sized vector is never applied: it would corrupt the residual
+        // stream. The steering stays unchanged.
+        LLAMA_LOG_WARN("%s: steering vector size %d does not match the model embedding size %d\n",
+                __func__, n_dims, n_embd_model);
+        return 0;
+    }
+
+    steering_state.vector.assign(vector, vector + n_dims);
+    steering_state.layer       = layer;
+    steering_state.n_dims      = n_dims;
+    steering_state.strength    = strength;
+    steering_state.min_position = min_position;
+    steering_state.enabled     = true;
+    ++steering_state.generation;
+
+    // The cached graph may contain the steering add with the previous vector.
+    // Force a rebuild so the new state is applied on the next decode.
+    gf_res_prev_active = nullptr;
+    sched_need_reserve = true;
+
+    return n_dims;
+}
+
+void llama_context::clear_activation_steering() {
+    steering_state.enabled   = false;
+    steering_state.vector.clear();
+    steering_state.n_dims    = 0;
+    steering_state.layer     = -1;
+    steering_state.strength  = 0.0f;
+    ++steering_state.generation;
+
+    gf_res_prev_active = nullptr;
+    sched_need_reserve = true;
+}
+
+int32_t llama_set_activation_steering(
+        llama_context * ctx,
+                int32_t   layer,
+          const float * vector,
+                int32_t   n_dims,
+                  float   strength) {
+    if (!ctx) {
+        return 0;
+    }
+    return ctx->set_activation_steering(layer, vector, n_dims, strength);
+}
+
+int32_t llama_set_activation_steering_range(
+        llama_context * ctx,
+                int32_t   layer,
+          const float * vector,
+                int32_t   n_dims,
+                  float   strength,
+                int32_t   min_position) {
+    if (!ctx) {
+        return 0;
+    }
+    return ctx->set_activation_steering_range(layer, vector, n_dims, strength, min_position);
+}
+
+void llama_clear_activation_steering(llama_context * ctx) {
+    if (!ctx) {
+        return;
+    }
+    ctx->clear_activation_steering();
+}
+
+int32_t llama_context::set_knapspec_skip_mask(const uint8_t * skip_attn, const uint8_t * skip_mlp, int32_t n_layers) {
+    const int32_t n_layer_model = (int32_t) model.hparams.n_layer();
+    if (n_layers <= 0 || n_layers > n_layer_model) {
+        return 0;
+    }
+
+    std::vector<uint8_t> new_attn(size_t(n_layer_model), 0);
+    std::vector<uint8_t> new_mlp(size_t(n_layer_model), 0);
+    for (int32_t i = 0; i < n_layers; ++i) {
+        new_attn[size_t(i)] = (skip_attn && skip_attn[i]) ? 1 : 0;
+        new_mlp[size_t(i)]  = (skip_mlp  && skip_mlp[i])  ? 1 : 0;
+    }
+
+    // Keep at least one non-recurrent attention layer (to preserve inp_attn /
+    // inp_pos tensor liveness) and at least one recurrent layer on hybrid models
+    // (to keep inp_rs allocated and valid).
+    bool any_attn_candidate = false;
+    int32_t first_attn_il = -1;
+    bool has_active_attn = false;
+
+    bool any_recr_candidate = false;
+    int32_t first_recr_il = -1;
+    bool has_active_recr = false;
+
+    for (int32_t il = 0; il < n_layer_model; ++il) {
+        if (!llama_model_layer_has_attn(&model, il)) {
+            new_attn[size_t(il)] = 0; // non-attn blocks are controlled via skip_mlp
+            continue;
+        }
+        if (llama_model_layer_is_recurrent(&model, il)) {
+            any_recr_candidate = true;
+            if (first_recr_il < 0) {
+                first_recr_il = il;
+            }
+            if (!new_attn[size_t(il)]) {
+                has_active_recr = true;
+            }
+        } else {
+            any_attn_candidate = true;
+            if (first_attn_il < 0) {
+                first_attn_il = il;
+            }
+            if (!new_attn[size_t(il)]) {
+                has_active_attn = true;
+            }
+        }
+    }
+    if (any_attn_candidate && !has_active_attn && first_attn_il >= 0) {
+        new_attn[size_t(first_attn_il)] = 0;
+    }
+    if (any_recr_candidate && !has_active_recr && first_recr_il >= 0) {
+        new_attn[size_t(first_recr_il)] = 0;
+    }
+
+    for (int32_t il = 0; il < n_layer_model; ++il) {
+        if (!llama_model_layer_has_ffn(&model, il)) {
+            new_mlp[size_t(il)] = 0;
+        }
+    }
+
+    bool any_skip = false;
+    for (int32_t il = 0; il < n_layer_model; ++il) {
+        if (new_attn[size_t(il)] || new_mlp[size_t(il)]) {
+            any_skip = true;
+            break;
+        }
+    }
+
+    const bool changed = (knapspec_state.enabled != any_skip) ||
+                         (knapspec_state.skip_attn != new_attn) ||
+                         (knapspec_state.skip_mlp != new_mlp);
+    if (changed) {
+        knapspec_state.enabled = any_skip;
+        knapspec_state.skip_attn = std::move(new_attn);
+        knapspec_state.skip_mlp = std::move(new_mlp);
+        ++knapspec_state.generation;
+        gf_res_prev_active = nullptr;
+    }
+    return n_layer_model;
+}
+
+void llama_context::clear_knapspec_skip_mask() {
+    if (!knapspec_state.enabled && knapspec_state.skip_attn.empty() && knapspec_state.skip_mlp.empty()) {
+        return;
+    }
+    const bool was_enabled = knapspec_state.enabled;
+    knapspec_state.enabled = false;
+    knapspec_state.skip_attn.clear();
+    knapspec_state.skip_mlp.clear();
+    if (was_enabled) {
+        ++knapspec_state.generation;
+        gf_res_prev_active = nullptr;
+    }
+}
+
+int32_t llama_set_knapspec_skip_mask(
+        llama_context * ctx,
+        const uint8_t * skip_attn,
+        const uint8_t * skip_mlp,
+        int32_t         n_layers) {
+    if (!ctx) {
+        return 0;
+    }
+    return ctx->set_knapspec_skip_mask(skip_attn, skip_mlp, n_layers);
+}
+
+void llama_clear_knapspec_skip_mask(llama_context * ctx) {
+    if (!ctx) {
+        return;
+    }
+    ctx->clear_knapspec_skip_mask();
+}
+
+bool llama_model_layer_is_recurrent(const llama_model * model, int32_t il) {
+    if (!model || il < 0 || uint32_t(il) >= model->hparams.n_layer()) {
+        return false;
+    }
+    return model->hparams.is_recr(uint32_t(il));
+}
+
+bool llama_model_layer_has_attn(const llama_model * model, int32_t il) {
+    if (!model || il < 0 || uint32_t(il) >= model->hparams.n_layer()) {
+        return false;
+    }
+    if (model->arch == LLM_ARCH_NEMOTRON_H || model->arch == LLM_ARCH_NEMOTRON_H_MOE) {
+        return model->hparams.is_recr(uint32_t(il)) || model->hparams.n_ff(uint32_t(il)) == 0;
+    }
+    return true;
+}
+
+bool llama_model_layer_has_ffn(const llama_model * model, int32_t il) {
+    if (!model || il < 0 || uint32_t(il) >= model->hparams.n_layer()) {
+        return false;
+    }
+    if (model->arch == LLM_ARCH_NEMOTRON_H || model->arch == LLM_ARCH_NEMOTRON_H_MOE) {
+        return !model->hparams.is_recr(uint32_t(il)) && model->hparams.n_ff(uint32_t(il)) != 0;
+    }
+    return true;
 }
 
 void llama_set_embeddings_layer_inp_dev(llama_context * ctx, bool value) {
@@ -5962,6 +6456,12 @@ int32_t llama_set_adapter_cvec(
 // memory
 //
 
+void llama_memory_clear_after_warmup(llama_context * ctx) {
+    if (auto * memory = ctx->get_memory()) {
+        memory->clear_after_warmup(ctx);
+    }
+}
+
 void llama_memory_clear(llama_memory_t mem, bool data) {
     if (!mem) {
         return;
@@ -6107,6 +6607,16 @@ llama_pos llama_memory_seq_pos_max(
     return mem->seq_pos_max(seq_id);
 }
 
+llama_pos llama_memory_seq_pos_max_any(
+        llama_memory_t mem,
+          llama_seq_id seq_id) {
+    if (!mem) {
+        return -1;
+    }
+
+    return mem->seq_pos_max_any(seq_id);
+}
+
 bool llama_memory_can_shift(llama_memory_t mem) {
     if (!mem) {
         return false;
@@ -6244,7 +6754,7 @@ llama_state_seq_restore_plan * llama_state_seq_prepare_storage_legacy_buffer_fil
 }
 
 llama_state_seq_restore_plan * llama_state_seq_prepare_stream(
-        llama_context * ctx, const std::shared_ptr<llama_storage::stream_reader> & reader,
+        llama_context * ctx, const std::shared_ptr<llama_storage::verified_reader> & reader,
         const char * source_path, llama_seq_id seq_id,
         llama_token * tokens_out, size_t n_token_capacity,
         size_t * n_token_count_out, size_t * n_bytes_out,
@@ -6479,6 +6989,16 @@ int32_t llama_process(llama_context * ctx, llama_process_type type, llama_batch_
 
 llama_memory_breakdown llama_get_memory_breakdown(const struct llama_context * ctx) {
     return ctx->memory_breakdown();
+}
+
+bool llama_moe_cache_get_stats(const struct llama_context * ctx, struct llama_moe_cache_stats * stats) {
+    if (stats) {
+        *stats = {};
+    }
+    if (!ctx || !stats) {
+        return false;
+    }
+    return ctx->moe_cache_stats(*stats);
 }
 
 llama_kv_memory_stats llama_get_kv_memory_stats(const struct llama_context * ctx) {

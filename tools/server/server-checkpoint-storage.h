@@ -2,6 +2,7 @@
 // Private SCKP-v1 descriptor parser and direct final-model-state loader.
 // Payload vectors are resident checkpoint state, not transfer/parser scratch.
 #include "server-slot-sched.h"
+#include "server-frozen-checkpoint-policy.h"
 #include "../../src/llama-storage-workspace.h"
 #include <array>
 #include <cstring>
@@ -28,6 +29,7 @@ struct manifest {
     llama_storage::workspace_ticket workspace;
     std::vector<descriptor> entries;
     uint64_t frame_offset=0,frame_bytes=0,payload_bytes=0;
+    size_t prompt_tokens=0;
 };
 inline void require(bool ok,const char *message){if(!ok)throw std::runtime_error(message);}
 inline bool resident_admit(uint64_t incoming) noexcept {
@@ -56,7 +58,7 @@ template<class Reader>
 manifest scan(Reader &reader,uint64_t offset,uint64_t bytes,size_t prompt_tokens,llama_pos prompt_end,
         llama_storage_abort_callback abort=nullptr,void *abort_data=nullptr,bool exact_extent=true) {
     require(offset<=reader.logical_size() && bytes<=reader.logical_size()-offset,"checkpoint range exceeds authenticated generation");
-    manifest result;result.frame_offset=offset;result.frame_bytes=bytes;if(!bytes)return result;
+    manifest result;result.frame_offset=offset;result.frame_bytes=bytes;result.prompt_tokens=prompt_tokens;if(!bytes)return result;
     const uint64_t end=offset+bytes;uint64_t cursor=offset;
     auto read=[&](auto &value){check_abort(abort,abort_data);require(sizeof(value)<=end-cursor,"truncated checkpoint descriptor");reader.read_at(cursor,&value,sizeof(value));cursor+=sizeof(value);};
     uint32_t found_magic=0,found_version=0,count=0;read(found_magic);read(found_version);read(count);
@@ -85,11 +87,27 @@ manifest scan(Reader &reader,uint64_t offset,uint64_t bytes,size_t prompt_tokens
 // Explicit metadata-only counterpart of server_prompt_plan_reuse's CHECKPOINT
 // branch. No common checkpoint with fake/empty state is constructed for ranking.
 inline server_prompt_reuse_plan plan_reuse(const manifest &state,const server_tokens &saved,const server_tokens &requested,
-        int32_t reuse_alignment,size_t retained_limit) {
+        int32_t reuse_alignment,size_t retained_limit,const std::vector<size_t> &pinned_token_counts={}) {
     server_prompt_reuse_plan result;result.lexical_tokens=saved.get_common_prefix(requested);
     const int32_t alignment=std::max(1,reuse_alignment);const llama_pos p0=requested.pos_next(result.lexical_tokens);
-    const size_t first=state.entries.size()>retained_limit?state.entries.size()-retained_limit:0;
-    for(size_t i=first;i<state.entries.size();++i){const auto &entry=state.entries[i];
+    std::vector<size_t> checked_pins=pinned_token_counts;
+    std::sort(checked_pins.begin(),checked_pins.end());
+    require(std::adjacent_find(checked_pins.begin(),checked_pins.end())==checked_pins.end(),
+            "duplicate required frozen checkpoint boundary");
+    std::vector<size_t> pinned_indices;
+    for(const size_t token_count:checked_pins){
+        if(token_count>=state.prompt_tokens || token_count>result.lexical_tokens)continue;
+        // New anchors after causal divergence belong to the new prompt.
+        const auto found=std::find_if(state.entries.begin(),state.entries.end(),[&](const descriptor &entry){
+            return entry.n_tokens>0 && uint64_t(entry.n_tokens)==token_count;
+        });
+        require(found!=state.entries.end(),"required frozen checkpoint boundary is absent from the saved snapshot");
+        pinned_indices.push_back(size_t(found-state.entries.begin()));
+    }
+    std::vector<size_t> retained;
+    require(server_frozen_checkpoint_policy::retain_indices(state.entries.size(),pinned_indices,retained_limit,retained),
+            "required frozen checkpoint anchors exceed the retained checkpoint budget");
+    for(const size_t i:retained){const auto &entry=state.entries[i];
         if(entry.n_tokens>0 && entry.n_tokens<=int64_t(result.lexical_tokens) && entry.n_tokens%alignment==0 &&
            entry.pos_max<=p0 && size_t(entry.n_tokens)>result.restorable_tokens){
             result.restorable_tokens=size_t(entry.n_tokens);result.reason=SERVER_PROMPT_REUSE_CHECKPOINT;
@@ -105,10 +123,27 @@ template<class Reader> struct has_verified_visit<Reader,std::void_t<decltype(
 
 template<class Reader,class Admission>
 std::list<std::shared_ptr<const common_prompt_checkpoint>> materialize(Reader &reader,const manifest &state,
-        size_t retained_limit,Admission admit,llama_storage_abort_callback abort=nullptr,void *abort_data=nullptr) {
+        size_t retained_limit,Admission admit,llama_storage_abort_callback abort=nullptr,void *abort_data=nullptr,
+        const std::vector<size_t> &pinned_token_counts={}) {
     static_assert(std::is_nothrow_move_constructible<common_prompt_checkpoint>::value,"final checkpoint buffers must move without payload copies");
     std::list<std::shared_ptr<const common_prompt_checkpoint>> prepared;
-    const size_t first=state.entries.size()>retained_limit?state.entries.size()-retained_limit:0;
+    std::vector<size_t> checked_pins=pinned_token_counts;
+    std::sort(checked_pins.begin(),checked_pins.end());
+    require(std::adjacent_find(checked_pins.begin(),checked_pins.end())==checked_pins.end(),
+            "duplicate required frozen checkpoint boundary");
+    std::vector<size_t> pinned_indices;
+    for(const size_t token_count:checked_pins){
+        if(token_count>=state.prompt_tokens)continue; // The full native state already covers this and every later layer.
+        const auto found=std::find_if(state.entries.begin(),state.entries.end(),[&](const descriptor &entry){
+            return entry.n_tokens>0 && uint64_t(entry.n_tokens)==token_count;
+        });
+        require(found!=state.entries.end(),"required frozen checkpoint boundary is absent from the saved snapshot");
+        pinned_indices.push_back(size_t(found-state.entries.begin()));
+    }
+    std::vector<size_t> retained_indices;
+    require(server_frozen_checkpoint_policy::retain_indices(
+            state.entries.size(),pinned_indices,retained_limit,retained_indices),
+            "required frozen checkpoint anchors exceed the retained checkpoint budget");
     auto fill=[&](auto &buffer,const range &payload){
         check_abort(abort,abort_data);require(payload.bytes<=SIZE_MAX-64,"checkpoint resident allocation overflow");
         if(!payload.bytes)return;
@@ -138,7 +173,7 @@ std::list<std::shared_ptr<const common_prompt_checkpoint>> materialize(Reader &r
         }
         check_abort(abort,abort_data);require(admit(0),"checkpoint model-state resource guard stopped restore");
     };
-    for(size_t i=first;i<state.entries.size();++i){
+    for(const size_t i:retained_indices){
         const auto &entry=state.entries[i];common_prompt_checkpoint current;
         current.id_task=-1;current.n_tokens=entry.n_tokens;current.pos_min=entry.pos_min;current.pos_max=entry.pos_max;
         fill(current.data_tgt,entry.payload[0]);fill(current.data_dft,entry.payload[1]);fill(current.data_spec,entry.payload[2]);

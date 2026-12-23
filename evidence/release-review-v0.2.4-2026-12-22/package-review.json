@@ -1,0 +1,1441 @@
+{
+  "package": "D:\\Codex\\RDNA2-16GB-Windows-HIP-gfx1030-v0.2.4",
+  "manifest_sha256": "1f26ca361969534777b61297b74d8df9dd9bca08fd24e5f085ad14af3d218cd5",
+  "listed_files": 1452,
+  "immutable_files": 1453,
+  "actual_files": 1945,
+  "actual_bytes": 4788933548,
+  "manifest_mismatches": [],
+  "native_files": 43,
+  "unlisted_files_outside_user_data": [],
+  "user_data_files": 492,
+  "user_data_bytes": 4038970056,
+  "stale_binary_identity_rows": [
+    {
+      "file": "ggml-hip.dll",
+      "reported": "76a55258617c9ab3a8b89c10cad525dc411ee9acd58c934d10cb464976a3db15",
+      "actual": "b4985cc7bcb86f1ba746d72365e1b51ae83cb4a4daae0793e497c415fa555b56"
+    },
+    {
+      "file": "llama-common.dll",
+      "reported": "3ea8e4ba8e9e7f2a3cba5db96f6726d65d5aeb9f55ea2ea5db26f90816ca0658",
+      "actual": "203702a89506171058a300be398a9cd510a065e9edf9f3fa52d10844c072c4da"
+    },
+    {
+      "file": "llama-server-impl.dll",
+      "reported": "d65c9789f7414b041ee61a0eff3e62e853ade55a54558d3e444867f23c94fe07",
+      "actual": "6c03a422ba2dbe19246eb6330f42b3b24a262c16ee5b4a03bd1f1be652cf7725"
+    },
+    {
+      "file": "llama-server.exe",
+      "reported": "a35e3336551653d0a4dfa47865cfc8029fb823b7da7cd2f5e5f0f5084cbca14a",
+      "actual": "38b664dde870378e0e33694155bc13a1992870712e7e90e7a3a3d1b3d0bb29b7"
+    },
+    {
+      "file": "llama.dll",
+      "reported": "cf01423d5d7b6f2969355a67768b37b3afaf99e8f6e407750de96d4b0272363e",
+      "actual": "7e545da8f292d0b881e93a30c285fd7df822f71746ed32853484d44ad17b186b"
+    }
+  ],
+  "webui_files": 309,
+  "webui_source_mismatches": [],
+  "preset_count": 36,
+  "preset_release": "v0.2.3-HIP-Runtime",
+  "preset_context_counts": {
+    "262144": 29,
+    "500000": 4,
+    "131072": 3
+  },
+  "sssd_preset_count": 36,
+  "release_gate": {
+    "schema": 1,
+    "status": "owner_accepted",
+    "build_source_commit": "ee7d75722f00ef42fd400373b1d7aca941666e10",
+    "owner_authorization": "90% is good enough. make sure there no errors and push.",
+    "owner_authorization_date": "2026-12-11",
+    "scope": "Owner authorized release at approximately90% after the90.4%cohort. Final rebuild is reported exactly; strict90%and95%technical flags are not relabeled.",
+    "strict_storage_gate_passed": false,
+    "limitations": [
+      "Original95%all-size/all-sample target remains unpassed; small-file overhead <=2ms is not established.",
+      "One available Gen3 NVMe type; second drive type unavailable; no PCIe/hardware ceiling established.",
+      "Model workload sweep remains separately classified; storageREADY restores are not new complex-workload passes.",
+      "Read-ahead candidatea7694f908 failed a native restore and was reverted before packaging.",
+      "Final rebuild median89.37885%of own raw; prior same-runtime-code cohort90.403%. Approximate90%release tier is owner-authorized; strict90%technical pass is not claimed."
+    ],
+    "evidence": {
+      "production_n5": "qwen4-release-90pct-20261211T093000Z\\restore-stage-result.private.json",
+      "raw_n5": "matched-current-snapshot-diskspd-20261211T092928Z\\results.json",
+      "stage_control_n1": "qwen4-release-90pct-20261211T093000Z\\restore-stage-resume-20261211T092909Z-5684.private.json",
+      "native_build": "final-native-build-receipt.json"
+    },
+    "owner_waiver": {
+      "date": "2026-12-11",
+      "owner_instruction": [
+        "90% is good enough",
+        "make sure there no errors and push"
+      ],
+      "scope": "Owner authorized release at approximately90% after the90.4%cohort. Final rebuild is reported exactly; strict90%and95%technical flags are not relabeled.",
+      "accepted_threshold_ratio": 0.9,
+      "measured_ratio": 0.8937884992963967
+    },
+    "reidentified_note": "2026-12-21 owner decision: the package is v0.2.4 because its binaries are the current tree's. The storage gate below was measured on the earlier v0.2.3 build identity and is kept as history; it is not a new measurement of these artifacts."
+  },
+  "unresolved_local_links": [
+    {
+      "document": "docs/app-integration.md",
+      "line": 7,
+      "target": "../packaging/windows/presets/models.json"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 7,
+      "target": "../benchmarks/rx6800xt/all-model-qualification-2026-12-10.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 7,
+      "target": "../benchmarks/rx6800xt/client-agnostic-cache-restart-2026-12-07.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 7,
+      "target": "memory-archive-adapter-status.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 7,
+      "target": "../benchmarks/rx6800xt/memory-archive-compaction.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 84,
+      "target": "../benchmarks/rx6800xt/q8-qualification.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 84,
+      "target": "ssd-streaming.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 84,
+      "target": "auto-ssd-limitations.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 88,
+      "target": "ssd-streaming.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 108,
+      "target": "../RDNA2-Integration-Progress.md#phase-4--installed-msty-renderer-request-capture-2026-12-12"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 118,
+      "target": "../evidence/app-integration-2026-12-19/opencode-plan.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 188,
+      "target": "../tools/browser-extension/README.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 219,
+      "target": "ui-lifecycle-validation.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 235,
+      "target": "../evidence/integration-verification-2026-12-17/1255-native-skill-macro-route.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 236,
+      "target": "../evidence/integration-verification-2026-12-17/1255-native-scoped.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 237,
+      "target": "../evidence/integration-verification-2026-12-17/1255-async-native-macro-approval.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 250,
+      "target": "../evidence/integration-verification-2026-12-17/1255-cross-conversation-native-discovery.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 257,
+      "target": "../evidence/integration-verification-2026-12-17/1253-skill-authoring-durability.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 270,
+      "target": "../evidence/integration-verification-2026-12-17/1259-owner-golden-receipts.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 272,
+      "target": "../evidence/integration-verification-2026-12-17/1259-skill-model-routing.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 273,
+      "target": "../evidence/integration-verification-2026-12-17/1259-skill-rating-http.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 285,
+      "target": "../evidence/integration-verification-2026-12-17/1168-preset-effort-preservation.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 286,
+      "target": "../evidence/integration-verification-2026-12-17/1131-live-sampler-phase.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 296,
+      "target": "../evidence/integration-verification-2026-12-17/1135-verified-best-of-n.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 312,
+      "target": "../evidence/integration-verification-2026-12-17/1266-self-quiz.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 335,
+      "target": "../evidence/integration-verification-2026-12-17/1270-output-origin-tags.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 337,
+      "target": "../evidence/integration-verification-2026-12-17/1270-output-origin-dispatch-v2.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 360,
+      "target": "../evidence/experience-habit-2026-12-17.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 367,
+      "target": "../evidence/integration-verification-2026-12-17/1115-1212-archive-mirror.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 374,
+      "target": "../evidence/integration-verification-2026-12-17/1257-durable-dod.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 419,
+      "target": "../tools/server/server-tool-worker-protocol.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 420,
+      "target": "../evidence/integration-verification-2026-12-17/1273-native-worker/"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 443,
+      "target": "../evidence/integration-verification-2026-12-17/1254-python-lpac/report.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 444,
+      "target": "../evidence/integration-verification-2026-12-17/1254-powershell-projection/report.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 468,
+      "target": "../evidence/integration-verification-2026-12-17/1172-durable-edits/report.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 534,
+      "target": "../evidence/integration-verification-2026-12-17/1212-streamed-mirror/report.md"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 535,
+      "target": "../evidence/integration-verification-2026-12-17/1115-cold-retirement/"
+    },
+    {
+      "document": "docs/app-integration.md",
+      "line": 536,
+      "target": "../evidence/integration-verification-2026-12-17/1115-autonomous/host/report.md"
+    },
+    {
+      "document": "docs/measurements.md",
+      "line": 21,
+      "target": "../benchmarks/rx6800xt/observations.json"
+    },
+    {
+      "document": "docs/measurements.md",
+      "line": 21,
+      "target": "presets.md"
+    },
+    {
+      "document": "docs/measurements.md",
+      "line": 21,
+      "target": "build-windows-hip.md"
+    },
+    {
+      "document": "docs/measurements.md",
+      "line": 25,
+      "target": "../prompts/cache-probe-template.txt"
+    },
+    {
+      "document": "docs/measurements.md",
+      "line": 25,
+      "target": "../prompts/workflow-template.txt"
+    },
+    {
+      "document": "docs/measurements.md",
+      "line": 49,
+      "target": "../benchmarks/rx6800xt/task-accuracy.json"
+    },
+    {
+      "document": "docs/measurements.md",
+      "line": 49,
+      "target": "../benchmarks/rx6800xt/tools-baseline.csv"
+    },
+    {
+      "document": "docs/measurements.md",
+      "line": 49,
+      "target": "../benchmarks/rx6800xt/prompt-token-details.csv"
+    },
+    {
+      "document": "docs/measurements.md",
+      "line": 303,
+      "target": "../tests/rdna2/test-hybrid-restore-fidelity.cpp"
+    },
+    {
+      "document": "docs/measurements.md",
+      "line": 417,
+      "target": "build.md"
+    },
+    {
+      "document": "docs/measurements.md",
+      "line": 445,
+      "target": "design/block-sparse-attention-1112.md"
+    },
+    {
+      "document": "docs/memory-quickstart.md",
+      "line": 5,
+      "target": "../benchmarks/rx6800xt/phase4-live-handoff-2026-12-13/README.md"
+    },
+    {
+      "document": "docs/memory-quickstart.md",
+      "line": 5,
+      "target": "../RDNA2-Integration-Progress.md#current-status--latest-live-handoff-2026-12-13"
+    },
+    {
+      "document": "docs/memory-quickstart.md",
+      "line": 9,
+      "target": "../benchmarks/rx6800xt/phase4-bounded-state-2026-12-12/README.md"
+    },
+    {
+      "document": "docs/memory-quickstart.md",
+      "line": 15,
+      "target": "../benchmarks/rx6800xt/phase4-worker-cache-2026-12-12.md"
+    },
+    {
+      "document": "docs/memory-quickstart.md",
+      "line": 17,
+      "target": "../benchmarks/rx6800xt/phase4-native-wire-2026-12-12.md"
+    },
+    {
+      "document": "docs/memory-quickstart.md",
+      "line": 19,
+      "target": "../benchmarks/rx6800xt/phase4-protocol-stop-2026-12-12.md"
+    },
+    {
+      "document": "docs/memory-quickstart.md",
+      "line": 21,
+      "target": "../benchmarks/rx6800xt/phase4-chain-performance-2026-12-12.md"
+    },
+    {
+      "document": "docs/memory-quickstart.md",
+      "line": 231,
+      "target": "../benchmarks/rx6800xt/phase4-worker-journal-citations-2026-12-12.md"
+    },
+    {
+      "document": "docs/memory-quickstart.md",
+      "line": 239,
+      "target": "../benchmarks/rx6800xt/phase4-idle-storage-2026-12-12.md"
+    },
+    {
+      "document": "docs/memory-quickstart.md",
+      "line": 253,
+      "target": "../benchmarks/rx6800xt/phase4-flight-recorder-2026-12-12.md"
+    },
+    {
+      "document": "docs/memory-quickstart.md",
+      "line": 259,
+      "target": "../benchmarks/rx6800xt/phase4-unified-archive-2026-12-12.md"
+    },
+    {
+      "document": "docs/memory-quickstart.md",
+      "line": 265,
+      "target": "../benchmarks/rx6800xt/phase4-live-archive-stream-2026-12-12.md"
+    },
+    {
+      "document": "docs/memory-quickstart.md",
+      "line": 277,
+      "target": "memory-archive-adapter-status.md"
+    },
+    {
+      "document": "docs/memory-quickstart.md",
+      "line": 277,
+      "target": "ssd-streaming.md"
+    },
+    {
+      "document": "docs/memory-quickstart.md",
+      "line": 277,
+      "target": "../benchmarks/rx6800xt/all-model-qualification-2026-12-10.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 5,
+      "target": "RDNA2-Integration-Plan.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 23,
+      "target": "evidence/rdna2-phase9-final-2026-12-16/README.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 23,
+      "target": "docs/measurements.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 57,
+      "target": "docs/measurements.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 70,
+      "target": "docs/measurements.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 96,
+      "target": "docs/measurements.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 111,
+      "target": "docs/measurements.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 169,
+      "target": "docs/measurements.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 771,
+      "target": "benchmarks/rx6800xt/phase4-live-handoff-2026-12-13/README.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 777,
+      "target": "evidence/implementation-coverage-batch-2026-12-13/README.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 779,
+      "target": "benchmarks/rx6800xt/phase4-multi-document-tool-compaction-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 781,
+      "target": "evidence/implementation-coverage-batch-2026-12-13/README.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 783,
+      "target": "evidence/implementation-coverage-batch-2026-12-13/final-coverage-ctest-2026-12-14.log"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 783,
+      "target": "evidence/implementation-coverage-batch-2026-12-13/final-implementation-build-2026-12-14.log"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 787,
+      "target": "evidence/implementation-coverage-batch-2026-12-13/README.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 793,
+      "target": "docs/design/windows-memory-guard.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 820,
+      "target": "benchmarks/rx6800xt/windows-memory-current-2026-12-11.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 820,
+      "target": "docs/design/windows-memory-guard.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 828,
+      "target": "benchmarks/rx6800xt/qwen4-mtp-code-component-2026-12-10.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 830,
+      "target": "benchmarks/rx6800xt/qwen4-spec-components-2026-12-10.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 834,
+      "target": "benchmarks/rx6800xt/phase2-matched-raw-storage-2026-12-10.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 834,
+      "target": "benchmarks/rx6800xt/storage-cng-hash-scaling-2026-12-10.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 834,
+      "target": "docs/design/storage-throughput.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 854,
+      "target": "benchmarks/rx6800xt/phase4-live-handoff-2026-12-13/README.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 854,
+      "target": "benchmarks/rx6800xt/phase4-multi-document-tool-compaction-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 854,
+      "target": "benchmarks/rx6800xt/phase4-closeout-addendum-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 856,
+      "target": "benchmarks/rx6800xt/phase4-live-handoff-2026-12-13/README.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 856,
+      "target": "docs/rdna2/phase6-speculative-plan.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 876,
+      "target": "benchmarks/rx6800xt/phase2-storage-diagnostics-2026-12-10.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 882,
+      "target": "benchmarks/rx6800xt/phase2-native-qwen4-cache-2026-12-11.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 894,
+      "target": "benchmarks/rx6800xt/phase2-native-state-2026-12-11.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 914,
+      "target": "benchmarks/rx6800xt/phase2-matched-raw-storage-2026-12-10.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 923,
+      "target": "benchmarks/rx6800xt/storage-cng-hash-scaling-2026-12-10.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1062,
+      "target": "benchmarks/rx6800xt/phase4-four-gates-followup-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1065,
+      "target": "benchmarks/rx6800xt/phase4-runtime-retrieval-2026-12-11.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1067,
+      "target": "benchmarks/rx6800xt/phase4-document-worker-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1075,
+      "target": "benchmarks/rx6800xt/phase4-native-wire-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1081,
+      "target": "benchmarks/rx6800xt/phase4-protocol-stop-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1087,
+      "target": "benchmarks/rx6800xt/phase4-exact-state-idle-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1093,
+      "target": "benchmarks/rx6800xt/phase4-chain-performance-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1097,
+      "target": "benchmarks/rx6800xt/phase4-idle-storage-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1104,
+      "target": "benchmarks/rx6800xt/phase4-diagnostics-replay-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1118,
+      "target": "benchmarks/rx6800xt/phase4-worker-journal-citations-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1126,
+      "target": "benchmarks/rx6800xt/phase5-disposition-closeout-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1130,
+      "target": "benchmarks/rx6800xt/phase5-b1-native-depth-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1130,
+      "target": "benchmarks/rx6800xt/phase5-projector-submit-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1131,
+      "target": "benchmarks/rx6800xt/phase5-500k-demand-zero-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1132,
+      "target": "benchmarks/rx6800xt/phase5-b1-q8-attention-trials-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1132,
+      "target": "benchmarks/rx6800xt/phase5-b1-decode-dispatch-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1133,
+      "target": "benchmarks/rx6800xt/phase5-b1-kv-comparison-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1134,
+      "target": "benchmarks/rx6800xt/phase5-b1-q8-two-wave-fixed-2026-12-12.md#cold-prefill-recovery"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1134,
+      "target": "benchmarks/rx6800xt/phase5-b1-microbatch-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1134,
+      "target": "benchmarks/rx6800xt/phase5-projector-patch-routes-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1135,
+      "target": "benchmarks/rx6800xt/rocm7-vs-rocm10-prefill-2026-12-10.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1135,
+      "target": "benchmarks/rx6800xt/phase2-storage-throughput-summary-2026-12-11.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1155,
+      "target": "docs/design/cpu-memory-workers.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1557,
+      "target": "benchmarks/rx6800xt/phase4-live-archive-stream-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1564,
+      "target": "benchmarks/rx6800xt/phase4-unified-archive-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1573,
+      "target": "benchmarks/rx6800xt/phase4-worker-cache-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1595,
+      "target": "benchmarks/rx6800xt/phase4-bounded-state-2026-12-12/README.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1599,
+      "target": "docs/ssd-streaming.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1624,
+      "target": "benchmarks/rx6800xt/phase4-multi-document-tool-compaction-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1628,
+      "target": "docs/memory-quickstart.md#reasoning-defaults-and-saved-state"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1634,
+      "target": "docs/memory-quickstart.md#inspect-automatic-compaction"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1674,
+      "target": "benchmarks/rx6800xt/phase4-closeout-addendum-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1688,
+      "target": "benchmarks/rx6800xt/phase5-b1-preset-baseline-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1700,
+      "target": "benchmarks/rx6800xt/phase5-b1-kv-comparison-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1710,
+      "target": "benchmarks/rx6800xt/phase5-b1-q8-decode-layout-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1720,
+      "target": "benchmarks/rx6800xt/phase5-b1-q8-prefill-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1729,
+      "target": "benchmarks/rx6800xt/phase5-b1-q8-prefill-direct-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1736,
+      "target": "benchmarks/rx6800xt/phase5-b1-q8-gemv-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1747,
+      "target": "benchmarks/rx6800xt/phase5-b1-q8-pair-activation-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1756,
+      "target": "benchmarks/rx6800xt/phase5-b1-decode-graph-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1765,
+      "target": "benchmarks/rx6800xt/phase5-b1-q8-attention-trials-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1777,
+      "target": "benchmarks/rx6800xt/phase5-b1-q8-two-wave-fixed-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1785,
+      "target": "benchmarks/rx6800xt/phase5-b1-q8-two-wave-fixed-2026-12-12.md#cold-prefill-recovery"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1791,
+      "target": "benchmarks/rx6800xt/phase5-500k-admission-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1799,
+      "target": "benchmarks/rx6800xt/phase5-projector-fit-noalloc-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1805,
+      "target": "benchmarks/rx6800xt/phase5-media-ssd-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1811,
+      "target": "benchmarks/rx6800xt/phase5-projector-identity-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1815,
+      "target": "benchmarks/rx6800xt/phase5-q8-wave32-convert-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1819,
+      "target": "benchmarks/rx6800xt/phase5-b1-q8-mmq-wide-tile-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1823,
+      "target": "benchmarks/rx6800xt/phase5-prompt-count-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1827,
+      "target": "benchmarks/rx6800xt/phase5-live-ssd-ranking-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1831,
+      "target": "benchmarks/rx6800xt/phase5-500k-demand-zero-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1835,
+      "target": "benchmarks/rx6800xt/phase5-q8-host-row-reuse-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1839,
+      "target": "benchmarks/rx6800xt/phase5-qwythos-split-profile-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1845,
+      "target": "benchmarks/rx6800xt/phase5-500k-admission-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1849,
+      "target": "ggml/src/ggml-cuda/fattn-vec.cuh"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1849,
+      "target": "benchmarks/rx6800xt/phase5-b1-decode-graph-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1851,
+      "target": "ggml/src/ggml-cuda/ggml-cuda.cu"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1851,
+      "target": "benchmarks/rx6800xt/phase5-b1-q8-prefill-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1855,
+      "target": "benchmarks/rx6800xt/phase5-b1-microbatch-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1859,
+      "target": "benchmarks/rx6800xt/phase5-b1-native-depth-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1861,
+      "target": "benchmarks/rx6800xt/phase5-qwythos-split-profile-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1861,
+      "target": "ggml/src/ggml-cuda/ggml-cuda.cu"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1867,
+      "target": "benchmarks/rx6800xt/phase5-b1-decode-dispatch-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1871,
+      "target": "benchmarks/rx6800xt/phase5-bf16-projector-timing-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1877,
+      "target": "benchmarks/rx6800xt/phase5-projector-stage-attribution-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1883,
+      "target": "benchmarks/rx6800xt/phase5-q8-static-stripes-2026-12-12.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1889,
+      "target": "benchmarks/rx6800xt/phase5-projector-submit-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1895,
+      "target": "benchmarks/rx6800xt/phase5-projector-patch-routes-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1899,
+      "target": "benchmarks/rx6800xt/phase5-b1-deep-recall-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1905,
+      "target": "benchmarks/rx6800xt/phase5-b1-prefill-interrupt-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1913,
+      "target": "benchmarks/rx6800xt/phase5-media-prefill-interrupt-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1929,
+      "target": "benchmarks/rx6800xt/phase5-raw-evidence-replay-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1937,
+      "target": "benchmarks/rx6800xt/phase5-rocblas-solutions-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1939,
+      "target": "benchmarks/rx6800xt/phase5-rocblas-native-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1945,
+      "target": "benchmarks/rx6800xt/phase5-q8-fused-hoist-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1953,
+      "target": "benchmarks/rx6800xt/phase5-retained-kv-layer3-2026-12-13-final-report.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1965,
+      "target": "benchmarks/rx6800xt/phase5-qwen4-hc-profile-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1973,
+      "target": "benchmarks/rx6800xt/phase5-qwen4-hc-persistent-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1975,
+      "target": "benchmarks/rx6800xt/phase5-disposition-closeout-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1983,
+      "target": "benchmarks/rx6800xt/phase6-grammar-component-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1983,
+      "target": "docs/rdna2/phase6-speculative-plan.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1991,
+      "target": "benchmarks/rx6800xt/phase6-suffix-automaton-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1991,
+      "target": "docs/rdna2/phase6-speculative-plan.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 1997,
+      "target": "benchmarks/rx6800xt/phase6-archive-suffix-pilot-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2007,
+      "target": "benchmarks/rx6800xt/phase6-grammar-native-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2012,
+      "target": "benchmarks/rx6800xt/phase6-archive-stream-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2020,
+      "target": "benchmarks/rx6800xt/phase6-disk-suffix-index-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2022,
+      "target": "benchmarks/rx6800xt/phase6-disk-index-native-receipt-2026-12-13.json"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2028,
+      "target": "benchmarks/rx6800xt/phase6-index-publication-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2032,
+      "target": "benchmarks/rx6800xt/phase6-index-publication-native-receipt-2026-12-13.json"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2038,
+      "target": "benchmarks/rx6800xt/phase6-native-index-integration-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2048,
+      "target": "benchmarks/rx6800xt/phase6-native-tool-probe-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2066,
+      "target": "benchmarks/rx6800xt/phase6-query-attribution-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2073,
+      "target": "benchmarks/rx6800xt/phase6-replay-restore-fix-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2077,
+      "target": "docs/rdna2/phase6-handoff-2026-12-13.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2134,
+      "target": "../../evidence/phase3-telemetry-validity-20261213/README.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2155,
+      "target": "benchmarks/rx6800xt/phase4-live-handoff-2026-12-13/README.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2157,
+      "target": "benchmarks/rx6800xt/phase4-live-handoff-2026-12-13/README.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2161,
+      "target": "benchmarks/rx6800xt/phase4-live-handoff-2026-12-13/handoff_sssd_transactional_decode.png"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2161,
+      "target": "benchmarks/rx6800xt/phase4-live-handoff-2026-12-13/handoff_sssd_transactional_decode.svg"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2161,
+      "target": "benchmarks/rx6800xt/phase4-live-handoff-2026-12-13/handoff_134tool_manifest_cache_reuse.png"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2161,
+      "target": "benchmarks/rx6800xt/phase4-live-handoff-2026-12-13/handoff_134tool_manifest_cache_reuse.svg"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2166,
+      "target": "benchmarks/rx6800xt/phase4-live-handoff-2026-12-13/README.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2171,
+      "target": "evidence/implementation-coverage-batch-2026-12-13/README.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2187,
+      "target": "evidence/implementation-coverage-batch-2026-12-13/test-activity-manifest-custom-tools-2026-12-14.log"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2193,
+      "target": "evidence/implementation-coverage-batch-2026-12-13/README.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2197,
+      "target": "evidence/implementation-coverage-batch-2026-12-13/combined-final-build-test-2026-12-14.txt"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2197,
+      "target": "evidence/implementation-coverage-batch-2026-12-13/README.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2207,
+      "target": "evidence/cpu-model-workers-2026-12-14/"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2222,
+      "target": "evidence/cpu-model-workers-2026-12-14/concurrent-flash-on-stream/"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2222,
+      "target": "tests/rdna2/run-cpu-sidecar-concurrent-live.py"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2222,
+      "target": "docs/design/cpu-memory-workers.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2513,
+      "target": "evidence/integration-verification-2026-12-17/golden-immutable-preturn-qualification.json"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2514,
+      "target": "evidence/integration-verification-2026-12-17/golden-pinned-cli.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2536,
+      "target": "evidence/integration-verification-2026-12-17/1267-idle-edit-check-runtime-hook.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2640,
+      "target": "evidence/integration-verification-2026-12-17/README.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2649,
+      "target": "evidence/integration-verification-2026-12-17/1253-skill-authoring-durability.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2661,
+      "target": "evidence/integration-verification-2026-12-17/1255-macro-discovery.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2662,
+      "target": "evidence/integration-verification-2026-12-17/1255-native-skill-macro-route.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2672,
+      "target": "evidence/integration-verification-2026-12-17/1259-skill-model-routing.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2697,
+      "target": "evidence/integration-verification-2026-12-17/1259-skill-model-routing.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2709,
+      "target": "evidence/integration-verification-2026-12-17/1259-skill-measurement-receipts.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2719,
+      "target": "evidence/integration-verification-2026-12-17/1259-skill-rating-http.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2737,
+      "target": "evidence/integration-verification-2026-12-17/1255-native-scoped.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2758,
+      "target": "evidence/integration-verification-2026-12-17/1168-preset-effort-preservation.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2767,
+      "target": "evidence/integration-verification-2026-12-17/1131-live-sampler-phase.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2776,
+      "target": "evidence/integration-verification-2026-12-17/1135-verified-best-of-n.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2795,
+      "target": "evidence/integration-verification-2026-12-17/1266-self-quiz.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2805,
+      "target": "evidence/integration-verification-2026-12-17/1253-skill-authoring-durability.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2805,
+      "target": "evidence/integration-verification-2026-12-17/1253-deterministic-macro-producer.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2806,
+      "target": "evidence/integration-verification-2026-12-17/1255-async-native-macro-approval.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2806,
+      "target": "evidence/integration-verification-2026-12-17/1255-cross-conversation-native-discovery.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2807,
+      "target": "evidence/integration-verification-2026-12-17/1259-owner-golden-receipts.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2807,
+      "target": "evidence/integration-verification-2026-12-17/1259-rocm-dio-worker-proof.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2808,
+      "target": "evidence/integration-verification-2026-12-17/1131-live-sampler-phase.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2809,
+      "target": "evidence/integration-verification-2026-12-17/1168-preset-effort-preservation.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2810,
+      "target": "evidence/integration-verification-2026-12-17/1135-verified-best-of-n.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2811,
+      "target": "evidence/integration-verification-2026-12-17/1266-self-quiz.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2812,
+      "target": "evidence/integration-verification-2026-12-17/1270-output-origin-tags.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2872,
+      "target": "evidence/integration-verification-2026-12-17/1270-output-origin-scope.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2889,
+      "target": "evidence/integration-verification-2026-12-17/1115-cold-retirement/host/final-build-receipt.json"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2889,
+      "target": "evidence/integration-verification-2026-12-17/1115-autonomous/host/report.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2899,
+      "target": "evidence/integration-verification-2026-12-17/1115-1212-archive-mirror.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2900,
+      "target": "evidence/integration-verification-2026-12-17/1252-1254-1256-runtime.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2901,
+      "target": "evidence/experience-habit-2026-12-17.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2902,
+      "target": "evidence/integration-verification-2026-12-17/1257-durable-dod.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2906,
+      "target": "evidence/integration-verification-2026-12-17/memory-host-combined-cpu.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 2983,
+      "target": "evidence/integration-verification-2026-12-17/archive-replay-linkage/result.json"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 3019,
+      "target": "evidence/integration-verification-2026-12-17/1273-native-worker/"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 3032,
+      "target": "evidence/integration-verification-2026-12-17/1212-streamed-mirror/report.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 3050,
+      "target": "evidence/integration-verification-2026-12-17/1115-cold-retirement/"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 3075,
+      "target": "evidence/integration-verification-2026-12-17/1115-cold-retirement/host/final-build-receipt.json"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 3076,
+      "target": "evidence/integration-verification-2026-12-17/1115-cold-retirement/host/verified-generation-bytes.json"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 3092,
+      "target": "evidence/integration-verification-2026-12-17/1115-autonomous/scan/report.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 3103,
+      "target": "evidence/integration-verification-2026-12-17/1115-autonomous/queue/report.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 3104,
+      "target": "evidence/integration-verification-2026-12-17/1115-autonomous/router/report.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 3118,
+      "target": "evidence/integration-verification-2026-12-17/1115-autonomous/host/report.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 3186,
+      "target": "evidence/integration-verification-2026-12-17/1273-mediated/host/report.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 3187,
+      "target": "evidence/integration-verification-2026-12-17/1273-mediated/planner/report.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 3188,
+      "target": "evidence/integration-verification-2026-12-17/1254-script-confinement/report.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 3213,
+      "target": "evidence/integration-verification-2026-12-17/1273-mediated/host/current-candidate.json"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 3214,
+      "target": "evidence/integration-verification-2026-12-17/1273-mediated/host/report.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 3224,
+      "target": "evidence/integration-verification-2026-12-17/1273-mediated/host/report.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 3240,
+      "target": "evidence/integration-verification-2026-12-17/1172-durable-edits/report.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 3252,
+      "target": "evidence/integration-verification-2026-12-17/1254-python-lpac/report.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 3257,
+      "target": "evidence/integration-verification-2026-12-17/1254-powershell-projection/report.md"
+    },
+    {
+      "document": "docs/RDNA2-Integration-Progress.md",
+      "line": 3284,
+      "target": "evidence/integration-verification-2026-12-17/durable-python-trigger-host/report.md"
+    },
+    {
+      "document": "docs/v0.2.4-windows-hip.md",
+      "line": 16,
+      "target": "../rdna2/logs.md"
+    },
+    {
+      "document": "docs/v0.2.4-windows-hip.md",
+      "line": 33,
+      "target": "../remoe-router-delta.md"
+    },
+    {
+      "document": "docs/v0.2.4-windows-hip.md",
+      "line": 45,
+      "target": "../beellama-features.md"
+    },
+    {
+      "document": "reports/final-report.md",
+      "line": 65,
+      "target": "../rdna2-phase9-final-2026-12-16/README.md"
+    },
+    {
+      "document": "docs/design/cpu-memory-workers.md",
+      "line": 70,
+      "target": "../../evidence/cpu-model-workers-2026-12-14/concurrent-flash-on-stream/"
+    },
+    {
+      "document": "docs/design/cpu-memory-workers.md",
+      "line": 70,
+      "target": "../../tests/rdna2/run-cpu-sidecar-concurrent-live.py"
+    }
+  ],
+  "meaning": "Integrity checks establish exact file contents. Runtime feature and quality claims require their own evidence."
+}

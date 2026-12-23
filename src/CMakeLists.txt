@@ -23,11 +23,18 @@ set(LLAMA_CORE_SOURCES
     llama-io.cpp
     llama-storage.cpp
     llama-storage-stream.cpp
+    llama-storage-chain.cpp
     llama-storage-status.cpp
     llama-storage-integrity.cpp
     llama-storage-standalone.cpp
     llama-storage-file.cpp
     llama-kvarn.cpp
+    llama-xkv.cpp
+    llama-kv-prism.cpp
+    llama-kv-hvkv.cpp
+    llama-kv-merge.cpp
+    llama-kv-bitdecoding.cpp
+    llama-kv-h1b.cpp
     llama-kv-cache-tail.cpp
     llama-kv-tail-request.cpp
     llama-kv-cache-placement.cpp
@@ -39,7 +46,14 @@ set(LLAMA_CORE_SOURCES
     llama-kv-cache-msa.cpp
     llama-kv-cache-dsv4.cpp
     llama-memory.cpp
+    llama-block-sparse.cpp
+    llama-beacon-kv.cpp
+    llama-kv-eviction.cpp
+    llama-kv-codecs.cpp
+    llama-palquant.cpp
     llama-moe-cache.cpp
+    llama-moe-router.cpp
+    moe-router-delta.cpp
     llama-memory-hybrid.cpp
     llama-memory-hybrid-iswa.cpp
     llama-memory-hybrid-idx.cpp
@@ -90,12 +104,12 @@ set_source_files_properties(${LLAMA_CORE_SOURCES} ../include/llama.h unicode.h
 
 configure_file(llama-version.h.in ${CMAKE_CURRENT_BINARY_DIR}/llama-version.h @ONLY)
 
-target_include_directories(llama PRIVATE . ${CMAKE_CURRENT_BINARY_DIR} ../vendor/hash ../vendor/nlohmann)
+target_include_directories(llama PRIVATE . ${CMAKE_CURRENT_BINARY_DIR} ../vendor ../vendor/hash ../vendor/nlohmann)
 target_include_directories(llama PUBLIC ../include)
 target_compile_features   (llama PRIVATE cxx_std_17) # don't bump
 
 find_package(Threads REQUIRED)
-target_link_libraries(llama PUBLIC ggml PRIVATE llama-sinq-optimizer Threads::Threads)
+target_link_libraries(llama PUBLIC ggml PRIVATE llama-sinq-optimizer llama-memory-miniz Threads::Threads)
 if (WIN32)
     target_link_libraries(llama PRIVATE bcrypt psapi)
 endif()
@@ -105,3 +119,4 @@ if (BUILD_SHARED_LIBS)
     target_compile_definitions(llama PRIVATE LLAMA_BUILD)
     target_compile_definitions(llama PUBLIC  LLAMA_SHARED)
 endif()
+

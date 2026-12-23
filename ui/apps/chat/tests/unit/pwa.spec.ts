@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { resolve, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const DIST_DIR = resolve(__dirname, '../../dist');
@@ -84,7 +84,13 @@ describe('PWA Build Output', () => {
 			const immutableDir = resolve(DIST_DIR, '_app', 'immutable');
 			const files = readdirSync(immutableDir, { recursive: true, withFileTypes: true })
 				.filter((entry) => entry.isFile())
-				.map((entry) => resolve(entry.parentPath, entry.name).slice(resolve(DIST_DIR).length + 1));
+				// the service worker precaches URL paths, which are always forward-slashed
+				.map((entry) =>
+					resolve(entry.parentPath, entry.name)
+						.slice(resolve(DIST_DIR).length + 1)
+						.split(sep)
+						.join('/')
+				);
 
 			expect(files.length).toBeGreaterThan(0);
 

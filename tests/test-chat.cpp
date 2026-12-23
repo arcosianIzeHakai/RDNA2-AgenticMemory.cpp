@@ -25,6 +25,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 using json = common_json;
 
@@ -2132,7 +2133,11 @@ static void test_convert_responses_to_chatcmpl() {
         const auto & tool = result.at("tools")[0];
         assert_equals(std::string("function"), tool.at("type").get<std::string>());
         assert_equals(std::string("get_weather"), tool.at("function").at("name").get<std::string>());
-        assert_equals(true, tool.at("function").at("strict").get<bool>());
+        assert_equals(false, tool.at("function").contains("strict"));
+
+        input.at("tools")[1]["strict"] = false;
+        auto explicit_strict = server_chat_convert_responses_to_chatcmpl(input);
+        assert_equals(false, explicit_strict.at("tools")[0].at("function").at("strict").get<bool>());
     }
 
     // Test non-function Responses tools are ignored
@@ -9703,6 +9708,88 @@ static void test_prompt_parts() {
     assert_equals(false, prompt.parts[0].is_input());
 }
 
+static void test_renderer_origin_provenance() {
+    LOG_DBG("%s\n", __func__);
+    const std::string tmpl_src =
+        "{%- for message in messages -%}{{ message.role }}={{ message.content }};{%- endfor -%}"
+        "{%- for tool in tools -%}{{ tool.function.name }}={{ tool.function.description }};{%- endfor -%}";
+    auto tmpls = common_chat_templates_init(/* model= */ nullptr, tmpl_src);
+
+    common_chat_msg system;
+    system.role = "system";
+    system.content = "persona text";
+    common_chat_msg user;
+    user.role = "user";
+    user.content_parts = {
+        {"text", "before ", ""},
+        {"media_marker", "<__origin_media__>", ""},
+        {"text", " after", ""},
+    };
+    common_chat_msg assistant;
+    assistant.role = "assistant";
+    assistant.content = "history text";
+
+    common_chat_templates_inputs tracked_inputs;
+    tracked_inputs.messages = {system, user, assistant};
+    tracked_inputs.tools.reserve(134);
+    for (int i = 0; i < 134; ++i) {
+        auto tool = special_function_tool;
+        tool.name = "origin_tool_" + std::to_string(i);
+        tracked_inputs.tools.push_back(std::move(tool));
+    }
+    tracked_inputs.force_pure_content = true;
+    tracked_inputs.add_generation_prompt = false;
+    auto tracked = common_chat_templates_apply(tmpls.get(), tracked_inputs).prompt;
+    assert_equals(true, tracked.origin_tracking_enabled);
+    assert_contains(tracked.str(), "system=persona text;");
+    assert_contains(tracked.str(), "assistant=history text;");
+    assert_contains(tracked.str(), "origin_tool_133=");
+
+    bool saw_system = false;
+    bool saw_history = false;
+    bool saw_tool_schema = false;
+    size_t total_bytes = 0;
+    for (const auto & part : tracked.parts) {
+        assert_equals(true, part.mark == 0 || part.mark == COMMON_CHAT_MARK_INPUT ||
+                           part.mark == (COMMON_CHAT_MARK_INPUT | COMMON_CHAT_MARK_MEDIA));
+        total_bytes += part.text.size();
+    }
+    assert_equals(tracked.str().size(), total_bytes);
+    for (size_t i = 0; i < tracked.origin_spans.size(); ++i) {
+        const auto & span = tracked.origin_spans[i];
+        assert_equals(true, span.begin_byte < span.end_byte && span.end_byte <= total_bytes);
+        if (i > 0) assert_equals(true, tracked.origin_spans[i - 1].end_byte <= span.begin_byte);
+        saw_system |= span.component == "system";
+        saw_history |= span.component == "history";
+        saw_tool_schema |= span.component == "tool_schema";
+    }
+    assert_equals(true, saw_system);
+    assert_equals(true, saw_history);
+    assert_equals(true, saw_tool_schema);
+    assert_equals(true, tracked.origin_spans.size() < 4096);
+    const auto rendered = tracked.str();
+    std::string system_text, history_text, tool_text;
+    for (const auto & span : tracked.origin_spans) {
+        const std::string_view text(rendered.data() + span.begin_byte, span.end_byte - span.begin_byte);
+        if (span.component == "system") system_text.append(text.data(), text.size());
+        if (span.component == "history") history_text.append(text.data(), text.size());
+        if (span.component == "tool_schema") tool_text.append(text.data(), text.size());
+    }
+    assert_contains(system_text, "persona text");
+    assert_contains(history_text, "history text");
+    assert_contains(tool_text, "origin_tool_133");
+    assert_equals(true, system_text.find("history text") == std::string::npos);
+    assert_equals(true, tool_text.find("persona text") == std::string::npos);
+
+    // Public prompt part marks remain the original input/media marks, and the
+    // media marker survives as input-marked media rather than a new mark class.
+    bool saw_media = false;
+    for (const auto & part : tracked.parts) {
+        saw_media |= part.is_media() && part.is_input();
+    }
+    assert_equals(true, saw_media);
+}
+
 static void test_chat_session() {
     LOG_DBG("%s\n", __func__);
     auto tmpls = read_templates("models/templates/Qwen3.5-4B.jinja");
@@ -9772,6 +9859,67 @@ static void test_chat_session() {
         common_chat_session echoed(tmpls.get(), nullptr, cont, echo);
         assert_equals(true, echoed.msg().empty());
     }
+
+    // Check the actual generation grammar: the session parser deliberately
+    // recovers malformed model text and is not a grammar-validity oracle.
+    auto grammar_accepts = [](const common_chat_params & parsed, const std::string & output) {
+        auto grammar = build_grammar(parsed.grammar);
+        return match_string_detailed(fake_tokenize({}, parsed.generation_prompt + output), grammar.get()).success;
+    };
+    {
+        common_chat_templates_inputs multi_tool_inputs = inputs;
+        multi_tool_inputs.tools.push_back(special_function_tool_with_optional_param);
+        // Exercise the protocol's allowed_tools parser, then verify that the
+        // resulting grammar hard-excludes another supplied function name.
+        const auto selected_tools = common_chat_tool_choice_parse_oaicompat(
+                common_json::parse(R"({"type":"allowed_tools","allowed_tools":{"mode":"required","tools":[{"type":"function","function":{"name":"special_function"}}]}})"),
+                tools);
+        common_chat_templates_inputs forced = multi_tool_inputs;
+        forced.tool_choice = selected_tools;
+        const auto constrained = common_chat_templates_apply(tmpls.get(), forced);
+        const std::string call =
+                "<tool_call>\n<function=special_function>\n<parameter=arg1>\n1\n</parameter>\n</function>\n</tool_call>";
+        std::cout << "forced single-function tag-tagged: reasoning and call" << std::endl;
+        assert_equals(true, grammar_accepts(constrained, "I'm reasoning</think>\n\n" + call));
+        const std::string masked_call =
+                "<tool_call>\n<function=special_function_with_opt>\n<parameter=arg1>\n1\n</parameter>\n</function>\n</tool_call>";
+        assert_equals(false, grammar_accepts(constrained, "I'm reasoning</think>\n\n" + masked_call));
+        std::cout << "forced single-function tag-tagged: visible preamble rejected" << std::endl;
+        assert_equals(false, grammar_accepts(constrained, "I'm reasoning</think>\n\nI will call now.\n" + call));
+        assert_equals(false, grammar_accepts(constrained, "I'm reasoning</think>\n\nNo call was made."));
+        common_chat_templates_inputs generic = multi_tool_inputs;
+        generic.tool_choice = COMMON_CHAT_TOOL_CHOICE_REQUIRED;
+        std::cout << "generic required tag-tagged: preamble preserved" << std::endl;
+        assert_equals(true, grammar_accepts(common_chat_templates_apply(tmpls.get(), generic),
+                "I'm reasoning</think>\n\nI will call now.\n" + call));
+        common_chat_templates_inputs automatic = inputs;
+        automatic.tool_choice = COMMON_CHAT_TOOL_CHOICE_AUTO;
+        common_chat_session allows_prose(tmpls.get(), nullptr, automatic);
+        allows_prose.feed(common_chat_input("I'm reasoning</think>\n\nA normal answer."));
+        assert_equals(std::string("A normal answer."), allows_prose.finish().content);
+    }
+    {
+        auto json_tmpls = read_templates("models/templates/Bielik-11B-v3.0-Instruct.jinja");
+        common_chat_templates_inputs forced;
+        forced.messages = { message_user };
+        forced.tools = { special_function_tool };
+        forced.enable_thinking = false;
+        forced.tool_choice = COMMON_CHAT_TOOL_CHOICE_REQUIRED;
+        forced.tool_choice.allowed = { "special_function" };
+        const auto constrained = common_chat_templates_apply(json_tmpls.get(), forced);
+        const std::string call = "<tool_call>\n{\"name\":\"special_function\",\"arguments\":{\"arg1\":1}}\n</tool_call>";
+        std::cout << "forced single-function tagged JSON: call accepted" << std::endl;
+        const bool json_call_accepted=grammar_accepts(constrained,call);
+        if(!json_call_accepted)std::cerr << "generation-prefix=" << constrained.generation_prompt << "\n" << constrained.grammar << std::endl;
+        assert_equals(true, json_call_accepted);
+        std::cout << "forced single-function tagged JSON: visible preamble rejected" << std::endl;
+        assert_equals(false, grammar_accepts(constrained, "I will call now.\n" + call));
+        assert_equals(false, grammar_accepts(constrained, "No call was made."));
+        forced.tool_choice = COMMON_CHAT_TOOL_CHOICE_AUTO;
+        common_chat_session allows_prose(json_tmpls.get(), nullptr, forced);
+        allows_prose.feed(common_chat_input("A normal answer."));
+        assert_equals(std::string("A normal answer."), allows_prose.finish().content);
+    }
 }
 
 // Qwen4 writes "<think>" + reasoning + "</think>" + content with no separators
@@ -9802,6 +9950,37 @@ static void test_qwen4_chat_session() {
             session.feed(common_chat_input(output.substr(i, 3)));
         }
         assert_msg_equals(simple_assist_msg("Let me check.", "I'm\nthinking", "special_function", "{\"arg1\":1}"), session.finish());
+    }
+
+    // Feed a tool envelope one byte at a time, including inside UTF-8 code
+    // points and JSON-significant characters. The final dispatch object must
+    // preserve the exact decoded value and must not expose a partial call.
+    {
+        const std::string text = "D:\\reports\\資料_日本語_🙂 and quote \"ok\"";
+        common_chat_tool utf8_tool{
+            "capture_text", "Capture exact UTF-8 text",
+            R"({"type":"object","properties":{"text":{"type":"string"}},"required":["text"]})"
+        };
+        common_chat_templates_inputs byte_inputs = inputs;
+        byte_inputs.enable_thinking = false;
+        byte_inputs.tools = {utf8_tool};
+        common_chat_session session(tmpls.get(), nullptr, byte_inputs);
+        const std::string output = "<tool_call>\n<function=capture_text>\n<parameter=text>\n" + text +
+                "\n</parameter>\n";
+        for (size_t i = 0; i < output.size(); ++i) {
+            session.feed(common_chat_input(output.substr(i, 1)));
+        }
+        assert_equals((size_t) 1, session.msg().tool_calls.size());
+        assert_equals(false, session.msg().tool_calls[0].arguments_complete);
+        const std::string close = "</function>\n</tool_call>";
+        for (size_t i = 0; i < close.size(); ++i) {
+            session.feed(common_chat_input(close.substr(i, 1)));
+        }
+        assert_equals(true, session.msg().tool_calls[0].arguments_complete);
+        const auto & message = session.finish();
+        assert_equals((size_t) 1, message.tool_calls.size());
+        assert_equals(std::string("capture_text"), message.tool_calls[0].name);
+        assert_equals(text, json::parse(message.tool_calls[0].arguments).at("text").get<std::string>());
     }
 
     // thinking off renders an empty think block, the output is content only
@@ -10085,9 +10264,78 @@ static void test_msg_diffs_compute() {
     }
 }
 
-int main(int argc, char ** argv) {
+static void test_reasoning_default_capabilities() {
+    auto check = [](bool ok, const char * name) {
+        if (!ok) throw std::runtime_error(std::string("reasoning-default test failed: ") + name);
+    };
+    chat_template_caps default_caps;
+    default_caps.reasoning_effort_levels = {"high"};
+    chat_template_caps tool_caps;
+    tool_caps.reasoning_effort_levels = {"xhigh"};
+    check(common_chat_template_caps_for_variant(default_caps, &tool_caps, false)
+                    .at("reasoning_effort_levels").at(0) == "high", "no-tool caps selection");
+    check(common_chat_template_caps_for_variant(default_caps, &tool_caps, true)
+                    .at("reasoning_effort_levels").at(0) == "xhigh", "tool caps selection");
+
+    const std::string alias_template =
+            "{%- if reasoning_effort == 'low' or reasoning_effort == 'max' -%}A"
+            "{%- elif reasoning_effort == 'high' -%}B{%- else -%}C{%- endif -%}";
+    auto alias_templates = common_chat_templates_init(nullptr, alias_template);
+    const auto alias_caps = common_chat_templates_get_caps_for_tools(alias_templates.get(), false);
+    const auto levels = alias_caps.at("reasoning_effort_levels").get<std::vector<std::string>>();
+    check(levels.size() >= 2 && levels.back() == "max", "nonconsecutive alias keeps highest canonical mode last");
+
+    const std::string template_source =
+            "{%- for message in messages -%}{{ message.content }}{%- endfor -%}"
+            "{% if reasoning_effort is defined %}{{ reasoning_effort }}{% endif %}"
+            "{% if enable_thinking %}THINK{% endif %}";
+    server_chat_params opt;
+    opt.tmpls = common_chat_templates_init(nullptr, template_source);
+    opt.use_jinja = true;
+    opt.reasoning_budget = -1;
+
+    json fresh = {{"messages", json::array({{{"role", "user"}, {"content", "hello"}}})}};
+    server_apply_default_reasoning_settings(fresh, opt, false);
+    check(fresh.value("reasoning_effort", std::string()) == "max", "highest supported effort selected");
+    check(fresh.value("_llama_effective_enable_thinking", false), "selected template thinking default");
+
+    json explicit_off = {{"messages", json::array()}, {"chat_template_kwargs", {{"enable_thinking", false}}}};
+    server_apply_default_reasoning_settings(explicit_off, opt, false);
+    check(!explicit_off.contains("reasoning_effort"), "explicit thinking off preserved");
+
+    json zero_budget = {{"messages", json::array()}, {"reasoning_budget_tokens", 0}};
+    server_apply_default_reasoning_settings(zero_budget, opt, false);
+    check(!zero_budget.contains("reasoning_effort"), "zero reasoning budget preserved");
+
+    json trusted_old = {{"_llama_memory_archive", {{"reasoning_settings_resolved", true}}},
+            {"_llama_effective_enable_thinking", false}};
+    server_apply_default_reasoning_settings(trusted_old, opt, false, true);
+    check(!trusted_old.contains("reasoning_effort") && !trusted_old.at("_llama_effective_enable_thinking").get<bool>(),
+            "existing resolved settings remain unchanged");
+
+    json untrusted = {{"_llama_memory_archive", {{"reasoning_settings_resolved", true}}},
+            {"_llama_effective_enable_thinking", false}};
+    server_apply_default_reasoning_settings(untrusted, opt, false, false);
+    check(untrusted.value("reasoning_effort", std::string()) == "max" &&
+            untrusted.value("_llama_effective_enable_thinking", false), "wire runtime markers ignored");
+}
+
+static int run_tests(int argc, char ** argv) {
     bool detailed_debug    = false;
     bool only_run_filtered = false;
+    for (int i = 1; i < argc; ++i) {
+        if (std::string(argv[i]) == "--reasoning-default-tests") {
+            test_reasoning_default_capabilities();
+            std::cout << "\n[chat] Reasoning default capability tests passed!\n";
+            return 0;
+        }
+        if (std::string(argv[i]) == "--session-tests") {
+            test_chat_session();
+            test_qwen4_chat_session();
+            std::cout << "\n[chat] Session regression tests passed!\n";
+            return 0;
+        }
+    }
 
     // Check for --template and --detailed flags
     for (int i = 1; i < argc; i++) {
@@ -10174,6 +10422,7 @@ int main(int argc, char ** argv) {
         test_template_generation_prompt();
         test_reasoning_effort_caps();
         test_prompt_parts();
+        test_renderer_origin_provenance();
         test_chat_session();
         test_qwen4_chat_session();
         test_chat_json_depth();
@@ -10183,4 +10432,13 @@ int main(int argc, char ** argv) {
         std::cout << "\n[chat] All tests passed!" << '\n';
     }
     return 0;
+}
+
+int main(int argc, char ** argv) {
+    try {
+        return run_tests(argc, argv);
+    } catch (const std::exception & error) {
+        std::cerr << "Chat test failed: " << error.what() << '\n';
+        return 1;
+    }
 }

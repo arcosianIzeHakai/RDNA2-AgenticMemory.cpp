@@ -54,6 +54,13 @@ struct server_http_req {
     std::string body;
     std::map<std::string, uploaded_file> files; // used for file uploads (form data)
     const std::function<bool()> & should_stop;
+    // Set only by an in-process runtime call, never from HTTP headers/body.
+    bool is_internal_memory_worker = false;
+    // Trusted in-process cache scope; never populated from HTTP input. The
+    // document worker keeps its archive identity empty and journals in its parent.
+    std::string internal_cache_profile;
+    std::string internal_cache_conversation;
+    std::string internal_cache_branch;
 
     std::string get_param(const std::string & key, const std::string & def = "") const {
         auto it = params.find(key);

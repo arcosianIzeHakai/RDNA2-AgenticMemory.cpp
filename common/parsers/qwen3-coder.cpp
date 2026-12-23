@@ -68,9 +68,17 @@ common_chat_params common_chat_params_init_qwen3_coder(const common_chat_templat
         std::vector<common_chat_prompt_part> gen_parts;
         gen_parts.push_back({GEN_PREFIX, false});
         if (supports_reasoning) {
-            data.generation_prompt += (compact_think ? "<think>" : "<think>\n") + msg.reasoning_content;
+            const std::string think_open = compact_think ? "<think>" : "<think>\n";
+            data.generation_prompt += think_open + msg.reasoning_content;
+            // Keep the prompt-part bytes in lockstep with generation_prompt:
+            // delimiters are template text, while the continued reasoning is
+            // request input (and must not gain special-token parsing).
+            gen_parts.push_back({think_open, false});
+            gen_parts.push_back({msg.reasoning_content, true});
             if (inputs.continue_final_message == COMMON_CHAT_CONTINUATION_CONTENT) {
-                data.generation_prompt += compact_think ? "</think>" : "\n</think>\n\n";
+                const std::string think_close = compact_think ? "</think>" : "\n</think>\n\n";
+                data.generation_prompt += think_close;
+                gen_parts.push_back({think_close, false});
             }
         }
         if (inputs.continue_final_message == COMMON_CHAT_CONTINUATION_CONTENT) {
@@ -86,10 +94,13 @@ common_chat_params common_chat_params_init_qwen3_coder(const common_chat_templat
     data.parser = build_chat_peg_parser(inputs.specials, [&](common_chat_peg_builder & p) {
         auto generation_prompt = p.literal(GEN_PREFIX);
 
-        // The template strips the newline before </think>, so leave it out of the reasoning
-        auto think_end   = (p.literal("\n") + p.token("</think>")) | p.token("</think>");
-        auto think_body  = p.until(think_end | p.token("<tool_call>"));
-        auto think_close = think_end | p.peek(p.token("<tool_call>"));
+        // The template strips the newline before </think>, so leave it out of the reasoning.
+        // Literals rather than token() matches: the parser input is not guaranteed to
+        // map these strings to single token ids, and a missed marker would swallow the
+        // tool call into the reasoning content.
+        auto think_end   = (p.literal("\n") + p.literal("</think>")) | p.literal("</think>");
+        auto think_body  = p.until(think_end | p.literal("<tool_call>"));
+        auto think_close = think_end | p.peek(p.literal("<tool_call>"));
 
         auto reasoning_extracted = p.optional(p.token("<think>") + p.space() + p.reasoning(think_body) + think_close);
         auto reasoning_skipped   = p.optional(p.token("<think>") + p.space() + think_body + think_close);
@@ -119,7 +130,7 @@ common_chat_params common_chat_params_init_qwen3_coder(const common_chat_templat
             auto min_calls = inputs.tool_choice == COMMON_CHAT_TOOL_CHOICE_REQUIRED ? 1 : 0;
 
             auto more       = inputs.parallel_tool_calls ? p.zero_or_more(p.ref("tool-call")) : p.eps();
-            auto starts     = p.token("<tool_call>");
+            auto starts     = p.literal("<tool_call>");
             auto tool_calls = p.choice();
 
             auto tool_choice = p.choice();
@@ -189,16 +200,18 @@ common_chat_params common_chat_params_init_qwen3_coder(const common_chat_templat
                 }
             });
 
-            auto tool_call_body = tool_choice + p.token("</tool_call>") + p.space();
-            p.rule("tool-call", p.token("<tool_call>") + p.literal("\n") + tool_call_body);
+            auto tool_call_body = tool_choice + p.literal("</tool_call>") + p.space();
+            p.rule("tool-call", p.literal("<tool_call>") + p.literal("\n") + tool_call_body);
 
-            tool_calls |= p.trigger_rule("tool-calls", p.token("<tool_call>"), p.literal("\n") + tool_call_body + more);
+            tool_calls |= p.trigger_rule("tool-calls", p.literal("<tool_call>"), p.literal("\n") + tool_call_body + more);
 
             // The templates separate content from the tool calls with one or two newlines,
             // stop the content before them
             auto content_end = (p.literal("\n\n") + starts) | (p.literal("\n") + starts) | starts;
 
-            return generation_prompt + (reasoning << p.content(p.until(content_end)) << p.repeat(tool_calls, min_calls, 1));
+            const bool explicit_single_tool = inputs.tool_choice.is_required() && inputs.tool_choice.allowed.size() == 1;
+            auto leading_content = explicit_single_tool ? p.eps() : p.content(p.until(content_end));
+            return generation_prompt + (reasoning << leading_content << p.repeat(tool_calls, min_calls, 1));
         }
 
         // Content only parser

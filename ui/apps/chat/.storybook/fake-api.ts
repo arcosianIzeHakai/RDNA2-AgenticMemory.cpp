@@ -14,6 +14,8 @@ const json = (body: unknown) =>
 function answer(path: string): Response {
 	if (path.startsWith('/props')) return json(modelServerProps({ modalities: TEXT_ONLY }));
 	if (path.startsWith('/tools')) return json([]);
+	// The rendered-prompt count the chat's automatic compaction asks for before sending.
+	if (path.startsWith('/v1/chat/completions/input_tokens')) return json({ input_tokens: 128 });
 	return json(EMPTY_LIST);
 }
 

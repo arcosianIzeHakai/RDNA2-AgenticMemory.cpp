@@ -43,8 +43,14 @@ message("CMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}")
 # Add path to modules
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake/")
 
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
-set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+# Allow a qualification candidate to reuse the build's object files while
+# keeping the installed/reference runtime binaries untouched.
+if (NOT CMAKE_RUNTIME_OUTPUT_DIRECTORY)
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+endif()
+if (NOT CMAKE_LIBRARY_OUTPUT_DIRECTORY)
+    set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+endif()
 
 # MSVC's 1 MiB default thread stack is insufficient for the recursive Meta
 # graph projection used by large tensor-parallel speculative KVarN graphs.
@@ -249,13 +255,13 @@ endif()
 # build the library
 #
 
+add_subdirectory(vendor)
+
 add_subdirectory(src)
 
 #
 # utils, programs, examples and tests
 #
-
-add_subdirectory(vendor)
 
 if (LLAMA_BUILD_COMMON)
     add_subdirectory(common)

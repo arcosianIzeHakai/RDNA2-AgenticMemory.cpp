@@ -147,6 +147,12 @@ MTMD_API mtmd_context * mtmd_init_from_file(const char * mmproj_fname,
 
 MTMD_API void mtmd_free(mtmd_context * ctx);
 
+// For a vision-only ROCm projector, reserve its compute graph on first media encode.
+// The weights are loaded immediately, as in mtmd_init_from_file().
+MTMD_API mtmd_context * mtmd_init_from_file_defer_vision_warmup(const char * mmproj_fname,
+                                                             const struct llama_model * text_model,
+                                                             const struct mtmd_context_params ctx_params);
+
 // whether we need to set non-causal mask before llama_decode
 // if chunk is nullptr, we assume the default case where chunk is an image chunk
 MTMD_API bool mtmd_decode_use_non_causal(const mtmd_context * ctx, const mtmd_input_chunk * chunk);

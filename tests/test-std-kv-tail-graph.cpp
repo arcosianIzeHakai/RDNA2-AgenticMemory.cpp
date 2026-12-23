@@ -561,6 +561,11 @@ static std::vector<float> run_attached_tail_attention(
             out = ggml_kv_tail_attention_merge(
                     ctx, out, kt, vt, tail_mask, query_order, run_desc);
         }
+        // The model graph applies its optional indexed bias after the merge.
+        ggml_flash_attn_ext_set_bias(out, nullptr, nullptr);
+        if (out->src[6] != vt || out->src[7] != tail_mask) {
+            fail("clearing an absent indexed bias dropped attached tail operands");
+        }
     }
     ggml_prec_set_acc(out, GGML_PREC_F32);
 

@@ -1,5 +1,10 @@
 <script lang="ts">
-	import { ChatScreen, ChatTabs } from '#lib/components/app/index.ts';
+	import {
+		ChatMissionsBubble,
+		ChatMissionsDrawer,
+		ChatScreen,
+		ChatTabs
+	} from '#lib/components/app/index.ts';
 	import { NEW_CHAT_TAB_ID } from '#lib/constants/index.ts';
 	import { settingsStore, tabsStore } from '#lib/stores/index.ts';
 	import { page } from '$app/state';
@@ -31,6 +36,10 @@
 	{/if}
 
 	<ChatScreen {showCenteredEmpty} />
+
+	<ChatMissionsBubble />
+
+	<ChatMissionsDrawer />
 </div>
 
 {@render children?.()}

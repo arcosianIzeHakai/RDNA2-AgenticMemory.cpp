@@ -25,6 +25,9 @@ import {
 import {
 	COMPACTION,
 	DEFAULT_AGENTIC_CONFIG,
+	MEMORY_ARCHIVE_TOOLS,
+	MEMORY_GET_TOOL,
+	MEMORY_SEARCH_TOOL,
 	NEWLINE,
 	SETTINGS_KEYS
 } from '#lib/constants/index.ts';
@@ -47,6 +50,7 @@ import {
 } from '#lib/enums/index.ts';
 import { extensions } from '#lib/extensions/index.ts';
 import { ChatService } from '#lib/services/index.ts';
+import { MemoryArchiveService } from '#lib/services/memory-archive.service.ts';
 // direct imports between stores, not via the barrel, to avoid circular deps
 import { AgenticGates } from '#lib/stores/agentic/gates.svelte.ts';
 import { conversationsStore } from '#lib/stores/conversations/index.svelte.ts';
@@ -419,6 +423,17 @@ class AgenticStore {
 	}): Promise<ToolExecutionResult> {
 		const { callbacks, context, conversationId, effectiveModel, toolCall } = params;
 		const toolName = toolCall.function.name;
+
+		// the archive tools are added beside the enabled ones, so no provider lists them
+		if (toolName === MEMORY_SEARCH_TOOL || toolName === MEMORY_GET_TOOL) {
+			return MemoryArchiveService.executeTool(
+				toolName,
+				this.parseToolArguments(toolCall.function.arguments),
+				conversationId,
+				context.signal
+			);
+		}
+
 		const source = toolsStore.getToolSource(toolName);
 		const provider = source ? toolsStore.providerFor(source) : undefined;
 
@@ -875,6 +890,13 @@ class AgenticStore {
 				return events;
 			}
 		};
+	}
+
+	/** A call's arguments as an object: the model writes them as a JSON string, empty for none. */
+	private parseToolArguments(args: string): Record<string, unknown> {
+		const trimmed = args.trim();
+
+		return trimmed === '' ? {} : (JSON.parse(trimmed) as Record<string, unknown>);
 	}
 
 	/**

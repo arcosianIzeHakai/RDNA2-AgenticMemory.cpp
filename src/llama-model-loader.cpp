@@ -1634,7 +1634,10 @@ struct ggml_tensor * llama_model_loader::create_tensor(
         ggml_set_name(&t_meta, tn.str().c_str());
 
         ggml_backend_buffer_type_t buft = buft_for_tensor(&t_meta);
-        GGML_ASSERT(buft != nullptr);
+        if (buft == nullptr) {
+            // unused or skipped tensor: the file-backed path returns NULL too
+            return nullptr;
+        }
         ggml_context * ctx = ctx_for_buft(buft);
         ggml_tensor * ret = ggml_dup_tensor(ctx, &t_meta);
         ggml_set_name(ret, tn.str().c_str());
@@ -1721,10 +1724,16 @@ void llama_model_loader::done_getting_tensors(bool partial) const {
         }
     }
 
-    if (n_created > n_tensors) {
+    if (files.empty()) {
+        // A virtual (in-memory) model has no GGUF tensor list: n_tensors is 0
+        // because weights_map is empty, so the model itself decides how many
+        // tensors it creates. The count comparison below is only meaningful
+        // for a file-backed model, which is still checked strictly.
+        LLAMA_LOG_INFO("%s: virtual model created %d tensors\n", __func__, n_created);
+    } else if (n_created > n_tensors) {
         throw std::runtime_error(format("%s: too many tensors created; expected %d, got %d", __func__, n_tensors, n_created));
     }
-    if (n_created < n_tensors) {
+    if (!files.empty() && n_created < n_tensors) {
         if (!partial) {
             throw std::runtime_error(format("%s: wrong number of tensors; expected %d, got %d", __func__, n_tensors, n_created));
         }
@@ -1960,6 +1969,17 @@ bool llama_model_loader::load_all_data(
             if (!buf) {
                 LLAMA_LOG_DEBUG("%s: failed to allocate host buffer for async uploads for device %s\n", func,
                     ggml_backend_dev_name(dev));
+                return nullptr;
+            }
+
+            // A pinned allocation that fell back to pageable memory is not a
+            // usable staging buffer: when the pinned pool is exhausted the
+            // asynchronous H2D copies can stall indefinitely. Fall back to the
+            // synchronous staging path explicitly instead of hanging.
+            if (ggml_backend_buffer_get_type(buf) != host_buft) {
+                LLAMA_LOG_WARN("%s: pinned host memory unavailable for async uploads (%s), using synchronous staging\n",
+                    func, ggml_backend_dev_name(dev));
+                ggml_backend_buffer_free(buf);
                 return nullptr;
             }
 

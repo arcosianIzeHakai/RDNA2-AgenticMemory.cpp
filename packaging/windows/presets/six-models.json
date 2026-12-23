@@ -11,6 +11,7 @@
       "model_id": "empero-ai_Qwythos-9B-v2-Q8_0.gguf",
       "vision": false,
       "ini": {
+        "spec-type": "none",
         "model": "@MODEL_ROOT@/empero-ai_Qwythos-9B-v2-Q8_0.gguf",
         "c": "500000",
         "np": "1",
@@ -53,6 +54,7 @@
       "model_id": "Qwen3.5-9B-Claude-3xMerge-UNCENSORED-heretic.Q8_0.gguf",
       "vision": true,
       "ini": {
+        "spec-type": "none",
         "model": "@MODEL_ROOT@/Qwen3.5-9B-Claude-3xMerge-UNCENSORED-heretic.Q8_0.gguf",
         "mmproj": "@PROJECTOR_ROOT@/Qwen3.5-9B-Claude-3xMerge-UNCENSORED-heretic.BF16-mmproj.gguf",
         "c": "500000",
@@ -96,6 +98,7 @@
       "model_id": "Qwythos-9B-Claude-Mythos-5-1M-uncensored-heretic-Q8_0.gguf",
       "vision": true,
       "ini": {
+        "spec-type": "none",
         "model": "@MODEL_ROOT@/Qwythos-9B-Claude-Mythos-5-1M-uncensored-heretic-Q8_0.gguf",
         "mmproj": "@PROJECTOR_ROOT@/Qwythos-9B-Claude-Mythos-5-1M-uncensored-heretic-mmproj-BF16.gguf",
         "c": "500000",
@@ -139,6 +142,7 @@
       "model_id": "B1-9B.Q8_0.gguf",
       "vision": false,
       "ini": {
+        "spec-type": "none",
         "model": "@MODEL_ROOT@/B1-9B.Q8_0.gguf",
         "c": "262144",
         "np": "1",
@@ -181,6 +185,7 @@
       "model_id": "DeepSeek-V4-Pro-Qwen3.5-9B-Tema_Q-Abliterated.Q8_0.gguf",
       "vision": false,
       "ini": {
+        "spec-type": "none",
         "model": "@MODEL_ROOT@/DeepSeek-V4-Pro-Qwen3.5-9B-Tema_Q-Abliterated.Q8_0.gguf",
         "c": "262144",
         "np": "1",
@@ -223,6 +228,7 @@
       "model_id": "DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-q8_0.gguf",
       "vision": false,
       "ini": {
+        "spec-type": "none",
         "model": "@MODEL_ROOT@/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-q8_0.gguf",
         "c": "262144",
         "np": "1",

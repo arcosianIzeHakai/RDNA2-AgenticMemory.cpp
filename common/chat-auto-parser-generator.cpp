@@ -1,5 +1,6 @@
 #include "chat-auto-parser-helpers.h"
 #include "chat-auto-parser.h"
+#include "tool-name-mask.h"
 #include "chat-peg-parser.h"
 #include "chat.h"
 #include "common.h"
@@ -233,6 +234,7 @@ common_peg_parser analyze_tools::build_parser(parser_build_context & ctx) const 
 common_peg_parser analyze_tools::build_tool_parser_json_native(parser_build_context & ctx) const {
     auto &       p           = ctx.p;
     const auto & inputs      = ctx.inputs;
+    const bool explicit_single_tool = inputs.tool_choice.is_required() && inputs.tool_choice.allowed.size() == 1;
 
     // Build effective field names with dot notation if function_field is set
     std::string name_field = format.name_field;
@@ -262,7 +264,8 @@ common_peg_parser analyze_tools::build_tool_parser_json_native(parser_build_cont
     // Handle content wrappers if present
     if (ctx.content && ctx.content->is_always_wrapped()) {
         auto wrapped_content = ctx.content->build_optional_wrapped(ctx);
-        return ctx.reasoning_parser + wrapped_content + tools_parser + p.end();
+        auto leading_content = explicit_single_tool ? p.eps() : wrapped_content;
+        return ctx.reasoning_parser + leading_content + tools_parser + p.end();
     }
 
     std::string tool_start = "{";
@@ -272,14 +275,16 @@ common_peg_parser analyze_tools::build_tool_parser_json_native(parser_build_cont
         tool_start = format.per_call_start;
     }
 
-    return ctx.reasoning_parser + p.optional(p.content(p.until(tool_start))) + tools_parser + p.end();
+    auto leading_content = explicit_single_tool ? p.eps() : p.optional(p.content(p.until(tool_start)));
+    return ctx.reasoning_parser + leading_content + tools_parser + p.end();
 }
 
 common_peg_parser analyze_tools::build_func_parser(common_chat_peg_builder & p, const std::string & name,
                                                     const common_peg_parser & call_id_section, bool have_call_id,
                                                     const common_peg_parser & args,
                                                     std::optional<common_peg_parser> atomic_peek) const {
-    auto              open           = p.tool_open(function.name_prefix + p.tool_name(p.literal(name)) + function.name_suffix);
+    const auto name_rule = p.rule(common_tool_name_rule_name(name), p.literal(name));
+    auto              open           = p.tool_open(function.name_prefix + p.tool_name(name_rule) + function.name_suffix);
     bool              matched_atomic = false;
     common_peg_parser func_parser    = p.eps();
 
@@ -420,7 +425,9 @@ common_peg_parser analyze_tools::build_tool_parser_tag_json(parser_build_context
         auto leading_content = require_calls ? p.eps() : p.optional(p.content(content_before_tools));
         return ctx.reasoning_parser + leading_content + tool_calls + trailing_content + p.end();
     }
-    return ctx.reasoning_parser + p.optional(p.content(content_before_tools)) + tool_calls + p.end();
+    const bool explicit_single_tool = inputs.tool_choice.is_required() && inputs.tool_choice.allowed.size() == 1;
+    auto leading_content = explicit_single_tool ? p.eps() : p.optional(p.content(content_before_tools));
+    return ctx.reasoning_parser + leading_content + tool_calls + p.end();
 }
 
 common_peg_parser analyze_tools::build_tool_parser_tag_tagged(parser_build_context & ctx) const {
@@ -541,7 +548,9 @@ common_peg_parser analyze_tools::build_tool_parser_tag_tagged(parser_build_conte
 
     std::string trigger_marker       = !format.section_start.empty() ? format.section_start : format.per_call_start;
     auto        content_before_tools = trigger_marker.empty() ? p.eps() : p.until(trigger_marker);
-    return ctx.reasoning_parser + p.optional(p.content(content_before_tools)) + tool_calls + p.end();
+    const bool explicit_single_tool = inputs.tool_choice.is_required() && inputs.tool_choice.allowed.size() == 1;
+    auto leading_content = explicit_single_tool ? p.eps() : p.optional(p.content(content_before_tools));
+    return ctx.reasoning_parser + leading_content + tool_calls + p.end();
 }
 
 }  // namespace autoparser

@@ -1857,6 +1857,18 @@ void llama_model_base::load_hparams(llama_model_loader & ml) {
     // for decision models
     ml.get_arr(LLM_KV_DECISION_LABELS, decision_labels, false);
 
+    // 1119 xKV: models that share K/V between layers publish how many trailing
+    // layers have no K/V of their own. The per-arch loader refines the source
+    // mapping and always wins; reading it here keeps the metadata available to
+    // the memory constructors for every architecture.
+    if (hparams.n_layer_kv_from_start < 0) {
+        uint32_t n_kv_shared_layers = 0;
+        if (ml.get_key(LLM_KV_ATTENTION_SHARED_KV_LAYERS, n_kv_shared_layers, false) &&
+                n_kv_shared_layers > 0 && n_kv_shared_layers < hparams.n_layer_all) {
+            hparams.n_layer_kv_from_start = int32_t(hparams.n_layer_all - n_kv_shared_layers);
+        }
+    }
+
     // per-arch hparams
     load_arch_hparams(ml);
 
@@ -4218,6 +4230,35 @@ int32_t llama_model_n_head_kv(const llama_model * model) {
     return model->hparams.n_head_kv();
 }
 
+// 1240 - the K/V row widths of one layer, for direct KV row access.
+uint32_t llama_model_n_embd_k_gqa(const llama_model * model, int32_t layer) {
+    if (!model || layer < 0 || uint32_t(layer) >= model->hparams.n_layer_all) {
+        return 0;
+    }
+    return model->hparams.n_embd_k_gqa(uint32_t(layer));
+}
+
+uint32_t llama_model_n_embd_v_gqa(const llama_model * model, int32_t layer) {
+    if (!model || layer < 0 || uint32_t(layer) >= model->hparams.n_layer_all) {
+        return 0;
+    }
+    return model->hparams.n_embd_v_gqa(uint32_t(layer));
+}
+
+int32_t llama_model_n_head_per_layer(const llama_model * model, int32_t layer) {
+    if (!model || layer < 0 || uint32_t(layer) >= model->hparams.n_layer_all) {
+        return -1;
+    }
+    return int32_t(model->hparams.n_head(uint32_t(layer)));
+}
+
+int32_t llama_model_n_head_kv_per_layer(const llama_model * model, int32_t layer) {
+    if (!model || layer < 0 || uint32_t(layer) >= model->hparams.n_layer_all) {
+        return -1;
+    }
+    return int32_t(model->hparams.n_head_kv(uint32_t(layer)));
+}
+
 int32_t llama_model_n_swa(const llama_model * model) {
     // dsv4 kv-cache has SWA but it cannot be used as a rollback because of
     // other compression ratios, so we return 0 here
@@ -4582,6 +4623,47 @@ const char * llama_model_chat_template(const llama_model * model, const char * n
 
 uint64_t llama_model_n_params(const llama_model * model) {
     return model->n_elements();
+}
+
+llama_tensor_view llama_model_get_tensor_view(const llama_model * model, const char * name) {
+    llama_tensor_view view = { nullptr, 0, -1 };
+    if (model == nullptr || name == nullptr) {
+        return view;
+    }
+    const ggml_tensor * tensor = model->get_tensor(name);
+    if (tensor == nullptr) {
+        return view; // unknown name
+    }
+    view.type = int32_t(tensor->type);
+    if (tensor->type != GGML_TYPE_Q8_0) {
+        return view; // refused: only Q8_0 rows are exposed, the type is reported
+    }
+    // The byte size is metadata and is reported even for device tensors; only
+    // the host pointer is withheld (the caller must copy rows instead).
+    view.nbytes = ggml_nbytes(tensor);
+    if (tensor->buffer != nullptr && !ggml_backend_buffer_is_host(tensor->buffer)) {
+        return view;
+    }
+    view.data = tensor->data;
+    return view;
+}
+
+size_t llama_model_copy_tensor_row(const llama_model * model, const char * name,
+        size_t row, void * out, size_t capacity) {
+    if (model == nullptr || name == nullptr || out == nullptr) {
+        return 0;
+    }
+    const ggml_tensor * tensor = model->get_tensor(name);
+    if (tensor == nullptr || tensor->type != GGML_TYPE_Q8_0 || tensor->ne[1] <= 0) {
+        return 0;
+    }
+    const size_t rows = size_t(tensor->ne[1]);
+    const size_t row_bytes = ggml_row_size(tensor->type, tensor->ne[0]);
+    if (row >= rows || row_bytes == 0 || capacity < row_bytes) {
+        return 0; // refuse rather than copy a partial row
+    }
+    ggml_backend_tensor_get(tensor, out, row * row_bytes, row_bytes);
+    return row_bytes;
 }
 
 bool llama_model_has_encoder(const llama_model * model) {

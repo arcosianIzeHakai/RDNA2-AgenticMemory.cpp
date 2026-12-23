@@ -1,6 +1,5 @@
 import { DEFAULT_AGENTIC_CONFIG } from './agentic.constants';
 import { AGENT_ENABLED } from './app.constants';
-import { CLI_FLAGS } from './cli-flags.constants';
 import { COMPACTION } from './compaction.constants';
 import { DEFAULT_MCP_CONFIG } from './mcp.constants';
 import { SETTINGS_KEYS } from './settings-keys.constants';
@@ -12,13 +11,16 @@ import { TOOL_CALL_SHOWN_ARG_DEFAULT } from '@ggml-org/llama-harness';
 import { VOICE_MICROPHONE_AUTO } from '@ggml-org/llama-voice';
 import AudioLines from '@lucide/svelte/icons/audio-lines';
 import Code from '@lucide/svelte/icons/code';
+import Cpu from '@lucide/svelte/icons/cpu';
 import Database from '@lucide/svelte/icons/database';
 import Funnel from '@lucide/svelte/icons/funnel';
+import Gauge from '@lucide/svelte/icons/gauge';
 import ListRestart from '@lucide/svelte/icons/list-restart';
 import Mic from '@lucide/svelte/icons/mic';
 import Monitor from '@lucide/svelte/icons/monitor';
 import Moon from '@lucide/svelte/icons/moon';
 import PencilRuler from '@lucide/svelte/icons/pencil-ruler';
+import ScrollText from '@lucide/svelte/icons/scroll-text';
 import SlidersVertical from '@lucide/svelte/icons/sliders-vertical';
 import Sun from '@lucide/svelte/icons/sun';
 import TextCursorInput from '@lucide/svelte/icons/text-cursor-input';
@@ -38,14 +40,17 @@ import type {
 export const SETTINGS_SECTIONS = {
 	AGENTIC: { slug: 'agentic', title: 'Agent' },
 	COMPOSER: { slug: 'composer', title: 'Writing' },
+	CPU_MODELS: { slug: 'cpu-models', title: 'CPU models' },
 	DEVELOPER: { slug: 'developer', title: 'Developer' },
 	DISPLAY: { slug: 'display', title: 'Display' },
 	// the slug stays: it is the routing identity, the title is what the user reads
-	EXTENSIONS: { slug: 'extensions', title: 'MCP' },
+	EXTENSIONS: { slug: 'extensions', title: 'MCP/Skills' },
 	GENERAL: { slug: 'general', title: 'General' },
 	IMPORT_EXPORT: { slug: 'import-export', title: 'Data' },
+	LOGS: { slug: 'logs', title: 'Logs' },
 	MESSAGES: { slug: 'messages', title: 'Messages' },
 	MODELS: { slug: 'models', title: 'Models' },
+	RUNTIME: { slug: 'runtime', title: 'Runtime' },
 	SAMPLING_PENALTIES: { slug: 'sampling-penalties', title: 'Sampling & Penalties' },
 	TOOLS: { slug: 'tools', title: 'Tools' },
 	VOICE: { slug: 'voice', title: 'Voice' }
@@ -54,13 +59,16 @@ export const SETTINGS_SECTIONS = {
 export const SETTINGS_SECTION_SLUGS = {
 	AGENTIC: SETTINGS_SECTIONS.AGENTIC.slug,
 	COMPOSER: SETTINGS_SECTIONS.COMPOSER.slug,
+	CPU_MODELS: SETTINGS_SECTIONS.CPU_MODELS.slug,
 	DEVELOPER: SETTINGS_SECTIONS.DEVELOPER.slug,
 	DISPLAY: SETTINGS_SECTIONS.DISPLAY.slug,
 	EXTENSIONS: SETTINGS_SECTIONS.EXTENSIONS.slug,
 	GENERAL: SETTINGS_SECTIONS.GENERAL.slug,
 	IMPORT_EXPORT: SETTINGS_SECTIONS.IMPORT_EXPORT.slug,
+	LOGS: SETTINGS_SECTIONS.LOGS.slug,
 	MESSAGES: SETTINGS_SECTIONS.MESSAGES.slug,
 	MODELS: SETTINGS_SECTIONS.MODELS.slug,
+	RUNTIME: SETTINGS_SECTIONS.RUNTIME.slug,
 	SAMPLING_PENALTIES: SETTINGS_SECTIONS.SAMPLING_PENALTIES.slug,
 	TOOLS: SETTINGS_SECTIONS.TOOLS.slug,
 	VOICE: SETTINGS_SECTIONS.VOICE.slug
@@ -69,13 +77,16 @@ export const SETTINGS_SECTION_SLUGS = {
 export const SETTINGS_SECTION_TITLES = {
 	AGENTIC: SETTINGS_SECTIONS.AGENTIC.title,
 	COMPOSER: SETTINGS_SECTIONS.COMPOSER.title,
+	CPU_MODELS: SETTINGS_SECTIONS.CPU_MODELS.title,
 	DEVELOPER: SETTINGS_SECTIONS.DEVELOPER.title,
 	DISPLAY: SETTINGS_SECTIONS.DISPLAY.title,
 	EXTENSIONS: SETTINGS_SECTIONS.EXTENSIONS.title,
 	GENERAL: SETTINGS_SECTIONS.GENERAL.title,
 	IMPORT_EXPORT: SETTINGS_SECTIONS.IMPORT_EXPORT.title,
+	LOGS: SETTINGS_SECTIONS.LOGS.title,
 	MESSAGES: SETTINGS_SECTIONS.MESSAGES.title,
 	MODELS: SETTINGS_SECTIONS.MODELS.title,
+	RUNTIME: SETTINGS_SECTIONS.RUNTIME.title,
 	SAMPLING_PENALTIES: SETTINGS_SECTIONS.SAMPLING_PENALTIES.title,
 	TOOLS: SETTINGS_SECTIONS.TOOLS.title,
 	VOICE: SETTINGS_SECTIONS.VOICE.title
@@ -101,10 +112,10 @@ export const SETTINGS_REGISTRY: SettingsSectionEntry[] = [
 			},
 			{
 				defaultValue: '',
-				help: `Set the API Key if you are using <code> ${CLI_FLAGS.API_KEY} </code> option for the server.`,
+				help: 'Only needed when using this from your phone or another device - type the key the launcher shows. This PC does not need it.',
 				isPrivate: true,
 				key: SETTINGS_KEYS.API_KEY,
-				label: 'API Key',
+				label: 'API Key (phone / other devices)',
 				type: SettingsFieldType.INPUT
 			},
 			{
@@ -267,6 +278,13 @@ export const SETTINGS_REGISTRY: SettingsSectionEntry[] = [
 		],
 		slug: SETTINGS_SECTION_SLUGS.GENERAL,
 		title: SETTINGS_SECTION_TITLES.GENERAL
+	},
+	// Logs: the section draws the server's runtime log ring itself, so it has no registry fields
+	{
+		icon: ScrollText,
+		settings: [],
+		slug: SETTINGS_SECTION_SLUGS.LOGS,
+		title: SETTINGS_SECTION_TITLES.LOGS
 	},
 	// Display
 	{
@@ -865,6 +883,20 @@ export const SETTINGS_REGISTRY: SettingsSectionEntry[] = [
 		],
 		slug: SETTINGS_SECTION_SLUGS.DEVELOPER,
 		title: SETTINGS_SECTION_TITLES.DEVELOPER
+	},
+	// Runtime: the advanced section draws the server's /v1/runtime index itself
+	{
+		icon: Gauge,
+		settings: [],
+		slug: SETTINGS_SECTION_SLUGS.RUNTIME,
+		title: SETTINGS_SECTION_TITLES.RUNTIME
+	},
+	// CPU models: the advanced section draws the three CPU helper workers itself
+	{
+		icon: Cpu,
+		settings: [],
+		slug: SETTINGS_SECTION_SLUGS.CPU_MODELS,
+		title: SETTINGS_SECTION_TITLES.CPU_MODELS
 	}
 ];
 

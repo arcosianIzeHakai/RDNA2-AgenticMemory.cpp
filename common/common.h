@@ -137,6 +137,9 @@ enum common_sampler_type {
     COMMON_SAMPLER_TYPE_PENALTIES   = 10,
     COMMON_SAMPLER_TYPE_TOP_N_SIGMA = 11,
     COMMON_SAMPLER_TYPE_ADAPTIVE_P  = 12,
+    COMMON_SAMPLER_TYPE_TOP_H       = 13,
+    COMMON_SAMPLER_TYPE_POOL_DPP    = 14, // 1142 - determinantal pool sampling
+    COMMON_SAMPLER_TYPE_ESAMP       = 15, // 1143 - latent-space sampling
 };
 
 // dimensionality reduction methods, used by cvector-generator
@@ -193,8 +196,28 @@ enum common_speculative_type {
     COMMON_SPECULATIVE_TYPE_NGRAM_MAP_K4V,  // self-speculative decoding with n-gram keys and 4 m-gram values
     COMMON_SPECULATIVE_TYPE_NGRAM_MOD,
     COMMON_SPECULATIVE_TYPE_NGRAM_CACHE,    // self-speculative decoding with 3-level n-gram cache
+    COMMON_SPECULATIVE_TYPE_GRAMMAR_FORCED, // forced singleton-prefix proposals from the active grammar
+    COMMON_SPECULATIVE_TYPE_ARCHIVE_SUFFIX, // source-local suffix proposals from verified archive records
+    COMMON_SPECULATIVE_TYPE_REPLAY_MEMO,    // replay/memo token proposals from verified archive originals
+    COMMON_SPECULATIVE_TYPE_SSSD,           // CPU-only SSSD suffix-array prompt/self-output speculator
+    COMMON_SPECULATIVE_TYPE_JACOBI,         // Jacobi/Lookahead fixed-point iteration + n-gram pool drafter
+    COMMON_SPECULATIVE_TYPE_KNAPSPEC,       // KnapSpec decoupled attention/MLP layer-skipping self-drafter
+    COMMON_SPECULATIVE_TYPE_GOOSE,          // Goose context-matched adjacency + anisotropic spine drafter
+    COMMON_SPECULATIVE_TYPE_BITPLANE,       // bit-plane Q8 self-draft over the previous hidden state
     COMMON_SPECULATIVE_TYPE_COUNT           // number of types, unknown type
 };
+
+static_assert(COMMON_SPECULATIVE_TYPE_NGRAM_CACHE == 12, "existing speculative type IDs must remain stable");
+static_assert(COMMON_SPECULATIVE_TYPE_GRAMMAR_FORCED == 13, "new speculative type must be appended");
+static_assert(COMMON_SPECULATIVE_TYPE_ARCHIVE_SUFFIX == 14, "archive suffix type must be appended");
+static_assert(COMMON_SPECULATIVE_TYPE_REPLAY_MEMO == 15, "replay memo type must be appended");
+static_assert(COMMON_SPECULATIVE_TYPE_SSSD == 16, "sssd speculative type must be appended");
+static_assert(COMMON_SPECULATIVE_TYPE_JACOBI == 17, "jacobi speculative type must be appended");
+static_assert(COMMON_SPECULATIVE_TYPE_KNAPSPEC == 18, "knapspec speculative type must be appended");
+static_assert(COMMON_SPECULATIVE_TYPE_GOOSE == 19, "goose speculative type must be appended");
+static_assert(COMMON_SPECULATIVE_TYPE_BITPLANE == 20, "bitplane speculative type must be appended");
+
+struct common_sampler;
 
 // Grammar type enumeration
 enum common_grammar_type {
@@ -241,6 +264,7 @@ struct common_params_sampling {
     int32_t n_probs            = 0;      // if greater than 0, output the probabilities of top n_probs tokens.
     int32_t min_keep           = 0;      // 0 = disabled, otherwise samplers should return at least min_keep tokens
     int32_t top_k              = 40;     // <= 0 to use vocab size
+    float   top_h              = 1.00f;  // 1.0 = disabled (entropy-constrained raw-logits truncation)
     float   top_p              = 0.95f;  // 1.0 = disabled
     float   min_p              = 0.05f;  // 0.0 = disabled
     float   xtc_probability    = 0.00f;  // 0.0 = disabled
@@ -261,6 +285,10 @@ struct common_params_sampling {
     float   adaptive_decay     = 0.90f;  // EMA decay for adaptation; history ≈ 1/(1-decay) tokens (0.0 - 0.99)
     int32_t mirostat           = 0;      // 0 = disabled, 1 = mirostat, 2 = mirostat 2.0
     float   top_n_sigma        = -1.00f; // -1.0 = disabled
+    int32_t pool_dpp_pool      = 8;      // 1142 - candidate pool size for PoolDPP (2..10)
+    float   pool_dpp_bandwidth = 0.0f;   // 1142 - similarity bandwidth; 0 = pool logit spread
+    int32_t esamp_latent_dim   = 16;     // 1143 - distilled latent dimensions
+    float   esamp_sigma        = 0.35f;  // 1143 - latent perturbation scale
     float   mirostat_tau       = 5.00f;  // target entropy
     float   mirostat_eta       = 0.10f;  // learning rate
     bool    ignore_eos         = false;
@@ -274,6 +302,7 @@ struct common_params_sampling {
     std::vector<enum common_sampler_type> samplers = {
         COMMON_SAMPLER_TYPE_PENALTIES,
         COMMON_SAMPLER_TYPE_DRY,
+        COMMON_SAMPLER_TYPE_TOP_H,
         COMMON_SAMPLER_TYPE_TOP_N_SIGMA,
         COMMON_SAMPLER_TYPE_TOP_K,
         COMMON_SAMPLER_TYPE_TYPICAL_P,
@@ -307,6 +336,10 @@ struct common_params_sampling {
     std::string               reasoning_budget_message;        // message injected before end tag when budget exhausted
     bool                      reasoning_budget_tracking = false; // track reasoning state even with an unlimited budget
     bool                      reasoning_control = false;       // create the budget sampler on demand so reasoning can be ended at runtime
+    // 1132 - soft budget landing: additive logit bonus toward the end tag as
+    // the budget runs out (quadratic over the last `window` tokens). 0 = off.
+    float                     reasoning_budget_ramp_strength = 0.0f;
+    int32_t                   reasoning_budget_ramp_window   = 0;
 
     bool backend_sampling = false;
 
@@ -415,6 +448,55 @@ struct common_params_speculative_ngram_cache {
     std::string lookup_cache_dynamic; // path of dynamic ngram cache file for lookup decoding
 };
 
+struct common_params_speculative_grammar_forced {
+    int32_t n_max = 8;
+};
+
+struct common_params_speculative_archive_suffix {
+    int32_t n_max = 8;
+    int32_t min_match = 3;
+    // Resident CPU index budget, not a limit on archived or SSD data.
+    size_t max_resident_bytes = 16u * 1024u * 1024u;
+};
+
+struct common_params_speculative_replay_memo {
+    int32_t n_max = 8;
+};
+
+struct common_params_speculative_sssd {
+    int32_t n_max = 12;
+    int32_t min_match = 2;
+};
+
+struct common_params_speculative_jacobi {
+    int32_t  n_max     = 8;
+    uint32_t window    = 8;
+    uint32_t max_iters = 8;
+    size_t   ngram_len = 4;
+    size_t   min_match = 2;
+    size_t   max_pool  = 4096;
+};
+
+struct common_params_speculative_knapspec {
+    int32_t  n_max             = 4;
+    double   budget_ratio      = 0.45;
+    uint32_t recalibrate_delta = 2048;
+};
+
+struct common_params_speculative_goose {
+    int32_t n_max       = 6;
+    size_t  order       = 4;
+    size_t  max_entries = 8192;
+};
+
+struct common_params_speculative_bitplane {
+    int32_t n_max    = 8;  // maximum draft tokens per step
+    int32_t top_k    = 16; // candidate set scored per step
+    int32_t bits     = 4;  // planes kept from each Q8_0 value
+    int32_t exact_blocks = 8; // blocks computed exactly in the draft
+    bool    normalize = false; // per-block cosine score instead of the raw dot
+};
+
 // Upstream remains authoritative for all draft modes. BeeLlama's adaptive
 // draft-max controller only chooses the next DFlash1 horizon; DFlash2 keeps
 // its fixed trained block limit and selector confidence.
@@ -438,6 +520,14 @@ struct common_params_speculative {
     common_params_speculative_ngram_map ngram_map_k4v;
 
     common_params_speculative_ngram_cache ngram_cache;
+    common_params_speculative_grammar_forced grammar_forced;
+    common_params_speculative_archive_suffix archive_suffix;
+    common_params_speculative_replay_memo replay_memo;
+    common_params_speculative_sssd sssd;
+    common_params_speculative_jacobi jacobi;
+    common_params_speculative_knapspec knapspec;
+    common_params_speculative_goose goose;
+    common_params_speculative_bitplane bitplane;
 
     // Adaptive DFlash draft horizon.  "profit" is the only retained Bee
     // controller; the old fringe controller was coupled to the retired fork
@@ -467,10 +557,27 @@ struct common_params_speculative {
                    t == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH  ||
                    t == COMMON_SPECULATIVE_TYPE_DRAFT_DSPARK  ||
                    t == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH2 ||
-                   t == COMMON_SPECULATIVE_TYPE_DRAFT_LILICORR;
+                   t == COMMON_SPECULATIVE_TYPE_DRAFT_LILICORR ||
+                   t == COMMON_SPECULATIVE_TYPE_SSSD;
         });
-
-        return needs_rs_seq ? draft.n_max : 0u;
+        const bool has_jacobi = std::find(types.begin(), types.end(),
+                COMMON_SPECULATIVE_TYPE_JACOBI) != types.end();
+        const bool has_knapspec = std::find(types.begin(), types.end(),
+                COMMON_SPECULATIVE_TYPE_KNAPSPEC) != types.end();
+        const bool has_sssd = std::find(types.begin(), types.end(),
+                COMMON_SPECULATIVE_TYPE_SSSD) != types.end();
+        uint32_t rs = needs_rs_seq ? draft.n_max : 0u;
+        if (has_sssd) {
+            rs = std::max<uint32_t>(rs, uint32_t(std::max(0, sssd.n_max)));
+        }
+        if (has_jacobi) {
+            rs = std::max<uint32_t>(rs, std::max<uint32_t>(jacobi.window,
+                    uint32_t(std::max<int32_t>(1, jacobi.n_max))));
+        }
+        if (has_knapspec) {
+            rs = std::max<uint32_t>(rs, uint32_t(std::max<int32_t>(1, knapspec.n_max)));
+        }
+        return rs;
     }
 };
 
@@ -547,6 +654,10 @@ struct ggml_opt_optimizer_params common_opt_lr_pars(void * userdata);
 struct common_params {
     int32_t n_predict             =    -1; // max. number of new tokens to predict, -1 == no limit
     int32_t n_ctx                 =     0; // context size, 0 == context the model was trained with
+    // Recurrent-state snapshots per sequence for partial KV rollback
+    // (0 = none). The server raises this only when a rollback consumer such as
+    // uncertainty-triggered retrieval is enabled; default behavior is unchanged.
+    uint32_t recurrent_rollback_tokens = 0;
     int32_t n_batch               =  2048; // logical batch size for prompt processing (must be >=32 to use BLAS)
     int32_t n_ubatch              =   512; // physical batch size for prompt processing (must be >=32 to use BLAS)
     int32_t n_keep                =     0; // number of tokens to keep from initial prompt
@@ -574,7 +685,12 @@ struct common_params {
     float   tensor_split[128]  = {0};   // how split tensors should be distributed across GPUs
     bool    fit_params         = true;  // whether to fit unset model/context parameters to free device memory
     bool    fit_params_print   = false; // print the estimated required memory to run the model
+    bool    vram_preflight     = true;  // refuse to load when the estimated VRAM need clearly exceeds free device memory
     int32_t fit_params_min_ctx = 4096;  // minimum context size to set when trying to reduce memory use
+    bool    moe_fit_plan       = false; // probe and persist an MoE placement plan (advisory)
+    bool    moe_fit_apply      = false; // apply the plan's cache size and host-expert placement for this run only
+    bool    moe_fit_remeasure  = false; // ignore a stored plan and measure again
+    std::string moe_fit_plan_dir;       // where plans are stored, the server sets <runtime data>/fit-plans
 
     // margin per device in bytes for fitting parameters to free memory:
     std::vector<size_t> fit_params_target = std::vector<size_t>(llama_max_devices(), 1024 * 1024*1024);
@@ -679,6 +795,9 @@ struct common_params {
     bool display_prompt    = true;  // print prompt before generation
     bool no_kv_offload     = false; // disable KV offloading
     bool warmup            = true;  // warmup run
+    // Reserve the prefill-embedding capture graph at context creation for this
+    // layer fraction; negative disables (the server sets it from the hub config).
+    float embeddings_layer_inp_fraction = -1.0f;
     bool check_tensors     = false; // validate tensor data
     bool no_op_offload     = false; // globally disable offload host tensor operations to device
     bool no_extra_bufts    = false; // disable extra buffer types (used for weight repacking)
@@ -714,6 +833,7 @@ struct common_params {
 
     size_t moe_cache_size      = 0;     // GPU cache size in bytes for the MoE experts kept in the CPU, split among the GPUs like the layers
     float  moe_cache_cpu_share = 0.0f;  // share of the MoE cache misses computed on the CPU instead of uploaded
+    std::string moe_router_delta;        // path of a ReMoE router delta applied to the MoE router logits, empty = disabled
 
     common_conversation_mode conversation_mode = COMMON_CONVERSATION_MODE_AUTO;
 
@@ -759,6 +879,9 @@ struct common_params {
     int32_t checkpoint_min_step = 8192;  // minimum spacing between context checkpoints
     int32_t cache_ram_mib       = 8192;  // -1 = no limit, 0 - disable, 1 = 1 MiB, etc.
     bool    cache_ram_explicit  = false; // set by --cache-ram, decision models disable the cache otherwise
+    bool    cache_ram_auto      = false; // -cram auto: follow live free RAM, cache_ram_mib is the cap
+    bool    debug_force_frozen_layer_merge = false; // diagnostic A/B only
+    bool    debug_disable_archive_drafts = false; // diagnostic A/B only; preserve stock ngram-cache drafting
 
     // llama-connect params
     bool        server_connect      = false;
@@ -800,6 +923,7 @@ struct common_params {
     bool ui = true;
     bool ui_mcp_proxy = false;
     bool ui_mcp_proxy_allow_private_urls = false; // allow the MCP CORS proxy to reach local or private addresses
+    bool mcp_serve = false; // serve the runtime MCP server over stdio and exit (no model, no HTTP)
     std::string ui_config_json;
 
     // "advanced" endpoints are disabled by default for better security
@@ -815,6 +939,11 @@ struct common_params {
     // MCP server configs (Cursor-compatible JSON)
     std::string mcp_servers_config;   // path to JSON file with MCP server definitions
     std::string mcp_servers_json;     // inline JSON with MCP server definitions
+
+    // RDNA2 runtime extended tool surface (opt-in, explicit).
+    bool server_runtime_extended_tools = false;               // inject the extended runtime tool manifest
+    bool server_runtime_extended_tools_allow_compile = false; // permit the native extension compile/load capability
+    bool server_runtime_extended_tools_allow_ipc = false;     // permit the shared-memory IPC dispatch capability
 
     // router server configs
     std::string models_dir    = "";     // directory containing models for the router server
@@ -1118,8 +1247,11 @@ struct common_gguf_info {
 common_gguf_info common_get_gguf_info(const std::string & fname);
 
 // note: defines the model, context, samplers, ets. lifetimes
+class common_draft_tree_reservations;
+
 struct common_init_result {
     common_init_result(common_params & params, bool model_only = false);
+    common_init_result(common_params & params, bool model_only, uint32_t tree_scratch_sequences);
     ~common_init_result();
 
     llama_model * model();
@@ -1127,6 +1259,7 @@ struct common_init_result {
 
     common_sampler * sampler(llama_seq_id seq_id);
     void reset_samplers();
+    common_draft_tree_reservations * draft_tree_reservations();
 
     std::vector<llama_adapter_lora_ptr> & lora();
 
@@ -1138,6 +1271,7 @@ private:
 using common_init_result_ptr = std::unique_ptr<common_init_result>;
 
 common_init_result_ptr common_init_from_params(common_params & params, bool model_only = false);
+common_init_result_ptr common_init_from_params(common_params & params, bool model_only, uint32_t tree_scratch_sequences);
 
 struct llama_model_params   common_model_params_to_llama  (      common_params & params);
 struct llama_context_params common_context_params_to_llama(const common_params & params);

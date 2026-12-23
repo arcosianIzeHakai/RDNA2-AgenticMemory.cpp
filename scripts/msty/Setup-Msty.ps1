@@ -46,7 +46,7 @@ try {
     }
     $packageRoot=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
     if(-not $env:APPDATA){throw 'APPDATA is unavailable; Msty runtime-policy location was not written.'}
-    $policyPath=[IO.Path]::GetFullPath((Join-Path $packageRoot 'auto-ssd-cache\policy.json'))
+    
     $runtimeLocatorPath=Join-Path (Join-Path $env:APPDATA 'MstyStudio') 'rdna2-runtime.json'
     if(-not $DataDirectory){
         $choices=@((Join-Path $packageRoot 'user-data\tool-guard'),(Join-Path $env:LOCALAPPDATA 'RDNA2Runtime\tool-guard'))
@@ -64,13 +64,35 @@ try {
     }
     $DataDirectory=[IO.Path]::GetFullPath($DataDirectory)
     $runtimeDataDirectory=Get-Rdna2RuntimeDataDirectory $packageRoot -PlanOnly:$PlanOnly
+    $policyPath=[IO.Path]::GetFullPath((Join-Path $runtimeDataDirectory 'auto-ssd-policy.json'))
     $archiveDirectory=[IO.Path]::GetFullPath((Join-Path $runtimeDataDirectory 'memory-archive'))
+    $routerScript=Join-Path $packageRoot 'Start-RDNA2-Router.cmd'
+    if(-not (Test-Path -LiteralPath $routerScript -PathType Leaf)){throw 'The complete release must include Start-RDNA2-Router.cmd.'}
+    if(-not (Test-Path -LiteralPath (Join-Path $packageRoot 'bin\llama-server.exe') -PathType Leaf)){throw 'The packaged runtime is missing.'}
+    . (Join-Path $packageRoot 'RDNA2.Launcher.ps1')
+    $runtimeIdentity=Test-Rdna2PackageRuntime $packageRoot
+    if(!$runtimeIdentity.verified){throw 'Use a complete verified portable release for Msty setup.'}
+
     $guard=Join-Path $PSScriptRoot 'Enable-Msty-Tool-Guard.ps1'
     $chat=Join-Path $PSScriptRoot 'Enable-Msty-Chat-Cache.ps1'
     $autoload=Join-Path $PSScriptRoot 'Enable-Msty-Model-Autoload.ps1'
     foreach($file in @($guard,$chat,$autoload)){if(-not (Test-Path -LiteralPath $file -PathType Leaf)){throw 'Extract the complete release before setup.'}}
+    # Verify the shared-router adapter before any installer changes the app.
+    $node=Get-Command node.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    $runtime=if($node){$node.Source}else{$exe}
+    $priorRunAsNode=$env:ELECTRON_RUN_AS_NODE
+    try{
+        if(!$node){$env:ELECTRON_RUN_AS_NODE='1'}
+        $asar=Join-Path (Split-Path -Parent $exe) 'resources\app.asar'
+        & $runtime (Join-Path $PSScriptRoot 'patch-model-selection-autoload.cjs') --preflight $asar
+        if($LASTEXITCODE -ne 0){throw 'Msty shared-router compatibility check failed. No app changes were made.'}
+    }finally{$env:ELECTRON_RUN_AS_NODE=$priorRunAsNode}
     $steps=@(@{name='Native MCP tool guard';script=$guard;AppPath=$exe;DataDirectory=$DataDirectory},@{name='Durable chat identity';script=$chat;AppPath=$exe},@{name='Managed local model auto-load';script=$autoload;AppPath=$exe})
-    if($PlanOnly){[pscustomobject]@{AppPath=$exe;DataDirectory=$DataDirectory;RuntimeDataDirectory=$runtimeDataDirectory;MemoryArchiveDirectory=$archiveDirectory;RuntimePolicyPath=$policyPath;RuntimeLocatorPath=$runtimeLocatorPath;RequiredPython='3.10+ for optional tool guard only';Steps=$steps;AppModified=$false;ConfigurationWritten=$false}|ConvertTo-Json -Depth 5;exit 0}
+    if($PlanOnly){[pscustomobject]@{AppPath=$exe;DataDirectory=$DataDirectory;RuntimeDataDirectory=$runtimeDataDirectory;MemoryArchiveDirectory=$archiveDirectory;RuntimePolicyPath=$policyPath;RuntimeLocatorPath=$runtimeLocatorPath;RouterCommand=$routerScript;RequiredPython='3.10+ for combined tool guard setup';Steps=$steps;AppModified=$false;ConfigurationWritten=$false}|ConvertTo-Json -Depth 5;exit 0}
+    $setupTemp=Join-Path $DataDirectory 'tmp'
+    [void][IO.Directory]::CreateDirectory($setupTemp)
+    $env:TEMP=$setupTemp;$env:TMP=$setupTemp
+    $env:RDNA2_MSTY_PATCH_TEMP=$setupTemp
     $self=[Diagnostics.Process]::GetCurrentProcess()
     try{$threads=[Math]::Min(8,[Environment]::ProcessorCount);$self.ProcessorAffinity=[IntPtr]((1 -shl $threads)-1);$self.PriorityClass='BelowNormal'}finally{$self.Dispose()}
     $hostExe=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -92,12 +114,19 @@ try {
     [void][IO.Directory]::CreateDirectory($archiveDirectory)
     $locatorTemp=$runtimeLocatorPath+'.'+[Guid]::NewGuid().ToString('N')+'.tmp'
     try{
-        @{schema=1;policyPath=$policyPath;archivePath=$archiveDirectory}|ConvertTo-Json -Depth 4|Set-Content -LiteralPath $locatorTemp -Encoding UTF8
-        Move-Item -LiteralPath $locatorTemp -Destination $runtimeLocatorPath -Force
-    }finally{if(Test-Path -LiteralPath $locatorTemp){Remove-Item -LiteralPath $locatorTemp -Force}}
+        $json=@{schema=2;policyPath=$policyPath;archivePath=$archiveDirectory;routerCommand=$routerScript}|ConvertTo-Json -Depth 4
+        [IO.File]::WriteAllBytes($locatorTemp,([Text.UTF8Encoding]::new($false)).GetBytes($json))
+        $null=([Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($locatorTemp))|ConvertFrom-Json -ErrorAction Stop)
+        if([IO.File]::Exists($runtimeLocatorPath)){
+            $recovery=Join-Path $runtimeDataDirectory ('rdna2-runtime-locator-before-'+[Guid]::NewGuid().ToString('N')+'.json')
+            [IO.File]::Copy($runtimeLocatorPath,$recovery,$false)
+            [IO.File]::Replace($locatorTemp,$runtimeLocatorPath,[System.Management.Automation.Language.NullString]::Value)
+        }else{[IO.File]::Move($locatorTemp,$runtimeLocatorPath)}
+    }finally{if([IO.File]::Exists($locatorTemp)){[IO.File]::Delete($locatorTemp)}}
     Write-Host 'Msty optional setup completed: durable chat identity, native MCP tool guard and managed local model auto-load.'
     Write-Host "Runtime policy link: $runtimeLocatorPath"
     Write-Host "Persistent guard data: $DataDirectory"
     Write-Host "Persistent conversation archive: $archiveDirectory"
-    Write-Host 'Restart Msty before testing model selection. The runtime writes current per-model presets beside policy.json.'
+    Write-Host "Start the shared runtime with $routerScript"
+    Write-Host 'Configure the Msty local llama.cpp provider with the API URL printed by the router. Restart Msty before selecting a model.'
 }catch{Write-Host $_.Exception.Message -ForegroundColor Red;if($completed.Count){Write-Host ('Completed steps: '+($completed -join ', '))};exit 1}

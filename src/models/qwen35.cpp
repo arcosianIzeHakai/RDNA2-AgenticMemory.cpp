@@ -175,44 +175,62 @@ llama_model_qwen35::graph::graph(const llm_graph_params & params) :
         res->t_layer_inp[il] = inpL;
 
         ggml_tensor * inpSA = inpL;
+        ggml_tensor * ffn_residual = nullptr;
 
-        cur = build_norm(inpL, model.layers[il].attn_norm, nullptr, LLM_NORM_RMS, il);
-        cb(cur, "attn_norm", il);
+        if (!knapspec_skip_attn(il)) {
+            cur = build_norm(inpL, model.layers[il].attn_norm, nullptr, LLM_NORM_RMS, il);
+            cb(cur, "attn_norm", il);
 
-        ggml_build_forward_expand(gf, cur);
+            ggml_build_forward_expand(gf, cur);
 
-        // Determine layer type and build appropriate attention mechanism
-        if (hparams.is_recr(il)) {
-            // Linear attention layer (gated delta net)
-            cur = build_layer_attn_linear(inp->get_recr(), cur, il);
+            // Determine layer type and build appropriate attention mechanism
+            if (hparams.is_recr(il)) {
+                // Linear attention layer (gated delta net)
+                cur = build_layer_attn_linear(inp->get_recr(), cur, il);
+            } else {
+                // Full attention layer
+                cur = build_layer_attn(inp->get_attn(), cur, inp_pos, il);
+            }
+
+            if (il == n_layer - 1 && crop_before_nextn(inp_out_ids)) {
+                cur   = ggml_get_rows(ctx0, cur,   inp_out_ids);
+                inpSA = ggml_get_rows(ctx0, inpSA, inp_out_ids);
+            }
+
+            // Residual connection
+            cur = ggml_add(ctx0, cur, inpSA);
+            cb(cur, "attn_residual", il);
+
+            ffn_residual = cur;
         } else {
-            // Full attention layer
-            cur = build_layer_attn(inp->get_attn(), cur, inp_pos, il);
+            ffn_residual = inpL;
+            if (il == n_layer - 1 && crop_before_nextn(inp_out_ids)) {
+                ffn_residual = ggml_get_rows(ctx0, ffn_residual, inp_out_ids);
+            }
+            cb(ffn_residual, "attn_residual", il);
         }
 
-        if (il == n_layer - 1 && crop_before_nextn(inp_out_ids)) {
-            cur   = ggml_get_rows(ctx0, cur,   inp_out_ids);
-            inpSA = ggml_get_rows(ctx0, inpSA, inp_out_ids);
+        if (!knapspec_skip_mlp(il)) {
+            // Post-attention norm
+            ggml_tensor * attn_post_norm = build_norm(ffn_residual, model.layers[il].attn_post_norm, nullptr, LLM_NORM_RMS, il);
+            cb(attn_post_norm, "attn_post_norm", il);
+
+            // Dense FFN layer - without residual connection
+            cur = build_layer_ffn(attn_post_norm, il);
+            cb(cur, "ffn_out", il);
+
+            // Residual connection for FFN - add to the tensor from before post_attention_layernorm
+            cur = ggml_add(ctx0, cur, ffn_residual);
+        } else {
+            cur = ffn_residual;
         }
-
-        // Residual connection
-        cur = ggml_add(ctx0, cur, inpSA);
-        cb(cur, "attn_residual", il);
-
-        // Save the tensor before post-attention norm for residual connection
-        ggml_tensor * ffn_residual = cur;
-
-        // Post-attention norm
-        ggml_tensor * attn_post_norm = build_norm(cur, model.layers[il].attn_post_norm, nullptr, LLM_NORM_RMS, il);
-        cb(attn_post_norm, "attn_post_norm", il);
-
-        // Dense FFN layer - without residual connection
-        cur = build_layer_ffn(attn_post_norm, il);
-        cb(cur, "ffn_out", il);
-
-        // Residual connection for FFN - add to the tensor from before post_attention_layernorm
-        cur = ggml_add(ctx0, cur, ffn_residual);
         cb(cur, "post_ffn", il);
+
+        // Activation steering (CAA-style): the steering vector is added to the
+        // residual stream at the selected layer. It is a no-op unless a
+        // steering vector was installed for this layer.
+        cur = build_steering(cur, il);
+        cb(cur, "post_ffn_steered", il);
 
         cur = build_cvec(cur, il);
         cb(cur, "l_out", il);

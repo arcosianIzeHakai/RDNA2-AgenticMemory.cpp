@@ -139,6 +139,18 @@ public:
         return pos[i] == -1;
     }
 
+    // 1113 - read-only access to one cell's position and sequence set for the
+    // eviction policy.
+    llama_pos pos_at(uint32_t i) const {
+        assert(i < pos.size());
+        return pos[i];
+    }
+
+    bool has_seq(uint32_t i, llama_seq_id s) const {
+        assert(i < seq.size());
+        return s >= 0 && s < LLAMA_MAX_SEQ && seq[i].test(s);
+    }
+
     uint32_t get_used() const {
         return used.size();
     }

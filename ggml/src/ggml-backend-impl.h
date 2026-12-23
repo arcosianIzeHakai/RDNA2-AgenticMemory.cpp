@@ -10,6 +10,10 @@ extern "C" {
 
     #define GGML_BACKEND_API_VERSION 3
 
+#ifdef _WIN32
+    ggml_backend_buffer_t ggml_backend_cpu_alloc_buffer_n_demand_zero(struct ggml_tensor ** tensors, int n_tensors);
+#endif
+
     //
     // Backend buffer type
     //

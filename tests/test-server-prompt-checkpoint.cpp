@@ -38,11 +38,62 @@ static void speculative_rollback_checkpoint_boundary() {
     assert(server_prompt_checkpoint_boundary(795,   4, 128) == 768);
     assert(server_prompt_checkpoint_boundary(3,     4, 128) == 0);
 
+    // The restore probe may decode only when the nominal boundary is the
+    // stored KV extent + 1, and the same predicate verifies the rollback.
+    assert( server_restore_probe_extent_ok(1,   0));
+    assert( server_restore_probe_extent_ok(100, 99));
+    assert(!server_restore_probe_extent_ok(0,  -1)); // no room at position 0
+    assert(!server_restore_probe_extent_ok(100, 98)); // a hole: the probe would not be adjacent
+    assert(!server_restore_probe_extent_ok(100, 100)); // the probe row was left behind
+    assert(!server_restore_probe_extent_ok(100, -1));
+
+    // The probe row can be dropped exactly only with arbitrary-range removal.
+    // A bounded suffix rollback passes the empty-suffix pre-check but may
+    // refuse the removal after the probe has advanced the state (the live
+    // hybrid run left the row at the batch position and the batch was
+    // rejected), so it gets no probe.
+    assert( server_restore_probe_rollback_exact(true));
+    assert(!server_restore_probe_rollback_exact(false));
+
     assert(server_prompt_checkpoint_interval(131072, 32,    0, 128) == 4096);
     assert(server_prompt_checkpoint_interval(131072, 32, 8192, 128) == 8192);
     assert(server_prompt_checkpoint_interval(120000, 32,    0, 128) == 3840);
     assert(server_prompt_checkpoint_interval(0,      32, 8192, 128) == 0);
     assert(server_prompt_checkpoint_interval(131072,  0, 8192, 128) == 0);
+
+    // Counterfactual restores need the exact cached prefix: a changed suffix
+    // is allowed, a changed token before the checkpoint is not.
+    {
+        const std::vector<int> cached{1, 2, 3, 4, 5};
+        const std::vector<int> same{1, 2, 3, 9, 9, 9};
+        const std::vector<int> changed{1, 2, 8, 4, 5};
+        size_t mismatch = 0;
+        assert(server_checkpoint_prefix_matches(cached, same, 3, mismatch));
+        assert(!server_checkpoint_prefix_matches(cached, changed, 5, mismatch));
+        assert(mismatch == 2);
+        assert(!server_checkpoint_prefix_matches(cached, same, 6, mismatch)); // beyond the cached prefix
+        assert(mismatch == 5);
+        assert(!server_checkpoint_prefix_matches(same, cached, 6, mismatch)); // beyond the incoming prompt
+        assert(mismatch == 5);
+        assert(server_checkpoint_prefix_matches(cached, cached, 5, mismatch));
+    }
+
+    // Counterfactual settings override: bounded subset, clamped, unknown keys
+    // ignored rather than reinterpreted.
+    {
+        common_params_sampling sampling;
+        const auto applied = server_apply_sampling_override(sampling,
+                nlohmann::json{{"temperature", 5.0}, {"top_k", 7}, {"top_p", -1.0},
+                        {"min_p", 0.25}, {"repeat_penalty", 1.1}, {"seed", 42}, {"unknown", 1}});
+        assert(sampling.temp == 2.0f);
+        assert(sampling.top_k == 7);
+        assert(sampling.top_p == 0.0f);
+        assert(sampling.min_p == 0.25f);
+        assert(sampling.penalty_repeat > 1.09f && sampling.penalty_repeat < 1.11f);
+        assert(sampling.seed == 42);
+        assert(applied.size() == 6);
+        assert(server_apply_sampling_override(sampling, nlohmann::json{{"bogus", true}}).empty());
+    }
 
     assert(!server_draft_context_owns_state(false, false));
     assert( server_draft_context_owns_state(true,  false));
@@ -525,6 +576,239 @@ static void prompt_cache_snapshot_restore_evict_stress() {
     assert(cache.restore_failures == 0);
 }
 
+static void prompt_cache_residency_keeps_valuable_entries() {
+    // 1124 - value-aware retention: a frequently restored prompt survives the
+    // byte limit even when it is the oldest entry, while FIFO would drop it.
+    {
+        server_prompt_cache cache(1, 0); // 1 MiB
+        server_prompt_cache_state valuable;
+        valuable.prompt = make_prompt({1});
+        valuable.data.main.resize(400*KIB);
+        valuable.uses = 9;
+        cache.states.push_back(std::move(valuable));
+        server_prompt_cache_state plain;
+        plain.prompt = make_prompt({2});
+        plain.data.main.resize(400*KIB);
+        cache.states.push_back(std::move(plain));
+        server_prompt current = make_prompt({3});
+        auto * admitted = cache.alloc(current, 400*KIB, 0);
+        assert(admitted != nullptr);
+        assert(cache.accounted_size() <= cache.limit_size);
+        assert(cache.states.size() == 2);
+        bool kept_valuable = false;
+        for (const auto & state : cache.states) if (state.uses == 9) kept_valuable = true;
+        assert(kept_valuable);
+        assert(cache.states.back().data.main.size() == 400*KIB); // the admitted entry is never a victim
+    }
+    {
+        server_prompt_cache cache(1, 0);
+        for (int i = 0; i < 3; ++i) {
+            server_prompt_cache_state state;
+            state.prompt = make_prompt({10 + i});
+            state.data.main.resize(400*KIB);
+            state.uses = i == 0 ? 5 : 0;
+            cache.states.push_back(std::move(state));
+        }
+        cache.update();
+        assert(cache.states.size() == 2);
+        assert(cache.states.front().uses == 5); // oldest but most used: kept
+    }
+}
+
+static void prompt_cache_registry_restore_value_decides_retention() {
+    // 1124 - a checkpoint that was restored through the registry outranks an
+    // equally sized one that was never used when the residency plan must evict.
+    server_prompt_cache cache(1, 0); // 1 MiB
+    server_prompt_cache_state restored;
+    restored.prompt = make_prompt({1});
+    restored.data.main.resize(600*KIB);
+    restored.registry_restores = 7;
+    cache.states.push_back(std::move(restored));
+    server_prompt_cache_state unused;
+    unused.prompt = make_prompt({2});
+    unused.data.main.resize(600*KIB);
+    cache.states.push_back(std::move(unused));
+    cache.update();
+    assert(cache.states.size() == 1);
+    assert(cache.states.front().registry_restores == 7);
+}
+
+static void prompt_cache_load_refreshes_registry_value() {
+    // 1124 - a cache hit re-values the entry from the registry on every load.
+    server_prompt_cache cache(0, 0);
+    server_prompt_cache_state saved;
+    saved.prompt = make_prompt({1, 2, 3});
+    saved.conversation_id = "conv";
+    saved.branch_id = "main";
+    saved.data.main.resize(64);
+    saved.data.main[0] = 7;
+    cache.states.push_back(std::move(saved));
+
+    server_prompt_cache_state_io io {
+        /*.has_draft =*/ false,
+        /*.has_speculative =*/ false,
+        /*.restore_transaction =*/ [](const uint8_t *, size_t, const uint8_t *, size_t, const uint8_t *, size_t) {
+            return true;
+        },
+    };
+    server_prompt destination;
+    server_tokens requested(llama_tokens {1, 2, 3}, false);
+    bool called = false;
+    assert(cache.load(destination, requested, 0, 1, io, nullptr, UINT32_MAX, nullptr,
+            [&](const server_prompt_cache_state & state) {
+                called = true;
+                assert(state.conversation_id == "conv" && state.branch_id == "main");
+                return uint64_t(5);
+            }));
+    assert(called);
+    assert(cache.states.front().registry_restores == 5);
+    assert(cache.states.front().uses == 1);
+}
+
+static void prompt_cache_fifo_arm_keeps_insertion_order() {
+    // 1124 - control arm: FIFO evicts the oldest entry even when it is the
+    // most-used one, which is exactly the behaviour the residency policy
+    // replaces.
+    server_prompt_cache cache(1, 0); // 1 MiB
+    cache.fifo_eviction = true;
+    server_prompt_cache_state valuable;
+    valuable.prompt = make_prompt({1});
+    valuable.data.main.resize(600*KIB);
+    valuable.uses = 9;
+    cache.states.push_back(std::move(valuable));
+    server_prompt_cache_state plain;
+    plain.prompt = make_prompt({2});
+    plain.data.main.resize(600*KIB);
+    cache.states.push_back(std::move(plain));
+    cache.update();
+    assert(cache.states.size() == 1);
+    assert(cache.states.front().uses == 0); // oldest (high value) was dropped
+}
+
+static void prompt_cache_partial_exact_prefix_restores_without_checkpoint() {
+    // 1124 - a saved state longer than the request is still usable for its
+    // exact shared prefix: dense models have no prompt checkpoint, and the
+    // restore is followed by the normal suffix truncation.
+    server_prompt_cache cache(0, 0);
+    server_prompt_cache_state saved;
+    saved.prompt = make_prompt({1, 2, 3, 4, 5, 6});
+    saved.data.main.resize(64);
+    saved.data.main[0] = 9;
+    cache.states.push_back(std::move(saved));
+
+    server_prompt live = make_prompt({1, 2, 999});
+    server_tokens requested(llama_tokens {1, 2, 3, 4, 5}, false);
+    bool transaction = false;
+    server_prompt_cache_state_io io {
+        /*.has_draft =*/ false,
+        /*.has_speculative =*/ false,
+        /*.restore_transaction =*/ [&](const uint8_t *, size_t, const uint8_t *, size_t, const uint8_t *, size_t) {
+            transaction = true;
+            return true;
+        },
+    };
+    assert(cache.load(live, requested, 2, 1, io));
+    assert(transaction);
+    assert(cache.restore_successes == 1);
+    assert(live.tokens.size() == 6); // the caller truncates to the shared prefix
+}
+
+static void prompt_cache_residency_prefers_longer_snapshot() {
+    // 1124 - the residency value is the restorable length weighted by use, so
+    // a longer, equally-used snapshot outranks shorter ones. Under the old
+    // unit-value density ranking the shorter states won instead.
+    server_prompt_cache cache(1, 0); // 1 MiB
+    server_prompt_cache_state longer;
+    longer.prompt = make_prompt(llama_tokens(600, 7));
+    longer.data.main.resize(500*KIB);
+    cache.states.push_back(std::move(longer));
+    server_prompt_cache_state shorter;
+    shorter.prompt = make_prompt(llama_tokens(300, 8));
+    shorter.data.main.resize(300*KIB);
+    cache.states.push_back(std::move(shorter));
+    server_prompt_cache_state newer_shorter;
+    newer_shorter.prompt = make_prompt(llama_tokens(300, 9));
+    newer_shorter.data.main.resize(300*KIB);
+    cache.states.push_back(std::move(newer_shorter));
+    cache.update(); // 1100 KiB > 1024 KiB: one state must go
+    bool kept_longer = false;
+    for (const auto & state : cache.states) if (state.prompt.tokens.size() == 600) kept_longer = true;
+    assert(kept_longer);
+    assert(cache.states.size() == 2);
+}
+
+static void prompt_cache_residency_discounts_superseded_state() {
+    // 1124 - a short old state with many hits must not outrank the newer,
+    // longer state of the same lineage that contains it.
+    server_prompt_cache cache(1, 0); // 1 MiB
+    server_prompt_cache_state short_old;
+    short_old.prompt = make_prompt(llama_tokens(300, 7));
+    short_old.data.main.resize(300*KIB);
+    short_old.uses = 9;
+    short_old.conversation_id = "conv";
+    cache.states.push_back(std::move(short_old));
+    server_prompt_cache_state filler;
+    filler.prompt = make_prompt(llama_tokens(300, 8));
+    filler.data.main.resize(300*KIB);
+    cache.states.push_back(std::move(filler));
+    server_prompt_cache_state long_new;
+    // Same lineage, shares 290 tokens (a generation boundary keeps it short of
+    // strict containment), and is much longer.
+    llama_tokens long_tokens(290, 7);
+    long_tokens.resize(900, 8);
+    long_new.prompt = make_prompt(long_tokens);
+    long_new.data.main.resize(900*KIB);
+    long_new.conversation_id = "conv";
+    cache.states.push_back(std::move(long_new));
+    cache.update(); // 1500 KiB > 1024 KiB
+    assert(cache.states.size() == 1);
+    assert(cache.states.front().prompt.tokens.size() == 900);
+}
+
+static void prompt_cache_residency_decays_old_uses() {
+    // 1124 - accumulated hits fade with age: a stale 9-use state loses to a
+    // fresh 1-use state of the same size.
+    server_prompt_cache cache(1, 0); // 1 MiB
+    cache.restore_successes = 48;
+    server_prompt_cache_state old_hot;
+    old_hot.prompt = make_prompt(llama_tokens(400, 7));
+    old_hot.data.main.resize(600*KIB);
+    old_hot.uses = 9;
+    old_hot.last_used_ms = 1;
+    cache.states.push_back(std::move(old_hot));
+    server_prompt_cache_state fresh;
+    fresh.prompt = make_prompt(llama_tokens(400, 8));
+    fresh.data.main.resize(600*KIB);
+    fresh.uses = 1;
+    fresh.last_used_ms = 48;
+    cache.states.push_back(std::move(fresh));
+    cache.update(); // 1200 KiB > 1024 KiB
+    assert(cache.states.size() == 1);
+    assert(cache.states.front().prompt.tokens[0] == 8);
+}
+
+static void prompt_cache_admission_dedups_lineage() {
+    // 1124 - a longer admission replaces a shorter same-lineage state.
+    {
+        server_prompt_cache cache(2, 0);
+        assert(cache.alloc(make_prompt(llama_tokens(300, 7)), 300*KIB, 0, "conv", "main") != nullptr);
+        llama_tokens long_tokens(290, 7);
+        long_tokens.resize(900, 8);
+        assert(cache.alloc(make_prompt(long_tokens), 900*KIB, 0, "conv", "main") != nullptr);
+        assert(cache.states.size() == 1);
+        assert(cache.states.front().prompt.tokens.size() == 900);
+    }
+    // and admitting the covered shorter state is refused while the longer lives
+    {
+        server_prompt_cache cache(2, 0);
+        llama_tokens long_tokens(290, 7);
+        long_tokens.resize(900, 8);
+        assert(cache.alloc(make_prompt(long_tokens), 900*KIB, 0, "conv", "main") != nullptr);
+        assert(cache.alloc(make_prompt(llama_tokens(300, 7)), 300*KIB, 0, "conv", "main") == nullptr);
+        assert(cache.states.size() == 1);
+    }
+}
+
 int main() {
     assert(server_speculative_has_only_type({COMMON_SPECULATIVE_TYPE_NONE, COMMON_SPECULATIVE_TYPE_NGRAM_MOD}, COMMON_SPECULATIVE_TYPE_NGRAM_MOD));
     assert(server_speculative_has_only_type({COMMON_SPECULATIVE_TYPE_NONE, COMMON_SPECULATIVE_TYPE_DRAFT_MTP}, COMMON_SPECULATIVE_TYPE_DRAFT_MTP));
@@ -545,6 +829,15 @@ int main() {
     server_planned_removal_preserves_atomic_media_chunks();
     cache_phase_timings_are_public();
     prompt_cache_snapshot_restore_evict_stress();
+    prompt_cache_residency_keeps_valuable_entries();
+    prompt_cache_registry_restore_value_decides_retention();
+    prompt_cache_load_refreshes_registry_value();
+    prompt_cache_fifo_arm_keeps_insertion_order();
+    prompt_cache_partial_exact_prefix_restores_without_checkpoint();
+    prompt_cache_residency_prefers_longer_snapshot();
+    prompt_cache_residency_discounts_superseded_state();
+    prompt_cache_residency_decays_old_uses();
+    prompt_cache_admission_dedups_lineage();
     {
         common_prompt_checkpoint ckpt;
         ckpt.n_tokens = 3;
@@ -671,3 +964,4 @@ int main() {
 
     return 0;
 }
+

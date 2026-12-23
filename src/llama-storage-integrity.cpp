@@ -31,7 +31,7 @@ void le64(unsigned char * p, uint64_t n) noexcept { for (unsigned i=0;i<8;++i) p
 bool valid_chunk(const specification & s, const borrowed_chunk & c) noexcept {
     if (!valid_specification(s) || c.index>=leaf_count(s) || !c.data || !c.reservation ||
         !*c.reservation || c.reservation->bytes()<c.bytes) return false;
-    // index is bounded by ceil(80GB/chunk) before multiplication.
+    // The index is bounded by the validated logical length before multiplication.
     const uint64_t offset=c.index*s.chunk_bytes;
     return c.offset==offset && c.bytes==std::min(s.chunk_bytes,s.logical_bytes-offset);
 }
@@ -82,10 +82,17 @@ public:
         (void)workspace; return status::unavailable;
 #endif
     }
-    bool begin(unsigned char tag) noexcept {
+    bool begin_raw() noexcept {
 #if defined(_WIN32)
         if (hash) { BCryptDestroyHash(hash); hash=nullptr; }
-        if (BCryptCreateHash(algorithm,&hash,object.data(),static_cast<ULONG>(object.size()),nullptr,0,0)<0) return false;
+        return BCryptCreateHash(algorithm,&hash,object.data(),static_cast<ULONG>(object.size()),nullptr,0,0)>=0;
+#else
+        return false;
+#endif
+    }
+    bool begin(unsigned char tag) noexcept {
+#if defined(_WIN32)
+        if (!begin_raw()) return false;
         unsigned char prefix[sizeof(domain)-1+5];
         std::memcpy(prefix,domain,sizeof(domain)-1); le32(prefix+sizeof(domain)-1,1); prefix[sizeof(prefix)-1]=tag;
         return update(prefix,sizeof(prefix));
@@ -177,6 +184,30 @@ bool constant_time_equal(const digest32 & a,const digest32 & b) noexcept {
     volatile unsigned char difference=0;
     for (size_t i=0;i<32;++i) difference=static_cast<unsigned char>(difference | (a[i]^b[i]));
     return difference==0;
+}
+status hash_raw(const void * data,size_t size,llama_storage::workspace & w,
+    digest32 & out,llama_storage_abort_callback cb,void * arg) noexcept {
+    out.fill(0);
+    if ((!data && size) || size>maximum_logical_bytes) return status::invalid_argument;
+    if (aborted(cb,arg)) return status::cancelled;
+    auto memory=w.try_acquire(sizeof(hash_context));
+    if (!memory) return status::out_of_memory;
+    hash_context ctx;
+    const status opened=ctx.open(w);
+    if (opened!=status::ok) return opened;
+    if (!ctx.begin_raw()) return status::backend_error;
+    const auto * bytes=static_cast<const unsigned char *>(data);
+    size_t remaining=size;
+    while (remaining) {
+        if (aborted(cb,arg)) return status::cancelled;
+        const size_t count=std::min<size_t>(remaining,1024*1024);
+        if (!ctx.update(bytes,count)) return status::backend_error;
+        bytes+=count;
+        remaining-=count;
+    }
+    if (!ctx.end(out)) return status::backend_error;
+    if (aborted(cb,arg)) {out.fill(0);return status::cancelled;}
+    return status::ok;
 }
 status hash_leaf(const specification & s,const borrowed_chunk & c,llama_storage::workspace & w,
     digest32 & out,llama_storage_abort_callback cb,void * arg) noexcept {

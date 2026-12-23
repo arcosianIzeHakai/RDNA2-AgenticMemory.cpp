@@ -3,6 +3,7 @@
 	import * as Empty from '@ggml-org/llama-ui/ui/empty';
 	import { Plus } from '@lucide/svelte';
 	import {
+		DialogMcpImport,
 		DialogMcpResourcesBrowser,
 		DialogMcpServerAddNew,
 		McpServerCard,
@@ -30,6 +31,14 @@
 
 	let isAddingServer = $state(false);
 	let isResourcesDialogOpen = $state(false);
+	// import and detect share one dialog; the button decides which half it opens on
+	let importOpen = $state(false);
+	let importMode = $state<'detect' | 'import'>('import');
+
+	function openImport(mode: 'detect' | 'import') {
+		importMode = mode;
+		importOpen = true;
+	}
 
 	onMount(() => {
 		if (page.url.searchParams.has('add')) {
@@ -61,6 +70,8 @@
 <div in:fade={{ duration: 150 }} class="flex flex-col h-full">
 	<DialogMcpServerAddNew bind:open={isAddingServer} />
 
+	<DialogMcpImport bind:open={importOpen} mode={importMode} />
+
 	<DialogMcpResourcesBrowser bind:open={isResourcesDialogOpen} />
 
 	{#if servers.length === 0 && llamaServers.length === 0}
@@ -77,11 +88,17 @@
 				</Empty.Header>
 
 				<Empty.Content>
-					<Button onclick={() => (isAddingServer = true)} size="sm">
-						<Plus />
+					<div class="flex flex-wrap items-center justify-center gap-2">
+						<Button onclick={() => (isAddingServer = true)} size="sm">
+							<Plus />
 
-						Add New Server
-					</Button>
+							Add New Server
+						</Button>
+
+						<Button onclick={() => openImport('import')} size="sm" variant="outline">Import</Button>
+
+						<Button onclick={() => openImport('detect')} size="sm" variant="outline">Detect</Button>
+					</div>
 				</Empty.Content>
 			</Empty.Root>
 		</div>
@@ -133,11 +150,21 @@
 					</Empty.Header>
 
 					<Empty.Content>
-						<Button onclick={() => (isAddingServer = true)} size="sm">
-							<Plus />
+						<div class="flex flex-wrap items-center justify-center gap-2">
+							<Button onclick={() => (isAddingServer = true)} size="sm">
+								<Plus />
 
-							Add New Server
-						</Button>
+								Add New Server
+							</Button>
+
+							<Button onclick={() => openImport('import')} size="sm" variant="outline">
+								Import
+							</Button>
+
+							<Button onclick={() => openImport('detect')} size="sm" variant="outline">
+								Detect
+							</Button>
+						</div>
 					</Empty.Content>
 				</Empty.Root>
 			{/if}

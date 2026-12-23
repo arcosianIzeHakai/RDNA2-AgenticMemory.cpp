@@ -61,12 +61,23 @@
 		);
 	}
 
+	// Non-reactive set so a failed/missing repo is not re-fetched whenever another
+	// download entry resolves and updates fetchedRecords.
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	const askedDetailRepos = new Set<string>();
+
 	$effect(() => {
 		for (const entry of downloadEntries) {
 			const repo = repoOf(entry.repoWithTag);
 
-			if (fetchedRecords[repo] || modelsDiscoverStore.models.some((m) => m.id === repo)) continue;
+			if (
+				askedDetailRepos.has(repo) ||
+				modelsDiscoverStore.models.some((m) => m.id === repo)
+			) {
+				continue;
+			}
 
+			askedDetailRepos.add(repo);
 			void HuggingFaceService.getDetails(repo).then((details) => {
 				if (details) fetchedRecords = { ...fetchedRecords, [repo]: details };
 			});

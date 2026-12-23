@@ -96,60 +96,77 @@ llama_model_glm4::graph::graph(const llm_graph_params & params) : llm_graph_cont
     // Final layer tensors are loaded but not processed in forward pass
     for (int il = 0; il < n_layer; ++il) {
         ggml_tensor * inpSA = inpL;
+        ggml_tensor * ffn_inp = nullptr;
 
-        // Pre-attention norm
-        cur = build_norm(inpL, model.layers[il].attn_norm, NULL, LLM_NORM_RMS, il);
-        cb(cur, "attn_norm", il);
+        if (!knapspec_skip_attn(il)) {
+            // Pre-attention norm
+            cur = build_norm(inpL, model.layers[il].attn_norm, NULL, LLM_NORM_RMS, il);
+            cb(cur, "attn_norm", il);
 
-        // self-attention
-        {
-            auto [Qcur, Kcur, Vcur] = build_qkv(model.layers[il], cur,
-                    n_embd_head, n_head, n_head_kv, il);
+            // self-attention
+            {
+                auto [Qcur, Kcur, Vcur] = build_qkv(model.layers[il], cur,
+                        n_embd_head, n_head, n_head_kv, il);
 
-            // Normal RoPE
-            Qcur = build_rope(Qcur, inp_pos, il);
-            Kcur = build_rope(Kcur, inp_pos, il);
+                // Normal RoPE
+                Qcur = build_rope(Qcur, inp_pos, il);
+                Kcur = build_rope(Kcur, inp_pos, il);
 
-            cb(Qcur, "Qcur", il);
-            cb(Kcur, "Kcur", il);
-            cb(Vcur, "Vcur", il);
+                cb(Qcur, "Qcur", il);
+                cb(Kcur, "Kcur", il);
+                cb(Vcur, "Vcur", il);
 
-            cur = build_attn(inp_attn,
-                    model.layers[il].wo, NULL,
-                    Qcur, Kcur, Vcur, nullptr, nullptr, nullptr, 1.0f / sqrtf(float(n_embd_head)), il);
+                cur = build_attn(inp_attn,
+                        model.layers[il].wo, NULL,
+                        Qcur, Kcur, Vcur, nullptr, nullptr, nullptr, 1.0f / sqrtf(float(n_embd_head)), il);
+            }
+            if (il == n_layer - 1 && inp_out_ids) {
+                cur   = ggml_get_rows(ctx0, cur, inp_out_ids);
+                inpSA = ggml_get_rows(ctx0, inpSA, inp_out_ids);
+            }
+            // Post-attention norm (new!)
+            cur = build_norm(cur, model.layers[il].attn_post_norm, NULL, LLM_NORM_RMS, il);
+            cb(cur, "post_attn_norm", il);
+
+            // Add the input (residual connection after post-attention norm)
+            ffn_inp = ggml_add(ctx0, cur, inpSA);
+        } else {
+            ffn_inp = inpL;
+            if (il == n_layer - 1 && inp_out_ids) {
+                ffn_inp = ggml_get_rows(ctx0, ffn_inp, inp_out_ids);
+            }
         }
-        if (il == n_layer - 1 && inp_out_ids) {
-            cur   = ggml_get_rows(ctx0, cur, inp_out_ids);
-            inpSA = ggml_get_rows(ctx0, inpSA, inp_out_ids);
-        }
-        // Post-attention norm (new!)
-        cur = build_norm(cur, model.layers[il].attn_post_norm, NULL, LLM_NORM_RMS, il);
-        cb(cur, "post_attn_norm", il);
-
-        // Add the input (residual connection after post-attention norm)
-        ggml_tensor * ffn_inp = ggml_add(ctx0, cur, inpSA);
         cb(ffn_inp, "ffn_inp", il);
 
-        // FF
-        {
-            // Pre-MLP norm
-            cur = build_norm(ffn_inp, model.layers[il].ffn_norm, NULL, LLM_NORM_RMS, il);
-            cb(cur, "ffn_norm", il);
+        if (!knapspec_skip_mlp(il)) {
+            // FF
+            {
+                // Pre-MLP norm
+                cur = build_norm(ffn_inp, model.layers[il].ffn_norm, NULL, LLM_NORM_RMS, il);
+                cb(cur, "ffn_norm", il);
 
-            // MLP
-            cur = build_ffn(cur,
-                    model.layers[il].ffn_up, NULL,
-                    NULL, NULL,
-                    model.layers[il].ffn_down, NULL,
-                    NULL, LLM_FFN_SWIGLU, LLM_FFN_SEQ, il);
-            cb(cur, "ffn_out", il);
+                // MLP
+                cur = build_ffn(cur,
+                        model.layers[il].ffn_up, NULL,
+                        NULL, NULL,
+                        model.layers[il].ffn_down, NULL,
+                        NULL, LLM_FFN_SWIGLU, LLM_FFN_SEQ, il);
+                cb(cur, "ffn_out", il);
 
-            // Post-MLP norm
-            cur = build_norm(cur, model.layers[il].ffn_post_norm, NULL, LLM_NORM_RMS, il);
-            cb(cur, "post_mlp_norm", il);
+                // Post-MLP norm
+                cur = build_norm(cur, model.layers[il].ffn_post_norm, NULL, LLM_NORM_RMS, il);
+                cb(cur, "post_mlp_norm", il);
+            }
+            cur = ggml_add(ctx0, cur, ffn_inp);
+        } else {
+            cur = ffn_inp;
         }
-        cur = ggml_add(ctx0, cur, ffn_inp);
 
+        // Activation steering (CAA-style): the steering vector is added to the
+        // residual stream at the selected layer. It is a no-op unless a
+        // steering vector was installed for this layer.
+        cur = build_steering(cur, il);
+        cb(cur, "l_out_steered", il);
         cur = build_cvec(cur, il);
         cb(cur, "l_out", il);
 

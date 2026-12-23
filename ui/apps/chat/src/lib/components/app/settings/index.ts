@@ -116,3 +116,31 @@ export { default as SettingsSheet } from './SettingsSheet/SettingsSheet.svelte';
  * server favicons and permission management controls.
  */
 export { default as SettingsChatToolsTab } from './SettingsChat/SettingsChatToolsTab.svelte';
+
+/**
+ * **SettingsChatLogsTab** - Logs section of the settings
+ *
+ * The live tail of the server's runtime log ring (/v1/runtime): feature and
+ * level filters, pause/resume, clear and export. Says so quietly when an older
+ * server has no logs endpoint.
+ */
+export { default as SettingsChatLogsTab } from './SettingsChat/SettingsChatLogsTab.svelte';
+
+/**
+ * **SettingsChatRuntimeTab** - Runtime section of the advanced settings
+ *
+ * The ops the server's runtime index (/v1/runtime) lists: read-only telemetry
+ * and status fields, feature switches, checkpoint restore/delete, and the whole
+ * index with each op's documented arguments.
+ */
+export { default as SettingsChatRuntimeTab } from './SettingsChat/SettingsChatRuntimeTab.svelte';
+
+/**
+ * **SettingsChatCpuModelsTab** - CPU models section of the advanced settings
+ *
+ * The three CPU helper workers the server runs beside the main model (embedding,
+ * reranking and small reasoning), read from the runtime op cpu.models: each
+ * card's model, path, load state, context, CPU device and last error, with a
+ * model-file picker and Set path, Load and Unload. They never use the GPU or iGPU.
+ */
+export { default as SettingsChatCpuModelsTab } from './SettingsChat/SettingsChatCpuModelsTab.svelte';

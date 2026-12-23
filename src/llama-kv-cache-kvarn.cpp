@@ -10,6 +10,7 @@
 #include "llama-impl.h"
 #include "llama-io.h"
 #include "llama-model.h"
+#include "llama-xkv.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1398,8 +1399,10 @@ llama_kv_cache_kvarn::llama_kv_cache_kvarn(
         swa_type,
         nullptr,
         [](int32_t) { return false; },
-        nullptr,
-        nullptr,
+        // 1119 xKV: reuse is the intra-cache layer mapping; the same plan is
+        // supplied to share for a cache built over an auxiliary source.
+        llama_xkv_layer_mapping(hparams, __func__),
+        llama_xkv_layer_mapping(hparams, __func__),
         n_ubatch,
         tail_tokens,
         tail_type_requested,
@@ -1849,8 +1852,10 @@ std::unique_ptr<llama_kv_cache> llama_kv_cache_kvarn::make_metadata_cache() cons
             metadata_swa_type,
             nullptr,
             [](int32_t) { return false; },
-            nullptr,
-            nullptr,
+            // 1119 xKV: reuse is the intra-cache layer mapping; the same plan
+            // is supplied to share for a cache built over an auxiliary source.
+            llama_xkv_layer_mapping(hparams, __func__),
+            llama_xkv_layer_mapping(hparams, __func__),
             metadata_n_ubatch,
             exact_tail_tokens,
             exact_tail_type_requested,
@@ -3103,8 +3108,10 @@ std::unique_ptr<llama_kv_cache> llama_kv_cache_kvarn::make_shared_metadata_cache
             metadata_swa_type,
             metadata.get(),
             [](int32_t) { return false; },
-            nullptr,
-            nullptr,
+            // 1119 xKV: reuse is the intra-cache layer mapping; the same plan
+            // is supplied to share for a cache built over an auxiliary source.
+            llama_xkv_layer_mapping(model_view.hparams, __func__),
+            llama_xkv_layer_mapping(model_view.hparams, __func__),
             metadata_n_ubatch,
             0,
             GGML_TYPE_F16,

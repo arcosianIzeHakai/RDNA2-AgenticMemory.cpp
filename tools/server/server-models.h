@@ -7,6 +7,7 @@
 #include "server-http.h"
 #include "server-models-sched.h"
 #include "server-queue.h"
+#include "server-archive-service.h"
 
 #include <atomic>
 #include <deque>
@@ -303,6 +304,10 @@ public:
     // conv_id -> model tracker for the resumable stream routes, owns its lock
     conv_model_tracker conv_models;
 
+    // Router CPU archive service. Child presence includes awake, sleeping and
+    // loading model instances; downloads alone do not own archive maintenance.
+    server_archive_service archive_service;
+
     server_models(const common_params & params, int argc, char ** argv);
     ~server_models();
 
@@ -429,6 +434,16 @@ struct server_models_routes {
     }
 
     void init_routes();
+    // Wires the runtime hub's board controller to this router's model manager
+    // so board members are loaded, run and unloaded for real.
+    void install_board_host();
+    // Failure-triggered board takeover. Requires LLAMA_RUNTIME_BOARD_CATALOGUE.
+    // When the incoming conversation carries failure signals (repeated tool
+    // errors, a verbatim assistant loop), the main model is unloaded, the board
+    // runs on the real transcript, the CPU helper picks the answer, and the
+    // main model resumes with only the help block injected. Returns true when
+    // the request body was augmented.
+    bool maybe_board_takeover(server_http_req & req, json & body);
     // handlers using lambda function, so that they can capture `this` without `std::bind`
     server_http_context::handler_t get_router_props;
     server_http_context::handler_t proxy_get;

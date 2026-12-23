@@ -16,14 +16,19 @@ int main(int argc,char**argv){try{
  const auto dir=base/"cache";fs::create_directories(dir);
  const std::vector<std::string> names={"glm-4-9b-chat-1m-Q4_K_M.gguf","glm-4-9b-chat-1m.i1-Q4_K_S.gguf","Huihui-Qwythos-9B-Claude-Mythos-5-1M-abliterated-Q4_K.gguf","PINQWEN-3.5-9B-1M-BF16.i1-Q4_K_S.gguf","Qwen2.5-7B-Instruct-1M-Q4_K_S.gguf","Qwythos-9B-Claude-Mythos-5-1M-heretic-abliterated.i1-Q4_K_S.gguf","Qwythos-9B-Claude-Mythos-5-1M-Q4_K_M.gguf"};
  json modules=json::array();
- for(const char*n:{"llama-server.exe","llama-server-impl.dll","llama-common.dll","llama.dll","ggml-hip.dll"}){const auto file=base/n;write_bytes(file,"test-only-not-a-module");auto f=facts(file.u8string());f["name"]=n;f["sha256"]=sha_file(file);modules.push_back(f);}
+ // The identity must describe the runtime actually executing, so the fixture
+ // pins every module this process has loaded (plus packaged modules that a
+ // server build may load) instead of a stale hard-coded list.
+ std::vector<std::string> module_names=loaded_runtime_modules();
+ for(const char*n:{"llama-server-impl.dll","ggml-hip.dll"})if(std::find(module_names.begin(),module_names.end(),n)==module_names.end())module_names.push_back(n);
+ for(const auto &n:module_names){const auto file=base/n;write_bytes(file,"test-only-not-a-module");auto f=facts(file.u8string());f["name"]=n;f["sha256"]=sha_file(file);modules.push_back(f);}
  const json config={{"n_ctx",750000}};
  json root={{"schema",3},{"prefix_mode",prefix_mode},{"cache_dir",canonical(dir.u8string())},{"max_file_bytes",max_file_limit},{"reserve_ram_bytes",ram_reserve},{"max_total_bytes",32ull*1024*1024*1024},{"entries",json::array()}};
  for(size_t i=0;i<names.size();++i){const auto file=base/("model"+std::to_string(i)+".gguf");write_bytes(file,"GGUF"+std::string(20,'x'));auto f=facts(file.u8string());f["header_bytes"]=24;f["header_sha256"]=sha_file(file);json id={{"model_id",names[i]},{"prefix_mode",prefix_mode},{"model",f},{"mmproj",nullptr},{"config",config},{"runtime_files",modules},{"env",json::object()}};root["entries"].push_back({{"model_id",names[i]},{"identity",id},{"fingerprint",digest(id.dump())}});}
  const auto policy_file=base/"policy.json";std::string reason;
  const char*old_disable=std::getenv("MSTY_AUTO_SSD_CACHE_DISABLED");const std::string disabled=old_disable?old_disable:"";_putenv_s("MSTY_AUTO_SSD_CACHE_DISABLED","");
  const auto resolver=[&](const std::string&n){return(base/n).u8string();};
- const auto accept=[&](const json&j,size_t selected){write_json(policy_file,j);const auto&id=root["entries"][selected]["identity"];policy p;const bool ok=p.configure(policy_file.u8string(),id["model"]["path"].get<std::string>(),"",config,json::object(),reason,resolver);CHECK(ok==p.enabled);return ok;};
+ const auto accept=[&](const json&j,size_t selected){write_json(policy_file,j);const auto&id=root["entries"][selected]["identity"];policy p;const bool ok=p.configure(policy_file.u8string(),id["model"]["path"].get<std::string>(),"",config,json::object(),reason,resolver);if(!ok)std::cerr<<"accept refused selected="<<selected<<" reason="<<reason<<"\n";CHECK(ok==p.enabled);return ok;};
  // Complete original seven and exact retained six must each configure all members.
  for(size_t i=0;i<7;++i)CHECK(accept(root,i));
  auto six=root;six["entries"].erase(six["entries"].begin());for(size_t i=1;i<7;++i)CHECK(accept(six,i));CHECK(!accept(six,0));

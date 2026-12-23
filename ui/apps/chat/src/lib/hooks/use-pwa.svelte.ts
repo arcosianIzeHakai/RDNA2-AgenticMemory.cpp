@@ -35,10 +35,13 @@ export function usePwa() {
 		const swUrl = withBase(PWA_FILE_PATHS.SERVICE_WORKER);
 
 		let swCheckInterval: ReturnType<typeof setInterval> | undefined;
+		let disposed = false;
 
 		navigator.serviceWorker
 			.register(swUrl, { type: 'module' })
 			.then((r) => {
+				if (disposed) return;
+
 				registration = r;
 
 				if (r.waiting && navigator.serviceWorker.controller) {
@@ -48,7 +51,7 @@ export function usePwa() {
 				r.addEventListener('updatefound', () => watchInstalling(r.installing));
 
 				swCheckInterval = setInterval(async () => {
-					if (r.installing || !navigator?.onLine) return;
+					if (disposed || r.installing || !navigator?.onLine) return;
 
 					try {
 						const resp = await fetch(swUrl, {
@@ -71,7 +74,10 @@ export function usePwa() {
 				console.error('[PWA] SW registration error:', error);
 			});
 
-		return () => clearInterval(swCheckInterval);
+		return () => {
+			disposed = true;
+			clearInterval(swCheckInterval);
+		};
 	});
 
 	/** Settles once the worker reaches the state, gives up on it, or the wait runs out */

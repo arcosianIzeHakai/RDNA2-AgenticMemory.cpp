@@ -336,3 +336,14 @@ export { SettingsService } from './settings.service';
  * @see voice.service.ts
  */
 export { VoiceService } from './voice.service';
+
+/**
+ * **RuntimeService** - the runtime control surface of llama-server (/v1/runtime)
+ *
+ * One dispatcher endpoint for every runtime feature: `GET /v1/runtime` lists
+ * the ops, `?op=<name>` runs one, and a mutating op posts `{op, params}`. The
+ * log tail reads and clears the server's bounded log ring through it.
+ *
+ * @see runtimeLogsStore in stores/runtime-logs.svelte.ts - the live tail's state
+ */
+export { RuntimeService } from './runtime.service';

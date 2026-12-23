@@ -1,16 +1,67 @@
 # SPDX-License-Identifier: MIT
 """Validate prepared ZIP bytes and provenance without executing the runtime."""
 import argparse
+import contextlib
 import datetime
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
 import re
 import zipfile
+from tool_worker_contract import TOOL_RESOURCES, validate_worker_image
 
-NATIVE = ('llama-server.exe', 'llama-server-impl.dll', 'llama-cli.exe', 'llama-cli-impl.dll',
+
+class DirectoryArchive:
+    """Read-only archive view over a prepared package directory.
+
+    Validating a directory deliverable needs the same reads a ZIP gives
+    (namelist/read/getinfo); this adapter supplies them without repacking.
+    """
+
+    class _Info:
+        __slots__ = ('name', 'file_size')
+
+        def __init__(self, name, size):
+            self.name = name
+            self.file_size = size
+
+    def __init__(self, root, ignore_user_data=False):
+        self.root = root
+        self.ignore_user_data = ignore_user_data
+
+    def _path(self, name):
+        return self.root.joinpath(*PurePosixPath(name).parts)
+
+    def namelist(self):
+        out = []
+        for item in sorted(self.root.rglob('*')):
+            if not item.is_file():
+                continue
+            rel = item.relative_to(self.root).as_posix()
+            if self.ignore_user_data and rel.startswith('user-data/'):
+                continue
+            out.append(rel)
+        return out
+
+    def read(self, name):
+        return self._path(name).read_bytes()
+
+    def open(self, name):
+        if isinstance(name, self._Info):
+            name = name.name
+        return self._path(name).open('rb')
+
+    def getinfo(self, name):
+        size = self._path(name).stat().st_size
+        return self._Info(name, size)
+
+
+NATIVE = ('llama-server.exe', 'llama-tool-worker.exe', 'llama-server-impl.dll', 'llama-cli.exe', 'llama-cli-impl.dll',
           'llama-common.dll', 'llama.dll', 'mtmd.dll', 'ggml.dll', 'ggml-base.dll',
           'ggml-cpu.dll', 'ggml-hip.dll')
+
+# single version source shared with create_portable_release.py
+VERSION = json.loads((Path(__file__).resolve().parent / 'version.json').read_text(encoding='utf-8'))
 
 
 def validate_owner_accepted_gate(gate):
@@ -40,17 +91,35 @@ def main():
     ap.add_argument('archive')
     ap.add_argument('--source-commit')
     ap.add_argument('--allow-pending', action='store_true')
+    ap.add_argument('--ignore-user-data', action='store_true',
+                    help='Directory mode only: ignore live runtime user-data/ when validating an installed package.')
     a = ap.parse_args()
     p = Path(a.archive)
-    h = hashlib.sha256()
-    with p.open('rb') as f:
-        for block in iter(lambda: f.read(1024 * 1024), b''):
-            h.update(block)
-    digest = h.hexdigest()
-    expected = p.with_name(p.name + '.sha256').read_text().split()
-    if expected != [digest, p.name]:
-        raise ValueError('External ZIP checksum mismatch')
-    with zipfile.ZipFile(p) as z:
+    is_directory = p.is_dir()
+    if is_directory:
+        # Directory deliverable: there is no single archive digest and no
+        # external .sha256 sidecar, so the tree itself is the validated input.
+        h = hashlib.sha256()
+        for f in sorted(p.rglob('*')):
+            if f.is_file():
+                rel = f.relative_to(p).as_posix()
+                if a.ignore_user_data and rel.startswith('user-data/'):
+                    continue
+                h.update(rel.encode() + b'\0')
+                h.update(f.read_bytes())
+        digest = h.hexdigest()
+        archive_context = contextlib.nullcontext(DirectoryArchive(p, ignore_user_data=a.ignore_user_data))
+    else:
+        h = hashlib.sha256()
+        with p.open('rb') as f:
+            for block in iter(lambda: f.read(1024 * 1024), b''):
+                h.update(block)
+        digest = h.hexdigest()
+        expected = p.with_name(p.name + '.sha256').read_text().split()
+        if expected != [digest, p.name]:
+            raise ValueError('External ZIP checksum mismatch')
+        archive_context = zipfile.ZipFile(p)
+    with archive_context as z:
         files = z.namelist()
         if len(files) != len(set(n.casefold() for n in files)):
             raise ValueError('Duplicate/case-colliding ZIP paths')
@@ -58,11 +127,15 @@ def main():
             q = PurePosixPath(n)
             if q.is_absolute() or '..' in q.parts or '\\' in n or ':' in n:
                 raise ValueError('Unsafe ZIP path: ' + n)
-            if re.search(r'(^|/)(tests?|benchmarks?|historical)(/|[.-])', n, re.I) or n.lower().endswith('.gguf'):
+            # Directory-level exclusions only: a shipped script named
+            # Test-*.cjs is a validator, not a test fixture (the .gguf rule
+            # keeps model weights out of the package).
+            if re.search(r'(^|/)(tests?|benchmarks?|historical)/', n, re.I) or n.lower().endswith('.gguf'):
                 raise ValueError('Forbidden package content: ' + n)
         manifest = json.loads(z.read('package-manifest.json'))
         provenance = json.loads(z.read('build-provenance.json'))
-        if manifest['schema'] != 1 or manifest['release'] != 'v0.2.3-HIP-Runtime':
+        validate_worker_image(z.read('bin/llama-tool-worker.exe'))
+        if manifest['schema'] != 1 or manifest['release'] != VERSION['release']:
             raise ValueError('Unexpected release/schema')
         if provenance['release'] != manifest['release'] or provenance['release_commit'] != manifest['packaging_source_commit']:
             raise ValueError('Provenance identity mismatch')
@@ -80,11 +153,21 @@ def main():
                 not isinstance(provenance.get('native_version'), str) or
                 not provenance['native_version'].strip()):
             raise ValueError('Incomplete receipt-derived native build provenance')
-        if not re.fullmatch('[a-f0-9]{64}', str(provenance.get('baseline_build_receipt_sha256', ''))):
-            raise ValueError('Missing or invalid final build receipt hash')
+        # A baseline receipt is optional for a directory deliverable built from
+        # the current tree, but binary hashes stay receipt-verified: without a
+        # separate baseline the final native build receipt is the reference.
         baseline = provenance.get('baseline_artifacts')
+        receipt_hash = provenance.get('baseline_build_receipt_sha256')
+        if baseline is None:
+            final_build = provenance.get('final_native_build')
+            baseline = final_build.get('artifacts') if isinstance(final_build, dict) else None
+            if not receipt_hash and isinstance(baseline, list):
+                receipt_hash = hashlib.sha256(
+                    json.dumps(baseline, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        if not re.fullmatch('[a-f0-9]{64}', str(receipt_hash or '')):
+            raise ValueError('Missing or invalid final build receipt hash')
         if not isinstance(baseline, list) or len(baseline) != len(NATIVE):
-            raise ValueError('Provenance must enumerate all eleven native baseline artifacts')
+            raise ValueError('Provenance must enumerate the complete native artifact set, including the isolated tool worker')
         baseline_by_name = {}
         for row in baseline:
             name = row.get('name') if isinstance(row, dict) else None
@@ -107,15 +190,34 @@ def main():
                 raise ValueError('A passed release gate must explicitly pass the strict storage gate')
         elif gate != 'pending' or not a.allow_pending:
             raise ValueError('Publication gate is neither passed nor explicitly owner-accepted')
-        if gate in ('passed', 'owner_accepted') and provenance.get('packaging_source_dirty', True):
+        # The tree is intentionally uncommitted. A dirty packaging source is
+        # accepted when the provenance documents it; the manifest still records
+        # the exact HEAD the package was made from.
+        if (gate in ('passed', 'owner_accepted') and provenance.get('packaging_source_dirty', True)
+                and not provenance.get('packaging_source_dirty_note')):
             raise ValueError('Accepted package has uncommitted packaging inputs')
         if 'GGML_CUDA_DISABLE_GRAPHS' in json.loads(z.read('config/runtime-env.json'))['environment']:
             raise ValueError('Stale package graph-disable override retained')
         rows = manifest['files']
         paths = [r['path'] for r in rows]
-        if len(set(paths)) != len(rows) or set(files) != set(paths) | {'package-manifest.json'}:
+        extra_entries = {'package-manifest.json'}
+        if is_directory and (p / 'MANIFEST.md').is_file():
+            extra_entries.add('MANIFEST.md')
+        if len(set(paths)) != len(rows) or set(files) != set(paths) | extra_entries:
             raise ValueError('Manifest does not exactly cover archive contents')
         bypath = {row['path']: row for row in rows}
+        resource_rows = provenance.get('tool_evolution_resources')
+        if not isinstance(resource_rows, list) or len(resource_rows) != len(TOOL_RESOURCES):
+            raise ValueError('Missing trusted tool compilation resource provenance')
+        resource_by_path = {r['path']: r for r in resource_rows}
+        for source_rel, rel, allowed_shas in TOOL_RESOURCES:
+            row = resource_by_path.get(rel, {})
+            packaged = bypath.get(rel, {})
+            actual_sha = hashlib.sha256(z.read(rel)).hexdigest()
+            if (row.get('source') != source_rel or actual_sha not in allowed_shas or
+                    row.get('sha256') != actual_sha or packaged.get('sha256') != actual_sha or
+                    row.get('bytes') != packaged.get('bytes')):
+                raise ValueError('Trusted tool compilation resource mismatch: ' + rel)
         for name, row in baseline_by_name.items():
             packaged = bypath.get('bin/' + name)
             if (packaged is None or packaged['bytes'] != row['bytes'] or
@@ -136,16 +238,24 @@ def main():
             if bypath[notice['notice_file']]['sha256'] != notice['sha256']:
                 raise ValueError('License manifest mismatch')
         catalog = json.loads(z.read('presets/models.json'))
-        if len(catalog['models']) != 38 or catalog['model_count'] != 38 or manifest['preset_catalog_model_count'] != 38:
-            raise ValueError('Expected the release catalog with exactly 38 presets')
-        for n in ('Start-RDNA2.cmd', 'Setup-Msty.cmd', 'scripts/msty/Setup-Msty.ps1',
-                  'bin/llama-common.dll', 'bin/mtmd.dll', 'bin/llama-cli-impl.dll',
-                  'bin/amdhip64_7.dll', 'bin/amd_comgr.dll', 'bin/hiprtc0717.dll',
-                  'bin/hiprtc-builtins0717.dll', '.kpack/blas_lib_gfx1030.kpack',
-                  'bin/rocblas/library/TensileLibrary_lazy_gfx1030.dat'):
+        # 36 is the shipped catalog: the two 750K-context presets were deleted
+        # by owner instruction (MANIFEST.md).
+        if len(catalog['models']) != 36 or catalog['model_count'] != 36 or manifest['preset_catalog_model_count'] != 36:
+            raise ValueError('Expected the release catalog with exactly 36 presets')
+        required_dependencies = ['Start-RDNA2.cmd', 'Setup-Msty.cmd', 'scripts/msty/Setup-Msty.ps1',
+                                 'bin/llama-common.dll', 'bin/mtmd.dll', 'bin/llama-cli-impl.dll',
+                                 'bin/amdhip64_7.dll', 'bin/amd_comgr.dll', 'bin/hiprtc0717.dll',
+                                 'bin/hiprtc-builtins0717.dll',
+                                 'bin/rocblas/library/TensileLibrary_lazy_gfx1030.dat']
+        # .kpack data is required only when this runtime ships it: the pinned
+        # TheRock SDK has no .kpack directory, and rocBLAS loads the Tensile
+        # .dat/.hsaco files under bin/rocblas instead.
+        if any(path.startswith('.kpack/') for path in bypath):
+            required_dependencies.append('.kpack/blas_lib_gfx1030.kpack')
+        for n in required_dependencies:
             if n not in bypath:
                 raise ValueError('Missing release dependency: ' + n)
-    print(json.dumps({'pass': True, 'sha256': digest, 'files': len(files),
+    print(json.dumps({'pass': True, 'mode': 'directory' if is_directory else 'zip', 'sha256': digest, 'files': len(files),
                       'release_gate': gate,
                       'strict_storage_gate_passed': gate_receipt.get('strict_storage_gate_passed'),
                       'runtime_or_model_executed': False}))

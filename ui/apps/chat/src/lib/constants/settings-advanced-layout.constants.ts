@@ -18,7 +18,9 @@ import { SYSTEM_MESSAGE_PLACEHOLDER } from './ui.constants';
 import Bot from '@lucide/svelte/icons/bot';
 import Box from '@lucide/svelte/icons/box';
 import Code from '@lucide/svelte/icons/code';
+import Cpu from '@lucide/svelte/icons/cpu';
 import Funnel from '@lucide/svelte/icons/funnel';
+import Gauge from '@lucide/svelte/icons/gauge';
 import MessageSquare from '@lucide/svelte/icons/message-square';
 import Mic from '@lucide/svelte/icons/mic';
 import SquarePen from '@lucide/svelte/icons/square-pen';
@@ -47,6 +49,8 @@ interface SettingsLayoutSection {
 	requiresAgent?: boolean;
 	/** Every setting of this registry section, drawn by that section's own tab. */
 	registrySlug?: string;
+	/** Drawn by its own component, not from registry fields: it stays listed with no groups. */
+	hasOwnPage?: boolean;
 	groups: SettingsLayoutGroup[];
 }
 
@@ -186,6 +190,20 @@ const SETTINGS_ADVANCED_LAYOUT: SettingsLayoutSection[] = [
 		title: SETTINGS_SECTION_TITLES.VOICE
 	},
 	{
+		groups: [],
+		hasOwnPage: true,
+		icon: Gauge,
+		slug: SETTINGS_SECTION_SLUGS.RUNTIME,
+		title: SETTINGS_SECTION_TITLES.RUNTIME
+	},
+	{
+		groups: [],
+		hasOwnPage: true,
+		icon: Cpu,
+		slug: SETTINGS_SECTION_SLUGS.CPU_MODELS,
+		title: SETTINGS_SECTION_TITLES.CPU_MODELS
+	},
+	{
 		groups: [
 			{
 				keys: [SETTINGS_KEYS.SHOW_RAW_OUTPUT_SWITCH, SETTINGS_KEYS.SHOW_BUILD_VERSION],
@@ -274,6 +292,7 @@ export function settingsAdvancedSections(serverOffersTools: boolean): SettingsAd
 		return {
 			fields: groups.flatMap((group) => group.fields),
 			groups,
+			hasOwnPage: section.hasOwnPage,
 			icon: section.icon,
 			slug: section.slug,
 			title: section.title
@@ -291,12 +310,14 @@ export function settingsAdvancedSections(serverOffersTools: boolean): SettingsAd
 	}
 
 	const others = all.filter((field) => !placed.has(field.key) && !agentKeys.has(field.key));
+	// a section drawn by its own component has no field groups to take the leftovers
+	const firstFieldSection = sections.find((section) => !section.hasOwnPage);
 
-	if (others.length > 0 && sections[0]) {
-		sections[0].groups.push({ fields: others, title: OTHER_GROUP_TITLE });
+	if (others.length > 0 && firstFieldSection) {
+		firstFieldSection.groups.push({ fields: others, title: OTHER_GROUP_TITLE });
 	}
 
-	return sections.filter((section) => section.groups.length > 0);
+	return sections.filter((section) => section.hasOwnPage || section.groups.length > 0);
 }
 
 /** General's groups in the settings search, in the order General lists their settings. */
@@ -354,6 +375,7 @@ export function settingsSearchSections(scope: SettingsSearchScope): SettingsAdva
 	const ownPages = SETTINGS_CHAT_SECTIONS.filter(
 		(section) =>
 			section.slug === SETTINGS_SECTION_SLUGS.IMPORT_EXPORT ||
+			section.slug === SETTINGS_SECTION_SLUGS.LOGS ||
 			(section.slug === SETTINGS_SECTION_SLUGS.EXTENSIONS && scope.mcpServersShown)
 	).map(
 		(section): SettingsAdvancedSection => ({

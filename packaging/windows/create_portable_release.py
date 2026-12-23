@@ -10,9 +10,12 @@ import re
 import shutil
 import subprocess
 import zipfile
+from tool_worker_contract import TOOL_RESOURCES, validate_worker_image
 
-PACKAGE = 'RDNA2-16GB-Windows-HIP-gfx1030-v0.2.3'
-NATIVE = ('llama-server.exe', 'llama-server-impl.dll', 'llama-cli.exe', 'llama-cli-impl.dll',
+# single version source shared with validate_portable_release.py
+VERSION = json.loads((Path(__file__).resolve().parent / 'version.json').read_text(encoding='utf-8'))
+PACKAGE = VERSION['package']
+NATIVE = ('llama-server.exe', 'llama-tool-worker.exe', 'llama-server-impl.dll', 'llama-cli.exe', 'llama-cli-impl.dll',
           'llama-common.dll', 'llama.dll', 'mtmd.dll', 'ggml.dll', 'ggml-base.dll',
           'ggml-cpu.dll', 'ggml-hip.dll')
 DYNAMIC = ('amd_comgr.dll', 'hiprtc0717.dll', 'hiprtc-builtins0717.dll')
@@ -52,7 +55,7 @@ def validate_baseline(receipt):
         raise ValueError('Invalid native_version in final build receipt')
     artifacts = receipt['artifacts']
     if not isinstance(artifacts, list) or len(artifacts) != len(NATIVE):
-        raise ValueError('Final build receipt must enumerate all eleven native artifacts')
+        raise ValueError('Final build receipt must enumerate the complete native artifact set, including the isolated tool worker')
     by_name = {}
     for row in artifacts:
         if not isinstance(row, dict) or not isinstance(row.get('name'), str):
@@ -96,10 +99,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     for name in ('build', 'sdk', 'notice-package', 'baseline-manifest', 'output', 'source-commit'):
         ap.add_argument('--' + name, required=True)
-    ap.add_argument('--release', default='v0.2.3-HIP-Runtime')
+    ap.add_argument('--release', default=VERSION['release'])
     ap.add_argument('--gate-receipt')
     a = ap.parse_args()
-    if a.release != 'v0.2.3-HIP-Runtime' or not re.fullmatch('[a-fA-F0-9]{40}', a.source_commit):
+    if a.release != VERSION['release'] or not re.fullmatch('[a-fA-F0-9]{40}', a.source_commit):
         raise ValueError('Unexpected release ID or packaging commit')
     repo = Path(__file__).resolve().parents[2]
     packaging = repo / 'packaging/windows'
@@ -109,7 +112,7 @@ def main():
         raise ValueError('Packaging source commit must match the checked-out HEAD')
     packaging_dirty = bool(subprocess.run(['git', 'status', '--porcelain', '--untracked-files=normal', '--',
         'packaging/windows', 'docs/install.md', 'docs/release.md',
-        'docs/releases/v0.2.3-windows-hip.md', '.github/workflows/portable-windows-release.yml'],
+        VERSION['notes'], '.github/workflows/portable-windows-release.yml'],
         cwd=repo, check=True, capture_output=True, text=True).stdout.strip())
     build, sdk, notices = (Path(p).resolve(strict=True) for p in (a.build, a.sdk, a.notice_package))
     bindir = build / 'bin'
@@ -130,6 +133,10 @@ def main():
         p = bindir / name
         if not p.is_file() or p.stat().st_size != row['bytes'] or sha(p) != row['sha256']:
             raise ValueError('Final tested baseline differs: ' + name)
+    validate_worker_image((bindir / 'llama-tool-worker.exe').read_bytes())
+    for source_rel, _, allowed_shas in TOOL_RESOURCES:
+        if sha(repo / source_rel) not in allowed_shas:
+            raise ValueError('Trusted tool compilation resource changed: ' + source_rel)
     out = Path(a.output).resolve()
     if out.drive.upper() != 'D:':
         raise ValueError('Task-controlled release output must be on D:')
@@ -188,11 +195,14 @@ def main():
                 if len(matches) != 1:
                     raise ValueError('Unresolved/ambiguous non-system import: ' + name)
                 queue.append((matches[0], 'TheRock-10.2-import'))
-    packs = sorted((sdk / '.kpack').glob('*_gfx1030.kpack'))
-    if not any(p.name == 'blas_lib_gfx1030.kpack' for p in packs):
-        raise ValueError('Matching gfx1030 packs missing')
-    for p in packs:
-        copy(p, '.kpack/' + p.name)
+    # The pinned TheRock SDK has no .kpack directory; when it is absent this
+    # runtime uses rocBLAS's Tensile .dat/.hsaco data only.
+    if (sdk / '.kpack').is_dir():
+        packs = sorted((sdk / '.kpack').glob('*_gfx1030.kpack'))
+        if not any(p.name == 'blas_lib_gfx1030.kpack' for p in packs):
+            raise ValueError('Matching gfx1030 packs missing')
+        for p in packs:
+            copy(p, '.kpack/' + p.name)
     data = [p for p in (sdk / 'bin/rocblas/library').iterdir()
             if p.is_file() and ('gfx1030' in p.name or 'gfx' not in p.name)]
     if not any(p.name == 'TensileLibrary_lazy_gfx1030.dat' for p in data):
@@ -209,6 +219,12 @@ def main():
         copy(packaging / n, n)
     for n in ('config', 'webui'):
         tree(packaging / n, n)
+    tool_resources = []
+    for source_rel, rel, allowed_shas in TOOL_RESOURCES:
+        copy(repo / source_rel, rel)
+        tool_resources.append({'source': source_rel, 'path': rel, 'sha256': sha(dest / rel),
+                               'bytes': (dest / rel).stat().st_size,
+                               'version': 'nlohmann-json-3.12.0-with-repository-patches'})
     # Package-only correction authorized for the tested current graph behavior.
     # Never modify an installed launcher's configuration or a saved preset.
     environment_file = dest / 'config/runtime-env.json'
@@ -220,8 +236,10 @@ def main():
     copy(packaging / 'presets/models.json', 'presets/models.json')
     catalog = json.loads((dest / 'presets/models.json').read_bytes())
     catalog_count = len(catalog['models'])
-    if catalog_count != 38 or catalog_count != catalog['model_count']:
-        raise ValueError('Expected the release catalog with exactly 38 presets')
+    # 36 is the shipped catalog: the two 750K-context presets were deleted by
+    # owner instruction (MANIFEST.md).
+    if catalog_count != 36 or catalog_count != catalog['model_count']:
+        raise ValueError('Expected the release catalog with exactly 36 presets')
     for n in ('Setup-Msty.ps1', 'Enable-Msty-Chat-Cache.ps1', 'Enable-Msty-Model-Autoload.ps1',
               'Enable-Msty-Tool-Guard.ps1', 'patch-chat-id.cjs', 'patch-model-selection-autoload.cjs',
               'patch-tool-guard.cjs', 'patch-preset-auxiliary.cjs', 'durable-chat-headers.js', 'tool-guard-bridge.cjs'):
@@ -247,6 +265,9 @@ def main():
     copy(repo / 'LICENSE', 'licenses/current-runtime-MIT.txt')
     licenses.append({'component': 'Current native runtime', 'notice_file': 'licenses/current-runtime-MIT.txt',
                      'sha256': sha(repo / 'LICENSE'), 'source_commit': baseline['source_commit'].lower()})
+    licenses.append({'component': 'Native tool compilation / nlohmann JSON 3.12.0',
+                     'notice_file': 'resources/tool-evolution/nlohmann/LICENSE.txt',
+                     'sha256': sha(dest / TOOL_RESOURCES[1][1]), 'source_commit': a.source_commit.lower()})
     dump(dest / 'dependency-license-manifest.json', {'licenses': licenses})
     copy(notices / 'THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_NOTICES.md')
     toolchain = json.loads((repo / 'docs/rdna2/windows-release/therock-source-provenance.json').read_text())
@@ -296,13 +317,14 @@ def main():
         'attributable_decode_speedup_percentage': None,
         'baseline_build_receipt_sha256': hashlib.sha256(baseline_bytes).hexdigest(),
         'baseline_artifacts': [baseline_artifacts[name] for name in NATIVE],
+        'tool_evolution_resources': tool_resources,
         'release_gate': gate, 'rebuilt_runtime_artifacts': native,
         'qualification_scope': 'Packaging checks are not model tests; see owner gate receipt/source reports'})
     rows = []
     for p in sorted(dest.rglob('*')):
         if p.is_file():
             rel = p.relative_to(dest).as_posix()
-            if re.search(r'(^|/)(tests?|benchmarks?|historical)(/|[.-])', rel, re.I) or p.suffix.lower() == '.gguf':
+            if re.search(r'(^|/)(tests?|benchmarks?|historical)/', rel, re.I) or p.suffix.lower() == '.gguf':
                 raise ValueError('Forbidden user-package content: ' + rel)
             rows.append({'path': rel, 'bytes': p.stat().st_size, 'sha256': sha(p)})
     dump(dest / 'package-manifest.json', {'schema': 1, 'package': PACKAGE, 'release': a.release,

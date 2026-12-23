@@ -37,8 +37,13 @@ struct common_chat_tool_call {
     std::string name;
     std::string arguments;
     std::string id;
+    // True only after the parser observes the tool-call closing boundary (or
+    // finalizes a complete response). Streaming consumers may dispatch the
+    // call when this flips, without waiting for the assistant turn to end.
+    bool arguments_complete = false;
 
     bool operator==(const common_chat_tool_call & other) const {
+        // Keep semantic-call equality independent of stream lifecycle state.
         return name == other.name && arguments == other.arguments && id == other.id;
     }
 };
@@ -145,13 +150,14 @@ struct common_chat_msg_diff {
     std::string           content_delta;
     size_t                tool_call_index = std::string::npos;
     common_chat_tool_call tool_call_delta;
+    bool                  tool_call_complete = false;
 
     static std::vector<common_chat_msg_diff> compute_diffs(const common_chat_msg & msg_prv,
                                                            const common_chat_msg & msg_new);
 
     bool operator==(const common_chat_msg_diff & other) const {
         return content_delta == other.content_delta && tool_call_index == other.tool_call_index &&
-               tool_call_delta == other.tool_call_delta;
+               tool_call_delta == other.tool_call_delta && tool_call_complete == other.tool_call_complete;
     }
 };
 
@@ -317,7 +323,21 @@ struct common_chat_prompt_part {
 
 // rendered chat template, split into template parts and user input parts
 struct common_chat_prompt {
+    // Bits 5-31 of a rendered mark carry a one-hot message index, so at most
+    // this many messages can be attributed exactly.
+    static constexpr size_t max_marked_messages = 27;
+    struct origin_span {
+        size_t begin_byte = 0;
+        size_t end_byte = 0;
+        std::string component;
+        // Index in the request `messages` array, -1 when the span cannot be
+        // attributed to exactly one message (template text, merged origins).
+        int32_t message_index = -1;
+    };
+
     std::vector<common_chat_prompt_part> parts;
+    bool origin_tracking_enabled = false;
+    std::vector<origin_span> origin_spans;
 
     common_chat_prompt() = default;
 
@@ -330,6 +350,25 @@ struct common_chat_prompt {
 
     // replace the last occurrence of `from`, user input parts are skipped
     void replace_last(const std::string & from, const std::string & to);
+
+    // Return exact token ranges only when provenance boundaries survive
+    // tokenization without changing the caller's existing token sequence.
+    // Ambiguous cross-origin merges and incomplete coverage are omitted.
+    // `allow_truncated_prefix` accepts a token sequence that covers a prefix of
+    // the rendered prompt (context trimming); ranges for the covered prefix are
+    // returned instead of discarding everything.
+    struct origin_range {
+        size_t begin_token = 0;
+        size_t end_token = 0;
+        std::string component;
+        // Index in the request `messages` array, -1 when unattributable.
+        int32_t message_index = -1;
+    };
+    std::vector<origin_range> token_origin_ranges(
+        const struct llama_vocab * vocab,
+        const std::vector<llama_token> & expected_tokens,
+        bool add_special = false,
+        bool allow_truncated_prefix = false) const;
 };
 
 struct common_chat_params {
@@ -436,6 +475,17 @@ std::vector<llama_token> common_tokenize_parts(
     const std::vector<common_chat_prompt_part> & parts,
     bool add_special);
 
+class common_prompt_token_cache;
+
+// Incremental variant of common_tokenize_parts(): the rendered parts are fed
+// to a per-conversation token cache, so an unchanged long history is not
+// re-tokenized. The returned tokens are identical to common_tokenize_parts().
+std::vector<llama_token> common_tokenize_parts_cached(
+    const struct llama_vocab * vocab,
+    const std::vector<common_chat_prompt_part> & parts,
+    bool add_special,
+    common_prompt_token_cache & cache);
+
 // Format single message, while taking into account the position of that message in chat history
 std::string common_chat_format_single(const struct common_chat_templates * tmpls,
                                       const std::vector<common_chat_msg> & past_msg,
@@ -520,6 +570,10 @@ common_reasoning_format common_reasoning_format_from_name(const std::string & fo
 common_chat_tool_choice common_chat_tool_choice_parse_oaicompat(const common_json & tool_choice, const std::vector<common_chat_tool> & tools);
 
 bool common_chat_templates_support_enable_thinking(const common_chat_templates * chat_templates);
+bool common_chat_templates_support_enable_thinking(const common_chat_templates * chat_templates, bool with_tools);
+common_json common_chat_template_caps_for_variant(
+    const chat_template_caps & default_caps, const chat_template_caps * tool_use_caps, bool with_tools);
+common_json common_chat_templates_get_caps_for_tools(const common_chat_templates * chat_templates, bool with_tools);
 
 // Parses a JSON array of messages in OpenAI's chat completion API format.
 std::vector<common_chat_msg> common_chat_msgs_parse_oaicompat(const common_json & messages);

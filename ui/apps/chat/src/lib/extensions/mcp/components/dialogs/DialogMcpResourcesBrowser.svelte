@@ -18,6 +18,7 @@
 	import { getResourceDisplayName } from '#lib/extensions/mcp/utils.ts';
 	import { deviceStore } from '#lib/stores/index.ts';
 	import { SvelteSet } from 'svelte/reactivity';
+	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	interface Props {
@@ -43,7 +44,9 @@
 
 	$effect(() => {
 		if (open) {
-			loadResources();
+			untrack(() => {
+				void loadResources();
+			});
 
 			if (preSelectedUri) {
 				selectedResources.clear();

@@ -3,9 +3,19 @@
 #include "llama-memory-restore.h"
 
 #include "llama-kv-cache.h"
+#include "llama-block-sparse.h"
 #include "llama-kv-restore-budget.h"
 #include "llama-kv-cache-state.h"
 #include "llama-kv-cache-update.h"
+#include "llama-kv-palette.h"
+#include "llama-kv-palette-device.h"
+#include "llama-kv-prism.h"
+#include "llama-kv-merge.h"
+#include "llama-kv-hvkv.h"
+#include "llama-kv-h1b.h"
+#include "llama-kv-bitdecoding.h"
+#include "llama-kv-eviction.h"
+#include "llama-xkv.h"
 
 #include "llama-impl.h"
 #include "llama-io.h"
@@ -32,6 +42,34 @@
 
 static bool ggml_is_power_of_2(int n) {
     return (n & (n - 1)) == 0;
+}
+
+// 1119 xKV - the live sharing plan of a model: LLAMA_XKV wins over the
+// shared-layer metadata, nothing is enabled by default, and an invalid plan
+// (or one whose group owner has no KV storage) is refused with a logged reason.
+std::function<int32_t(int32_t)> llama_xkv_layer_mapping(
+        const llama_hparams & hparams, const char * where) {
+    const char * tag = where ? where : __func__;
+    const auto resolved = server_xkv::resolve_model_share_plan(
+            hparams.n_layer_all, hparams.kv_shared_sources());
+    if (!resolved.error.empty()) {
+        LLAMA_LOG_WARN("%s: xKV plan refused (%s); cross-layer sharing stays off\n",
+                tag, resolved.error.c_str());
+        return nullptr;
+    }
+    if (!resolved.enabled) {
+        return nullptr;
+    }
+    // The owner of a group is the layer that keeps the K/V buffer, so it must
+    // have KV storage of its own.
+    for (const auto & members : resolved.sharing.layers) {
+        if (members.size() > 1 && !hparams.has_kv(uint32_t(members.front()))) {
+            LLAMA_LOG_WARN("%s: xKV plan refused (group owner layer %zu has no KV storage); "
+                    "cross-layer sharing stays off\n", tag, members.front());
+            return nullptr;
+        }
+    }
+    return resolved.callback;
 }
 
 namespace {
@@ -969,9 +1007,12 @@ llama_kv_cache::llama_kv_cache(
         }
     }
 
-    // allocate the tensors and initialize the buffers to avoid NaNs in the padding
+    // Plain Q8 host KV can begin on zero pages. Device and specialized KV
+    // layouts keep their normal padding initialization.
+    const bool demand_zero_cpu = !is_indexer && type_k == GGML_TYPE_Q8_0 && type_v == GGML_TYPE_Q8_0 &&
+        tail_plan.kind == LLAMA_KV_TAIL_STORAGE_DISABLED;
     for (auto & [buft, ctx] : ctx_map) {
-        ggml_backend_buffer_t buf = ctxs_bufs.emplace(std::move(ctx), buft, "kv cache");
+        ggml_backend_buffer_t buf = ctxs_bufs.emplace(std::move(ctx), buft, "kv cache", demand_zero_cpu);
 
         LLAMA_LOG_INFO("%s: %10s KV buffer size = %8.2f MiB\n", __func__, ggml_backend_buffer_name(buf), ggml_backend_buffer_get_size(buf)/1024.0/1024.0);
     }
@@ -1366,6 +1407,82 @@ llama_kv_cache::llama_kv_cache(
 
     const char * LLAMA_KV_CACHE_DEBUG = getenv("LLAMA_KV_CACHE_DEBUG");
     debug = LLAMA_KV_CACHE_DEBUG ? atoi(LLAMA_KV_CACHE_DEBUG) : 0;
+
+    const char * LLAMA_KV_PALETTE = getenv("LLAMA_KV_PALETTE");
+    if (LLAMA_KV_PALETTE && *LLAMA_KV_PALETTE) {
+        const long requested = std::strtol(LLAMA_KV_PALETTE, nullptr, 10);
+        palette_size = requested > 0 ? uint32_t(std::min<long>(requested, 256)) : 0;
+        LLAMA_LOG_INFO("%s: KV palette storage %s: %u entries per row block (LLAMA_KV_PALETTE)\n",
+                __func__, palette_size > 0 ? "enabled" : "disabled", palette_size);
+    }
+
+    const char * LLAMA_KV_PRISM = getenv("LLAMA_KV_PRISM");
+    if (LLAMA_KV_PRISM && *LLAMA_KV_PRISM) {
+        const long requested = std::strtol(LLAMA_KV_PRISM, nullptr, 10);
+        prism_z_levels = requested >= 2 ? uint32_t(std::min<long>(requested, 256)) : 0;
+        LLAMA_LOG_INFO("%s: PrismKV row storage %s: %u z slices (LLAMA_KV_PRISM)\n",
+                __func__, prism_z_levels > 0 ? "enabled" : "disabled", prism_z_levels);
+    }
+
+    const char * LLAMA_KV_MERGE = getenv("LLAMA_KV_MERGE");
+    if (LLAMA_KV_MERGE && *LLAMA_KV_MERGE) {
+        const double requested = std::strtod(LLAMA_KV_MERGE, nullptr);
+        merge_radius_cap = requested >= 0.0 && requested <= 2.0 ? requested : 0.0;
+        LLAMA_LOG_INFO("%s: KV merge %s: radius cap %.3f (LLAMA_KV_MERGE)\n",
+                __func__, merge_radius_cap > 0.0 ? "enabled" : "disabled", merge_radius_cap);
+    }
+
+    const char * LLAMA_KV_HVKV = getenv("LLAMA_KV_HVKV");
+    if (LLAMA_KV_HVKV && *LLAMA_KV_HVKV) {
+        const long requested = std::strtol(LLAMA_KV_HVKV, nullptr, 10);
+        hvkv_top_k = requested > 0 ? uint32_t(std::min<long>(requested, 0xFFFF)) : 0;
+        LLAMA_LOG_INFO("%s: HVKV two-level reader %s: top_k = %u (LLAMA_KV_HVKV)\n",
+                __func__, hvkv_top_k > 0 ? "enabled" : "disabled", hvkv_top_k);
+    }
+
+    const char * LLAMA_KV_H1B = getenv("LLAMA_KV_H1B");
+    if (LLAMA_KV_H1B && *LLAMA_KV_H1B) {
+        const long requested = std::strtol(LLAMA_KV_H1B, nullptr, 10);
+        h1b_recent_window = requested > 0 ? uint32_t(std::min<long>(requested, 0xFFFF)) : 0;
+        LLAMA_LOG_INFO("%s: H1B hybrid rows %s: recent window = %u (LLAMA_KV_H1B)\n",
+                __func__, h1b_recent_window > 0 ? "enabled" : "disabled", h1b_recent_window);
+    }
+
+    const char * LLAMA_KV_BIT = getenv("LLAMA_KV_BIT");
+    if (LLAMA_KV_BIT && *LLAMA_KV_BIT) {
+        const long requested = std::strtol(LLAMA_KV_BIT, nullptr, 10);
+        bit_planes = requested > 0 ? uint32_t(std::min<long>(requested, 16)) : 0;
+        LLAMA_LOG_INFO("%s: BitDecoding row storage %s: %u bit planes (LLAMA_KV_BIT)\n",
+                __func__, bit_planes > 0 ? "enabled" : "disabled", bit_planes);
+    }
+
+    // The six paths all rewrite cache rows: never combine them.
+    if ((palette_size > 0 ? 1 : 0) + (prism_z_levels > 0 ? 1 : 0) + (merge_radius_cap > 0.0 ? 1 : 0) +
+            (hvkv_top_k > 0 ? 1 : 0) + (h1b_recent_window > 0 ? 1 : 0) + (bit_planes > 0 ? 1 : 0) > 1) {
+        LLAMA_LOG_ERROR("%s: LLAMA_KV_PALETTE, LLAMA_KV_PRISM, LLAMA_KV_MERGE, LLAMA_KV_HVKV, LLAMA_KV_H1B and LLAMA_KV_BIT are mutually exclusive - refusing to engage any row-mutating path\n", __func__);
+        palette_size = 0;
+        prism_z_levels = 0;
+        merge_radius_cap = 0.0;
+        hvkv_top_k = 0;
+        h1b_recent_window = 0;
+        bit_planes = 0;
+    }
+
+    // Per-codec engagement receipt: the requested codec only runs when the
+    // layout and the body type of this cache support it.
+    if (palette_size > 0 || prism_z_levels > 0 || merge_radius_cap > 0.0 || hvkv_top_k > 0 ||
+            h1b_recent_window > 0 || bit_planes > 0) {
+        const char * body_k = layers.empty() || !layers[0].k ? "none" : ggml_type_name(layers[0].k->type);
+        const char * body_v = layers.empty() || !layers[0].v ? "none" : ggml_type_name(layers[0].v->type);
+        LLAMA_LOG_INFO("%s: KV row codecs on body K=%s V=%s: palette=%s prism=%s merge=%s hvkv=%s h1b=%s bit=%s\n", __func__,
+                body_k, body_v,
+                palette_size > 0 ? (palette_enabled() ? "engaged" : "idle") : "off",
+                prism_z_levels > 0 ? (prism_enabled() ? "engaged" : "idle") : "off",
+                merge_radius_cap > 0.0 ? (merge_enabled() ? "engaged" : "idle") : "off",
+                hvkv_top_k > 0 ? (hvkv_enabled() ? "engaged" : "idle") : "off",
+                h1b_recent_window > 0 ? (h1b_enabled() ? "engaged" : "idle") : "off",
+                bit_planes > 0 ? (bit_enabled() ? "engaged" : "idle") : "off");
+    }
 }
 
 void llama_kv_cache::init_rotation(const char * name_tag) {
@@ -1440,6 +1557,31 @@ void llama_kv_cache::clear(bool data) {
         }
 
     }
+}
+
+void llama_kv_cache::clear_after_warmup(llama_context * ctx) {
+    if (!ctxs_bufs.has_demand_zero_cpu || n_stream != 1 || n_swa > 0 || v_trans || other) {
+        clear(true);
+        return;
+    }
+
+    const auto & cells = v_cells[0];
+    if (cells.get_used() > 2) {
+        clear(true);
+        return;
+    }
+    for (uint32_t i = 0; i < cells.used_max_p1(); ++i) {
+        if (!cells.is_empty(i) && (cells.seq_count(i) != 1 || !cells.seq_has(i, 0))) {
+            clear(true);
+            return;
+        }
+    }
+
+    // A fresh ordinary KV buffer was zero-initialized. The startup decode
+    // writes only the cells it just assigned to sequence zero.
+    llama_synchronize(ctx);
+    state_clear(0);
+    clear(false);
 }
 
 llama_memory_i::seq_rm_capability llama_kv_cache::get_seq_rm_capability() const {
@@ -1620,6 +1762,87 @@ bool llama_kv_cache::seq_rm_cell(llama_seq_id seq_id, uint32_t cell_idx) {
     }
 
     return true;
+}
+
+uint32_t llama_kv_cache::emergency_evict() {
+    // 1113 - last resort before a hard compaction. Default off: with the
+    // switch unset nothing here runs.
+    const char * setting = std::getenv("LLAMA_KV_EMERGENCY_EVICT");
+    if (setting == nullptr || setting[0] == '\0') {
+        return 0;
+    }
+    llama_kv_pressure_tier wanted = LLAMA_KV_TIER_NONE;
+    const std::string value = setting;
+    if (value == "soft") {
+        wanted = LLAMA_KV_TIER_SOFT;
+    } else if (value == "hard") {
+        wanted = LLAMA_KV_TIER_HARD;
+    } else if (value == "emergency") {
+        wanted = LLAMA_KV_TIER_EMERGENCY;
+    } else {
+        LLAMA_LOG_WARN("%s: unknown LLAMA_KV_EMERGENCY_EVICT tier '%s'; nothing was evicted\n", __func__, setting);
+        return 0;
+    }
+    // Fail closed on layouts the plain-cell policy was not tested with: the
+    // special KV codecs keep their own record layouts, plain row types are ok.
+    const auto plain = [](ggml_type type) {
+        return type == GGML_TYPE_F32 || type == GGML_TYPE_F16 || type == GGML_TYPE_Q8_0;
+    };
+    const bool plain_type = plain(type_k()) && plain(type_v());
+    if (v_cells.size() != 1 || tail || !plain_type) {
+        return 0;
+    }
+    // The plan reads the cache's own bookkeeping: positions per cell, the cell
+    // count as capacity. Attention mass is not tracked per cell here, so the
+    // policy ranks by position only (the plan accepts a null attention array).
+    auto & cells = v_cells[0];
+    const uint32_t n_cells = cells.size();
+    if (n_cells == 0) {
+        return 0;
+    }
+    std::vector<llama_pos> positions(n_cells);
+    for (uint32_t i = 0; i < n_cells; ++i) {
+        positions[i] = cells.is_empty(i) ? -1 : cells.pos_at(i);
+    }
+    llama_kv_evict_request request;
+    request.positions = positions.data();
+    request.n_cells   = n_cells;
+    request.capacity  = n_cells;
+    request.batch_rows = 64;
+    llama_kv_evict_tiered_plan plan;
+    std::string error;
+    if (!llama_kv_evict_plan_tiered(request, plan, &error)) {
+        LLAMA_LOG_WARN("%s: eviction plan refused: %s\n", __func__, error.c_str());
+        return 0;
+    }
+    if (plan.tier == LLAMA_KV_TIER_NONE || plan.tier < wanted) {
+        return 0;
+    }
+    // Apply the victims through the public cell-freeing path, the same one the
+    // merge/compaction code uses.
+    uint32_t freed = 0;
+    for (const int32_t cell : plan.evict) {
+        if (cell < 0 || uint32_t(cell) >= n_cells) {
+            continue;
+        }
+        bool removed = false;
+        for (llama_seq_id s = 0; s < LLAMA_MAX_SEQ; ++s) {
+            if (!cells.has_seq(uint32_t(cell), s) || (size_t) s >= seq_to_stream.size()) {
+                continue;
+            }
+            seq_rm_cell(s, uint32_t(cell));
+            removed = true;
+        }
+        if (removed) {
+            ++freed;
+        }
+    }
+    if (freed > 0) {
+        LLAMA_LOG_WARN("%s: tier %d freed %u cells (plan freed %u, kept fraction %.3f, relieved %d)\n",
+                __func__, (int) plan.tier, freed, plan.freed, (double) plan.kept_fraction,
+                (int) plan.pressure_relieved);
+    }
+    return freed;
 }
 
 int llama_kv_cache::cells_at_pos(llama_seq_id seq_id, llama_pos pos, uint32_t * cell_indices, int n_max) {
@@ -2222,6 +2445,10 @@ llama_memory_status llama_kv_cache::update(llama_context * lctx, bool do_shift, 
         return LLAMA_MEMORY_STATUS_NO_UPDATE;
     }
 
+    // 1113 - emergency tiered eviction is opt-in (LLAMA_KV_EMERGENCY_EVICT)
+    // and a no-op without it; it fails closed inside.
+    emergency_evict();
+
     llama_memory_status result = LLAMA_MEMORY_STATUS_NO_UPDATE;
 
     auto * sched = lctx->get_sched();
@@ -2324,6 +2551,14 @@ llama_memory_status llama_kv_cache::update(llama_context * lctx, bool do_shift, 
         if (!get_can_shift()) {
             GGML_ABORT("The current KV cache / model configuration does not support K-shift");
         }
+
+        // 1117/1121: the shift graph applies rope math to the rows, so they
+        // must be plain values. Rows written after the shift are re-encoded
+        // normally.
+        palette_decode_all();
+        prism_decode_all();
+        h1b_decode_all(); // 1122: positions change, so the shadow is dropped after this
+        bit_decode_all(); // 1120: the shift graph reads plain rows
 
         LLAMA_LOG_DEBUG("%s: applying K-shift\n", __func__);
 
@@ -3240,6 +3475,1135 @@ uint32_t llama_kv_cache::get_n_kv_rows(const llama_ubatch & ubatch) const {
     return std::min(std::max(n_pad_cur, GGML_PAD(n_max, n_pad_cur)), get_size());
 }
 
+// 1117 PalQuant / 1121 PrismKV / 1123 KV-merge: the row codecs need one
+// stream, a non-transposed V and the ordinary dense body (no exact tail).
+// Which element types each codec can rewrite is decided per codec below.
+bool llama_kv_cache::row_codec_layout_ok() const {
+    if (n_stream != 1 || v_trans) {
+        return false;
+    }
+    if (tail_plan.kind != LLAMA_KV_TAIL_STORAGE_DISABLED || tail_metadata_only) {
+        return false;
+    }
+    if (layers.empty() || !layers[0].k) {
+        return false;
+    }
+    return true;
+}
+
+// The palette rewrites a row in place and decodes it back to the same body
+// type: F16 rows decode to plain F16 values, Q8_0 rows decode to valid Q8_0
+// blocks (see the Q8_0 section of llama-kv-palette.h). The stored block must
+// fit the row bytes.
+bool llama_kv_cache::palette_body_ok(const ggml_tensor * t) const {
+    if (t == nullptr) {
+        return true; // no V on MLA caches
+    }
+    if (t->type != GGML_TYPE_F16 && t->type != GGML_TYPE_Q8_0) {
+        return false;
+    }
+    return server_kv_palette::row_body_supported(size_t(t->ne[0]), palette_size, size_t(t->nb[1]),
+            t->type == GGML_TYPE_Q8_0);
+}
+
+// The prism row block is a fixed record (header + codebook + triplet payload)
+// whose decode writes plain F16 values over the row, so it only runs on a host
+// F16 body. A Q8_0 row is 34 bytes per 32 values: for a 1024-wide row that is
+// 1088 bytes against a 1118-byte prism block, and even where the block would
+// fit the F16 decode would overrun the row.
+bool llama_kv_cache::prism_body_ok(const ggml_tensor * t) const {
+    return t == nullptr ||
+            (t->type == GGML_TYPE_F16 && t->buffer != nullptr && ggml_backend_buffer_is_host(t->buffer));
+}
+
+// The merge reads and rewrites rows as plain F16 in place; a Q8_0 body would
+// need a requantizing read/write pair and a fresh scale per block, so it stays
+// on the F16 host body.
+bool llama_kv_cache::merge_body_ok(const ggml_tensor * t) const {
+    return t == nullptr ||
+            (t->type == GGML_TYPE_F16 && t->buffer != nullptr && ggml_backend_buffer_is_host(t->buffer));
+}
+
+bool llama_kv_cache::palette_enabled() const {
+    if (!(palette_size > 0 && prism_z_levels == 0 && row_codec_layout_ok())) {
+        return false;
+    }
+    for (const auto & layer : layers) {
+        if (!palette_body_ok(layer.k) || !palette_body_ok(layer.v)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool llama_kv_cache::prism_enabled() const {
+    if (!(prism_z_levels > 0 && palette_size == 0 && row_codec_layout_ok())) {
+        return false;
+    }
+    for (const auto & layer : layers) {
+        if (!prism_body_ok(layer.k) || !prism_body_ok(layer.v)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// 1241 HVKV: the hierarchical block is a page of fine K/V rows plus f32 coarse
+// summaries, and the two-level reader needs the attention query to choose the
+// top-k pages. Neither can be served by a row-codec hook:
+//  - bytes: the fine level alone (f32 K+V) is 8 bytes per value against 2
+//    (F16) or 1.0625 (Q8_0) bytes stored per value, so no page of cache rows
+//    can hold its own block (server_hvkv::page_fits is false for every real
+//    row width);
+//  - query: get_k()/get_v()/graph_compute_start() run before the graph, so no
+//    query exists on the host when the rows would have to be selected.
+// The switch is therefore accepted and kept idle until a query-aware attention
+// op consumes the reader; the body gate still reports which layouts would be
+// acceptable for the coarse side of such an op.
+bool llama_kv_cache::hvkv_body_ok(const ggml_tensor * t) const {
+    if (t == nullptr) {
+        return true;
+    }
+    if (!ggml_backend_buffer_is_host(t->buffer)) {
+        return false; // the block is assembled on the host
+    }
+    constexpr size_t page_rows = 16;
+    return server_hvkv::page_fits(page_rows, size_t(t->ne[0]), size_t(t->nb[1]), size_t(t->nb[1]),
+            false, 0);
+}
+
+bool llama_kv_cache::hvkv_enabled() const {
+    if (!(hvkv_top_k > 0 && palette_size == 0 && prism_z_levels == 0 && merge_radius_cap == 0.0)) {
+        return false;
+    }
+    if (!row_codec_layout_ok()) {
+        return false;
+    }
+    for (const auto & layer : layers) {
+        if (!hvkv_body_ok(layer.k) || !hvkv_body_ok(layer.v)) {
+            return false;
+        }
+    }
+    // A query-aware attention path is required to run the two-level reader.
+    return false;
+}
+
+// 1122 H1B-KV: the hybrid block is a whole-cache layout (per-row tier plan,
+// separate high/one-bit payloads and scales), not an in-place row codec. It is
+// consumed through a per-layer shadow: after a ubatch the used rows are encoded
+// into the shadow, and before every attention read the shadow is decoded back
+// into the dense rows. The dense rows remain the attention body, so a layer
+// without a shadow (or a failed decode) simply stays dense.
+bool llama_kv_cache::h1b_body_ok(const ggml_tensor * t) const {
+    // The block is assembled and decoded on the host from f16 rows.
+    return t == nullptr || (t->type == GGML_TYPE_F16 && t->buffer != nullptr &&
+            ggml_backend_buffer_is_host(t->buffer));
+}
+
+bool llama_kv_cache::h1b_enabled() const {
+    if (!(h1b_recent_window > 0 && palette_size == 0 && prism_z_levels == 0 &&
+            merge_radius_cap == 0.0 && hvkv_top_k == 0)) {
+        return false;
+    }
+    if (!row_codec_layout_ok()) {
+        return false;
+    }
+    for (const auto & layer : layers) {
+        if (!h1b_body_ok(layer.k) || !h1b_body_ok(layer.v)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void llama_kv_cache::h1b_encode_ubatch(const slot_info & sinfo) const {
+    (void) sinfo;
+    if (!h1b_enabled() || other) {
+        return;
+    }
+    const auto & cells = v_cells[0];
+    std::vector<std::pair<llama_pos, uint32_t>> used;
+    for (uint32_t i = 0; i < cells.used_max_p1(); ++i) {
+        if (!cells.is_empty(i)) {
+            used.emplace_back(cells.pos_get(i), i);
+        }
+    }
+    if (used.empty()) {
+        return;
+    }
+    std::sort(used.begin(), used.end(), [](const auto & a, const auto & b) {
+        return a.first != b.first ? a.first < b.first : a.second < b.second;
+    });
+    // The block requires strictly increasing positions; shared positions
+    // (branching sequences) are refused instead of being reordered.
+    for (size_t i = 1; i < used.size(); ++i) {
+        if (used[i].first == used[i - 1].first) {
+            return;
+        }
+    }
+    std::vector<int64_t> positions(used.size());
+    std::vector<uint32_t> cell_list(used.size());
+    for (size_t i = 0; i < used.size(); ++i) {
+        positions[i] = used[i].first;
+        cell_list[i] = used[i].second;
+    }
+
+    server_h1b::config cfg;
+    cfg.recent_window = h1b_recent_window;
+    cfg.high_type = server_h1b::value_type::f16;
+
+    std::vector<ggml_tensor *> bodies;
+    for (const auto & layer : layers) {
+        for (ggml_tensor * t : { layer.k, layer.v }) {
+            if (t != nullptr && std::find(bodies.begin(), bodies.end(), t) == bodies.end()) {
+                bodies.push_back(t);
+            }
+        }
+    }
+
+    std::vector<std::vector<float>> rows(used.size());
+    for (ggml_tensor * t : bodies) {
+        for (size_t i = 0; i < used.size(); ++i) {
+            const ggml_fp16_t * src = reinterpret_cast<const ggml_fp16_t *>(
+                    static_cast<const uint8_t *>(t->data) + size_t(cell_list[i]) * t->nb[1]);
+            rows[i].resize(size_t(t->ne[0]));
+            for (size_t d = 0; d < rows[i].size(); ++d) {
+                rows[i][d] = ggml_fp16_to_fp32(src[d]);
+            }
+        }
+        server_h1b::block block;
+        if (!server_h1b::encode(rows, positions, cfg, block, nullptr)) {
+            h1b_shadows.erase(t);
+            continue;
+        }
+        h1b_shadow shadow;
+        shadow.block = std::move(block);
+        shadow.cells = cell_list;
+        shadow.positions.assign(positions.begin(), positions.end());
+        h1b_shadows[t] = std::move(shadow);
+    }
+}
+
+void llama_kv_cache::h1b_decode(ggml_tensor * t) const {
+    if (!h1b_enabled() || t == nullptr) {
+        return;
+    }
+    const auto it = h1b_shadows.find(t);
+    if (it == h1b_shadows.end()) {
+        return;
+    }
+    // Coherence: the shadow only covers cells that still hold the recorded
+    // positions. Any reuse or removal drops it instead of writing stale data.
+    const auto & cells = v_cells[0];
+    for (size_t i = 0; i < it->second.cells.size(); ++i) {
+        const uint32_t cell = it->second.cells[i];
+        if (cells.is_empty(cell) || cells.pos_get(cell) != it->second.positions[i]) {
+            h1b_shadows.erase(it);
+            return;
+        }
+    }
+    std::vector<std::vector<float>> rows;
+    if (!server_h1b::decode(it->second.block, rows, nullptr) || rows.size() != it->second.cells.size()) {
+        return;
+    }
+    for (size_t r = 0; r < rows.size(); ++r) {
+        ggml_fp16_t * dst = reinterpret_cast<ggml_fp16_t *>(
+                static_cast<uint8_t *>(t->data) + size_t(it->second.cells[r]) * t->nb[1]);
+        for (size_t d = 0; d < rows[r].size(); ++d) {
+            dst[d] = ggml_fp32_to_fp16(rows[r][d]);
+        }
+    }
+}
+
+void llama_kv_cache::h1b_decode_all() const {
+    if (!h1b_enabled()) {
+        return;
+    }
+    std::vector<ggml_tensor *> bodies;
+    for (const auto & item : h1b_shadows) {
+        bodies.push_back(const_cast<ggml_tensor *>(item.first));
+    }
+    for (ggml_tensor * t : bodies) {
+        h1b_decode(t);
+    }
+}
+
+// 1120 BitDecoding: in-place bit-plane rows. Like the palette, a written row
+// keeps its bytes and carries a self-describing block header; the attention
+// read path decodes it back to F16 first. Needs the host F16 body.
+bool llama_kv_cache::bit_body_ok(const ggml_tensor * t) const {
+    if (t == nullptr) {
+        return true; // no V on MLA caches
+    }
+    if (t->type != GGML_TYPE_F16 || t->buffer == nullptr || !ggml_backend_buffer_is_host(t->buffer)) {
+        return false;
+    }
+    if (t->ne[0] <= 0 || t->ne[0] > 0xFFFF || t->nb[1] <= 0) {
+        return false;
+    }
+    return size_t(t->nb[1]) >= server_bitdecoding::row_bytes(size_t(t->ne[0]), int(bit_planes));
+}
+
+bool llama_kv_cache::bit_enabled() const {
+    if (!(bit_planes > 0 && palette_size == 0 && prism_z_levels == 0 &&
+            merge_radius_cap == 0.0 && hvkv_top_k == 0 && h1b_recent_window == 0)) {
+        return false;
+    }
+    if (!row_codec_layout_ok()) {
+        return false;
+    }
+    for (const auto & layer : layers) {
+        if (!bit_body_ok(layer.k) || !bit_body_ok(layer.v)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool llama_kv_cache::bit_row_compatible(const ggml_tensor * t) const {
+    return t != nullptr && t->data != nullptr && bit_body_ok(t) &&
+            size_t(t->nb[1]) >= server_bitdecoding::row_bytes(size_t(t->ne[0]), int(bit_planes));
+}
+
+void llama_kv_cache::bit_decode(ggml_tensor * t) const {
+    if (!bit_enabled() || !bit_row_compatible(t)) {
+        return;
+    }
+    const size_t n_values = size_t(t->ne[0]);
+    const size_t row_size = size_t(t->nb[1]);
+    const size_t n_rows   = size_t(t->ne[1]) * size_t(t->ne[2]);
+    std::vector<uint16_t> values(n_values);
+    for (size_t row = 0; row < n_rows; ++row) {
+        uint8_t * data = static_cast<uint8_t *>(t->data) + row*row_size;
+        if (!server_bitdecoding::is_row(data, row_size, n_values, int(bit_planes))) {
+            continue;
+        }
+        if (!server_bitdecoding::decode_row(data, row_size, values.data(), n_values)) {
+            continue; // fail closed: a damaged block is left as stored
+        }
+        std::memcpy(data, values.data(), n_values * sizeof(uint16_t));
+    }
+}
+
+void llama_kv_cache::bit_decode_all() const {
+    if (!bit_enabled()) {
+        return;
+    }
+    // xKV shared layers repeat the same tensor; decode each body once.
+    std::vector<ggml_tensor *> bodies;
+    for (const auto & layer : layers) {
+        for (ggml_tensor * t : { layer.k, layer.v }) {
+            if (t != nullptr && std::find(bodies.begin(), bodies.end(), t) == bodies.end()) {
+                bodies.push_back(t);
+            }
+        }
+    }
+    for (ggml_tensor * t : bodies) {
+        bit_decode(t);
+    }
+}
+
+void llama_kv_cache::bit_encode_rows(ggml_tensor * t, const std::vector<uint32_t> & rows) const {
+    if (!bit_enabled() || !bit_row_compatible(t)) {
+        return;
+    }
+    const size_t n_values = size_t(t->ne[0]);
+    const size_t row_size = size_t(t->nb[1]);
+    const size_t n_rows   = size_t(t->ne[1]) * size_t(t->ne[2]);
+    std::vector<uint16_t> values(n_values);
+    for (const uint32_t row : rows) {
+        if (row >= n_rows) {
+            continue;
+        }
+        uint8_t * data = static_cast<uint8_t *>(t->data) + size_t(row)*row_size;
+        if (server_bitdecoding::is_row(data, row_size, n_values, int(bit_planes))) {
+            // Already encoded (a row may be listed twice): keep its values.
+            if (!server_bitdecoding::decode_row(data, row_size, values.data(), n_values)) {
+                continue;
+            }
+        } else {
+            std::memcpy(values.data(), data, n_values * sizeof(uint16_t));
+        }
+        server_bitdecoding::encode_row(data, row_size, values.data(), n_values, int(bit_planes));
+    }
+}
+
+void llama_kv_cache::bit_encode_ubatch(const slot_info & sinfo) const {
+    // A cache that shares another cache's body must not encode (see the palette).
+    if (!bit_enabled() || other) {
+        return;
+    }
+    std::vector<ggml_tensor *> bodies;
+    for (const auto & layer : layers) {
+        for (ggml_tensor * t : { layer.k, layer.v }) {
+            if (t != nullptr && std::find(bodies.begin(), bodies.end(), t) == bodies.end()) {
+                bodies.push_back(t);
+            }
+        }
+    }
+    for (const auto & idxs : sinfo.idxs) {
+        if (idxs.empty()) {
+            continue;
+        }
+        for (ggml_tensor * t : bodies) {
+            bit_encode_rows(t, idxs);
+        }
+    }
+}
+
+// 1240 - direct K/V row access. The row is converted from/to the cache's own
+// type; only element types with a public from-float path are accepted.
+static bool kv_row_write(ggml_tensor * t, uint32_t cell, const float * src, size_t n) {
+    if (t == nullptr || src == nullptr || n != size_t(t->ne[0])) {
+        return false;
+    }
+    const size_t row_size = ggml_row_size(t->type, t->ne[0]);
+    std::vector<uint8_t> bytes(row_size, 0);
+    switch (t->type) {
+        case GGML_TYPE_F32:
+            std::memcpy(bytes.data(), src, n * sizeof(float));
+            break;
+        case GGML_TYPE_F16:
+            for (size_t i = 0; i < n; ++i) {
+                reinterpret_cast<ggml_fp16_t *>(bytes.data())[i] = ggml_fp32_to_fp16(src[i]);
+            }
+            break;
+        case GGML_TYPE_Q8_0:
+            if (ggml_quantize_chunk(GGML_TYPE_Q8_0, src, bytes.data(), 0, 1, int64_t(n), nullptr) != row_size) {
+                return false;
+            }
+            break;
+        default:
+            return false;
+    }
+    ggml_backend_tensor_set(t, bytes.data(), size_t(cell) * t->nb[1], row_size);
+    return true;
+}
+
+static bool kv_row_read(const ggml_tensor * t, uint32_t cell, float * dst, size_t n) {
+    if (t == nullptr || dst == nullptr || n < size_t(t->ne[0])) {
+        return false;
+    }
+    const size_t row_size = ggml_row_size(t->type, t->ne[0]);
+    std::vector<uint8_t> bytes(row_size, 0);
+    ggml_backend_tensor_get(t, bytes.data(), size_t(cell) * t->nb[1], row_size);
+    switch (t->type) {
+        case GGML_TYPE_F32:
+            std::memcpy(dst, bytes.data(), size_t(t->ne[0]) * sizeof(float));
+            break;
+        case GGML_TYPE_F16:
+            for (size_t i = 0; i < size_t(t->ne[0]); ++i) {
+                dst[i] = ggml_fp16_to_fp32(reinterpret_cast<const ggml_fp16_t *>(bytes.data())[i]);
+            }
+            break;
+        case GGML_TYPE_Q8_0:
+            server_kv_palette::q8_0_row_to_f32(bytes.data(), dst, size_t(t->ne[0]));
+            break;
+        default:
+            return false;
+    }
+    return true;
+}
+
+bool llama_kv_cache::set_kv_row(int32_t il, uint32_t cell, llama_pos pos,
+        const float * k, size_t n_k, const float * v, size_t n_v) {
+    if (tail_plan.kind != LLAMA_KV_TAIL_STORAGE_DISABLED || tail_metadata_only || v_trans) {
+        return false;
+    }
+    if (cell >= get_size()) {
+        return false;
+    }
+    const auto it = map_layer_ids.find(il);
+    if (it == map_layer_ids.end()) {
+        return false;
+    }
+    const auto & layer = layers.at(it->second);
+    const auto & cells = v_cells[0];
+    if (!cells.is_empty(cell) && pos >= 0 && cells.pos_get(cell) != pos) {
+        return false;
+    }
+    if (layer.k == nullptr || !kv_row_write(layer.k, cell, k, n_k)) {
+        return false;
+    }
+    if (layer.v != nullptr && !kv_row_write(layer.v, cell, v, n_v)) {
+        return false;
+    }
+    // A shadow covering this cell is stale now: drop it instead of decoding the
+    // old block back over the injected row.
+    h1b_shadows.clear();
+    return true;
+}
+
+bool llama_kv_cache::get_kv_row(int32_t il, uint32_t cell, float * k, size_t n_k, float * v, size_t n_v) const {
+    if (tail_plan.kind != LLAMA_KV_TAIL_STORAGE_DISABLED || tail_metadata_only || v_trans) {
+        return false;
+    }
+    if (cell >= get_size()) {
+        return false;
+    }
+    const auto it = map_layer_ids.find(il);
+    if (it == map_layer_ids.end()) {
+        return false;
+    }
+    const auto & layer = layers.at(it->second);
+    // Read through the plain body: decode any stored codec block first.
+    palette_decode(layer.k);
+    prism_decode(layer.k);
+    h1b_decode(layer.k);
+    bit_decode(layer.k);
+    if (layer.v != nullptr) {
+        palette_decode(layer.v);
+        prism_decode(layer.v);
+        h1b_decode(layer.v);
+        bit_decode(layer.v);
+    }
+    if (layer.k == nullptr || !kv_row_read(layer.k, cell, k, n_k)) {
+        return false;
+    }
+    if (layer.v != nullptr && !kv_row_read(layer.v, cell, v, n_v)) {
+        return false;
+    }
+    return true;
+}
+
+// 1241 HVKV: query-aware two-level read of one layer on the host. The dense
+// rows of the stream are the fine level; the page coarse level is owned by an
+// arena outside the dense row space for the read (bounds and generation checked
+// on every handle). The graph call site cannot call this yet - its query exists
+// only as an unevaluated ggml tensor while the graph computes, and ggml's
+// host-callback ops (ggml_custom_*/ggml_map_custom*) run on the CPU backend
+// only - so hvkv_enabled() stays false; this is the host-side consumer such an
+// op would drive.
+bool llama_kv_cache::hvkv_attention_row(int32_t il, uint32_t query_cell, size_t top_k,
+        std::vector<float> & out, std::string * error) {
+    out.clear();
+    if (hvkv_top_k == 0) {
+        if (error) *error = "HVKV is off (LLAMA_KV_HVKV)";
+        return false;
+    }
+    if (top_k == 0) {
+        if (error) *error = "top_k must be >= 1";
+        return false;
+    }
+    const auto it = map_layer_ids.find(il);
+    if (it == map_layer_ids.end()) {
+        if (error) *error = "unknown layer";
+        return false;
+    }
+    const auto & layer = layers.at(it->second);
+    if (layer.k == nullptr || layer.v == nullptr ||
+            layer.k->type != GGML_TYPE_F16 || layer.v->type != GGML_TYPE_F16 ||
+            !ggml_backend_buffer_is_host(layer.k->buffer) ||
+            !ggml_backend_buffer_is_host(layer.v->buffer)) {
+        if (error) *error = "HVKV needs a host F16 body";
+        return false;
+    }
+    const size_t head_dim = size_t(layer.k->ne[0]);
+    if (size_t(layer.v->ne[0]) != head_dim) {
+        if (error) *error = "K/V width mismatch";
+        return false;
+    }
+
+    // Dense rows of the stream, in position order: the first level.
+    std::vector<std::pair<llama_pos, uint32_t>> cells;
+    const auto & view = v_cells[0];
+    for (uint32_t cell = 0; cell < view.used_max_p1(); ++cell) {
+        if (!view.is_empty(cell)) cells.emplace_back(view.pos_get(cell), cell);
+    }
+    if (cells.empty()) {
+        if (error) *error = "no rows";
+        return false;
+    }
+    std::sort(cells.begin(), cells.end());
+    size_t query_row = SIZE_MAX;
+    std::vector<std::vector<float>> k(cells.size(), std::vector<float>(head_dim));
+    std::vector<std::vector<float>> v(cells.size(), std::vector<float>(head_dim));
+    for (size_t r = 0; r < cells.size(); ++r) {
+        if (cells[r].second == query_cell) query_row = r;
+        if (!kv_row_read(layer.k, cells[r].second, k[r].data(), head_dim) ||
+                !kv_row_read(layer.v, cells[r].second, v[r].data(), head_dim)) {
+            if (error) *error = "row read failed";
+            return false;
+        }
+    }
+    if (query_row == SIZE_MAX) {
+        if (error) *error = "query cell is not in the cache";
+        return false;
+    }
+
+    const size_t page_rows = std::min<size_t>(16, cells.size());
+    const size_t pages = (cells.size() + page_rows - 1) / page_rows;
+    const size_t effective_top_k = std::min(top_k, pages);
+    server_hvkv::block b;
+    if (!server_hvkv::encode(k, v, page_rows, effective_top_k, b, error)) return false;
+    server_hvkv::arena coarse_k(b.header.pages, head_dim);
+    server_hvkv::arena coarse_v(b.header.pages, head_dim);
+    std::vector<server_hvkv::arena::handle> k_pages, v_pages;
+    if (!server_hvkv::detach_coarse(b, coarse_k, coarse_v, k_pages, v_pages, error)) return false;
+    server_hvkv::two_level_result result;
+    if (!server_hvkv::attention_two_level_arena(b, coarse_k, coarse_v, k_pages, v_pages,
+            query_row, effective_top_k, result, error)) {
+        return false;
+    }
+    out = std::move(result.out);
+    return true;
+}
+
+// 1241 HVKV: the same read with the computed query values. The graph's q tensor
+// after RoPE is what a CPU-backend host-callback attention op would pass here.
+bool llama_kv_cache::hvkv_attention(int32_t il, const float * query, size_t n_query, size_t top_k,
+        std::vector<float> & out, std::string * error) {
+    out.clear();
+    if (hvkv_top_k == 0) {
+        if (error) *error = "HVKV is off (LLAMA_KV_HVKV)";
+        return false;
+    }
+    if (top_k == 0) {
+        if (error) *error = "top_k must be >= 1";
+        return false;
+    }
+    const auto it = map_layer_ids.find(il);
+    if (it == map_layer_ids.end()) {
+        if (error) *error = "unknown layer";
+        return false;
+    }
+    const auto & layer = layers.at(it->second);
+    if (layer.k == nullptr || layer.v == nullptr ||
+            layer.k->type != GGML_TYPE_F16 || layer.v->type != GGML_TYPE_F16 ||
+            !ggml_backend_buffer_is_host(layer.k->buffer) ||
+            !ggml_backend_buffer_is_host(layer.v->buffer)) {
+        if (error) *error = "HVKV needs a host F16 body";
+        return false;
+    }
+    const size_t head_dim = size_t(layer.k->ne[0]);
+    if (query == nullptr || size_t(layer.v->ne[0]) != head_dim || n_query != head_dim) {
+        if (error) *error = "query width mismatch";
+        return false;
+    }
+
+    std::vector<std::pair<llama_pos, uint32_t>> cells;
+    const auto & view = v_cells[0];
+    for (uint32_t cell = 0; cell < view.used_max_p1(); ++cell) {
+        if (!view.is_empty(cell)) cells.emplace_back(view.pos_get(cell), cell);
+    }
+    if (cells.empty()) {
+        if (error) *error = "no rows";
+        return false;
+    }
+    std::sort(cells.begin(), cells.end());
+    std::vector<std::vector<float>> k(cells.size(), std::vector<float>(head_dim));
+    std::vector<std::vector<float>> v(cells.size(), std::vector<float>(head_dim));
+    for (size_t r = 0; r < cells.size(); ++r) {
+        if (!kv_row_read(layer.k, cells[r].second, k[r].data(), head_dim) ||
+                !kv_row_read(layer.v, cells[r].second, v[r].data(), head_dim)) {
+            if (error) *error = "row read failed";
+            return false;
+        }
+    }
+
+    const std::vector<float> query_vec(query, query + n_query);
+    const size_t page_rows = std::min<size_t>(16, cells.size());
+    const size_t pages = (cells.size() + page_rows - 1) / page_rows;
+    const size_t effective_top_k = std::min(top_k, pages);
+    server_hvkv::block b;
+    if (!server_hvkv::encode(k, v, page_rows, effective_top_k, b, error)) return false;
+    server_hvkv::arena coarse_k(b.header.pages, head_dim);
+    server_hvkv::arena coarse_v(b.header.pages, head_dim);
+    std::vector<server_hvkv::arena::handle> k_pages, v_pages;
+    if (!server_hvkv::detach_coarse(b, coarse_k, coarse_v, k_pages, v_pages, error)) return false;
+    server_hvkv::two_level_result result;
+    if (!server_hvkv::attention_two_level_arena_query(b, coarse_k, coarse_v, k_pages, v_pages,
+            query_vec, effective_top_k, result, error)) {
+        return false;
+    }
+    out = std::move(result.out);
+    return true;
+}
+
+// 1241 HVKV: masked, scaled, per-head read for the CPU graph callback. The
+// block is built from the visible cells only (mask < -1e30 hides a cell), the
+// query is pre-scaled by kq_scale and every query head reads its GQA KV head.
+bool llama_kv_cache::hvkv_attention_masked(int32_t il, const float * query, size_t n_head, size_t n_head_kv,
+        const float * mask, size_t n_mask, float scale, size_t top_k,
+        std::vector<float> & out, std::string * error) {
+    out.clear();
+    if (hvkv_top_k == 0) {
+        if (error) *error = "HVKV is off (LLAMA_KV_HVKV)";
+        return false;
+    }
+    if (top_k == 0) {
+        if (error) *error = "top_k must be >= 1";
+        return false;
+    }
+    if (query == nullptr || n_head == 0 || n_head_kv == 0 || n_head % n_head_kv != 0 ||
+            !std::isfinite(scale)) {
+        if (error) *error = "invalid head layout or scale";
+        return false;
+    }
+    const auto it = map_layer_ids.find(il);
+    if (it == map_layer_ids.end()) {
+        if (error) *error = "unknown layer";
+        return false;
+    }
+    const auto & layer = layers.at(it->second);
+    if (layer.k == nullptr || layer.v == nullptr ||
+            layer.k->type != GGML_TYPE_F16 || layer.v->type != GGML_TYPE_F16 ||
+            !ggml_backend_buffer_is_host(layer.k->buffer) ||
+            !ggml_backend_buffer_is_host(layer.v->buffer)) {
+        if (error) *error = "HVKV needs a host F16 body";
+        return false;
+    }
+    const size_t row_width = size_t(layer.k->ne[0]);
+    if (row_width % n_head_kv != 0 || size_t(layer.v->ne[0]) != row_width) {
+        if (error) *error = "K/V width mismatch";
+        return false;
+    }
+    const size_t head_dim = row_width / n_head_kv;
+
+    // Visible dense rows in position order; a masked cell is not part of the
+    // block, so it cannot enter either the page means or the fine softmax.
+    std::vector<std::pair<llama_pos, uint32_t>> cells;
+    const auto & view = v_cells[0];
+    for (uint32_t cell = 0; cell < view.used_max_p1(); ++cell) {
+        if (view.is_empty(cell)) continue;
+        if (mask != nullptr) {
+            if (cell >= n_mask) {
+                if (error) *error = "mask does not cover the cache";
+                return false;
+            }
+            if (!(mask[cell] > -1e30f)) continue;
+        }
+        cells.emplace_back(view.pos_get(cell), cell);
+    }
+    if (cells.empty()) {
+        if (error) *error = "no visible rows";
+        return false;
+    }
+    std::sort(cells.begin(), cells.end());
+
+    const size_t page_rows = std::min<size_t>(16, cells.size());
+    const size_t pages = (cells.size() + page_rows - 1) / page_rows;
+    const size_t effective_top_k = std::min(top_k, pages);
+    const size_t row_bytes = ggml_row_size(GGML_TYPE_F16, head_dim);
+    std::vector<uint8_t> bytes(row_bytes);
+
+    out.assign(n_head * head_dim, 0.0f);
+    for (size_t h = 0; h < n_head; ++h) {
+        const size_t kv_head = h * n_head_kv / n_head;
+        std::vector<std::vector<float>> k(cells.size(), std::vector<float>(head_dim));
+        std::vector<std::vector<float>> v(cells.size(), std::vector<float>(head_dim));
+        for (size_t r = 0; r < cells.size(); ++r) {
+            const size_t offset = size_t(cells[r].second) * layer.k->nb[1] + kv_head * head_dim * sizeof(ggml_fp16_t);
+            ggml_backend_tensor_get(layer.k, bytes.data(), offset, row_bytes);
+            for (size_t d = 0; d < head_dim; ++d) {
+                k[r][d] = ggml_fp16_to_fp32(reinterpret_cast<const ggml_fp16_t *>(bytes.data())[d]);
+            }
+            ggml_backend_tensor_get(layer.v, bytes.data(), offset, row_bytes);
+            for (size_t d = 0; d < head_dim; ++d) {
+                v[r][d] = ggml_fp16_to_fp32(reinterpret_cast<const ggml_fp16_t *>(bytes.data())[d]);
+            }
+        }
+        std::vector<float> qh(head_dim);
+        for (size_t d = 0; d < head_dim; ++d) qh[d] = query[h * head_dim + d] * scale;
+        server_hvkv::block b;
+        if (!server_hvkv::encode(k, v, page_rows, effective_top_k, b, error)) return false;
+        server_hvkv::arena coarse_k(b.header.pages, head_dim);
+        server_hvkv::arena coarse_v(b.header.pages, head_dim);
+        std::vector<server_hvkv::arena::handle> k_pages, v_pages;
+        if (!server_hvkv::detach_coarse(b, coarse_k, coarse_v, k_pages, v_pages, error)) return false;
+        server_hvkv::two_level_result result;
+        if (!server_hvkv::attention_two_level_arena_query(b, coarse_k, coarse_v, k_pages, v_pages,
+                qh, effective_top_k, result, error)) {
+            return false;
+        }
+        std::copy(result.out.begin(), result.out.end(), out.begin() + h * head_dim);
+    }
+    return true;
+}
+
+bool llama_kv_cache::palette_row_compatible(const ggml_tensor * t) const {
+    if (t == nullptr || t->data == nullptr || t->buffer == nullptr ||
+            t->ne[0] <= 0 || t->ne[0] > 0xFFFF || t->nb[1] <= 0) {
+        return false;
+    }
+    if (t->type != GGML_TYPE_F16 && t->type != GGML_TYPE_Q8_0) {
+        return false;
+    }
+    return server_kv_palette::row_body_supported(size_t(t->ne[0]), palette_size, size_t(t->nb[1]),
+            t->type == GGML_TYPE_Q8_0);
+}
+
+void llama_kv_cache::palette_decode(ggml_tensor * t) const {
+    if (!palette_enabled() || !palette_row_compatible(t)) {
+        return;
+    }
+
+    const size_t n_values  = size_t(t->ne[0]);
+    const size_t row_bytes = size_t(t->nb[1]);
+    const size_t n_rows    = size_t(t->ne[1]) * size_t(t->ne[2]);
+    const bool   q8_0      = t->type == GGML_TYPE_Q8_0;
+
+    if (!ggml_backend_buffer_is_host(t->buffer)) {
+        const auto dispatch = server_kv_palette::resolve_device(t->buffer);
+        if (!dispatch.decode) {
+            return; // fail closed: no device codec, encoded rows are left alone
+        }
+        dispatch.decode(t->data, row_bytes, n_values, n_rows,
+                q8_0 ? server_kv_palette::row_body_q8_0 : server_kv_palette::row_body_f16);
+        return;
+    }
+
+    std::vector<float> values(n_values);
+    for (size_t row = 0; row < n_rows; ++row) {
+        uint8_t * data = static_cast<uint8_t *>(t->data) + row*row_bytes;
+        if (!server_kv_palette::is_block(data, row_bytes)) {
+            continue;
+        }
+        if (!server_kv_palette::load_block(data, row_bytes, values.data(), values.size())) {
+            continue;
+        }
+        if (q8_0) {
+            server_kv_palette::f32_to_q8_0_row(values.data(), data, n_values);
+            continue;
+        }
+        ggml_fp16_t * dst = reinterpret_cast<ggml_fp16_t *>(data);
+        for (size_t i = 0; i < n_values; ++i) {
+            dst[i] = ggml_fp32_to_fp16(values[i]);
+        }
+    }
+}
+
+void llama_kv_cache::palette_decode_all() const {
+    if (!palette_enabled()) {
+        return;
+    }
+    // xKV shared layers repeat the same tensor; decode each body once.
+    std::vector<ggml_tensor *> bodies;
+    for (const auto & layer : layers) {
+        for (ggml_tensor * t : { layer.k, layer.v }) {
+            if (t != nullptr && std::find(bodies.begin(), bodies.end(), t) == bodies.end()) {
+                bodies.push_back(t);
+            }
+        }
+    }
+    for (ggml_tensor * t : bodies) {
+        palette_decode(t);
+    }
+}
+
+void llama_kv_cache::palette_encode_rows(ggml_tensor * t, const std::vector<uint32_t> & rows) const {
+    if (!palette_enabled() || !palette_row_compatible(t)) {
+        return;
+    }
+
+    const size_t n_values  = size_t(t->ne[0]);
+    const size_t row_bytes = size_t(t->nb[1]);
+    const size_t n_rows    = size_t(t->ne[1]) * size_t(t->ne[2]);
+    const bool   q8_0      = t->type == GGML_TYPE_Q8_0;
+
+    if (!ggml_backend_buffer_is_host(t->buffer)) {
+        const auto dispatch = server_kv_palette::resolve_device(t->buffer);
+        if (!dispatch.store) {
+            return; // fail closed: the body stays plain when no device codec exists
+        }
+        dispatch.store(t->data, row_bytes, n_values, n_rows, palette_size,
+                q8_0 ? server_kv_palette::row_body_q8_0 : server_kv_palette::row_body_f16,
+                rows.data(), rows.size());
+        return;
+    }
+
+    std::vector<float> values(n_values);
+    for (const uint32_t row : rows) {
+        if (row >= n_rows) {
+            continue;
+        }
+        uint8_t * data = static_cast<uint8_t *>(t->data) + size_t(row)*row_bytes;
+        if (q8_0) {
+            server_kv_palette::q8_0_row_to_f32(data, values.data(), n_values);
+        } else {
+            const ggml_fp16_t * src = reinterpret_cast<const ggml_fp16_t *>(data);
+            for (size_t i = 0; i < n_values; ++i) {
+                values[i] = ggml_fp16_to_fp32(src[i]);
+            }
+        }
+        server_kv_palette::store_block(data, row_bytes, values.data(), values.size(), palette_size);
+    }
+}
+
+void llama_kv_cache::palette_encode_ubatch(const slot_info & sinfo) const {
+    // A cache that shares another cache's body must not encode: the owner's
+    // context does it, and a second encode would read the block header as row
+    // values.
+    if (!palette_enabled() || other) {
+        return;
+    }
+    // xKV shared layers repeat the same tensor; encoding it twice would read
+    // the first block back as plain values, so each body is encoded once.
+    std::vector<ggml_tensor *> bodies;
+    for (const auto & layer : layers) {
+        for (ggml_tensor * t : { layer.k, layer.v }) {
+            if (t != nullptr && std::find(bodies.begin(), bodies.end(), t) == bodies.end()) {
+                bodies.push_back(t);
+            }
+        }
+    }
+    for (const auto & idxs : sinfo.idxs) {
+        if (idxs.empty()) {
+            continue;
+        }
+        for (ggml_tensor * t : bodies) {
+            palette_encode_rows(t, idxs);
+        }
+    }
+}
+
+bool llama_kv_cache::prism_row_compatible(const ggml_tensor * t) const {
+    return t != nullptr && t->data != nullptr && t->type == GGML_TYPE_F16 &&
+           t->buffer != nullptr && ggml_backend_buffer_is_host(t->buffer) &&
+           t->ne[0] > 0 && t->ne[0] <= 0xFFFF && t->nb[1] > 0 &&
+           size_t(t->nb[1]) >= server_prism::row_block_bytes(int(t->ne[0]), int(prism_z_levels));
+}
+
+void llama_kv_cache::prism_decode(ggml_tensor * t) const {
+    if (!prism_enabled() || !prism_row_compatible(t)) {
+        return;
+    }
+
+    const size_t n_values  = size_t(t->ne[0]);
+    const size_t row_bytes = size_t(t->nb[1]);
+    const size_t n_rows    = size_t(t->ne[1]) * size_t(t->ne[2]);
+
+    for (size_t row = 0; row < n_rows; ++row) {
+        uint8_t * data = static_cast<uint8_t *>(t->data) + row*row_bytes;
+        if (!server_prism::is_plane_row(data, row_bytes)) {
+            continue;
+        }
+        server_prism::plane plane;
+        if (!server_prism::load_plane_row(data, row_bytes, plane)) {
+            continue;
+        }
+        std::vector<float> decoded;
+        if (!server_prism::decode_plane_block(plane, decoded) || decoded.size() < n_values) {
+            continue;
+        }
+        ggml_fp16_t * dst = reinterpret_cast<ggml_fp16_t *>(data);
+        for (size_t i = 0; i < n_values; ++i) {
+            dst[i] = ggml_fp32_to_fp16(decoded[i]);
+        }
+    }
+}
+
+void llama_kv_cache::prism_decode_all() const {
+    if (!prism_enabled()) {
+        return;
+    }
+    for (const auto & layer : layers) {
+        prism_decode(layer.k);
+        prism_decode(layer.v);
+    }
+}
+
+void llama_kv_cache::prism_encode_rows(ggml_tensor * t, const std::vector<uint32_t> & rows) const {
+    if (!prism_enabled() || !prism_row_compatible(t)) {
+        return;
+    }
+
+    server_prism::config cfg = server_prism::kv_block_config();
+    cfg.z_levels = int(prism_z_levels);
+
+    const size_t n_values  = size_t(t->ne[0]);
+    const size_t row_bytes = size_t(t->nb[1]);
+    const size_t n_rows    = size_t(t->ne[1]) * size_t(t->ne[2]);
+
+    std::vector<float> values(n_values);
+    for (const uint32_t row : rows) {
+        if (row >= n_rows) {
+            continue;
+        }
+        uint8_t * data = static_cast<uint8_t *>(t->data) + size_t(row)*row_bytes;
+        const ggml_fp16_t * src = reinterpret_cast<const ggml_fp16_t *>(data);
+        for (size_t i = 0; i < n_values; ++i) {
+            values[i] = ggml_fp16_to_fp32(src[i]);
+        }
+        server_prism::plane plane;
+        if (!server_prism::encode_plane_block(values.data(), 1, int(n_values), cfg, plane)) {
+            continue;
+        }
+        server_prism::store_plane_row(data, row_bytes, plane);
+    }
+}
+
+bool llama_kv_cache::merge_enabled() const {
+    if (!(merge_radius_cap > 0.0 && palette_size == 0 && prism_z_levels == 0 &&
+            !other && row_codec_layout_ok())) {
+        return false;
+    }
+    for (const auto & layer : layers) {
+        if (!merge_body_ok(layer.k) || !merge_body_ok(layer.v)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void llama_kv_cache::merge_ubatch(const slot_info & sinfo) {
+    if (!merge_enabled() || sinfo.idxs.size() != 1 || sinfo.idxs[0].size() < 2) {
+        return;
+    }
+
+    const auto tensor_host_f16 = [](const ggml_tensor * t) {
+        return t != nullptr && t->data != nullptr && t->type == GGML_TYPE_F16 &&
+               t->buffer != nullptr && ggml_backend_buffer_is_host(t->buffer);
+    };
+    const auto read_row = [](const ggml_tensor * t, uint32_t row) {
+        std::vector<float> out(size_t(t->ne[0]));
+        const ggml_fp16_t * src = reinterpret_cast<const ggml_fp16_t *>(
+                static_cast<const uint8_t *>(t->data) + size_t(row)*t->nb[1]);
+        for (size_t i = 0; i < out.size(); ++i) {
+            out[i] = ggml_fp16_to_fp32(src[i]);
+        }
+        return out;
+    };
+    const auto write_row = [](ggml_tensor * t, uint32_t row, const std::vector<float> & in) {
+        ggml_fp16_t * dst = reinterpret_cast<ggml_fp16_t *>(
+                static_cast<uint8_t *>(t->data) + size_t(row)*t->nb[1]);
+        for (size_t i = 0; i < in.size(); ++i) {
+            dst[i] = ggml_fp32_to_fp16(in[i]);
+        }
+    };
+
+    auto & cells = v_cells[0];
+
+    // The rows of the ubatch, in position order so the causal codec sees a
+    // monotone sequence.
+    std::vector<uint32_t> order(sinfo.idxs[0].begin(), sinfo.idxs[0].end());
+    std::sort(order.begin(), order.end(), [&cells](uint32_t a, uint32_t b) {
+        const llama_pos pa = cells.is_empty(a) ? -1 : cells.pos_get(a);
+        const llama_pos pb = cells.is_empty(b) ? -1 : cells.pos_get(b);
+        return pa != pb ? pa < pb : a < b;
+    });
+
+    // Every row must be a live, unshifted, single-sequence cell of the same
+    // sequence: the merge then only has to keep that sequence consistent.
+    llama_seq_id seq_id = -1;
+    for (const uint32_t cell : order) {
+        if (cells.is_empty(cell) || cells.seq_count(cell) != 1 || cells.get_shift(cell) != 0) {
+            return;
+        }
+        const llama_seq_id cur = cells.seq_get(cell);
+        if (seq_id < 0) {
+            seq_id = cur;
+        } else if (cur != seq_id) {
+            return;
+        }
+    }
+
+    const kv_layer * first = nullptr;
+    for (const auto & layer : layers) {
+        if (layer.k && layer.v) {
+            first = &layer;
+            break;
+        }
+    }
+    if (!first || !tensor_host_f16(first->k) || !tensor_host_f16(first->v) ||
+            first->k->ne[0] != first->v->ne[0] || first->k->ne[0] > 0xFFFF) {
+        return;
+    }
+    // All layers must be mergeable together, otherwise a freed cell would lose
+    // data in a layer that is not rewritten.
+    for (const auto & layer : layers) {
+        if (!tensor_host_f16(layer.k) || layer.k->ne[0] != first->k->ne[0]) {
+            return;
+        }
+        if (layer.v && (!tensor_host_f16(layer.v) || layer.v->ne[0] != first->v->ne[0])) {
+            return;
+        }
+    }
+
+    server_kvmerge::kv_snapshot snapshot;
+    for (const uint32_t cell : order) {
+        snapshot.k.push_back(read_row(first->k, cell));
+        snapshot.v.push_back(read_row(first->v, cell));
+        snapshot.positions.push_back(cells.pos_get(cell));
+    }
+
+    server_kvmerge::config cfg;
+    cfg.radius_cap = merge_radius_cap;
+
+    server_kvmerge::compacted_kv compacted;
+    if (!server_kvmerge::compact(snapshot, cfg, compacted)) {
+        return;
+    }
+    if (compacted.k.size() == snapshot.k.size()) {
+        return;
+    }
+    const std::vector<size_t> reps = server_kvmerge::representatives(snapshot, compacted);
+    if (reps.size() != compacted.k.size()) {
+        return;
+    }
+
+    std::vector<std::vector<size_t>> members(compacted.k.size());
+    for (size_t i = 0; i < compacted.mapping.size(); ++i) {
+        members[compacted.mapping[i]].push_back(i);
+    }
+
+    // Free the non-representative cells. The representative always holds the
+    // highest position of its group, so the sequence's frontier is untouched.
+    for (size_t c = 0; c < reps.size(); ++c) {
+        if (members[c].size() < 2) {
+            continue;
+        }
+        for (const size_t i : members[c]) {
+            if (i != reps[c]) {
+                seq_rm_cell(seq_id, order[i]);
+            }
+        }
+    }
+
+    // Rewrite the representative rows of every layer with the group mean.
+    for (const auto & layer : layers) {
+        for (ggml_tensor * t : { layer.k, layer.v }) {
+            if (t == nullptr) {
+                continue;
+            }
+            const size_t width = size_t(t->ne[0]);
+            for (size_t c = 0; c < reps.size(); ++c) {
+                if (members[c].size() < 2) {
+                    continue;
+                }
+                std::vector<float> mean(width, 0.0f);
+                for (const size_t i : members[c]) {
+                    const std::vector<float> row = read_row(t, order[i]);
+                    for (size_t d = 0; d < width; ++d) {
+                        mean[d] += row[d];
+                    }
+                }
+                for (auto & value : mean) {
+                    value /= float(members[c].size());
+                }
+                write_row(t, order[reps[c]], mean);
+            }
+        }
+    }
+}
+
+void llama_kv_cache::prism_encode_ubatch(const slot_info & sinfo) const {
+    // Same rule as the palette: a cache that shares another cache's body must
+    // not encode - the owner's context does it.
+    if (!prism_enabled() || other) {
+        return;
+    }
+    for (const auto & idxs : sinfo.idxs) {
+        if (idxs.empty()) {
+            continue;
+        }
+        for (const auto & layer : layers) {
+            prism_encode_rows(layer.k, idxs);
+            prism_encode_rows(layer.v, idxs);
+        }
+    }
+}
+
 ggml_tensor * llama_kv_cache::get_k(ggml_context * ctx, int32_t il, uint32_t n_kv, const slot_info & sinfo) const {
     const int32_t ikv = map_layer_ids.at(il);
 
@@ -3247,6 +4611,11 @@ ggml_tensor * llama_kv_cache::get_k(ggml_context * ctx, int32_t il, uint32_t n_k
     if (!k) {
         return nullptr;
     }
+
+    // dequant on read: attention always sees plain F16 rows
+    palette_decode(k);
+    prism_decode(k);
+    h1b_decode(k);
 
     const uint64_t kv_size      = get_size();
     const uint64_t n_embd_k_gqa = k->ne[0];
@@ -3273,6 +4642,11 @@ ggml_tensor * llama_kv_cache::get_v(ggml_context * ctx, int32_t il, uint32_t n_k
     if (!v) {
         return nullptr;
     }
+
+    // dequant on read: attention always sees plain F16 rows
+    palette_decode(v);
+    prism_decode(v);
+    h1b_decode(v);
 
     const uint64_t kv_size      = get_size();
     const uint64_t n_embd_v_gqa = v->ne[0];
@@ -4184,6 +5558,57 @@ void llama_kv_cache::set_input_attn_mask_mapped(
             set_input_attn_mask_impl<ggml_fp16_t>(args, (ggml_fp16_t *) dst->data, causal_attn);
         } else {
             set_input_attn_mask_impl<float>(args, (float *) dst->data, causal_attn);
+        }
+
+        // 1112 - row-list routing: the shared row list is filtered to the union
+        // of what its tokens may read and the mask columns of dropped rows are
+        // neutralized. The kernel skips negative entries (zero-fills K/V), so a
+        // dropped row can never be read; the neutralized column keeps the
+        // zero-filled contribution out of the softmax as well.
+        if (attn_mask.block_size > 0 && rows != nullptr) {
+            llama_block_sparse_config cfg;
+            cfg.block_size   = attn_mask.block_size;
+            cfg.top_k_blocks = attn_mask.top_k_blocks;
+            cfg.local_blocks = attn_mask.local_blocks;
+            std::vector<llama_pos> cell_positions(size_t(n_kv), 0);
+            const auto & stream_cells = v_cells.at(seq_to_stream[ubatch->seq_id[0][0]]);
+            llama_pos max_query = 0;
+            for (uint32_t t = 0; t < uint32_t(n_tokens); ++t) max_query = std::max(max_query, ubatch->pos[t]);
+            uint64_t causal_rows = 0;
+            for (int64_t c = 0; c < n_kv; ++c) {
+                const int32_t cell = const_cast<int32_t *>(rows)[c];
+                cell_positions[size_t(c)] = cell >= 0 ? stream_cells.pos_get(uint32_t(cell)) : -1;
+                if (cell >= 0 && cell_positions[size_t(c)] <= max_query) ++causal_rows;
+            }
+            const uint64_t kept = llama_block_sparse_filter_rows_union(const_cast<int32_t *>(rows), dst->data,
+                    dst->type == GGML_TYPE_F16, uint32_t(n_kv), uint32_t(n_tokens),
+                    uint32_t(n_tps), uint32_t(n_kv), ubatch->pos, cell_positions.data(), cfg);
+            static std::atomic<uint64_t> logged{0};
+            if (logged.fetch_add(1) < 16) {
+                LLAMA_LOG_INFO("%s: block-sparse row-list routing: kept %llu of %llu causal rows (%u total, n_tps=%u)\n",
+                        __func__, (unsigned long long) kept, (unsigned long long) causal_rows,
+                        (unsigned) n_kv, (unsigned) n_tps);
+            }
+        }
+
+        // 1112 - block-sparse post-pass over the finished mask. It runs after the
+        // incremental/row-shared fill and only ever adds -inf, so the sharing
+        // bookkeeping above is untouched and a shared row can never become
+        // less masked than its own query requires. Skipped for row-list and
+        // read-cell layouts whose columns are not plain KV positions.
+        if (attn_mask.block_size > 0 && rows == nullptr && read_cells.empty()) {
+            llama_block_sparse_config cfg;
+            cfg.block_size   = attn_mask.block_size;
+            cfg.top_k_blocks = attn_mask.top_k_blocks;
+            cfg.local_blocks = attn_mask.local_blocks;
+            std::vector<llama_pos> cell_positions(static_cast<size_t>(n_kv), 0);
+            const auto & stream_cells = v_cells.at(seq_to_stream[ubatch->seq_id[0][0]]);
+            for (int64_t c = 0; c < n_kv; ++c) {
+                cell_positions[size_t(c)] = stream_cells.pos_get(uint32_t(c));
+            }
+            llama_block_sparse_mask_rows(dst->data, dst->type == GGML_TYPE_F16,
+                    uint32_t(n_kv), uint32_t(n_tokens), ubatch->pos,
+                    cell_positions.data(), cfg, nullptr);
         }
 
         //const int64_t t_end = ggml_time_us();
@@ -5867,6 +7292,13 @@ void llama_kv_cache::state_write(llama_io_write_i & io, llama_seq_id seq_id, lla
     if (other) {
         return;
     }
+
+    // 1117/1121: serialized state is plain K/V, so decode any stored codec
+    // blocks before the body payload is written.
+    palette_decode_all();
+    prism_decode_all();
+    h1b_decode_all();
+    bit_decode_all();
 
     // Ordinary dense KV can restore a live prefix by suffix removal. KVarN's
     // metadata parser and exact-tail frames must retain their own framing.
@@ -7580,12 +9012,30 @@ bool llama_kv_cache_context::apply() {
 
 void llama_kv_cache_context::graph_compute_start() {
     graph_started = true;
+    // 1117/1121: a graph can be reused across ubatches, so the codec rows are
+    // decoded here for every compute and not only when the graph is built.
+    kv->palette_decode_all();
+    kv->prism_decode_all();
+    // 1122: the H1B shadow is decoded into the dense rows before any read.
+    kv->h1b_decode_all();
+    kv->bit_decode_all();
 }
 
 void llama_kv_cache_context::graph_compute_finish(ggml_status compute_status) {
     if (!ubatches.empty()) {
         kv->finish_tail_batch(compute_status == GGML_STATUS_SUCCESS,
                 graph_started && compute_status != GGML_STATUS_SUCCESS);
+        // 1117/1121: the graph wrote plain K/V rows into the body - store them
+        // in the active row codec layout now that the compute has succeeded.
+        if (compute_status == GGML_STATUS_SUCCESS && graph_started) {
+            kv->palette_encode_ubatch(sinfos[i_cur]);
+            kv->prism_encode_ubatch(sinfos[i_cur]);
+            kv->merge_ubatch(sinfos[i_cur]);
+            // 1122: the written rows are folded into the H1B shadow.
+            kv->h1b_encode_ubatch(sinfos[i_cur]);
+            // 1120: and stored as bit-plane rows when that codec is on.
+            kv->bit_encode_ubatch(sinfos[i_cur]);
+        }
     }
     graph_started = false;
 }

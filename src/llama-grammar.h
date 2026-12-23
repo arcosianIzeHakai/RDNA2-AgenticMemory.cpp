@@ -6,6 +6,7 @@
 #include <memory>
 #include <regex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 struct llama_vocab;
@@ -145,6 +146,10 @@ struct llama_grammar {
     const llama_vocab * vocab;
 
     const std::shared_ptr<const llama_grammar_rules> rules;
+    // Named alternatives emitted by common chat tool grammars. These rule IDs
+    // let the sampler identify the exact tool-name field without guessing from
+    // token strings or the current candidate set.
+    std::unordered_map<std::string, uint32_t> tool_name_rule_ids;
     llama_grammar_stacks stacks;
 
     // buffer for partially generated UTF-8 sequence from accepted tokens
@@ -195,6 +200,18 @@ struct llama_grammar * llama_grammar_clone_impl(const struct llama_grammar & gra
 void llama_grammar_apply_impl(
         const struct llama_grammar & grammar,
             llama_token_data_array * cur_p);
+
+// Add finite preferences only to candidate transitions accepted inside a named
+// tool-name rule. This never constrains the grammar's candidate set.
+size_t llama_grammar_apply_tool_name_bias_impl(
+        const struct llama_grammar & grammar,
+            llama_token_data_array * cur_p,
+        const std::unordered_map<std::string, float> & biases);
+
+bool llama_grammar_stack_is_in_rule(
+        const struct llama_grammar & grammar,
+        const llama_grammar_stack & stack,
+        uint32_t rule_id);
 
 void llama_grammar_accept_impl(
               struct llama_grammar & grammar,

@@ -3,6 +3,7 @@
 #include "llama-impl.h"
 #include "llama-batch.h"
 #include "llama-model.h"
+#include "llama-xkv.h"
 
 #include <algorithm>
 #include <cassert>
@@ -36,10 +37,23 @@ llama_kv_cache_msa::llama_kv_cache_msa(
 
     LLAMA_LOG_INFO("%s: creating main KV cache, size = %u cells\n", __func__, kv_size);
 
+    // 1119 xKV: the plan is installed as reuse (the intra-cache layer mapping)
+    // and as share (the same mapping over an auxiliary source cache). The
+    // caller's reuse keeps precedence and a mapped source outside the filter
+    // is skipped instead of tripping the cache's mapping assert.
+    const auto xkv_mapping = llama_xkv_layer_mapping(model.hparams, __func__);
+    const auto xkv_reuse = [xkv_mapping, reuse, filter](int32_t il) -> int32_t {
+        const int32_t reused = reuse ? reuse(il) : -1;
+        if (reused >= 0) return reused;
+        const int32_t shared = xkv_mapping ? xkv_mapping(il) : -1;
+        if (shared >= 0 && filter && !filter(shared)) return -1;
+        return shared;
+    };
+
     kv_base = std::make_unique<llama_kv_cache>(
             model, no_alloc, model.hparams, type_k, type_v,
             v_trans, offload, unified, kv_size, n_seq_max,
-            n_swa, swa_type, nullptr, filter, reuse, nullptr,
+            n_swa, swa_type, nullptr, filter, xkv_reuse, xkv_mapping,
             n_ubatch, tail_tokens, tail_type, tail_tokens_requested, false, tail_rollback_tokens);
 
     // the MSA indexer uses a single key head per layer
@@ -52,7 +66,7 @@ llama_kv_cache_msa::llama_kv_cache_msa(
     kv_idx = std::make_unique<llama_kv_cache>(
             model, no_alloc, hparams_idx, GGML_TYPE_F32, GGML_TYPE_F32,
             v_trans, offload, unified, kv_size, n_seq_max,
-            n_swa, swa_type, nullptr, filter_idx, reuse, nullptr);
+            n_swa, swa_type, nullptr, filter_idx, reuse, xkv_mapping);
 }
 
 void llama_kv_cache_msa::clear(bool data) {

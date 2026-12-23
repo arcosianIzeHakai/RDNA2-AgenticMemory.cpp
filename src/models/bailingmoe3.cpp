@@ -229,10 +229,12 @@ llama_model_bailingmoe3::graph::graph(const llm_graph_params & params) :
 
         const auto & layer = model.layers[il];
         ggml_tensor * inpSA = inpL;
-        ggml_tensor * cur = build_norm(inpL, layer.attn_norm, nullptr, LLM_NORM_RMS, il);
-        cb(cur, "attn_norm", il);
+        ggml_tensor * ffn_inp = nullptr;
+        if (!knapspec_skip_attn(il)) {
+            ggml_tensor * cur = build_norm(inpL, layer.attn_norm, nullptr, LLM_NORM_RMS, il);
+            cb(cur, "attn_norm", il);
 
-        if (hparams.is_recr(il)) {
+            if (hparams.is_recr(il)) {
             const auto * mctx_cur = inp_rs->mctx;
             ggml_tensor * conv_states_all = mctx_cur->get_r_l(il);
             ggml_tensor * conv_state_all = build_rs(inp_rs, conv_states_all, conv_states_all->ne[0], n_seqs);
@@ -327,42 +329,52 @@ llama_model_bailingmoe3::graph::graph(const llm_graph_params & params) :
             cb(cur, "mla_out", il);
         }
 
-        if (il == n_layer - 1 && crop_before_nextn(inp_out_ids)) {
-            cur = ggml_get_rows(ctx0, cur, inp_out_ids);
-            inpSA = ggml_get_rows(ctx0, inpSA, inp_out_ids);
-        }
+            if (il == n_layer - 1 && crop_before_nextn(inp_out_ids)) {
+                cur = ggml_get_rows(ctx0, cur, inp_out_ids);
+                inpSA = ggml_get_rows(ctx0, inpSA, inp_out_ids);
+            }
 
-        ggml_tensor * ffn_inp = ggml_add(ctx0, cur, inpSA);
-        cur = build_norm(ffn_inp, layer.ffn_norm, nullptr, LLM_NORM_RMS, il);
-
-        if ((uint32_t) il < hparams.n_layer_dense_lead) {
-            cur = build_ffn(cur,
-                    layer.ffn_up, nullptr,
-                    layer.ffn_gate, nullptr,
-                    layer.ffn_down, nullptr,
-                    nullptr, LLM_FFN_SILU, LLM_FFN_PAR, il);
+            ffn_inp = ggml_add(ctx0, cur, inpSA);
         } else {
-            ggml_tensor * moe = build_moe_ffn(cur,
-                    layer.ffn_gate_inp,
-                    layer.ffn_up_exps,
-                    layer.ffn_gate_exps,
-                    layer.ffn_down_exps,
-                    layer.ffn_exp_probs_b,
-                    n_expert, n_expert_used,
-                    LLM_FFN_SILU,
-                    hparams.expert_weights_norm,
-                    hparams.expert_weights_scale,
-                    (llama_expert_gating_func_type) hparams.expert_gating_func,
-                    il);
-            ggml_tensor * shared = build_ffn(cur,
-                    layer.ffn_up_shexp, nullptr,
-                    layer.ffn_gate_shexp, nullptr,
-                    layer.ffn_down_shexp, nullptr,
-                    nullptr, LLM_FFN_SILU, LLM_FFN_PAR, il);
-            cur = ggml_add(ctx0, moe, shared);
+            ffn_inp = inpL;
+            if (il == n_layer - 1 && crop_before_nextn(inp_out_ids)) {
+                ffn_inp = ggml_get_rows(ctx0, ffn_inp, inp_out_ids);
+            }
         }
+        ggml_tensor * cur = ffn_inp;
+        if (!knapspec_skip_mlp(il)) {
+            cur = build_norm(ffn_inp, layer.ffn_norm, nullptr, LLM_NORM_RMS, il);
+            cb(cur, "ffn_norm", il);
 
-        cur = ggml_add(ctx0, cur, ffn_inp);
+            if ((uint32_t) il < hparams.n_layer_dense_lead) {
+                cur = build_ffn(cur,
+                        layer.ffn_up, nullptr,
+                        layer.ffn_gate, nullptr,
+                        layer.ffn_down, nullptr,
+                        nullptr, LLM_FFN_SILU, LLM_FFN_PAR, il);
+            } else {
+                ggml_tensor * moe = build_moe_ffn(cur,
+                        layer.ffn_gate_inp,
+                        layer.ffn_up_exps,
+                        layer.ffn_gate_exps,
+                        layer.ffn_down_exps,
+                        layer.ffn_exp_probs_b,
+                        n_expert, n_expert_used,
+                        LLM_FFN_SILU,
+                        hparams.expert_weights_norm,
+                        hparams.expert_weights_scale,
+                        (llama_expert_gating_func_type) hparams.expert_gating_func,
+                        il);
+                ggml_tensor * shared = build_ffn(cur,
+                        layer.ffn_up_shexp, nullptr,
+                        layer.ffn_gate_shexp, nullptr,
+                        layer.ffn_down_shexp, nullptr,
+                        nullptr, LLM_FFN_SILU, LLM_FFN_PAR, il);
+                cur = ggml_add(ctx0, moe, shared);
+            }
+
+            cur = ggml_add(ctx0, cur, ffn_inp);
+        }
         cur = build_cvec(cur, il);
         cb(cur, "l_out", il);
         inpL = cur;

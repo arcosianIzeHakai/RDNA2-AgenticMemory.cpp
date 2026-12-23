@@ -29,7 +29,8 @@ int main(int argc,char **argv){
    _putenv_s("MSTY_AUTO_SSD_CACHE_DISABLED","");
    const auto resolver=[&](const std::string &name){for(const auto &file:identity.at("runtime_files"))if(file.at("name")==name)return file.at("path").get<std::string>();throw std::runtime_error("unregistered module");};
    policy result;std::string reason;const auto mm=identity.at("mmproj").is_null()?std::string():identity.at("mmproj").at("path").get<std::string>();
-   if(!result.configure(policy_path.u8string(),identity.at("model").at("path").get<std::string>(),mm,identity.at("config"),json::object(),reason,resolver))throw std::runtime_error(reason);
+   const auto projector=mm.empty() ? nullptr : input_generation::prepare(mm);
+   if(!result.configure(policy_path.u8string(),identity.at("model").at("path").get<std::string>(),mm,identity.at("config"),json::object(),reason,resolver,{},projector))throw std::runtime_error(reason);
    return result;
   };
   auto a=configured(0),b=configured(1);

@@ -3,6 +3,7 @@
 #include "llama-impl.h"
 #include "llama-model.h"
 #include "llama-context.h"
+#include "llama-xkv.h"
 
 //
 // llama_memory_hybrid
@@ -54,8 +55,10 @@ llama_memory_hybrid::llama_memory_hybrid(
         filter_attn == nullptr ?
             [&](int32_t il) { return !hparams.is_recr(il); }
             : filter_attn,
-        nullptr,
-        nullptr,
+        // 1119 xKV: reuse is the intra-cache layer mapping; the same plan is
+        // supplied to share for a cache built over an auxiliary source.
+        llama_xkv_layer_mapping(model.hparams, __func__),
+        llama_xkv_layer_mapping(model.hparams, __func__),
         n_ubatch,
         tail_tokens,
         tail_type,
@@ -167,6 +170,11 @@ void llama_memory_hybrid::clear(bool data) {
     mem_recr->clear(data);
 }
 
+void llama_memory_hybrid::clear_after_warmup(llama_context * ctx) {
+    mem_attn->clear_after_warmup(ctx);
+    mem_recr->clear(true);
+}
+
 bool llama_memory_hybrid::can_seq_rm(llama_seq_id seq_id, llama_pos p0, llama_pos p1) const {
     return mem_recr->can_seq_rm(seq_id, p0, p1) &&
            mem_attn->can_seq_rm(seq_id, p0, p1);
@@ -228,6 +236,12 @@ llama_pos llama_memory_hybrid::seq_pos_min(llama_seq_id seq_id) const {
 llama_pos llama_memory_hybrid::seq_pos_max(llama_seq_id seq_id) const {
     // the max of the total cache is the min of the two caches' max values
     return std::min(mem_attn->seq_pos_max(seq_id), mem_recr->seq_pos_max(seq_id));
+}
+
+llama_pos llama_memory_hybrid::seq_pos_max_any(llama_seq_id seq_id) const {
+    // highest position present in either child; after a partial restore the
+    // attention child can still hold rows above a rewound recurrent state
+    return std::max(mem_attn->seq_pos_max_any(seq_id), mem_recr->seq_pos_max_any(seq_id));
 }
 
 std::map<ggml_backend_buffer_type_t, size_t> llama_memory_hybrid::memory_breakdown() const {

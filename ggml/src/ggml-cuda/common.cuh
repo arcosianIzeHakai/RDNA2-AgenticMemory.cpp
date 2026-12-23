@@ -1903,6 +1903,10 @@ struct ggml_cuda_mm_fusion_args_device {
     const void * shared_gate = nullptr;
     float * shared_dst = nullptr;
     uint32_t shared_stride_col_dst = 0;
+    // [TAG_ACTIVATION_SPARSITY] threshold from ggml_mul_mat_set_sparsity; 0 is dense
+    float sparsity = 0.0f;
+    // optional [skipped, total] block counters written by the sparse kernel
+    unsigned long long * sparsity_counters = nullptr;
 };
 
 struct ggml_cuda_kernel_launch_params {

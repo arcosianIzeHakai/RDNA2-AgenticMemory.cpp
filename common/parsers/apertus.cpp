@@ -90,17 +90,27 @@ common_chat_params common_chat_params_init_apertus_1_5(
         const auto & message = inputs.continue_msg;
 
         data.generation_prompt = ASSISTANT_START;
+        std::vector<common_chat_prompt_part> gen_parts;
+        gen_parts.push_back({ASSISTANT_START, false});
         if (!message.reasoning_content.empty()) {
             data.generation_prompt += INNER_START + message.reasoning_content;
+            gen_parts.push_back({INNER_START, false});
+            gen_parts.push_back({message.reasoning_content, true});
             if (inputs.continue_final_message == COMMON_CHAT_CONTINUATION_CONTENT) {
                 data.generation_prompt += INNER_END;
+                gen_parts.push_back({INNER_END, false});
             }
         }
         if (inputs.continue_final_message == COMMON_CHAT_CONTINUATION_CONTENT) {
             data.generation_prompt += message.render_content();
+            gen_parts.push_back({message.render_content(), true});
         }
 
-        data.prompt.append(data.generation_prompt);
+        // Preserve generation_prompt bytes while keeping renderer syntax out
+        // of request-input marks used for prompt tokenization.
+        for (const auto & part : gen_parts) {
+            data.prompt.append(part.text, part.is_input());
+        }
     }
 
     const bool has_tools = inputs.tools.is_array() && !inputs.tools.empty() &&

@@ -4,11 +4,14 @@
 	import { ChevronRight, RefreshCw } from '@lucide/svelte';
 	import { SearchInput } from '#lib/components/app/index.ts';
 	import {
+		SettingsChatCpuModelsTab,
 		SettingsChatDesktopSidebar,
 		SettingsChatEssentials,
 		SettingsChatFields,
 		SettingsChatImportExportTab,
+		SettingsChatLogsTab,
 		SettingsChatMobileHeader,
+		SettingsChatRuntimeTab,
 		SettingsChatVoiceTab,
 		SettingsHuggingFaceAccount
 	} from '#lib/components/app/settings/index.ts';
@@ -117,6 +120,7 @@
 	// them while the switch in General is on
 	const menuSections = $derived<SettingsSection[]>([
 		...registrySections(SETTINGS_SECTION_SLUGS.GENERAL),
+		...registrySections(SETTINGS_SECTION_SLUGS.LOGS),
 		...(showAdvanced ? advancedSections : [])
 	]);
 
@@ -458,6 +462,12 @@
 				<div class="border-t border-divider pt-5">
 					{@render essentials(SETTINGS_ADVANCED_SWITCH_FIELDS)}
 				</div>
+			{:else if activeSection.slug === SETTINGS_SECTION_SLUGS.LOGS}
+				<SettingsChatLogsTab />
+			{:else if activeSection.slug === SETTINGS_SECTION_SLUGS.RUNTIME}
+				<SettingsChatRuntimeTab />
+			{:else if activeSection.slug === SETTINGS_SECTION_SLUGS.CPU_MODELS}
+				<SettingsChatCpuModelsTab />
 			{:else}
 				{@render groups(activeGroups, activeSection)}
 

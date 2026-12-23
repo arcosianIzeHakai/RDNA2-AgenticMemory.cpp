@@ -70,9 +70,20 @@ bool memory_allows(uint64_t reservation) noexcept {
 bool aborted(llama_storage_abort_callback callback,void * data) noexcept {
     try{return callback&&callback(data);}catch(...){return true;}
 }
+thread_local bool wait_scope_active=false;
+thread_local std::chrono::steady_clock::time_point wait_scope_deadline{};
 }
 
 workspace & shared_workspace() noexcept {static workspace instance;return instance;}
+workspace_wait_scope::workspace_wait_scope(std::chrono::milliseconds budget) :
+    previous_active_(wait_scope_active),previous_deadline_(wait_scope_deadline) {
+    wait_scope_active=true;
+    wait_scope_deadline=std::chrono::steady_clock::now()+budget;
+}
+workspace_wait_scope::~workspace_wait_scope() {
+    wait_scope_active=previous_active_;
+    wait_scope_deadline=previous_deadline_;
+}
 #ifdef LLAMA_STORAGE_TESTING
 void test_cancel_next_accepted_submission() noexcept {test_stop_after_accept.store(true,std::memory_order_release);}
 void test_before_next_ready_wait(void (*callback)(void *),void *data) noexcept {
@@ -82,21 +93,31 @@ void test_before_next_ready_wait(void (*callback)(void *),void *data) noexcept {
 #endif
 workspace_ticket workspace::try_acquire(uint64_t bytes) noexcept {
     if(!bytes || bytes>workspace_limit_bytes)return {};
-    std::lock_guard<std::mutex> lock(budget_mutex);
-    auto admitted=[&]{return bytes<=workspace_limit_bytes-reserved && memory_allows(reserved+bytes);};
+    std::unique_lock<std::mutex> lock(budget_mutex);
+    // The OS-headroom probe protects multi-MiB transfer rings and staging pools.
+    // Sub-MiB metadata reservations cannot move host memory materially, and at
+    // the 512 MiB physical floor or the resident ceiling they are the difference
+    // between a working checkpoint and a lost one, so admit them on the budget
+    // account alone. The I/O loops keep their own memory_allows(0) guard.
+    constexpr uint64_t guarded_min_bytes=1024*1024;
+    auto admitted=[&]{return bytes<=workspace_limit_bytes-reserved &&
+            (bytes<guarded_min_bytes || memory_allows(reserved+bytes));};
     if(!admitted()){
-        bool reclaimed=false;
 #ifdef _WIN32
         // Reclaim idle memory BEFORE refusal. Keep the same mutex through the
         // free/accounting transition; never recursively call ticket.reset().
         if(idle_ring.data && VirtualFree(idle_ring.data,0,MEM_RELEASE)){
             if(idle_ring.ticket.bytes_!=idle_ring.bytes || idle_ring.bytes>reserved)std::terminate();
             reserved-=idle_ring.bytes;idle_ring.ticket.bytes_=0;idle_ring.data=nullptr;idle_ring.bytes=0;
-            reclaimed=true;
             budget_changed.notify_all();
         }
 #endif
-        if(!reclaimed || !admitted())return {};
+        // A request scope converts a transient refusal into a bounded wait.
+        // Holders release through ticket.reset() and notify budget_changed.
+        while(!admitted() && wait_scope_active && std::chrono::steady_clock::now()<wait_scope_deadline){
+            budget_changed.wait_for(lock,std::chrono::milliseconds(20));
+        }
+        if(!admitted())return {};
     }
     reserved+=bytes;peak_reserved=std::max(peak_reserved,reserved);return workspace_ticket(bytes);
 }
@@ -123,7 +144,7 @@ namespace {
 namespace fs=std::filesystem;
 namespace integrity=llama_storage_integrity;
 using steady=std::chrono::steady_clock;
-constexpr uint64_t maximum_file_bytes=80000000000ull;
+constexpr uint64_t maximum_file_bytes=maximum_file_offset;
 constexpr uint64_t frame_magic=0x314b524d54534c4cull;
 double ms(steady::time_point from){return std::chrono::duration<double,std::milli>(steady::now()-from).count();}
 uint64_t monotonic_ns(steady::time_point t){return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(t.time_since_epoch()).count());}
@@ -151,7 +172,8 @@ struct directory_pin {
     std::wstring name;
     std::vector<std::unique_ptr<win_handle>> ancestors;
     explicit directory_pin(const fs::path &input){
-        std::vector<wchar_t> full(32768);const DWORD n=GetFullPathNameW(input.c_str(),DWORD(full.size()),full.data(),nullptr);
+        auto native_input=input;native_input.make_preferred();
+        std::vector<wchar_t> full(32768);const DWORD n=GetFullPathNameW(native_input.c_str(),DWORD(full.size()),full.data(),nullptr);
         require(n && n<full.size(),"cannot resolve storage directory");std::wstring path(full.data(),n);
         if(path.size()>=7 && path.compare(0,4,L"\\\\?\\")==0 && path[5]==L':')path.erase(0,4);
         std::replace(path.begin(),path.end(),L'/',L'\\');while(path.size()>3 && path.back()==L'\\' && path[path.size()-2]!=L'}')path.pop_back();
@@ -159,7 +181,9 @@ struct directory_pin {
         if(!root_length && path.size()>12 && CompareStringOrdinal(path.data(),11,L"\\\\?\\Volume{",11,TRUE)==CSTR_EQUAL){const auto close=path.find(L"}\\");if(close!=std::wstring::npos)root_length=close+2;}
         require(root_length && root_length<=path.size(),"absolute local storage directory required");
         for(size_t end=root_length;;){
-            auto pin=std::make_unique<win_handle>(CreateFileW(path.substr(0,end).c_str(),FILE_READ_ATTRIBUTES,
+            const auto component=path.substr(0,end);
+            const auto native_component=root_length==3?L"\\\\?\\"+component:component;
+            auto pin=std::make_unique<win_handle>(CreateFileW(native_component.c_str(),FILE_READ_ATTRIBUTES,
                         FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS|FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
             FILE_ATTRIBUTE_TAG_INFO tag={};require(pin->value!=INVALID_HANDLE_VALUE && GetFileInformationByHandleEx(pin->value,FileAttributeTagInfo,&tag,sizeof(tag)) &&
                     (tag.FileAttributes&FILE_ATTRIBUTE_DIRECTORY) && !(tag.FileAttributes&FILE_ATTRIBUTE_REPARSE_POINT),"storage ancestor unavailable or reparse point");
@@ -193,7 +217,8 @@ struct aligned_bytes {
             if(idle_ring.data && idle_ring.bytes==bytes && memory_allows(reserved)){
                 data=idle_ring.data;idle_ring.data=nullptr;idle_ring.bytes=0;reservation=std::move(idle_ring.ticket);reused=true;return;
             }}
-        reservation=shared_workspace().try_acquire(bytes);require(bool(reservation),"shared storage workspace exhausted");
+        reservation=shared_workspace().try_acquire(bytes);
+        if(!reservation)throw workspace_busy_error("aligned buffer reservation unavailable");
         data=(unsigned char*)VirtualAlloc(nullptr,bytes,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);require(data!=nullptr,"aligned storage allocation failed");
     }
     bool ensure_pinned(staging_register_callback register_fn,staging_unregister_callback unregister_fn,stream_metrics & metrics){
@@ -351,7 +376,9 @@ public:
         port(CreateIoCompletionPort(h,nullptr,1,2)),overhead(shared_workspace().try_acquire(mib+65536+slots*sizeof(io_job*)+qd*sizeof(request)+2*sizeof(write_submit_diagnostics))),
         abort(o.abort),abort_data(o.abort_data),trace_sink(o.trace_sink),trace_data(o.trace_data),read_trace_stage(read_stage){
         priority_error=normal_io_priority(h);
-        require(port.value && port.value!=INVALID_HANDLE_VALUE && bool(overhead),"storage IOCP resources unavailable");requests.resize(qd);jobs.reserve(slots);completed.reserve(slots);
+        require(port.value && port.value!=INVALID_HANDLE_VALUE,"storage IOCP unavailable");
+        if(!overhead)throw workspace_busy_error("I/O queue reservation unavailable");
+        requests.resize(qd);jobs.reserve(slots);completed.reserve(slots);
     }
     ~io_queue(){cancel_and_drain();}
     void start(){require(!worker.joinable(),"storage I/O worker already started");worker=std::thread([this]{loop();});}
@@ -446,7 +473,8 @@ uint64_t frame_size(uint64_t logical,uint64_t chunk,uint64_t alignment){
     require(chunk>=integrity::minimum_chunk_bytes && chunk<=integrity::maximum_chunk_bytes && !(chunk&(chunk-1)) &&
             alignment>=512 && alignment<=65536 && !(alignment&(alignment-1)) && chunk%alignment==0 && logical<=maximum_file_bytes,"invalid storage frame geometry");
     const uint64_t leaves=logical/chunk+(logical%chunk!=0),data_end=rounded(logical,alignment),table=rounded(leaves*32,alignment);
-    require(data_end<=maximum_file_bytes-table && data_end+table<=maximum_file_bytes-alignment,"storage framed generation exceeds80GB");return data_end+table+alignment;
+    require(data_end<=maximum_file_bytes-table && data_end+table<=maximum_file_bytes-alignment,
+            "storage framed generation exceeds the representable file length");return data_end+table+alignment;
 }
 llama_storage_profile selected_profile(const stream_options&o){
     require(!o.cache_root.empty(),"storage cache root is required");llama_storage_profile profile={};
@@ -481,10 +509,27 @@ struct stream_writer::impl {
         require(same_prefix(parent.name,root.name),"storage target is outside its pinned cache root");
         require(options.maximum_logical_bytes<=maximum_file_bytes && (options.logical_bytes==unknown_logical_bytes || options.logical_bytes<=options.maximum_logical_bytes),"invalid storage logical length");
         auto stage=steady::now();result.metrics.profile=selected_profile(options);result.metrics.setup_profile_lookup_ms=ms(stage);result.alignment_bytes=result.metrics.profile.alignment_bytes;result.chunk_bytes=options.integrity_chunk_bytes;
-        max_logical=options.logical_bytes==unknown_logical_bytes?options.maximum_logical_bytes:options.logical_bytes;
-        const auto maximum_physical=frame_size(max_logical,result.chunk_bytes,result.alignment_bytes);
+        const auto minimum_physical=frame_size(0,result.chunk_bytes,result.alignment_bytes);
         const auto available=fs::space(fs::path(parent.name)).available;
-        require(maximum_physical<=available && available-maximum_physical>=20000000000ull,"storage generation would cross disk reserve");
+        require(options.reserve_disk_bytes<=available && minimum_physical<=available-options.reserve_disk_bytes,
+                "storage generation would cross disk reserve");
+        const auto writable=available-options.reserve_disk_bytes;
+        max_logical=options.logical_bytes;
+        if(max_logical==unknown_logical_bytes){
+            // Unknown-size streams reserve tables against a physical bound,
+            // rather than allocating metadata for the entire address space.
+            uint64_t lo=0,hi=std::min<uint64_t>(options.maximum_logical_bytes,writable);
+            while(lo<hi){
+                const uint64_t mid=lo+(hi-lo+1)/2;
+                bool fits=false;
+                try{fits=frame_size(mid,result.chunk_bytes,result.alignment_bytes)<=writable;}
+                catch(const std::runtime_error &){/* Geometry is valid; the frame would exceed its offset range. */}
+                if(fits)lo=mid;else hi=mid-1;
+            }
+            max_logical=lo;
+        }
+        const auto maximum_physical=frame_size(max_logical,result.chunk_bytes,result.alignment_bytes);
+        require(maximum_physical<=writable,"storage generation would cross disk reserve");
         const uint64_t max_leaves=max_logical/result.chunk_bytes+(max_logical%result.chunk_bytes!=0);
         stride=size_t(rounded(std::max<uint64_t>(1,std::min<uint64_t>(result.chunk_bytes,max_logical)),result.alignment_bytes));
         // Keep the 8 MiB default's 48 MiB ring allowance when diagnosing
@@ -720,7 +765,8 @@ struct stream_reader::impl {
         count=size_t(std::max<uint64_t>(1,std::min<uint64_t>(expected.leaf_count,
             std::min<uint64_t>(64,std::max<uint64_t>(1,48*mib/stride)))));
         const uint64_t table_bytes=expected.leaf_count*32;
-        stage=steady::now();metadata=shared_workspace().try_acquire(table_bytes+expected.leaf_count+count*(sizeof(slot)+256)+65536);require(bool(metadata),"storage reader metadata budget exhausted");
+        stage=steady::now();metadata=shared_workspace().try_acquire(table_bytes+expected.leaf_count+count*(sizeof(slot)+256)+65536);
+        if(!metadata)throw workspace_busy_error("reader metadata reservation unavailable");
         table.resize(size_t(expected.leaf_count));verified.resize(size_t(expected.leaf_count));slots.resize(count);pool=std::make_unique<aligned_bytes>(stride*count,options.reuse_ring_buffers);
         measured.ring_buffer_reuse_count=pool->reused?1:0;
         measured.setup_pool_metadata_ms=ms(stage);
@@ -778,13 +824,15 @@ struct stream_reader::impl {
         measured.setup_frame_validate_ms=ms(frame_validate_start);
         measured.setup_frame_io_ms=discovery_ms+ms(stage);
         const auto verify_start=steady::now();integrity::digest_source source{expected.leaf_count,table_digest,this,&metadata};
-        require(integrity::verify_leaf_table(spec,source,expected.root,shared_workspace(),options.abort,options.abort_data)==integrity::status::ok,"storage leaf table authentication failed");
+        const auto table_status=integrity::verify_leaf_table(spec,source,expected.root,shared_workspace(),options.abort,options.abort_data);
+        require(table_status==integrity::status::ok,"storage leaf table authentication failed");
         measured.verify_ms=ms(verify_start);measured.setup_table_verify_ms=measured.verify_ms;
         measured.read_bytes=uint64_t(discovery_bytes)+(metadata_cached?0:metadata_bytes);
         discovery_tail.reset();
         stage=steady::now();
         const unsigned n=unsigned(std::min<size_t>(count,options.hash_workers?options.hash_workers:std::min<unsigned>(4,std::max<unsigned>(1,std::thread::hardware_concurrency()))));
-        worker_memory=shared_workspace().try_acquire(uint64_t(n)*(mib+65536+sizeof(std::unique_ptr<integrity::leaf_hasher>))+64);require(bool(worker_memory),"storage reader worker budget exhausted");
+        worker_memory=shared_workspace().try_acquire(uint64_t(n)*(mib+65536+sizeof(std::unique_ptr<integrity::leaf_hasher>))+64);
+        if(!worker_memory)throw workspace_busy_error("reader worker reservation unavailable");
         for(auto&s:slots){s.owner=this;s.job.owner=&s;s.job.completion=io_complete;}
         try{
             leaf_hashers.reserve(n);workers.reserve(n);

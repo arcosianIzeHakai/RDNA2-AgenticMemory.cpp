@@ -38,6 +38,11 @@
 
 #define LLAMA_TOKEN_NULL -1
 
+// 118 - the largest allowed-token set accepted by
+// llama_set_next_allowed_tokens(). Empty sets and sets above this bound are
+// cleared, so the next decode uses the dense lm head.
+#define LLAMA_NEXT_ALLOWED_MAX 4096
+
 #define LLAMA_FILE_MAGIC_GGLA 0x67676c61u // 'ggla'
 #define LLAMA_FILE_MAGIC_GGSN 0x6767736eu // 'ggsn'
 #define LLAMA_FILE_MAGIC_GGSQ 0x67677371u // 'ggsq'
@@ -495,6 +500,7 @@ extern "C" {
 
         size_t moe_cache_size;      // device cache in bytes for the experts kept in host memory, split among the devices like the layers, 0 = disabled [EXPERIMENTAL]
         float  moe_cache_cpu_share; // share of the MoE cache misses computed on the CPU instead of uploaded, 0 = all uploaded [EXPERIMENTAL]
+        const char * moe_router_delta; // path of a ReMoE router delta (MRDXDLT1) applied to the MoE router logits, NULL = disabled [EXPERIMENTAL]
 
         // Abort callback
         // if it returns true, execution of llama_decode() will be aborted
@@ -504,6 +510,11 @@ extern "C" {
 
         // Keep the booleans together and at the end of the struct to avoid misalignment during copy-by-value.
         bool embeddings;  // if true, extract embeddings (together with logits, except for a pooling type other than NONE)
+        // Reserve the mid-layer input capture graph at context creation for this
+        // layer fraction (0..1]; negative disables. Reserving up front keeps the
+        // scheduler's compute buffer from growing mid-run when the prefill
+        // embedding capture is enabled later - that growth spills device memory.
+        float embeddings_layer_inp_fraction;
         bool offload_kqv; // offload the KQV ops (including the KV cache) to GPU
         bool no_perf;     // measure performance timings
         bool op_offload;  // offload host tensor operations to device
@@ -633,6 +644,47 @@ extern "C" {
     // tail metadata. Accumulation is enabled by LLAMA_KV_TAIL_PLANNER_TIMING=1.
     LLAMA_API void     llama_kv_tail_planner_timing_reset(struct llama_context * ctx);
     LLAMA_API uint64_t llama_kv_tail_planner_timing_ns(const struct llama_context * ctx);
+
+    // MoE cache telemetry: the GPU cache for MoE experts kept in host memory
+    // (--moe-cache-mib). Counters are cumulative for the context's lifetime.
+    // "small" is ubatch <= 8 tokens (in-graph lookups), "large" is the rest.
+    // The PCIe traffic figure is an estimate: uploaded bytes written to the
+    // device plus the same bytes read from host memory.
+    struct llama_moe_cache_stats {
+        bool     enabled;
+        bool     direct_io;        // the disk reader for unpinned host experts is active
+        bool     direct_io_ok;     // false after a failed direct read (mmap fallback)
+        uint32_t layers;           // host-resident layers served by the cache
+        uint32_t groups;           // cache groups (device x expert layout)
+        uint32_t slots;            // expert slots per group
+        uint64_t cache_bytes;      // device memory allocated for the cache
+        uint64_t host_expert_bytes; // host expert weights of the cached layers
+        uint64_t staging_bytes;    // pinned staging buffers charged to the I/O workspace
+        uint64_t pinned_host_bytes; // mmap'd expert bytes page-locked in place
+        uint64_t hits;
+        uint64_t misses;
+        uint64_t cpu_misses;       // misses computed on the CPU
+        uint64_t uploaded_bytes;   // experts uploaded to the cache
+        uint64_t direct_io_bytes;  // read from disk with direct I/O
+        uint64_t evictions;        // host-side LRU evictions
+        uint64_t small_hits;
+        uint64_t small_misses;
+        uint64_t small_cpu_misses;
+        uint64_t small_uploaded_bytes;
+        uint64_t large_hits;
+        uint64_t large_misses;
+        uint64_t large_cpu_misses;
+        uint64_t large_uploaded_bytes;
+        uint64_t copied_experts;   // experts copied from the cache for large batches
+        uint64_t copied_bytes;
+    };
+
+    // Fills stats for the MoE cache of ctx. Returns false (and zeroes stats)
+    // when no MoE cache is active.
+    LLAMA_API bool llama_moe_cache_get_stats(
+            const struct llama_context * ctx,
+            struct llama_moe_cache_stats * stats);
+
     LLAMA_API struct llama_sampler_chain_params  llama_sampler_chain_default_params(void);
     LLAMA_API struct llama_model_quantize_params llama_model_quantize_default_params(void);
 
@@ -737,6 +789,13 @@ extern "C" {
     LLAMA_API int32_t llama_model_n_layer_swa  (const struct llama_model * model);
     LLAMA_API int32_t llama_model_n_head       (const struct llama_model * model);
     LLAMA_API int32_t llama_model_n_head_kv    (const struct llama_model * model);
+    // 1265 - per-layer head counts. `layer` is a model layer index; returns -1
+    // when it is out of [0, llama_model_n_layer()).
+    LLAMA_API int32_t llama_model_n_head_per_layer   (const struct llama_model * model, int32_t layer);
+    LLAMA_API int32_t llama_model_n_head_kv_per_layer(const struct llama_model * model, int32_t layer);
+    // 1240 - the K/V row widths of one layer (0 for an out-of-range layer).
+    LLAMA_API uint32_t llama_model_n_embd_k_gqa(const struct llama_model * model, int32_t layer);
+    LLAMA_API uint32_t llama_model_n_embd_v_gqa(const struct llama_model * model, int32_t layer);
     LLAMA_API int32_t llama_model_n_swa        (const struct llama_model * model);
 
     // Get the model's RoPE frequency scaling factor
@@ -800,6 +859,25 @@ extern "C" {
 
     // Returns the total number of parameters in the model
     LLAMA_API uint64_t llama_model_n_params(const struct llama_model * model);
+
+    // Bounded read-only view of one model tensor. `data` is null when the name
+    // is unknown (type = -1) or the tensor is not Q8_0 (type = its ggml type):
+    // only Q8_0 rows are exposed, and they are never writable.
+    struct llama_tensor_view {
+        const void * data;
+        size_t       nbytes;
+        int32_t      type; // ggml_type of the tensor, or -1 for an unknown name
+    };
+    LLAMA_API struct llama_tensor_view llama_model_get_tensor_view(
+            const struct llama_model * model, const char * name);
+
+    // Bounded read-only copy of one Q8_0 tensor row into a caller buffer.
+    // Returns the row's byte size, or 0 when the name is unknown, the tensor is
+    // not Q8_0, the row is out of range, or capacity is smaller than the row
+    // (never a partial copy). Works for host- and device-resident tensors.
+    LLAMA_API size_t llama_model_copy_tensor_row(
+            const struct llama_model * model, const char * name,
+            size_t row, void * out, size_t capacity);
 
     // Returns true if the model contains an encoder that requires llama_encode() call
     LLAMA_API bool llama_model_has_encoder(const struct llama_model * model);
@@ -1008,6 +1086,16 @@ extern "C" {
     // Note that all positions in the range [pos_min, pos_max] are guaranteed to be present in the memory
     // Return -1 if the sequence is empty
     LLAMA_API llama_pos llama_memory_seq_pos_max(
+            llama_memory_t mem,
+              llama_seq_id seq_id);
+
+    // Returns the largest position present in ANY sub-cache of the memory for
+    // the specified sequence. For simple memories this equals
+    // llama_memory_seq_pos_max(). Composite hybrid memories report the minimum
+    // over their children from llama_memory_seq_pos_max(), which can hide
+    // stale attention rows above a rewound recurrent state; use this function
+    // as a removal guard or extent check. Return -1 if the sequence is empty.
+    LLAMA_API llama_pos llama_memory_seq_pos_max_any(
             llama_memory_t mem,
               llama_seq_id seq_id);
 
@@ -1365,6 +1453,51 @@ extern "C" {
     // Returns whether the context is currently using causal attention
     LLAMA_API bool llama_get_causal_attn(const struct llama_context * ctx);
 
+    // 118 - lm_head grammar slice. Publish the token set that the next decode
+    // may produce (the grammar's allowed set). The set is consumed by the next
+    // graph build and cleared afterwards; decode positions other than the last
+    // output row keep the dense head. `tokens` must be distinct ids in
+    // [0, n_vocab). An empty set, an id outside the vocabulary or more than
+    // LLAMA_NEXT_ALLOWED_MAX entries clears it. The slice is only built when
+    // LLAMA_LM_HEAD_SLICE is enabled (default off); unsupported backends fall
+    // back to the dense head, so the produced logits are always valid.
+    LLAMA_API void llama_set_next_allowed_tokens(struct llama_context * ctx, const llama_token * tokens, size_t n_tokens);
+    LLAMA_API void llama_clear_next_allowed_tokens(struct llama_context * ctx);
+
+    // 1265 - opt-in capture of one layer's attention weights for the last
+    // token. Disabled by default: while no capture is configured the graph is
+    // unchanged (zero cost). `buffer` receives [n_head, n_kv] row-major floats
+    // (one row per query head over the KV rows) on the next computation; it
+    // must hold at least n_head * n_kv floats (see the per-layer head
+    // accessors above) and stay valid until the capture is disabled or the
+    // context is freed. Pass buffer = nullptr to disable. Returns false for an
+    // out-of-range layer or a zero-sized buffer. The flash-attention path does
+    // not materialize the weights, so nothing is captured there.
+    LLAMA_API bool llama_set_attention_capture(struct llama_context * ctx, int32_t layer, float * buffer, size_t size);
+
+    // 1265 - the weights captured for `layer` by the last computation, or
+    // nullptr when capture is off or nothing was produced yet. n_head/n_kv
+    // receive the [n_head, n_kv] shape (both may be null).
+    LLAMA_API const float * llama_get_attention_weights(const struct llama_context * ctx, int32_t layer, int32_t * n_head, int32_t * n_kv);
+
+    // 1240 - direct K/V row access for KV injection (AXIOM/HDC). `layer` is a
+    // model layer with KV storage, `cell` a cache cell index. The row is
+    // written in the cache's own type (f16, f32 or q8_0 - other types are
+    // refused) from n_k/n_v floats, which must equal the layer's K/V row width
+    // (n_embd_k_gqa / n_embd_v_gqa; see the per-layer accessors above). `pos`
+    // is a consistency check: when >= 0 the cell must already hold that
+    // position. Returns false (nothing written) for an out-of-range layer or
+    // cell, a wrong size, an unsupported body type, a transposed V cache, an
+    // exact-tail cache or a pos mismatch. Additive: no other behavior changes.
+    LLAMA_API bool llama_set_kv_row(struct llama_context * ctx, int32_t layer, uint32_t cell, llama_pos pos,
+            const float * k, size_t n_k, const float * v, size_t n_v);
+
+    // 1240 - read one K/V row back with the same checks. n_k/n_v are
+    // capacities and must be at least the row widths; values are dequantized
+    // to f32.
+    LLAMA_API bool llama_get_kv_row(const struct llama_context * ctx, int32_t layer, uint32_t cell,
+            float * k, size_t n_k, float * v, size_t n_v);
+
     // Set abort callback
     LLAMA_API void llama_set_abort_callback(struct llama_context * ctx, ggml_abort_callback abort_callback, void * abort_callback_data);
 
@@ -1456,6 +1589,50 @@ extern "C" {
     // Read the state rows of batches (see llama_batch_ext_set_embd_state_row()) from the h_nextn device buffer of ctx_src.
     // Returns whether decode accepts batches with state rows.
     LLAMA_API bool llama_set_ctx_state_src(struct llama_context * ctx, struct llama_context * ctx_src);
+
+    // Activation steering (CAA-style): add `vector` to the residual stream at
+    // `layer` during the forward pass. `n_dims` must equal the model embedding
+    // size. `strength` scales the vector. The steering state is applied to the
+    // live decode path and is disabled by default.
+    // Returns the number of dimensions that were accepted, or 0 on failure.
+    LLAMA_API int32_t llama_set_activation_steering(
+            struct llama_context * ctx,
+                            int32_t   layer,
+                      const float * vector,
+                            int32_t   n_dims,
+                              float   strength);
+
+    // Variant that only steers rows whose position is at or above
+    // min_position. The server uses it to steer the generated continuation
+    // while leaving the prompt rows untouched, so the reusable prefix and its
+    // KV entries stay identical to an unsteered run.
+    LLAMA_API int32_t llama_set_activation_steering_range(
+            struct llama_context * ctx,
+                            int32_t   layer,
+                      const float * vector,
+                            int32_t   n_dims,
+                              float   strength,
+                            int32_t   min_position);
+
+    // Remove any activation steering vector from the context.
+    LLAMA_API void llama_clear_activation_steering(struct llama_context * ctx);
+
+    // KnapSpec decoupled self-speculative subblock skipping:
+    // During draft passes on a target model, selected attention/SSM and/or
+    // MLP/FFN subblocks can be skipped per layer while target verification runs
+    // with the mask cleared. Returns the number of layers accepted, or 0 on error.
+    LLAMA_API int32_t llama_set_knapspec_skip_mask(
+            struct llama_context * ctx,
+            const uint8_t        * skip_attn,
+            const uint8_t        * skip_mlp,
+            int32_t                n_layers);
+
+    LLAMA_API void llama_clear_knapspec_skip_mask(struct llama_context * ctx);
+
+    // Model layer-role introspection for KnapSpec hardware calibration.
+    LLAMA_API bool llama_model_layer_is_recurrent(const struct llama_model * model, int32_t il);
+    LLAMA_API bool llama_model_layer_has_attn(const struct llama_model * model, int32_t il);
+    LLAMA_API bool llama_model_layer_has_ffn(const struct llama_model * model, int32_t il);
 
     // The paired context (llama_context_params::ctx_other), e.g. the target context of a draft context; may be nullptr
     LLAMA_API struct llama_context * llama_get_ctx_other(struct llama_context * ctx);
@@ -1750,6 +1927,10 @@ extern "C" {
     /// @details Nucleus sampling described in academic paper "The Curious Case of Neural Text Degeneration" https://arxiv.org/abs/1904.09751
     LLAMA_API struct llama_sampler * llama_sampler_init_top_p      (float   p, size_t min_keep);
 
+    /// @details Entropy-constrained Top-H sampling described in NeurIPS 2025 "Top-H Decoding: Adapting the Creativity and Coherence with Entropy-Constrained Truncation"
+    /// Solves for the largest mass subset whose normalized Shannon entropy does not exceed p * H_raw. Setting p >= 1.0f is a noop.
+    LLAMA_API struct llama_sampler * llama_sampler_init_top_h      (float   p, size_t min_keep);
+
     /// @details Minimum P sampling as described in https://github.com/ggml-org/llama.cpp/pull/3841
     LLAMA_API struct llama_sampler * llama_sampler_init_min_p      (float   p, size_t min_keep);
 
@@ -1811,6 +1992,25 @@ extern "C" {
                             size_t num_trigger_patterns,
                const llama_token * trigger_tokens,
                             size_t num_trigger_tokens);
+
+    /// @brief True only for an initialized native GBNF grammar whose lazy trigger has fired.
+    /// Non-lazy GBNF grammars are active immediately. NULL, empty grammars and
+    /// other sampler implementations return false. This query does not mutate state.
+    LLAMA_API bool llama_sampler_grammar_is_active(const struct llama_sampler * sampler);
+
+    /// @brief Configure a finite additive bias for a named tool-name grammar rule.
+    /// Rule names use the `tool-name-mask-<hex-utf8-name>` convention emitted by common chat parsers.
+    /// Returns false if the sampler is not a matching grammar sampler or the rule is absent.
+    LLAMA_API bool llama_sampler_set_tool_name_bias(
+            struct llama_sampler * sampler,
+                      const char * rule_name,
+                              float bias);
+
+    /// @brief Apply configured tool-name biases to the current candidate array.
+    /// This changes logits only for transitions in the exact named tool-name rule.
+    LLAMA_API size_t llama_sampler_apply_tool_name_bias(
+            const struct llama_sampler * sampler,
+                  llama_token_data_array * candidates);
 
     /// NOTE: Avoid using on the full vocabulary as searching for repeated tokens can become slow. For example, apply top-k or top-p sampling first.
     LLAMA_API struct llama_sampler * llama_sampler_init_penalties(

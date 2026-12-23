@@ -7,7 +7,7 @@
 </script>
 
 {#if needRefresh}
-	<Card.Root class="overflow-hidden gap-1 py-5">
+	<Card.Root class="mr-16 max-w-[calc(100vw-5.5rem)] overflow-hidden gap-1 py-5">
 		<Card.Header class="px-5">
 			<Card.Title class="text-label">Update available</Card.Title>
 		</Card.Header>

@@ -1,0 +1,13 @@
+{
+  "retained_model_limit": 80000000000,
+  "installed_data_changed": false,
+  "pass": true,
+  "retained_entry_limit": 64000000000,
+  "encoding": "UTF-8 bytes, atomic File.Replace, raw-byte JSON round trip",
+  "refresh_union_ids": [
+    "first.gguf",
+    "second.gguf",
+    "third.gguf"
+  ],
+  "fresh_policy": true
+}

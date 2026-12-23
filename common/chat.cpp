@@ -29,6 +29,7 @@
 #include <optional>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <string>
 #include <utility>
 #include <vector>
@@ -290,9 +291,11 @@ std::vector<common_chat_msg_diff> common_chat_msg_diff::compute_diffs(const comm
             }
         }
         const auto args_diff = string_diff(pref.arguments, newf.arguments);
-        if (!args_diff.empty() || pref.id != newf.id || pref.name != newf.name) {
+        const bool completion_changed = pref.arguments_complete != newf.arguments_complete;
+        if (!args_diff.empty() || pref.id != newf.id || pref.name != newf.name || completion_changed) {
             auto & diff          = diffs.emplace_back();
             diff.tool_call_index = idx;
+            diff.tool_call_complete = !pref.arguments_complete && newf.arguments_complete;
             if (pref.id != newf.id || pref.name != newf.name) {
                 diff.tool_call_delta.id   = newf.id;
                 diff.tool_call_delta.name = newf.name;
@@ -304,6 +307,7 @@ std::vector<common_chat_msg_diff> common_chat_msg_diff::compute_diffs(const comm
         auto & diff          = diffs.emplace_back();
         diff.tool_call_index = idx;
         diff.tool_call_delta = msg_new.tool_calls[idx];
+        diff.tool_call_complete = msg_new.tool_calls[idx].arguments_complete;
     }
 
     return diffs;
@@ -318,9 +322,13 @@ struct common_chat_templates {
     common_peg_tokens specials;
     std::unique_ptr<common_chat_template> template_default;  // always set (defaults to chatml)
     std::unique_ptr<common_chat_template> template_tool_use;
+    bool template_default_supports_thinking = false;
+    bool template_tool_use_supports_thinking = false;
     std::unique_ptr<common_chat_template> template_tts;  // the prompt of a text to speak
     std::shared_ptr<common_tts_dicts> tts_dicts;         // dictionaries of the model for tts_dict(), by name
 };
+
+static bool probe_template_supports_thinking(const common_chat_templates * chat_templates, bool with_tools);
 
 bool common_chat_tool_choice::allows(const std::string & name) const {
     return !is_none() && (allowed.empty() || std::find(allowed.begin(), allowed.end(), name) != allowed.end());
@@ -387,6 +395,18 @@ common_chat_tool_choice common_chat_tool_choice_parse_oaicompat(const common_jso
 }
 
 bool common_chat_templates_support_enable_thinking(const common_chat_templates * chat_templates) {
+    GGML_ASSERT(chat_templates != nullptr);
+    return chat_templates->template_default_supports_thinking;
+}
+
+bool common_chat_templates_support_enable_thinking(const common_chat_templates * chat_templates, bool with_tools) {
+    GGML_ASSERT(chat_templates != nullptr);
+    return with_tools && chat_templates->template_tool_use
+            ? chat_templates->template_tool_use_supports_thinking
+            : chat_templates->template_default_supports_thinking;
+}
+
+static bool probe_template_supports_thinking(const common_chat_templates * chat_templates, bool with_tools) {
     common_chat_templates_inputs inputs;
     inputs.reasoning_format = COMMON_REASONING_FORMAT_DEEPSEEK;
     common_chat_msg msg;
@@ -396,9 +416,21 @@ bool common_chat_templates_support_enable_thinking(const common_chat_templates *
     inputs.enable_thinking = true;
     inputs.add_generation_prompt = true;
     inputs.reasoning_format = COMMON_REASONING_FORMAT_DEEPSEEK;
+    if (with_tools) {
+        common_chat_tool tool;
+        tool.name = "capability_probe";
+        tool.parameters = "{}";
+        inputs.tools.push_back(std::move(tool));
+    }
 
-    auto params = common_chat_templates_apply(chat_templates, inputs);
-    return params.supports_thinking;
+    try {
+        auto params = common_chat_templates_apply(chat_templates, inputs);
+        return params.supports_thinking;
+    } catch (const std::exception &) {
+        // A tool-specific template that cannot render a minimal probe does not
+        // claim a thinking capability for automatic request defaults.
+        return false;
+    }
 }
 
 std::vector<common_chat_msg> common_chat_msgs_parse_oaicompat(const json & messages) {
@@ -1117,6 +1149,10 @@ common_chat_templates_ptr common_chat_templates_init(const struct llama_model * 
             }
         }
     }
+    tmpls->template_default_supports_thinking = probe_template_supports_thinking(tmpls.get(), false);
+    if (tmpls->template_tool_use) {
+        tmpls->template_tool_use_supports_thinking = probe_template_supports_thinking(tmpls.get(), true);
+    }
     return tmpls;
 }
 
@@ -1169,6 +1205,12 @@ common_reasoning_format common_reasoning_format_from_name(const std::string & fo
 }
 
 static_assert(COMMON_CHAT_MARK_INPUT == jinja::MARK_INPUT, "bit 0 must be the jinja input mark");
+
+// Private Jinja-only provenance bits. They are stripped before the prompt is
+// exposed, keeping the public prompt marks and grouping unchanged.
+static constexpr uint32_t CHAT_ORIGIN_TOOL_SCHEMA = 1u << 2;
+static constexpr uint32_t CHAT_ORIGIN_SYSTEM      = 1u << 3;
+static constexpr uint32_t CHAT_ORIGIN_HISTORY     = 1u << 4;
 
 // distinct texts of the media_marker parts
 // the caller must use a marker that user text cannot contain, e.g. a random string for each request
@@ -1279,6 +1321,40 @@ common_chat_prompt common_chat_template_direct_apply_impl(
     }
 
     jinja::global_from_json(ctx, inp, inputs.mark_input);
+    // Keep source information in unused mark bits. The low input bit remains
+    // set, so special-token parsing follows the existing path unchanged.
+    if (inputs.mark_input) {
+        if (auto tools = ctx.get_val("tools"); tools && jinja::is_val<jinja::value_array>(tools)) {
+            jinja::value_mark_input(tools, COMMON_CHAT_MARK_INPUT | CHAT_ORIGIN_TOOL_SCHEMA);
+        }
+        if (auto messages = ctx.get_val("messages"); messages && jinja::is_val<jinja::value_array>(messages)) {
+            size_t message_index = 0;
+            for (const auto & message : messages->as_array()) {
+                if (!message || !jinja::is_val<jinja::value_object>(message)) {
+                    continue;
+                }
+                std::string role;
+                jinja::value null_value = jinja::mk_val<jinja::value_none>();
+                const auto & role_value = message->at("role", null_value);
+                if (role_value && jinja::is_val<jinja::value_string>(role_value)) {
+                    role = jinja::cast_val<jinja::value_string>(role_value)->val_str.str();
+                }
+                const uint32_t origin = role == "system" || role == "developer"
+                    ? CHAT_ORIGIN_SYSTEM
+                    : CHAT_ORIGIN_HISTORY;
+                // Bits 5+ carry a one-hot message index so per-message
+                // provenance survives rendering without changing the public
+                // mark bits. One-hot is required: a template that serializes
+                // several messages at once ORs their marks, and only a
+                // multi-bit result is detectably ambiguous. Indices past the
+                // available slots stay unattributed and use the fallback.
+                const uint32_t index_bits = message_index < common_chat_prompt::max_marked_messages
+                        ? (1u << (5 + message_index)) : 0u;
+                jinja::value_mark_input(message, COMMON_CHAT_MARK_INPUT | origin | index_bits);
+                ++message_index;
+            }
+        }
+    }
     if (!inputs.media_markers.empty()) {
         chat_mark_media(ctx.get_val("messages"), inputs.media_markers);
     }
@@ -1293,15 +1369,65 @@ common_chat_prompt common_chat_template_direct_apply_impl(
     auto parts = jinja::runtime::gather_string_parts(results);
 
     common_chat_prompt result;
+    constexpr size_t max_origin_parts = 16384;
+    bool origin_tracking_available = inputs.mark_input && parts->val_str.parts.size() <= max_origin_parts;
+    size_t byte_offset = 0;
     for (auto & part : parts->val_str.parts) {
-        result.parts.push_back({std::move(part.val), part.mark});
+        const uint32_t origin_bits = part.mark & (CHAT_ORIGIN_TOOL_SCHEMA | CHAT_ORIGIN_SYSTEM | CHAT_ORIGIN_HISTORY);
+        const char * component = nullptr;
+        if (origin_bits == CHAT_ORIGIN_TOOL_SCHEMA) component = "tool_schema";
+        else if (origin_bits == CHAT_ORIGIN_SYSTEM) component = "system";
+        else if (origin_bits == CHAT_ORIGIN_HISTORY) component = "history";
+        const bool has_origin = origin_bits != 0;
+        // Exactly one message index survives; a union of origins (for example a
+        // serialized container) stays explicitly unattributable.
+        int32_t message_index = -1;
+        const uint32_t index_bits = part.mark & 0xFFFFFFE0u;
+        if (index_bits != 0 && (index_bits & (index_bits - 1)) == 0) {
+            uint32_t bit = index_bits;
+            int32_t shift = 0;
+            while ((bit & 1u) == 0) {
+                bit >>= 1;
+                ++shift;
+            }
+            message_index = shift - 5;
+        }
+
+        // Match the old renderer's observable mark values exactly (including
+        // media markers), and therefore preserve its part coalescing.
+        const uint32_t public_mark = part.mark & (COMMON_CHAT_MARK_INPUT | COMMON_CHAT_MARK_MEDIA);
+        const size_t part_end = byte_offset + part.val.size();
+        if (origin_tracking_available && has_origin && byte_offset < part_end) {
+            const char * span_component = component ? component : "unknown";
+            if (!result.origin_spans.empty() && result.origin_spans.back().end_byte == byte_offset &&
+                    result.origin_spans.back().component == span_component &&
+                    result.origin_spans.back().message_index == message_index) {
+                result.origin_spans.back().end_byte = part_end;
+            } else if (result.origin_spans.size() < 4096) {
+                result.origin_spans.push_back({byte_offset, part_end, span_component, message_index});
+            } else {
+                origin_tracking_available = false;
+                result.origin_spans.clear();
+            }
+        }
+        if (!result.parts.empty() && result.parts.back().mark == public_mark) {
+            result.parts.back().text += part.val;
+        } else {
+            result.parts.push_back({std::move(part.val), public_mark});
+        }
+        byte_offset = part_end;
     }
 
     // TODO: improve this later
     if (inputs.add_bos && !result.parts.empty()) {
         auto & first = result.parts.front();
         if (!first.is_input() && string_starts_with(first.text, tmpl.bos_token())) {
+            const size_t erased = tmpl.bos_token().size();
             first.text.erase(0, tmpl.bos_token().size());
+            for (auto & span : result.origin_spans) {
+                span.begin_byte -= std::min(span.begin_byte, erased);
+                span.end_byte -= std::min(span.end_byte, erased);
+            }
         }
     }
     if (inputs.add_eos && !result.parts.empty()) {
@@ -1310,6 +1436,7 @@ common_chat_prompt common_chat_template_direct_apply_impl(
             last.text.resize(last.text.size() - tmpl.eos_token().size());
         }
     }
+    result.origin_tracking_enabled = origin_tracking_available;
     return result;
 }
 
@@ -1410,6 +1537,127 @@ std::vector<llama_token> common_tokenize_parts(
     }
 
     return result;
+}
+
+std::vector<common_chat_prompt::origin_range> common_chat_prompt::token_origin_ranges(
+    const struct llama_vocab * vocab,
+    const std::vector<llama_token> & expected_tokens,
+    bool add_special,
+    bool allow_truncated_prefix) const {
+    constexpr size_t max_ranges = 4096;
+    constexpr size_t max_parts = 16384;
+    constexpr size_t max_tokens = 16u * 1024u * 1024u;
+    constexpr size_t max_prompt_bytes = 64u * 1024u * 1024u;
+    constexpr size_t max_piece_bytes = 1u * 1024u * 1024u;
+    if (!vocab || !origin_tracking_enabled || expected_tokens.size() > max_tokens ||
+            parts.size() > max_parts || origin_spans.size() > max_ranges) {
+        return {};
+    }
+
+    std::vector<origin_range> ranges;
+    size_t total_bytes = 0;
+    std::vector<size_t> part_ends;
+    part_ends.reserve(parts.size());
+    for (const auto & part : parts) {
+        if (part.text.size() > max_prompt_bytes - total_bytes) {
+            return {};
+        }
+        total_bytes += part.text.size();
+        part_ends.push_back(total_bytes);
+    }
+
+    auto matches_text_at = [&](size_t offset, const std::string & piece) {
+        if (piece.size() > total_bytes - offset) return false;
+        size_t remaining = piece.size();
+        size_t piece_offset = 0;
+        size_t part_index = static_cast<size_t>(std::upper_bound(part_ends.begin(), part_ends.end(), offset) - part_ends.begin());
+        size_t part_base = part_index == 0 ? 0 : part_ends[part_index - 1];
+        while (remaining > 0 && part_index < parts.size()) {
+            const size_t local = offset + piece_offset - part_base;
+            const size_t count = std::min(remaining, parts[part_index].text.size() - local);
+            if (parts[part_index].text.compare(local, count, piece, piece_offset, count) != 0) return false;
+            remaining -= count;
+            piece_offset += count;
+            ++part_index;
+            if (part_index < part_ends.size()) part_base = part_ends[part_index - 1];
+        }
+        return remaining == 0;
+    };
+
+    size_t byte_cursor = 0;
+    size_t part_index = 0;
+    size_t origin_index = 0;
+    for (size_t token_index = 0; token_index < expected_tokens.size(); ++token_index) {
+        const llama_token token = expected_tokens[token_index];
+        const std::string piece = common_token_to_piece(vocab, token, /*special=*/true);
+        if (piece.size() > max_piece_bytes) return {};
+
+        // Automatic tokenizer BOS/EOS tokens have no rendered byte span.
+        // Skip only when the supplied token ID and this vocab's setting agree.
+        if (!matches_text_at(byte_cursor, piece)) {
+            const bool implicit_bos = token_index == 0 && byte_cursor == 0 && add_special &&
+                llama_vocab_get_add_bos(vocab) && token == llama_vocab_bos(vocab);
+            const bool implicit_eos = token_index + 1 == expected_tokens.size() && add_special &&
+                llama_vocab_get_add_eos(vocab) && token == llama_vocab_eos(vocab);
+            if (implicit_bos || implicit_eos) continue;
+            return {};
+        }
+        if (piece.empty()) continue;
+
+        while (part_index < parts.size() && part_ends[part_index] <= byte_cursor) ++part_index;
+        while (origin_index < origin_spans.size() && origin_spans[origin_index].end_byte <= byte_cursor) ++origin_index;
+
+        std::string component;
+        int32_t message_index = -1;
+        size_t component_end = byte_cursor;
+        if (part_index < parts.size()) {
+            const size_t part_begin = part_index == 0 ? 0 : part_ends[part_index - 1];
+            component_end = part_ends[part_index];
+            if (origin_index < origin_spans.size() &&
+                    origin_spans[origin_index].begin_byte <= byte_cursor &&
+                    byte_cursor < origin_spans[origin_index].end_byte) {
+                // Keep explicit unknown origins in the sidecar. Consumers may
+                // safely treat unmarked template gaps as renderer structure,
+                // but must not mistake a marked mixed-origin span for static
+                // setup.
+                component = origin_spans[origin_index].component;
+                message_index = origin_spans[origin_index].message_index;
+                component_end = std::min(component_end, origin_spans[origin_index].end_byte);
+            } else {
+                // Mark zero does not prove template origin: computed scalar
+                // values can also render without input marks. Only an explicit
+                // sidecar span can safely claim a component.
+                if (origin_index < origin_spans.size()) {
+                    component_end = std::min(component_end, origin_spans[origin_index].begin_byte);
+                }
+            }
+            if (byte_cursor < part_begin || component_end < byte_cursor) return {};
+        }
+
+        const size_t token_end_byte = byte_cursor + piece.size();
+        // A token whose piece crosses a provenance boundary has no single
+        // renderer origin; leave a gap at precisely that token.
+        if (!component.empty() && token_end_byte <= component_end) {
+            const size_t end_token = token_index + 1;
+            if (!ranges.empty() && ranges.back().end_token == token_index &&
+                    ranges.back().component == component &&
+                    ranges.back().message_index == message_index) {
+                ranges.back().end_token = end_token;
+            } else {
+                if (ranges.size() >= max_ranges) return {};
+                ranges.push_back({token_index, end_token, component, message_index});
+            }
+        }
+        byte_cursor = token_end_byte;
+    }
+
+    // The token pieces must cover the complete rendered prompt after only the
+    // explicitly verified automatic BOS/EOS exceptions above. A caller that
+    // expects a context-trimmed prompt accepts a covered prefix.
+    if (byte_cursor != total_bytes && !allow_truncated_prefix) {
+        return {};
+    }
+    return ranges;
 }
 
 std::string common_chat_template_generation_prompt_impl(
@@ -2007,6 +2255,10 @@ std::string common_chat_prompt::str() const {
 }
 
 void common_chat_prompt::append(const std::string & text, uint32_t mark) {
+    if (origin_tracking_enabled) {
+        origin_tracking_enabled = false;
+        origin_spans.clear();
+    }
     if (text.empty()) {
         return;
     }
@@ -2024,6 +2276,10 @@ void common_chat_prompt::replace_last(const std::string & from, const std::strin
         }
         size_t pos = it->text.rfind(from);
         if (pos != std::string::npos) {
+            if (origin_tracking_enabled) {
+                origin_tracking_enabled = false;
+                origin_spans.clear();
+            }
             it->text.replace(pos, from.size(), to);
             return;
         }
@@ -2137,7 +2393,7 @@ common_chat_msg common_chat_peg_parse(const common_peg_arena &          src_pars
             } else {
                 mapper = std::make_unique<common_chat_peg_mapper>(msg);
             }
-            mapper->from_ast(ctx.ast, result);
+            mapper->from_ast(ctx.ast, result, is_partial);
 
             if (ctx.is_debug()) {
                 fprintf(stderr, "\nAST for partial parse (fail):\n%s\n", ctx.ast.dump().c_str());
@@ -2161,7 +2417,7 @@ common_chat_msg common_chat_peg_parse(const common_peg_arena &          src_pars
     } else {
         mapper = std::make_unique<common_chat_peg_mapper>(msg);
     }
-    mapper->from_ast(ctx.ast, result);
+    mapper->from_ast(ctx.ast, result, is_partial);
 
     if (ctx.is_debug()) {
         fprintf(stderr, "\nAST for %s parse:\n%s\n", is_partial ? "partial" : "full", ctx.ast.dump().c_str());
@@ -2271,5 +2527,21 @@ common_json common_chat_templates_get_caps(const common_chat_templates * chat_te
     common_json result = caps.to_map();
     result["reasoning_effort_levels"] = caps.reasoning_effort_levels;
     result["reasoning_effort_rejected"] = caps.reasoning_effort_rejected;
+    return result;
+}
+
+common_json common_chat_templates_get_caps_for_tools(const common_chat_templates * chat_templates, bool with_tools) {
+    GGML_ASSERT(chat_templates != nullptr);
+    GGML_ASSERT(chat_templates->template_default != nullptr);
+    return common_chat_template_caps_for_variant(chat_templates->template_default->caps,
+            chat_templates->template_tool_use ? &chat_templates->template_tool_use->caps : nullptr, with_tools);
+}
+
+common_json common_chat_template_caps_for_variant(
+        const chat_template_caps & default_caps, const chat_template_caps * tool_use_caps, bool with_tools) {
+    const auto & selected = with_tools && tool_use_caps ? *tool_use_caps : default_caps;
+    common_json result = selected.to_map();
+    result["reasoning_effort_levels"] = selected.reasoning_effort_levels;
+    result["reasoning_effort_rejected"] = selected.reasoning_effort_rejected;
     return result;
 }

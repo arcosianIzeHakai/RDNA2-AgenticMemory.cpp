@@ -54,7 +54,8 @@ struct llama_memory_bufs {
 
     // allocate the tensors of ctx on buft, or attach a dummy buffer if no_alloc is set
     // returns the buffer, for logging
-    ggml_backend_buffer_t emplace(ggml_context_ptr ctx, ggml_backend_buffer_type_t buft, const char * name);
+    ggml_backend_buffer_t emplace(ggml_context_ptr ctx, ggml_backend_buffer_type_t buft, const char * name,
+                                  bool demand_zero_cpu = false);
 
     // the memory used by the tensors: the buffer sizes, or the simulated sizes if no_alloc is set
     std::map<ggml_backend_buffer_type_t, size_t> memory_breakdown() const;
@@ -72,6 +73,7 @@ struct llama_memory_bufs {
     std::vector<std::pair<ggml_context_ptr, ggml_backend_buffer_ptr>> bufs;
 
     const bool no_alloc;
+    bool has_demand_zero_cpu = false;
 };
 
 enum llama_memory_status {
@@ -162,6 +164,11 @@ struct llama_memory_i {
     // if data == true, the data buffers will also be cleared together with the metadata
     virtual void clear(bool data) = 0;
 
+    // Used only after a successful single-sequence decode on a fresh context.
+    virtual void clear_after_warmup(llama_context *) {
+        clear(true);
+    }
+
     virtual bool can_seq_rm(llama_seq_id seq_id, llama_pos p0, llama_pos p1) const {
         GGML_UNUSED(seq_id);
         GGML_UNUSED(p0);
@@ -205,6 +212,16 @@ struct llama_memory_i {
     virtual llama_pos seq_pos_min(llama_seq_id seq_id) const = 0;
     virtual llama_pos seq_pos_max(llama_seq_id seq_id) const = 0;
 
+    // Highest position occupied in ANY sub-cache. Composite memories (hybrid
+    // attention + recurrent) report the minimum over their children from
+    // seq_pos_max, which hides stale attention rows above a rewound recurrent
+    // state. Callers that use the value as a removal guard or as an extent
+    // check must use this instead; a consistent sequence returns the same
+    // value from both.
+    virtual llama_pos seq_pos_max_any(llama_seq_id seq_id) const {
+        return seq_pos_max(seq_id);
+    }
+
     virtual std::map<ggml_backend_buffer_type_t, size_t> memory_breakdown() const = 0;
     virtual llama_kv_memory_stats kv_memory_stats() const { return {}; }
     virtual ggml_type get_kv_tail_type() const { return GGML_TYPE_COUNT; }
@@ -242,6 +259,21 @@ struct llama_memory_i {
     virtual bool state_seq_can_restore(llama_seq_id seq_id, llama_state_seq_flags flags) const {
         GGML_UNUSED(flags);
         return state_seq_can_restore(seq_id);
+    }
+
+    // 1240 - one K/V row of a layer at a cache cell. The default memory has no
+    // dense K/V rows and refuses; a cache with KV storage implements it.
+    virtual bool set_kv_row(int32_t il, uint32_t cell, llama_pos pos,
+            const float * k, size_t n_k, const float * v, size_t n_v) {
+        GGML_UNUSED(il); GGML_UNUSED(cell); GGML_UNUSED(pos);
+        GGML_UNUSED(k); GGML_UNUSED(n_k); GGML_UNUSED(v); GGML_UNUSED(n_v);
+        return false;
+    }
+    virtual bool get_kv_row(int32_t il, uint32_t cell,
+            float * k, size_t n_k, float * v, size_t n_v) const {
+        GGML_UNUSED(il); GGML_UNUSED(cell);
+        GGML_UNUSED(k); GGML_UNUSED(n_k); GGML_UNUSED(v); GGML_UNUSED(n_v);
+        return false;
     }
 
     virtual void state_write(llama_io_write_i & io, llama_seq_id seq_id = -1, llama_state_seq_flags flags = 0) const = 0;

@@ -42,7 +42,7 @@ class PolicyRefreshTests(unittest.TestCase):
                 stream.write(b"\0" * padding)
 
     def test_local_catalog_scans_metadata_and_skips_auxiliary_or_incomplete_files(self):
-        with tempfile.TemporaryDirectory(dir=r"D:\Codex\work\rdna2-model-qualification-2026-12-06") as temporary:
+        with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "models"
             model = root / "Nested" / "Test-Model-Q8_0.gguf"
             projector = root / "Nested" / "Test-Model.mmproj-Q8_0.gguf"
@@ -81,7 +81,7 @@ class PolicyRefreshTests(unittest.TestCase):
             self.assertTrue(any(row["reason"] == "incomplete_split_set" for row in report["skipped"]))
 
     def test_empty_msty_registry_is_populated_additively_from_catalog(self):
-        with tempfile.TemporaryDirectory(dir=r"D:\Codex\work\rdna2-model-qualification-2026-12-06") as temporary:
+        with tempfile.TemporaryDirectory() as temporary:
             database = Path(temporary) / "msty.db"
             db = sqlite3.connect(database)
             try:
@@ -119,8 +119,32 @@ class PolicyRefreshTests(unittest.TestCase):
     def test_schema_and_model_local_quota(self):
         policy = POLICY.policy_base(Path("D:/Codex/rdna2-policy-test"))
         self.assertEqual(policy["schema"], 4)
-        self.assertEqual(policy["max_file_bytes"], 80_000_000_000)
-        self.assertEqual(policy["max_model_bytes"], 80_000_000_000)
+        self.assertEqual(policy["max_file_bytes"], 0)
+        self.assertEqual(policy["max_model_bytes"], 0)
+        self.assertEqual(policy["reserve_disk_bytes"], 0)
+
+    def test_policy_refresh_preserves_explicit_caps_and_legacy_reserve(self):
+        policy = POLICY.policy_base(Path("D:/Codex/rdna2-policy-test"))
+        policy["entries"] = [{"model_id": "model-a", "max_model_bytes": 0}]
+        args = Namespace(max_file_bytes=None, max_model_bytes=None, reserve_disk_bytes=None)
+        old = {"schema": 4, "entries": [{"model_id": "model-a", "max_model_bytes": 1234}],
+               "max_file_bytes": 2345, "max_model_bytes": 3456}
+        POLICY.apply_policy_limits(policy, args, old)
+        self.assertEqual(policy["max_file_bytes"], 2345)
+        self.assertEqual(policy["max_model_bytes"], 3456)
+        self.assertEqual(policy["entries"][0]["max_model_bytes"], 1234)
+        self.assertEqual(policy["reserve_disk_bytes"], POLICY.LEGACY_DISK_RESERVE_BYTES)
+
+    def test_policy_refresh_explicit_override_including_zero(self):
+        policy = POLICY.policy_base(Path("D:/Codex/rdna2-policy-test"))
+        policy["entries"] = [{"model_id": "model-a", "max_model_bytes": 55}]
+        args = Namespace(max_file_bytes=0, max_model_bytes=0, reserve_disk_bytes=0)
+        POLICY.apply_policy_limits(policy, args, {"schema": 4, "entries": [], "max_file_bytes": 100,
+                                                   "max_model_bytes": 200, "reserve_disk_bytes": 300})
+        self.assertEqual(policy["max_file_bytes"], 0)
+        self.assertEqual(policy["max_model_bytes"], 0)
+        self.assertEqual(policy["entries"][0]["max_model_bytes"], 0)
+        self.assertEqual(policy["reserve_disk_bytes"], 0)
 
     def test_launcher_path_defaults(self):
         args = POLICY.apply_path_defaults(

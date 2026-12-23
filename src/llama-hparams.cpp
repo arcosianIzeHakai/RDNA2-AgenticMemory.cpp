@@ -345,6 +345,25 @@ uint32_t llama_hparams::kv_source(uint32_t il) const {
     GGML_ABORT("%s: il (%u) out of bounds (n_layer_all: %u)\n", __func__, il, n_layer_all);
 }
 
+uint32_t llama_hparams::n_kv_shared_layers() const {
+    if (n_layer_kv_from_start < 0 || uint32_t(n_layer_kv_from_start) >= n_layer_all) {
+        return 0;
+    }
+    return n_layer_all - uint32_t(n_layer_kv_from_start);
+}
+
+std::vector<int32_t> llama_hparams::kv_shared_sources() const {
+    std::vector<int32_t> result;
+    if (n_layer_kv_from_start < 0) {
+        return result; // no shared layers: nothing to plan
+    }
+    result.assign(n_layer_all, -1);
+    for (uint32_t il = uint32_t(n_layer_kv_from_start); il < n_layer_all; ++il) {
+        result[il] = int32_t(kv_source(il));
+    }
+    return result;
+}
+
 bool llama_hparams::has_rope(uint32_t il) const {
     // the router layer stores adapter routing signal, not positional info,
     // so it must not be RoPE-shifted

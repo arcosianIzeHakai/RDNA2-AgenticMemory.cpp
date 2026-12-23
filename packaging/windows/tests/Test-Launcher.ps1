@@ -23,6 +23,13 @@ function Write-ModelFixture([string]$File,[bool]$NeedsTemplate) {
  }finally{$writer.Dispose()}
 }
 foreach($file in @('Start-RDNA2.ps1','RDNA2.Launcher.ps1','tests\Test-Launcher.ps1')){$tokens=$null;$errors=$null;[Management.Automation.Language.Parser]::ParseFile((Join-Path $root $file),[ref]$tokens,[ref]$errors)|Out-Null;Check ($errors.Count -eq 0) "syntax:$file"}
+$newPolicyLimits=Resolve-Rdna2CachePolicyLimits $null 'model-a';Check ($newPolicyLimits.max_file_bytes -eq 0 -and $newPolicyLimits.max_model_bytes -eq 0 -and $newPolicyLimits.reserve_disk_bytes -eq 0) 'new generic policy has no universal file/model/free-space limits'
+$priorPolicy=@{schema=4;entries=@(@{model_id='model-a';max_model_bytes=[long]1234});max_file_bytes=[long]2345;max_model_bytes=[long]3456;reserve_ram_bytes=[long]536870912}
+$savedPolicyLimits=Resolve-Rdna2CachePolicyLimits $priorPolicy 'model-a';Check ($savedPolicyLimits.max_file_bytes -eq 2345 -and $savedPolicyLimits.entry_max_model_bytes -eq 1234 -and $savedPolicyLimits.max_model_bytes -eq 3456) 'refresh preserves explicit per-snapshot and per-model caps'
+Check ($savedPolicyLimits.reserve_disk_bytes -eq 20000000000) 'legacy policy refresh preserves prior free-disk reserve behavior'
+$emptyPolicyLimits=Resolve-Rdna2CachePolicyLimits @{schema=4;entries=@()} 'model-a';Check ($emptyPolicyLimits.max_file_bytes -eq 0 -and $emptyPolicyLimits.max_model_bytes -eq 0 -and $emptyPolicyLimits.reserve_disk_bytes -eq 0) 'generic policy without caps refreshes without a disk reserve'
+$zeroPolicyLimits=Resolve-Rdna2CachePolicyLimits $priorPolicy 'model-a' 0 0 0;Check ($zeroPolicyLimits.max_file_bytes -eq 0 -and $zeroPolicyLimits.max_model_bytes -eq 0 -and $zeroPolicyLimits.entry_max_model_bytes -eq 0 -and $zeroPolicyLimits.reserve_disk_bytes -eq 0) 'explicit zero policy overrides are accepted'
+Reject {Resolve-Rdna2CachePolicyLimits $null 'model-a' -2} 'negative policy cap rejected'
 $releaseFixture=Join-Path $work 'release-runtime-fixture';$releaseBin=Join-Path $releaseFixture 'bin';New-Item -ItemType Directory -Force -Path $releaseBin|Out-Null
 $runtimeNames=@('llama-server.exe','llama-server-impl.dll','llama.dll','ggml-base.dll','ggml-hip.dll');$runtimeRows=@()
 foreach($name in $runtimeNames){$path=Join-Path $releaseBin $name;$bytes=[Text.Encoding]::ASCII.GetBytes('fixture-'+$name);[IO.File]::WriteAllBytes($path,$bytes);$runtimeRows+=@{path='bin/'+$name;bytes=$bytes.Length;sha256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()}}
@@ -36,6 +43,18 @@ Check (!(Test-Rdna2PackageRuntime $root).verified) 'development checkout without
 Add-Type -Path (Join-Path $root 'RDNA2.Job.cs');Check ($null -ne ('RDNA2Portable.OwnedJob' -as [type])) 'owned job helper compiles without creating a job'
 $presets=@(Get-Rdna2Presets $root);Check ($presets.Count -eq (Get-Content -LiteralPath (Join-Path $root 'presets/models.json') -Raw|ConvertFrom-Json).model_count) 'all configured presets'
 Check ((Get-Rdna2MemoryArchiveDirectory $work) -eq (Join-Path $work 'memory-archive')) 'persistent archive path is per package user-data directory'
+$savedWorkspace=$env:LLAMA_RUNTIME_WORKSPACE
+try{
+ $env:LLAMA_RUNTIME_WORKSPACE=''
+ $workspace=Get-Rdna2WorkspaceDirectory (Join-Path $work 'workspace-data')
+ Check ($workspace -eq [IO.Path]::GetFullPath((Join-Path (Join-Path $work 'workspace-data') 'workspace'))) 'workspace defaults beside the persistent data directory'
+ Check (Test-Path -LiteralPath (Join-Path $workspace '.agents\skills') -PathType Container) 'skills catalog is created when missing'
+ $env:LLAMA_RUNTIME_WORKSPACE=(Join-Path $work 'explicit-workspace')
+ $explicit=Get-Rdna2WorkspaceDirectory (Join-Path $work 'workspace-data')
+ Check ($explicit -eq [IO.Path]::GetFullPath((Join-Path $work 'explicit-workspace'))) 'explicit workspace environment is honored'
+ Check (Test-Path -LiteralPath (Join-Path $explicit '.agents\skills') -PathType Container) 'explicit workspace skills catalog is created'
+}finally{$env:LLAMA_RUNTIME_WORKSPACE=$savedWorkspace}
+Reject {Get-Rdna2WorkspaceDirectory ''} 'workspace requires a data directory'
 
 
 
@@ -58,6 +77,17 @@ $aux.ini.ple='@MODEL_ROOT@/../escape.gguf_file';Save-AuxCatalog;Reject {Get-Rdna
 $auxPaths=@{model=(Join-Path $auxRoot $aux.model_id);ple=(Join-Path $auxRoot 'companion.gguf_file')};Write-ModelFixture $auxPaths.model $false;Write-ModelFixture $auxPaths.ple $false
 $auxArgs=New-Rdna2Arguments $aux $auxPaths 8080 $work (Join-Path $work 'aux-ui.json')
 $pleAt=[array]::IndexOf($auxArgs,'--ple');Check ($pleAt -ge 0 -and $auxArgs[$pleAt+1] -eq $auxPaths.ple -and ($auxArgs -notmatch '@MODEL_ROOT@').Count -eq $auxArgs.Count) 'PLE resolves to selected companion file'
+$toolsAt=[array]::IndexOf($auxArgs,'--tools');Check ($toolsAt -ge 0 -and $auxArgs[$toolsAt+1] -eq 'all') 'all built-in tools are enabled by default'
+Check ($auxArgs -contains '--runtime-extended-tools') 'extended runtime tools (skills) are enabled by default'
+Check ($auxArgs -notcontains '--allow-unauthenticated-tools') 'loopback tools need no unauthenticated acknowledgement'
+$noToolsArgs=New-Rdna2Arguments $aux $auxPaths 8080 $work (Join-Path $work 'aux-ui.json') $work '127.0.0.1' '' -NoTools
+Check ($noToolsArgs -notcontains '--tools' -and $noToolsArgs -notcontains '--runtime-extended-tools') 'explicit opt-out removes every tool flag'
+$trustedArgs=New-Rdna2Arguments $aux $auxPaths 8080 $work (Join-Path $work 'aux-ui.json') $work '0.0.0.0' '' -AllowNoKey
+Check ($trustedArgs -contains '--allow-unauthenticated-tools') 'trusted LAN without a key acknowledges unauthenticated tools'
+$keyedArgs=New-Rdna2Arguments $aux $auxPaths 8080 $work (Join-Path $work 'aux-ui.json') $work '0.0.0.0' 'lan-key'
+Check ($keyedArgs -notcontains '--allow-unauthenticated-tools') 'API-key LAN needs no unauthenticated acknowledgement'
+$optOutLanArgs=New-Rdna2Arguments $aux $auxPaths 8080 $work (Join-Path $work 'aux-ui.json') $work '0.0.0.0' '' -AllowNoKey -NoTools
+Check ($optOutLanArgs -notcontains '--allow-unauthenticated-tools') 'opt-out LAN start needs no unauthenticated acknowledgement'
 $auxPaths.ple=Join-Path $auxRoot 'missing.gguf_file';Reject {New-Rdna2Arguments $aux $auxPaths 8080 $work (Join-Path $work 'aux-ui.json')} 'missing PLE companion rejected'
 $settings=New-Rdna2Settings;Check ($settings.schema -eq 2) 'version 2 settings';Check ($settings.limits.MaxSystemRamBytes -eq 14000000000) 'exact decimal 14 GB RAM default';Check (Test-Rdna2Limits $settings.limits) 'default limits'
 Check ((Test-Rdna2Budget 3000 5000 $settings.limits) -eq '') 'safe budget'
@@ -79,7 +109,7 @@ foreach($preset in $presets){
  Check (Test-Rdna2ModelPaths $preset $paths) 'complete model requirements'
  $argumentsList=New-Rdna2Arguments $preset $paths 8080 'relative webui' 'relative ui.json' $dir
  foreach($pair in @(@('--ctx-size',[string]$preset.ini.c),@('--threads','8'),@('--threads-batch','8'),@('--n-predict','32768'),@('--cache-type-k','q8_0'),@('--cache-type-v','q8_0'),@('--temp','0.4'),@('--host','127.0.0.1'),@('--alias',$preset.model_id))){$at=[array]::IndexOf($argumentsList,$pair[0]);Check ($at -ge 0 -and $argumentsList[$at+1] -eq $pair[1]) "argument:$($pair[0])"}
- Check ($argumentsList -contains '--path') 'external UI path';Check ($argumentsList -contains '--jinja') 'native Jinja';Check ($argumentsList -notcontains '--no-webui') 'UI available'
+ Check ($argumentsList -contains '--path') 'external UI path';Check ($argumentsList -contains '--jinja') 'native Jinja';Check (@($argumentsList|Where-Object{$_ -eq '--jinja'}).Count -eq 1) 'Jinja is passed exactly once';Check (@($argumentsList|Where-Object{$_ -eq '--tools'}).Count -eq 1 -and $argumentsList[[array]::IndexOf($argumentsList,'--tools')+1] -eq 'all') 'every preset enables all tools once';Check ($argumentsList -notcontains '--no-webui') 'UI available'
  $ui=New-Rdna2UiConfig $preset;Check ($ui.max_tokens -eq 32768) 'UI max';Check (($ui.customJson|ConvertFrom-Json).parallel_tool_calls -eq $false) 'nonparallel request'
  if($preset.vision){$old=$paths.projector;$paths.projector='';Reject {Test-Rdna2ModelPaths $preset $paths} 'missing projector refused';$paths.projector=$old}
  if($preset.model_id -like 'glm-*'){$old=$paths.template;$paths.template='';Reject {Test-Rdna2ModelPaths $preset $paths} 'missing GLM template refused';$paths.template=$old}
@@ -91,5 +121,18 @@ $customLegacy=Join-Path $work 'settings-v1-custom.json';@{schema=1;lastPreset=''
 Reject {ConvertTo-Rdna2Argument "bad`nargument"} 'argument control characters refused'
 Check ((ConvertTo-Rdna2Argument 'plain') -eq 'plain') 'unquoted simple argument'
 Check ((ConvertTo-Rdna2Argument 'folder with spaces\file.gguf') -eq '"folder with spaces\file.gguf"') 'paths with spaces'
+# Argus HUD integration: -NoHud switch, start ordering after Ready:, stop in finally, no key on argv.
+$startRuntimeCmd=Get-Command Start-Rdna2Runtime
+Check ($startRuntimeCmd.Parameters.ContainsKey('NoHud')) 'Start-Rdna2Runtime exposes -NoHud'
+$startScriptText=Get-Content -LiteralPath (Join-Path $root 'Start-RDNA2.ps1') -Raw
+Check ($startScriptText -match '\[switch\]\$NoHud' -and $startScriptText -match '-NoHud:\$NoHud') 'Start-RDNA2.ps1 forwards -NoHud'
+$launcherText=Get-Content -LiteralPath (Join-Path $root 'RDNA2.Launcher.ps1') -Raw
+$readyIdx=$launcherText.IndexOf('Write-Host "Ready: $uri"')
+$hudStartIdx=$launcherText.IndexOf('Start-Rdna2Hud -Root $Root')
+$finallyIdx=$launcherText.IndexOf('}finally{Stop-Rdna2Hud $hudProcess;')
+Check ($readyIdx -gt 0 -and $hudStartIdx -gt $readyIdx) 'HUD starts after Ready:'
+Check ($finallyIdx -gt $hudStartIdx) 'HUD stops cleanly in finally with server'
+$hudHelperMatch=[regex]::Match($launcherText,'function Start-Rdna2Hud[\s\S]*?\n\}')
+Check ($hudHelperMatch.Success -and $hudHelperMatch.Value -match 'LLAMA_API_KEY' -and $hudHelperMatch.Value -notmatch "'-ApiKey'") 'HUD receives API key via LLAMA_API_KEY env var, not argv'
 $result=@{pass=$true;assertions=$script:checks;server_or_model_started=$false;job_created=$false;GPU_calls=$false;fixture_scope='tiny synthetic headers and Jinja text only';work_directory=$work}
 $result|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $work 'launcher-tests.json') -Encoding UTF8;$result|ConvertTo-Json

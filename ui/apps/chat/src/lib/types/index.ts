@@ -35,6 +35,21 @@ export type {
 	ApiStreamSession
 } from './api';
 
+// Runtime control-surface types (/v1/runtime)
+export type {
+	ApiRuntimeFeature,
+	ApiRuntimeLogEntry,
+	ApiRuntimeLogsResponse,
+	ApiWhiflashConversation,
+	CpuModelFile,
+	CpuModelSlot,
+	CpuModelsSnapshot,
+	CpuModelStatus,
+	RuntimeCheckpointSummary,
+	RuntimeOp,
+	RuntimeValueRow
+} from './runtime';
+
 // HuggingFace types
 export type {
 	HfCatalogBuild,
@@ -214,3 +229,24 @@ export type { ReasoningEffortLevel } from './reasoning';
 
 // Splash
 export type { SplashDimensions } from './splash';
+
+// Argus missions and the Round Table board
+export type {
+	ArgusActionResult,
+	BoardCriterionVerdict,
+	BoardMemberTake,
+	BoardReview,
+	DoDCriterion,
+	DoDTask,
+	Mission,
+	MissionBudgets,
+	MissionDetail,
+	MissionDriveRound,
+	MissionDraft,
+	MissionNode,
+	MissionState,
+	MissionStatus,
+	MissionStep,
+	MissionSuggestion,
+	MissionTreeUsage
+} from './missions';

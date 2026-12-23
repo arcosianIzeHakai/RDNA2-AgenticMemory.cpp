@@ -20,9 +20,11 @@ json server_chat_convert_responses_tools(const json & tools) {
         resp_tool.erase("type");
         chatcmpl_tool["type"] = "function";
 
-        if (!resp_tool.contains("strict")) {
-            resp_tool["strict"] = true;
-        }
+        // Keep the Responses declaration's explicit strict metadata when it
+        // was supplied. The Chat tool parser does not use this field for JSON
+        // validation (it uses the full parameters schema), so inventing a
+        // default here would change the pinned tool-manifest identity without
+        // changing tool-argument validation semantics.
         chatcmpl_tool["function"] = resp_tool;
         chatcmpl_tools.push_back(chatcmpl_tool);
     }
@@ -294,6 +296,78 @@ json server_chat_convert_responses_to_chatcmpl(const json & response_body) {
         chatcmpl_body.erase("tools");
         if (!chatcmpl_tools.empty()) {
             chatcmpl_body["tools"] = chatcmpl_tools;
+        }
+    }
+
+    // Responses uses {type:"function", name:"..."} for a named choice,
+    // while Chat Completions expects the function name nested under function.
+    // Normalize at the protocol boundary so the shared parser sees one shape.
+    if (response_body.contains("tool_choice")) {
+        const json & choice = response_body.at("tool_choice");
+        if (choice.is_string()) {
+            const std::string mode = choice.get<std::string>();
+            if (mode != "auto" && mode != "none" && mode != "required") {
+                throw std::invalid_argument("Responses 'tool_choice' string must be 'auto', 'none', or 'required'");
+            }
+            chatcmpl_body["tool_choice"] = mode;
+        } else if (choice.is_object()) {
+            const std::string type = json_value(choice, "type", std::string());
+            if (type == "auto" || type == "none" || type == "required") {
+                chatcmpl_body["tool_choice"] = type;
+            } else if (type == "function") {
+                json function_name;
+                if (choice.contains("name")) {
+                    function_name = choice.at("name");
+                } else if (choice.contains("function") && choice.at("function").is_object() &&
+                        choice.at("function").contains("name")) {
+                    // Retain compatibility with callers that sent the internal
+                    // Chat Completions representation to the Responses route.
+                    function_name = choice.at("function").at("name");
+                }
+                if (!function_name.is_string() || function_name.get<std::string>().empty()) {
+                    throw std::invalid_argument("Responses function 'tool_choice' requires a non-empty string 'name'");
+                }
+                chatcmpl_body["tool_choice"] = {
+                    {"type", "function"},
+                    {"function", {{"name", std::move(function_name)}}},
+                };
+            } else if (type == "allowed_tools") {
+                const json * allowed_tools = &choice;
+                if (choice.contains("allowed_tools")) {
+                    // Accept the previous internal nested shape for callers
+                    // already using it; the Responses wire format is flat.
+                    allowed_tools = &choice.at("allowed_tools");
+                }
+                if (!allowed_tools->is_object() || !allowed_tools->contains("mode") ||
+                        !allowed_tools->at("mode").is_string() ||
+                        (allowed_tools->at("mode") != "auto" && allowed_tools->at("mode") != "required") ||
+                        !allowed_tools->contains("tools") || !allowed_tools->at("tools").is_array()) {
+                    throw std::invalid_argument("Responses 'tool_choice' allowed_tools requires mode 'auto' or 'required' and a tools array");
+                }
+                json normalized_tools = json::array();
+                for (const auto & tool : allowed_tools->at("tools")) {
+                    if (!tool.is_object() || json_value(tool, "type", std::string()) != "function" ||
+                            !tool.contains("name") || !tool.at("name").is_string() ||
+                            tool.at("name").get<std::string>().empty()) {
+                        throw std::invalid_argument("Responses 'tool_choice' allowed_tools entries must be functions with a non-empty string 'name'");
+                    }
+                    normalized_tools.push_back({
+                        {"type", "function"},
+                        {"function", {{"name", tool.at("name")}}},
+                    });
+                }
+                chatcmpl_body["tool_choice"] = {
+                    {"type", "allowed_tools"},
+                    {"allowed_tools", {
+                        {"mode", allowed_tools->at("mode")},
+                        {"tools", std::move(normalized_tools)},
+                    }},
+                };
+            } else {
+                throw std::invalid_argument("Responses 'tool_choice.type' must be 'auto', 'none', 'required', 'function', or 'allowed_tools'");
+            }
+        } else {
+            throw std::invalid_argument("Responses 'tool_choice' must be a supported string or object");
         }
     }
 
@@ -663,6 +737,13 @@ json server_chat_convert_anthropic_to_oai(const json & body) {
         if (thinking_type == "enabled") {
             int budget_tokens = json_value(thinking, "budget_tokens", 10000);
             oai_body["thinking_budget_tokens"] = budget_tokens;
+        } else if (thinking_type == "disabled") {
+            json kwargs = json_value(oai_body, "chat_template_kwargs", json::object());
+            if (!kwargs.is_object()) {
+                throw std::invalid_argument("chat_template_kwargs must be an object when Anthropic thinking is disabled");
+            }
+            kwargs["enable_thinking"] = false;
+            oai_body["chat_template_kwargs"] = std::move(kwargs);
         }
     }
 
@@ -718,6 +799,12 @@ json server_chat_msg_diff_to_json_oaicompat(const common_chat_msg_diff & diff) {
                 function["arguments"] = diff.tool_call_delta.arguments;
             }
             tool_call["function"] = function;
+        }
+        if (diff.tool_call_complete) {
+            // Nonstandard, additive stream hint. A client can begin dispatch
+            // as soon as exact argument bytes are complete while generation
+            // continues; execution still remains the client's responsibility.
+            tool_call["arguments_complete"] = true;
         }
         delta["tool_calls"] = json::array({ tool_call });
     }

@@ -24,6 +24,7 @@ from utils import *
 # Path to the test MCP server fixture
 FIXTURES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "fixtures")
 MCP_ECHO_SERVER = os.path.join(FIXTURES_DIR, "mcp_echo_server.py")
+MCP_LARGE_OUTPUT_SERVER = os.path.join(FIXTURES_DIR, "mcp_large_output_server.py")
 
 # These router-only tests do not require inference models.
 NO_PRELOAD_SERVER_PRESETS = True
@@ -119,6 +120,28 @@ def test_mcp_tool_invocation():
         assert res.status_code == 200, res.body
         body = res.body
         assert "error" not in body, body
+    finally:
+        server.stop()
+
+
+def test_mcp_tool_output_is_bounded_and_utf8_safe():
+    """Oversized MCP content is capped before it becomes a /tools response."""
+    global server
+    mcp_json = _mcp_config_json({
+        "large": {
+            "command": sys.executable,
+            "args": [MCP_LARGE_OUTPUT_SERVER],
+        }
+    })
+    server = _start_server_with_mcp(mcp_json)
+
+    try:
+        res = server.make_request("POST", "/tools", data={"tool": "large_large_output", "params": {}})
+        assert res.status_code == 200, res.body
+        output = res.body["plain_text_response"]
+        assert output.endswith("\n[tool output truncated at 1 MiB]"), output[-100:]
+        assert len(output.encode("utf-8")) <= 1024 * 1024
+        assert output.removesuffix("\n[tool output truncated at 1 MiB]").endswith("界")
     finally:
         server.stop()
 

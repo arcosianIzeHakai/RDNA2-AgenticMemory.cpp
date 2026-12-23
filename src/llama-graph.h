@@ -135,6 +135,37 @@ protected:
 
 using llm_graph_input_ptr = std::unique_ptr<llm_graph_input_i>;
 
+// Activation steering input: the CAA-style vector that is added to the
+// residual stream at the selected layer.
+//
+// The vector is a real graph input, so its contents are transferred after the
+// graph is allocated and the graph may be reused across decodes while the
+// steering state is unchanged. A changed, removed or disabled steering state
+// makes can_reuse() fail, which forces a graph rebuild.
+class llm_graph_input_steering : public llm_graph_input_i {
+public:
+    llm_graph_input_steering(int64_t n_embd) : n_embd(n_embd) {}
+    ~llm_graph_input_steering() override = default;
+
+    void set_input(const llama_ubatch * ubatch) override;
+    bool can_reuse(const llm_graph_params & params) override;
+
+    // F32 [n_embd, n_tokens]. Only the rows that must be steered carry the
+    // vector; every other row is zero, so the prompt rows keep exactly the
+    // activations of an unsteered run and the reusable prefix is preserved.
+    ggml_tensor * vec = nullptr;
+
+    const int64_t n_embd = 0;
+
+    // snapshot of the applied steering state
+    bool               enabled    = false;
+    int32_t            layer      = -1;
+    float              strength   = 0.0f;
+    int32_t            min_position = -1;
+    uint64_t           generation = 0;
+    std::vector<float> vector;
+};
+
 class llm_graph_input_embd : public llm_graph_input_i {
 public:
     llm_graph_input_embd(int64_t n_embd) : n_embd(n_embd) {}
@@ -272,6 +303,25 @@ public:
     const uint32_t n_outputs;
 };
 
+// 118 - row ids of the allowed-token set for the lm-head slice, plus (for a
+// host-resident quantized output weight) the packed weight rows. The set is
+// owned by the llama_context and stays valid for the lifetime of the graph.
+class llm_graph_input_lm_head_ids : public llm_graph_input_i {
+public:
+    llm_graph_input_lm_head_ids(const std::vector<llama_token> * allowed) : allowed(allowed) {}
+    virtual ~llm_graph_input_lm_head_ids() = default;
+
+    void set_input(const llama_ubatch * ubatch) override;
+
+    bool can_reuse(const llm_graph_params & params) override;
+
+    ggml_tensor * ids = nullptr;     // I32 [n_allowed]
+    ggml_tensor * w_slice = nullptr; // w->type [n_embd, n_allowed], packed rows; optional
+    const ggml_tensor * w = nullptr; // source output weight, only read for w_slice
+
+    const std::vector<llama_token> * allowed;
+};
+
 // random expert ids for the MoE GEMMs, for benchmarks only (env: LLAMA_MOE_RANDOM_ROUTING)
 class llm_graph_input_moe_ids : public llm_graph_input_i {
 public:
@@ -391,6 +441,13 @@ struct llm_attn_mask {
 
     // fill every token of a sequence with the mask row of its first token (dspark draft blocks)
     bool block_uniform = false;
+
+    // 1112 - block-sparse post-pass configuration. block_size 0 (the default,
+    // and always with the GGML_BLOCK_SPARSE gate off) means the mask is left
+    // exactly as the causal/sequence fill produced it.
+    uint32_t block_size   = 0;
+    uint32_t top_k_blocks = 0;
+    uint32_t local_blocks = 0;
 };
 
 class llm_graph_input_attn_no_cache : public llm_graph_input_i {
@@ -1012,6 +1069,16 @@ struct llm_graph_params {
 
     uint32_t n_outputs;
 
+    uint64_t knapspec_generation = 0;
+
+    // 1265 - layers whose attention weights this build captures. Empty (the
+    // default) leaves the graph exactly as it was.
+    std::set<int32_t> attention_capture;
+
+    // 118 - allowed-token set for the lm-head slice of this ubatch (nullptr:
+    // dense head). Only set for the last ubatch of a decode.
+    const std::vector<llama_token> * allowed_tokens = nullptr;
+
     llm_graph_cb cb;
 
     llm_graph_result * res;
@@ -1057,6 +1124,14 @@ struct llm_graph_params {
             return false;
         }
 
+        // 118 - the sliced head's topology depends on the allowed set itself.
+        if ((allowed_tokens == nullptr) != (other.allowed_tokens == nullptr)) {
+            return false;
+        }
+        if (allowed_tokens != nullptr && *allowed_tokens != *other.allowed_tokens) {
+            return false;
+        }
+
         if (!samplers_equal(samplers, other.samplers)) {
             return false;
         }
@@ -1093,7 +1168,9 @@ struct llm_graph_params {
             gtype == other.gtype &&
             cvec  == other.cvec  &&
             loras == other.loras &&
-            cross == other.cross;
+            cross == other.cross &&
+            attention_capture == other.attention_capture &&
+            knapspec_generation == other.knapspec_generation;
     }
 };
 
@@ -1160,6 +1237,17 @@ public:
 
     std::vector<ggml_tensor *> t_layer_inp;
 
+    // 1265 - opt-in attention capture: the pre-softmax scores and the softmax
+    // weights per captured layer, both [n_kv, n_head, n_tokens, n_stream].
+    // Empty unless a capture was requested for the build.
+    struct attn_capture {
+        ggml_tensor * scores  = nullptr;
+        ggml_tensor * weights = nullptr;
+    };
+    std::map<int32_t, attn_capture> t_attn_capture;
+    void add_attn_capture(int32_t il, attn_capture capture) { t_attn_capture[il] = capture; }
+    const std::map<int32_t, attn_capture> & get_attn_captures() const { return t_attn_capture; }
+
     std::vector<ggml_tensor *> t_sampled;
     std::vector<ggml_tensor *> t_sampled_probs;
     std::vector<ggml_tensor *> t_sampled_logits;
@@ -1222,6 +1310,9 @@ struct llm_graph_context {
     const llama_cparams & cparams;
     const llama_ubatch  & ubatch;
 
+    // 1265 - layers whose attention weights are captured (empty by default)
+    const std::set<int32_t> attention_capture;
+
     const llama_prec_policy & prec_policy;
 
     const int64_t n_embd;
@@ -1277,6 +1368,9 @@ struct llm_graph_context {
 
     std::map<llama_seq_id, llama_sampler *> samplers;
 
+    // 118 - allowed-token set of the current ubatch, see llm_graph_params
+    const std::vector<llama_token> * allowed_tokens;
+
     const llm_graph_cb & cb_func;
 
     llm_graph_result * res;
@@ -1307,6 +1401,24 @@ struct llm_graph_context {
              ggml_tensor * cur,
                      int   il) const;
 
+    // Activation steering (CAA-style): add the steering vector to the residual
+    // stream at the selected layer. Returns `cur` unchanged when no steering is
+    // active for this layer, or when the vector does not match the model
+    // embedding size (the steering is then not applied at all).
+    ggml_tensor * build_steering(
+             ggml_tensor * cur,
+                     int   il) const;
+
+    // KnapSpec decoupled subblock skip helpers
+    bool knapspec_skip_attn(int il) const {
+        const auto * ks = cparams.knapspec_skip;
+        return ks && ks->enabled && il >= 0 && size_t(il) < ks->skip_attn.size() && ks->skip_attn[size_t(il)] != 0;
+    }
+    bool knapspec_skip_mlp(int il) const {
+        const auto * ks = cparams.knapspec_skip;
+        return ks && ks->enabled && il >= 0 && size_t(il) < ks->skip_mlp.size() && ks->skip_mlp[size_t(il)] != 0;
+    }
+
     // apply the activation-side transform of a Hadamard-folded weight, if any
     ggml_tensor * build_hadamard_input(
               ggml_tensor * w,
@@ -1323,6 +1435,13 @@ struct llm_graph_context {
 
     // do mat_mul, while optionally apply lora and the weight scale
     ggml_tensor * build_lora_mm(
+              ggml_tensor * w,
+              ggml_tensor * cur) const;
+
+    // 118 - lm-head projection restricted to the allowed rows of the output
+    // weight, scattered back into a full-vocabulary tensor (-inf elsewhere).
+    // Returns nullptr when the slice is not applicable or not supported.
+    ggml_tensor * build_lm_head_slice(
               ggml_tensor * w,
               ggml_tensor * cur) const;
 

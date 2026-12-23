@@ -47,7 +47,7 @@ class RuntimeGuard:
                 self.stopped.wait(.2)
     def close(self):self.stopped.set();self.thread.join(timeout=5)
 
-def stream_request(url, headers, payload, rundir, ordinal, tool_progress_validator=None, model_delta_callback=None):
+def stream_request(url, headers, payload, rundir, ordinal, tool_progress_validator=None, model_delta_callback=None, validate_tool_calls=True):
     body=compact(payload).encode('utf-8');stem=f'request-{ordinal:03d}';dump(rundir/(stem+'.json'),payload)
     timing={k:None for k in ['first_sse_s','first_model_delta_s','first_model_text_s','first_reasoning_s','first_visible_s','first_tool_s']}
     content=[];reasoning=[];calls={};usage=None;server_timings=None;finish=[];done=False;start=time.perf_counter();http_status=None;stream_error=None;caught_error=None
@@ -97,7 +97,7 @@ def stream_request(url, headers, payload, rundir, ordinal, tool_progress_validat
     except Exception as error:stream_error=str(error);caught_error=error
     finally:rawfile.close();events.close()
     ordered=[calls[k] for k in sorted(calls)];ids=[c['id'] for c in ordered]
-    if any(not c['id'] or not c['function']['name'] for c in ordered) or len(ids)!=len(set(ids)):stream_error=(stream_error or '')+' Invalid tool-call IDs/names'
+    if validate_tool_calls and (any(not c['id'] or not c['function']['name'] for c in ordered) or len(ids)!=len(set(ids))):stream_error=(stream_error or '')+' Invalid tool-call IDs/names'
     assistant={'role':'assistant','content':''.join(content) or None}
     if reasoning:assistant['reasoning_content']=''.join(reasoning)
     if ordered:assistant['tool_calls']=ordered

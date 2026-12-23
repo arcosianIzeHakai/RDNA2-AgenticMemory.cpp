@@ -1386,6 +1386,199 @@ static void ggml_compute_forward_mul_mat_scale(
     }
 }
 
+// [TAG_ACTIVATION_SPARSITY] block-wise threshold skip for mul_mat.
+//
+// A block of QK8_0 activations is skipped when every entry has |x| < threshold,
+// so the matching weight block is never read. Only Q8_0 weights are wired here
+// (their vec_dot type is Q8_0); any other type falls back to the dense path.
+// The decision is per activation block, so the numeric difference to the dense
+// matmul is exactly the sum of the dropped block terms.
+static inline float ggml_sparsity_q8_0_block_dot(const void * w, const void * x) {
+    float sum = 0.0f;
+    ggml_vec_dot_q8_0_q8_0(QK8_0, &sum, 0, w, 0, x, 0, 1);
+    return sum;
+}
+
+static void ggml_compute_forward_mul_mat_sparsity_one_chunk(
+        const struct ggml_compute_params * params,
+              struct ggml_tensor * dst,
+        const char * act,
+        const size_t act_nb1, const size_t act_nb2, const size_t act_nb3,
+        const float threshold,
+        const int64_t ir0_start, const int64_t ir0_end,
+        const int64_t ir1_start, const int64_t ir1_end,
+        int64_t * out_skipped, int64_t * out_total) {
+    const struct ggml_tensor * src0 = dst->src[0];
+    const struct ggml_tensor * src1 = dst->src[1];
+
+    GGML_TENSOR_BINARY_OP_LOCALS
+
+    const int64_t nblocks = ne00 / QK8_0;
+    uint8_t * keep = (uint8_t *) alloca(nblocks);
+
+    for (int64_t ir1 = ir1_start; ir1 < ir1_end; ++ir1) {
+        const int64_t i13 = (ir1 / (ne12 * ne1));
+        const int64_t i12 = (ir1 - i13 * ne12 * ne1) / ne1;
+        const int64_t i11 = (ir1 - i13 * ne12 * ne1 - i12 * ne1);
+
+        const int64_t i03 = i13 / (ne13 / ne03);
+        const int64_t i02 = i12 / (ne12 / ne02);
+
+        const block_q8_0 * act_col = (const block_q8_0 *) (act + i11*act_nb1 + i12*act_nb2 + i13*act_nb3);
+
+        int64_t skipped = 0;
+        for (int64_t ib = 0; ib < nblocks; ++ib) {
+            const block_q8_0 * xb = act_col + ib;
+            const float d = ggml_fp16_to_fp32(xb->d);
+            int amax = 0;
+            for (int i = 0; i < QK8_0; ++i) {
+                const int v = xb->qs[i] < 0 ? -(int) xb->qs[i] : (int) xb->qs[i];
+                amax = v > amax ? v : amax;
+            }
+            keep[ib] = (d * amax) >= threshold ? 1 : 0;
+            skipped += keep[ib] ? 0 : 1;
+        }
+        // counted as block-row pairs: a block decision saves the weight reads of every
+        // row the chunk computes, so the ratio over all chunks is the skipped share
+        *out_skipped += skipped * (ir0_end - ir0_start);
+        *out_total   += nblocks * (ir0_end - ir0_start);
+
+        for (int64_t ir0 = ir0_start; ir0 < ir0_end; ++ir0) {
+            const char * src0_row = (const char *) src0->data + ir0*nb01 + i02*nb02 + i03*nb03;
+            float sum = 0.0f;
+            for (int64_t ib = 0; ib < nblocks; ++ib) {
+                if (!keep[ib]) {
+                    continue;
+                }
+                sum += ggml_sparsity_q8_0_block_dot(src0_row + ib*sizeof(block_q8_0), act_col + ib);
+            }
+            *(float *) ((char *) dst->data + ir0*nb0 + i11*nb1 + i12*nb2 + i13*nb3) = sum;
+        }
+    }
+}
+
+// returns false when the shape/type has no sparse kernel, so the dense path runs
+static bool ggml_compute_forward_mul_mat_sparsity(
+        const struct ggml_compute_params * params,
+              struct ggml_tensor * dst,
+        const float threshold) {
+    const struct ggml_tensor * src0 = dst->src[0];
+    const struct ggml_tensor * src1 = dst->src[1];
+
+    if (params->use_ref || src0->type != GGML_TYPE_Q8_0 || dst->type != GGML_TYPE_F32 ||
+            (src1->type != GGML_TYPE_F32 && src1->type != GGML_TYPE_Q8_0)) {
+        if (params->ith == 0) {
+            ggml_sparsity_note_op(false);
+        }
+        return false;
+    }
+
+    GGML_TENSOR_BINARY_OP_LOCALS
+
+    const int ith = params->ith;
+    const int nth = params->nth;
+
+    GGML_ASSERT(ne0 == ne01);
+    GGML_ASSERT(ne1 == ne11);
+    GGML_ASSERT(ne2 == ne12);
+    GGML_ASSERT(ne3 == ne13);
+    GGML_ASSERT(nb00 == ggml_type_size(src0->type));
+    GGML_ASSERT(nb10 == ggml_type_size(src1->type));
+    GGML_ASSERT(ne00 % QK8_0 == 0);
+
+    const enum ggml_type vec_dot_type = type_traits_cpu[src0->type].vec_dot_type;
+    GGML_ASSERT(vec_dot_type == GGML_TYPE_Q8_0);
+
+    const char * act = (const char *) src1->data;
+    size_t act_nb1 = nb11, act_nb2 = nb12, act_nb3 = nb13;
+
+    if (src1->type != vec_dot_type) {
+        ggml_from_float_t const from_float = type_traits_cpu[vec_dot_type].from_float;
+        char * wdata = params->wdata;
+
+        const size_t nbw0 = ggml_type_size(vec_dot_type);
+        const size_t nbw1 = ggml_row_size(vec_dot_type, ne10);
+        const size_t nbw2 = nbw1*ne11;
+        const size_t nbw3 = nbw2*ne12;
+
+        GGML_ASSERT(params->wsize >= (size_t) ne13*nbw3);
+        GGML_ASSERT(src1->type == GGML_TYPE_F32);
+
+        const int64_t bs = ggml_blck_size(vec_dot_type);
+        for (int64_t i13 = 0; i13 < ne13; ++i13) {
+            for (int64_t i12 = 0; i12 < ne12; ++i12) {
+                for (int64_t i11 = 0; i11 < ne11; ++i11) {
+                    const int64_t blk_start = (ith * ne10/bs) / nth;
+                    const int64_t blk_end   = ((ith + 1) * ne10/bs) / nth;
+                    const void * src1_row  = (const char *) src1->data + i13*nb13 + i12*nb12 + i11*nb11 + blk_start*bs*nb10;
+                    void       * wdata_row =                    wdata  + i13*nbw3 + i12*nbw2 + i11*nbw1 + blk_start*nbw0;
+                    from_float((const float *) src1_row, wdata_row, (blk_end - blk_start) * bs);
+                }
+            }
+        }
+        act = wdata;
+        act_nb1 = nbw1;
+        act_nb2 = nbw2;
+        act_nb3 = nbw3;
+    }
+
+    // work distribution mirrors the dense mul_mat
+    const int64_t nr0 = ne0;
+    const int64_t nr1 = ne1 * ne2 * ne3;
+
+    int chunk_size = 16;
+    if (nr0 == 1 || nr1 == 1) {
+        chunk_size = 64;
+    }
+
+    int64_t nchunk0 = (nr0 + chunk_size - 1) / chunk_size;
+    int64_t nchunk1 = (nr1 + chunk_size - 1) / chunk_size;
+
+    if (nchunk0 * nchunk1 < nth * 4 || ggml_is_numa()) {
+        nchunk0 = nr0 > nr1 ? nth : 1;
+        nchunk1 = nr0 > nr1 ? 1 : nth;
+    }
+
+    const int64_t dr0 = (nr0 + nchunk0 - 1) / nchunk0;
+    const int64_t dr1 = (nr1 + nchunk1 - 1) / nchunk1;
+
+    if (ith == 0) {
+        atomic_store_explicit(&params->threadpool->current_chunk, nth, memory_order_relaxed);
+    }
+
+    ggml_barrier(params->threadpool);
+
+    int current_chunk = ith;
+    int64_t skipped = 0;
+    int64_t total   = 0;
+
+    while (current_chunk < nchunk0 * nchunk1) {
+        const int64_t ith0 = current_chunk % nchunk0;
+        const int64_t ith1 = current_chunk / nchunk0;
+
+        const int64_t ir0_start = dr0 * ith0;
+        const int64_t ir0_end = MIN(ir0_start + dr0, nr0);
+
+        const int64_t ir1_start = dr1 * ith1;
+        const int64_t ir1_end = MIN(ir1_start + dr1, nr1);
+
+        ggml_compute_forward_mul_mat_sparsity_one_chunk(params, dst, act, act_nb1, act_nb2, act_nb3,
+                threshold, ir0_start, ir0_end, ir1_start, ir1_end, &skipped, &total);
+
+        if (nth >= nchunk0 * nchunk1) {
+            break;
+        }
+
+        current_chunk = atomic_fetch_add_explicit(&params->threadpool->current_chunk, 1, memory_order_relaxed);
+    }
+
+    ggml_sparsity_note_blocks(skipped, total);
+    if (ith == 0) {
+        ggml_sparsity_note_op(true);
+    }
+    return true;
+}
+
 void ggml_compute_forward_mul_mat(
         const struct ggml_compute_params * params,
               struct ggml_tensor * dst) {
@@ -1396,6 +1589,13 @@ void ggml_compute_forward_mul_mat(
     const int32_t hint = ggml_get_op_params_i32(dst, 1);
     if (hint == GGML_HINT_SRC0_IS_HADAMARD && !params->use_ref) {
         ggml_compute_forward_fwht(params, dst);
+        return;
+    }
+
+    // [TAG_ACTIVATION_SPARSITY] opt-in threshold skip; falls through to dense when unsupported
+    const float sparsity = ggml_mul_mat_get_sparsity(dst);
+    if (sparsity > 0.0f && ggml_compute_forward_mul_mat_sparsity(params, dst, sparsity)) {
+        ggml_compute_forward_mul_mat_scale(params, dst);
         return;
     }
 

@@ -10,6 +10,8 @@ Download the [latest published Windows HIP release](https://github.com/arcosianI
 
 Use the browser chat or connect an OpenAI-compatible Chat Completions client to the server. Native cache/archive/compaction behavior does not require Msty or an app adapter. Optional **Setup-Msty.cmd** adds Msty chat identity, model-selection auto-load and the MCP tool guard; Python 3.10+ is required only for the tool guard. [Installation](docs/install.md) · [Application guides](docs/app-integration.md) · [Build from source](docs/build-windows-hip.md).
 
+**v0.2.4 source review** includes the consolidated runtime dispatcher, browser chat and optional Msty integration. The [v0.2.4 notes](docs/releases/v0.2.4-windows-hip.md) describe qualification scope. The release remains pending owner publication.
+
 ## Current build and measured results
 
 The Windows qualification system used an AMD Radeon RX 6800 XT, a Ryzen 7 7800X3D, and 16 GB of DDR5 RAM.

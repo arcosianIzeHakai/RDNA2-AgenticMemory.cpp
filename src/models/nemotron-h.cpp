@@ -211,27 +211,38 @@ llama_model_nemotron_h::graph::graph(const llm_graph_params & params) :
 
         struct ggml_tensor * inpSA = inpL;
 
-        // norm
-        cur = build_norm(inpL, model.layers[il].attn_norm, NULL, LLM_NORM_RMS, il);
-        cb(cur, "attn_norm", il);
+        const bool skip_block = (hparams.is_recr(il) || hparams.n_ff(il) == 0)
+                ? knapspec_skip_attn(il)
+                : knapspec_skip_mlp(il);
 
-        if (hparams.is_recr(il)) {
-            // ssm layer //
-            cur = build_mamba2_layer(inp->get_recr(), cur, ubatch, il);
-        } else if (hparams.n_ff(il) == 0) {
-            // attention layer //
-            cur = build_attention_layer(cur, inp->get_attn(), n_embd_head, il);
+        if (!skip_block) {
+            // norm
+            cur = build_norm(inpL, model.layers[il].attn_norm, NULL, LLM_NORM_RMS, il);
+            cb(cur, "attn_norm", il);
+
+            if (hparams.is_recr(il)) {
+                // ssm layer //
+                cur = build_mamba2_layer(inp->get_recr(), cur, ubatch, il);
+            } else if (hparams.n_ff(il) == 0) {
+                // attention layer //
+                cur = build_attention_layer(cur, inp->get_attn(), n_embd_head, il);
+            } else {
+                cur = build_ffn_layer(cur, il);
+            }
+
+            if (il == n_layer - 1 && crop_before_nextn(inp_out_ids) && !extract_final_inp) {
+                cur   = ggml_get_rows(ctx0, cur, inp_out_ids);
+                inpSA = ggml_get_rows(ctx0, inpSA, inp_out_ids);
+            }
+
+            // add residual
+            cur = ggml_add(ctx0, cur, inpSA);
         } else {
-            cur = build_ffn_layer(cur, il);
+            cur = inpSA;
+            if (il == n_layer - 1 && crop_before_nextn(inp_out_ids) && !extract_final_inp) {
+                cur = ggml_get_rows(ctx0, cur, inp_out_ids);
+            }
         }
-
-        if (il == n_layer - 1 && crop_before_nextn(inp_out_ids) && !extract_final_inp) {
-            cur   = ggml_get_rows(ctx0, cur, inp_out_ids);
-            inpSA = ggml_get_rows(ctx0, inpSA, inp_out_ids);
-        }
-
-        // add residual
-        cur = ggml_add(ctx0, cur, inpSA);
         cb(cur, "nemotron_h_block_out", il);
 
         // input for next layer

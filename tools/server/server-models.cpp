@@ -2,8 +2,10 @@
 #include "http.h"
 #include "server-models.h"
 #include "server-context.h"
+#include "server-router-flush.h"
 #include "server-stream.h"
 #include "server-auto-ssd-readiness.h"
+#include "server-runtime-hub.h"
 
 #include "build-info.h"
 #include "preset.h"
@@ -12,9 +14,11 @@
 #include "hf-cache.h"
 #include "http.h"
 #include "subproc.h"
+#include "base64.hpp"
 
 #include <cpp-httplib/httplib.h> // TODO: remove this once we use HTTP client from download.h
 #include <optional>
+#include <iterator>
 
 #include <functional>
 #include <optional>
@@ -51,6 +55,50 @@ static void request_child_exit(server_subproc & proc) {
     }
 }
 
+// Internal worker RPC used only by the router monitor during graceful unload.
+// Keep it bounded; failure is reported and the existing exit deadline remains
+// responsible for eventual process termination.
+static bool request_child_cache_flush(const std::string & name, int port,
+        const std::vector<std::string> & api_keys) {
+    constexpr int timeout_ms = 5000;
+    httplib::Client cli(CHILD_ADDR, port);
+    cli.set_connection_timeout(timeout_ms / 1000, (timeout_ms % 1000) * 1000);
+    cli.set_read_timeout(timeout_ms / 1000, (timeout_ms % 1000) * 1000);
+    cli.set_write_timeout(timeout_ms / 1000, (timeout_ms % 1000) * 1000);
+
+    try {
+        const json request = {{"reason", "router_worker_unload"}, {"cancel_active", true}};
+        httplib::Headers headers;
+        if (!api_keys.empty()) {
+            headers.emplace("Authorization", "Bearer " + api_keys.front());
+        }
+        const auto response = cli.Post("/internal/cache/flush", headers, request.dump(), "application/json");
+        if (!response) {
+            SRV_WRN("worker cache flush failed before unload: model=%s reason=worker endpoint unavailable; proceeding with bounded shutdown\n",
+                    name.c_str());
+            return false;
+        }
+        const auto result = server_router_parse_flush_reply(response->status, response->body);
+        if (!result.success) {
+            SRV_WRN("worker cache flush failed before unload: model=%s reason=%s; proceeding with bounded shutdown\n",
+                    name.c_str(), result.message.c_str());
+            return false;
+        }
+
+        SRV_INF("worker cache flush completed before unload: model=%s%s%s\n", name.c_str(),
+                result.message.empty() ? "" : " message=", result.message.c_str());
+        return true;
+    } catch (const std::exception & e) {
+        SRV_WRN("worker cache flush failed before unload: model=%s reason=%s; proceeding with bounded shutdown\n",
+                name.c_str(), e.what());
+        return false;
+    } catch (...) {
+        SRV_WRN("worker cache flush failed before unload: model=%s reason=unknown RPC failure; proceeding with bounded shutdown\n",
+                name.c_str());
+        return false;
+    }
+}
+
 // single-threaded, watching all child processes at once
 struct server_monitor {
     server_monitor(server_models & models) : models(models) {
@@ -64,12 +112,14 @@ struct server_monitor {
 
     // thread-safe
     // kill_after > 0: force-kill the child after that many seconds
-    void watch(const std::string & name, std::shared_ptr<server_subproc> proc, server_role_type role, int port, int kill_after = 0) {
+    void watch(const std::string & name, std::shared_ptr<server_subproc> proc, server_role_type role, int port,
+            int kill_after = 0, std::vector<std::string> api_keys = {}) {
         child_t c;
         c.name = name;
         c.proc = std::move(proc);
         c.role = role;
         c.port = port;
+        c.api_keys = std::move(api_keys);
         if (kill_after > 0) {
             c.deadline = ggml_time_ms() + (int64_t) kill_after * 1000;
         }
@@ -91,6 +141,7 @@ private:
         std::shared_ptr<server_subproc> proc;
         server_role_type role = SERVER_ROLE_INSTANCE;
         int port = 0;
+        std::vector<std::string> api_keys;
         std::string buf[SERVER_SUBPROC_STREAMS]; // partial line of each pipe
         bool eof = false;     // output closed, waiting for the process to be reaped
         int64_t deadline = 0; // force-kill time in ms, 0 when no stop is pending
@@ -132,7 +183,17 @@ private:
                             continue;
                         }
                         if (cmd.send_exit && !it->eof) {
-                            request_child_exit(*it->proc);
+                            if (it->role == SERVER_ROLE_INSTANCE) {
+                                const bool flushed = server_router_flush_before_exit(
+                                        [&]() { return request_child_cache_flush(it->name, it->port, it->api_keys); },
+                                        [&]() { request_child_exit(*it->proc); });
+                                if (!flushed) {
+                                    SRV_WRN("worker shutdown continuing without confirmed cache durability: model=%s\n",
+                                            it->name.c_str());
+                                }
+                            } else {
+                                request_child_exit(*it->proc);
+                            }
                         }
                         it->deadline = ggml_time_ms() + (int64_t) cmd.stop_timeout * 1000;
                         break;
@@ -331,6 +392,66 @@ static std::vector<std::string> get_environment() {
 #endif
 
     return env;
+}
+
+static std::vector<std::string> parse_api_key_list(const std::string & value) {
+    std::vector<std::string> keys;
+    std::string field;
+    bool in_quotes = false;
+    for (size_t i = 0; i < value.size(); ++i) {
+        const char ch = value[i];
+        if (ch == '"') {
+            if (!in_quotes) {
+                if (!field.empty()) field += '"';
+                else in_quotes = true;
+            } else if (i + 1 < value.size() && value[i + 1] == '"') {
+                field += '"';
+                ++i;
+            } else {
+                in_quotes = false;
+            }
+        } else if (ch == ',' && !in_quotes) {
+            if (!field.empty()) keys.push_back(std::move(field));
+            field.clear();
+        } else {
+            field += ch;
+        }
+    }
+    if (!field.empty()) keys.push_back(std::move(field));
+    return keys;
+}
+
+// These are the same two environment inputs the child arg parser consumes.
+// The router monitor retains only the parsed keys needed for its authenticated
+// loopback flush request; it never logs or serializes them.
+static std::vector<std::string> get_child_api_keys(const std::vector<std::string> & environment) {
+    std::vector<std::string> keys;
+    std::string key_file;
+    const auto env_name_matches = [](const std::string & entry, const char * name) {
+        const size_t n = std::strlen(name);
+        if (entry.size() <= n || entry[n] != '=') return false;
+#ifdef _WIN32
+        return _strnicmp(entry.c_str(), name, n) == 0;
+#else
+        return entry.compare(0, n, name) == 0;
+#endif
+    };
+    for (const auto & entry : environment) {
+        if (env_name_matches(entry, "LLAMA_API_KEY")) {
+            auto parsed = parse_api_key_list(entry.substr(std::strlen("LLAMA_API_KEY") + 1));
+            keys.insert(keys.end(), std::make_move_iterator(parsed.begin()), std::make_move_iterator(parsed.end()));
+        } else if (env_name_matches(entry, "LLAMA_ARG_API_KEY_FILE")) {
+            key_file = entry.substr(std::strlen("LLAMA_ARG_API_KEY_FILE") + 1);
+        }
+    }
+    if (!key_file.empty()) {
+        std::ifstream input(key_file);
+        std::string key;
+        while (std::getline(input, key)) {
+            if (!key.empty() && key[0] != '#') keys.push_back(std::move(key));
+        }
+    }
+    return keys;
 }
 
 static void set_environment_value(
@@ -1174,6 +1295,7 @@ void server_models::load(const std::string & name) {
 }
 
 void server_models::load(const std::string & name, const load_options & opts) {
+    const auto archive_admission = archive_service.admit_foreground();
     // the fake load time of a model; a download worker loads none
     if (debug_fake_timing && opts.role == SERVER_ROLE_INSTANCE) {
         // do not hold the mutex here, other requests must keep making progress
@@ -1259,6 +1381,7 @@ void server_models::load(const std::string & name, const load_options & opts) {
     }
 
     inst.subproc = std::make_shared<server_subproc>();
+    std::vector<std::string> child_api_keys;
     {
         SRV_INF("spawning server instance with name=%s on port %d\n", inst.meta.name.c_str(), inst.meta.port);
 
@@ -1293,6 +1416,8 @@ void server_models::load(const std::string & name, const load_options & opts) {
             set_child_env(child_env, "LLAMA_ARG_MMPROJ_AUTO", mmproj ? "1" : "0");
             set_child_env(child_env, "LLAMA_ARG_SPEC_TYPE", spec_types.empty() ? "none" : spec_types);
         }
+
+        if (opts.role == SERVER_ROLE_INSTANCE) child_api_keys = get_child_api_keys(child_env);
 
         SRV_INF("%s", "spawning server instance with args:\n");
         for (const auto & arg : child_args) {
@@ -1329,9 +1454,10 @@ void server_models::load(const std::string & name, const load_options & opts) {
     int  port = inst.meta.port;
     mapping[name] = std::move(inst);
     if (opts.role == SERVER_ROLE_INSTANCE) {
+        archive_service.worker_started(name);
         sched->on_spawned(lk, name);
     }
-    monitor->watch(name, proc, opts.role, port);
+    monitor->watch(name, proc, opts.role, port, 0, child_api_keys);
     cv.notify_all();
 }
 
@@ -1360,6 +1486,7 @@ void server_models::on_child_exit(const std::string & name, const std::shared_pt
             stopping_models.erase(name);
             return; // entry erased, or a newer instance took the name
         }
+        if (role == SERVER_ROLE_INSTANCE) archive_service.worker_exited(name);
     }
     if (role == SERVER_ROLE_DOWNLOAD) {
         // instance will be cleaned up on next load_models() call
@@ -1639,6 +1766,7 @@ void server_models::wait(std::unique_lock<std::mutex> & lk, const std::string & 
 }
 
 bool server_models::ensure_model_ready(const std::string & name, const std::function<bool()> & should_stop) {
+    const auto archive_admission = archive_service.admit_foreground();
     auto meta = get_meta(name);
     if (!meta.has_value()) {
         throw std::runtime_error("model name=" + name + " is not found");
@@ -1758,6 +1886,7 @@ bool server_models::ensure_model_ready(const std::string & name, const std::func
 }
 
 server_http_res_ptr server_models::proxy_request(const server_http_req & req, const std::string & method, const std::string & name, bool update_last_used, bool detached) {
+    const auto archive_admission = archive_service.admit_foreground();
     auto meta = get_meta(name);
     if (!meta.has_value()) {
         throw std::runtime_error("model name=" + name + " is not found");
@@ -1798,7 +1927,7 @@ server_http_res_ptr server_models::proxy_request(const server_http_req & req, co
             base_params.timeout_write
             );
 
-    proxy->cleanup = [this, name]() {
+    proxy->cleanup = [this, name, archive_admission]() {
         std::unique_lock<std::mutex> lk(mutex);
         auto it = mapping.find(name);
         if (it != mapping.end() && it->second.req_count > 0) {
@@ -1813,6 +1942,7 @@ server_http_res_ptr server_models::proxy_request(const server_http_req & req, co
 }
 
 void server_models::proxy_ws(const server_http_req & req, server_http_context::ws_conn & conn, const std::string & name) {
+    const auto archive_admission = archive_service.admit_foreground();
     auto send_error = [&conn](const std::string & message) {
         conn.send(safe_json_to_str(json {
             {"type", "error"},
@@ -2218,10 +2348,18 @@ void server_models_routes::init_routes() {
         std::string method = "POST";
         json body = json::parse(req.body);
         std::string name = json_value(body, "model", std::string());
+        // The board takeover may augment the body; forward the augmented copy.
+        server_http_req forwarded = req;
         bool autoload = is_autoload(params, req);
         auto error_res = std::make_unique<server_http_res>();
         if (!router_validate_model(name, models, autoload, error_res)) {
             return error_res;
+        }
+        try {
+            maybe_board_takeover(forwarded, body);
+        } catch (const std::exception & e) {
+            // A takeover failure never fails the request.
+            SRV_WRN("board takeover skipped: %s\n", e.what());
         }
         // remember which child serves this conversation so the stream routes can route straight
         // to it without polling, keyed on the exact conv id from the header. registered before
@@ -2265,7 +2403,7 @@ void server_models_routes::init_routes() {
         // a session request that waited for a load detaches from the client socket: the
         // client may have dropped during the wait (page reload) and the session buffer must
         // still receive the generation for a later resume
-        return models.proxy_request(req, method, name, true, waited && ticket != 0); // update last usage for POST request only
+        return models.proxy_request(forwarded, method, name, true, waited && ticket != 0); // update last usage for POST request only
     };
 
     this->post_router_models_load = [this](const server_http_req & req) {
@@ -2937,5 +3075,398 @@ server_http_proxy::server_http_proxy(
         } else {
             SRV_DBG("%s", "no response headers received (request cancelled?)\n");
         }
+    }
+}
+
+namespace {
+// Board host backed by the router's model manager. Board members are real
+// child model instances: loaded, generated against through the same proxy
+// path as client requests, then unloaded - one at a time.
+class router_board_host : public server_runtime_hub::board_model_host {
+public:
+    explicit router_board_host(server_models & models) : models_(models) {}
+
+    std::vector<std::string> list_models() const override {
+        std::vector<std::string> names;
+        for (const auto & meta : models_.get_all_meta()) {
+            names.push_back(meta.name);
+        }
+        return names;
+    }
+
+    // 1221 - game mode: the resident set is what a durable unload parks and a
+    // warm restore reloads.
+    std::vector<std::string> resident_models() const override {
+        std::vector<std::string> names;
+        for (const auto & meta : models_.get_all_meta()) {
+            if (meta.is_ready()) names.push_back(meta.name);
+        }
+        return names;
+    }
+
+    bool unload_all(std::string & error) override {
+        try {
+            models_.unload_all();
+            return true;
+        } catch (const std::exception & e) {
+            error = e.what();
+            return false;
+        }
+    }
+
+    std::string resolve(const std::string & name) const {
+        if (models_.has_model(name)) return name;
+        std::string stripped = name;
+        if (stripped.size() > 5 && stripped.compare(stripped.size() - 5, 5, ".gguf") == 0) {
+            stripped.erase(stripped.size() - 5);
+        }
+        return models_.has_model(stripped) ? stripped : name;
+    }
+    bool load(const std::string & name, std::string & error) override {
+        try {
+            const std::string resolved = resolve(name);
+            models_.ensure_model_ready(resolved, nullptr);
+            const auto meta = models_.get_meta(resolved);
+            if (!meta.has_value() || !meta->is_ready()) {
+                error = "model did not become ready";
+                return false;
+            }
+            return true;
+        } catch (const std::exception & e) {
+            error = e.what();
+            return false;
+        }
+    }
+    bool unload(const std::string & name, std::string & error) override {
+        try {
+            models_.unload(resolve(name));
+            return true;
+        } catch (const std::exception & e) {
+            error = e.what();
+            return false;
+        }
+    }
+    bool generate(const std::string & name, const std::string & prompt,
+            std::string & output, std::string & error) override {
+        try {
+            static const std::function<bool()> never_stop = [] { return false; };
+            const json body = {
+                {"prompt", prompt},
+                {"n_predict", 256},
+                {"temperature", 0.0},
+                {"stream", false},
+                {"cache_prompt", true},
+            };
+            server_http_req request{{}, {}, "/completion", {}, body.dump(), {}, never_stop};
+            auto response = models_.proxy_request(request, "POST", resolve(name), false);
+            std::string payload;
+            if (response->next) {
+                std::string chunk;
+                while (response->next(chunk)) payload += chunk;
+            } else {
+                payload = response->data;
+            }
+            response->on_complete();
+            if (response->status != 200) {
+                error = "worker status " + std::to_string(response->status) + ": " + payload.substr(0, 256);
+                return false;
+            }
+            const auto parsed = json::parse(payload);
+            output = json_value(parsed, "content", std::string());
+            if (output.empty()) {
+                // Reasoning models may spend the whole budget before their
+                // visible answer; the reasoning text is still the model output.
+                output = json_value(parsed, "reasoning_content", std::string());
+            }
+            if (output.empty()) {
+                error = "worker returned an empty completion";
+                return false;
+            }
+            return true;
+        } catch (const std::exception & e) {
+            error = e.what();
+            return false;
+        }
+    }
+
+    // Vision capability comes from the model's multimodal projector metadata
+    // (architecture.input_modalities contains "image" when an mmproj with
+    // vision input is attached). An unknown model is simply not vision
+    // capable - never an error.
+    bool supports_vision(const std::string & name) const override {
+        const auto meta = models_.get_meta(resolve(name));
+        if (!meta.has_value() || !meta->architecture.is_object()) return false;
+        const auto & arch = meta->architecture;
+        if (!arch.contains("input_modalities") || !arch.at("input_modalities").is_array()) return false;
+        for (const auto & modality : arch.at("input_modalities")) {
+            if (modality.is_string() && modality.get<std::string>() == "image") return true;
+        }
+        return false;
+    }
+
+    // Image query through the child server's own multimodal chat path. The
+    // image is bounded and inlined as a data URI; the child answers only if it
+    // was loaded with a vision projector, otherwise its error is propagated.
+    bool generate_vision(const std::string & name, const std::string & image_path,
+            const std::string & media_type, const std::string & prompt,
+            std::string & output, std::string & error) override {
+        try {
+            const std::filesystem::path path = std::filesystem::u8path(image_path);
+            std::error_code ec;
+            const auto size = std::filesystem::file_size(path, ec);
+            if (ec || size == 0 || size > (8ull << 20)) {
+                error = "image is missing, empty or over 8 MiB";
+                return false;
+            }
+            std::ifstream in(path, std::ios::binary);
+            if (!in) {
+                error = "cannot read image: " + image_path;
+                return false;
+            }
+            const std::string bytes((std::istreambuf_iterator<char>(in)),
+                    std::istreambuf_iterator<char>());
+            std::string type = media_type.empty() ? std::string("image/png") : media_type;
+            for (char & c : type) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            const std::string payload = "data:" + type + ";base64," +
+                    base64::encode(bytes.data(), bytes.size());
+            const json body = {
+                {"messages", json::array({{
+                    {"role", "user"},
+                    {"content", json::array({
+                        {{"type", "text"}, {"text", prompt}},
+                        {{"type", "image_url"}, {"image_url", {{"url", payload}}}},
+                    })},
+                }})},
+                {"max_tokens", 256},
+                {"temperature", 0.0},
+                {"stream", false},
+                {"cache_prompt", false},
+            };
+            static const std::function<bool()> never_stop = [] { return false; };
+            server_http_req request{{}, {}, "/v1/chat/completions", {}, body.dump(), {}, never_stop};
+            auto response = models_.proxy_request(request, "POST", resolve(name), false);
+            std::string data;
+            if (response->next) {
+                std::string chunk;
+                while (response->next(chunk)) data += chunk;
+            } else {
+                data = response->data;
+            }
+            response->on_complete();
+            if (response->status != 200) {
+                error = "vision worker status " + std::to_string(response->status) + ": " +
+                        data.substr(0, 256);
+                return false;
+            }
+            const auto parsed = json::parse(data);
+            if (!parsed.contains("choices") || !parsed.at("choices").is_array() ||
+                    parsed.at("choices").empty()) {
+                error = "vision worker returned no choices";
+                return false;
+            }
+            const auto & message = parsed.at("choices")[0].at("message");
+            output = json_value(message, "content", std::string());
+            if (output.empty()) output = json_value(message, "reasoning_content", std::string());
+            if (output.empty()) {
+                error = "vision worker returned an empty answer";
+                return false;
+            }
+            return true;
+        } catch (const std::exception & e) {
+            error = e.what();
+            return false;
+        }
+    }
+
+private:
+    server_models & models_;
+};
+} // namespace
+
+void server_models_routes::install_board_host() {
+    static router_board_host host(models);
+    server_runtime_hub::RuntimeHub::instance().set_board_model_host(&host);
+}
+
+namespace {
+// A tool message is a failed call when the server-shaped payload says so.
+bool board_tool_message_error(const json & message) {
+    if (!message.is_object() || !message.contains("content")) return false;
+    const auto & content = message.at("content");
+    if (content.is_object()) {
+        if (content.contains("error") && !content.at("error").is_null()) {
+            if (!content.at("error").is_string() || !content.at("error").get<std::string>().empty()) return true;
+        }
+        if (content.contains("isError") && content.at("isError").is_boolean()) return content.at("isError").get<bool>();
+        if (content.contains("ok") && content.at("ok").is_boolean()) return !content.at("ok").get<bool>();
+        return false;
+    }
+    if (content.is_array()) return false;
+    if (!content.is_string()) return false;
+    const std::string raw = content.get<std::string>();
+    // Tool results are commonly JSON encoded into a string; classify the
+    // decoded payload before falling back to plain-text markers.
+    try {
+        const json parsed = json::parse(raw);
+        if (parsed.is_object() || parsed.is_array()) {
+            return board_tool_message_error(json{{"content", parsed}});
+        }
+    } catch (...) {
+    }
+    std::string text = raw;
+    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return text.rfind("error", 0) == 0 || text.find("\"iserror\": true") != std::string::npos ||
+            text.find("\"iserror\":true") != std::string::npos;
+}
+
+std::string board_message_text(const json & message) {
+    if (!message.is_object() || !message.contains("content")) return {};
+    const auto & content = message.at("content");
+    if (content.is_string()) return content.get<std::string>();
+    std::string out;
+    if (content.is_array()) {
+        for (const auto & part : content) {
+            if (part.is_object() && part.contains("text") && part.at("text").is_string()) {
+                out += part.at("text").get<std::string>() + "\n";
+            }
+        }
+    }
+    return out;
+}
+
+std::string board_prompt_from_messages(const json & messages, const server_runtime_hub::board_signal & signal) {
+    std::string context;
+    for (const auto & message : messages) {
+        if (!message.is_object()) continue;
+        const std::string role = message.value("role", std::string());
+        if (role == "system") continue;
+        std::string text = board_message_text(message);
+        if (text.empty()) continue;
+        if (text.size() > 2000) text = text.substr(0, 2000) + "...";
+        context += "[" + role + "] " + text + "\n";
+        if (context.size() > 12000) break;
+    }
+    return "You are one of three board members reviewing an agent turn that needs help.\n"
+           "Reason: " + signal.reason +
+           " (consecutive tool errors " + std::to_string(signal.consecutive_tool_errors) +
+           ", loop detector " + (signal.loop_detector.empty() ? std::string("none") : signal.loop_detector) + ").\n"
+           "Conversation so far (bounded):\n" + context +
+           "\nGive exactly two short parts: (1) one sentence of analysis, (2) the correct next tool call or final answer.";
+}
+} // namespace
+
+bool server_models_routes::maybe_board_takeover(server_http_req & req, json & body) {
+    if (!body.is_object() || !body.contains("messages") || !body.at("messages").is_array()) return false;
+    const std::string main_model = json_value(body, "model", std::string());
+    if (main_model.empty()) return false;
+
+    // The board is part of the runtime: it runs whenever the model host is
+    // installed and the request carries failure or help signals. The member
+    // pool comes from the host's on-disc models unless a preset catalogue is
+    // configured; LLAMA_RUNTIME_BOARD_MODELS narrows the user's choice.
+    std::string catalogue;
+    if (const char * env = std::getenv("LLAMA_RUNTIME_BOARD_CATALOGUE")) catalogue = env;
+
+    // No model may be seated without a qualification record. The shipped
+    // reports are discovered under the runtime workspace; both the report
+    // path and the override are explicit configuration.
+    std::string qualification;
+    if (const char * env = std::getenv("LLAMA_RUNTIME_BOARD_QUALIFICATION")) {
+        qualification = env;
+    } else if (const char * ws = std::getenv("LLAMA_RUNTIME_WORKSPACE"); ws && *ws) {
+        for (const char * rel : {"benchmarks/rx6800xt/all-model-qualification-2026-12-10.json",
+                                 "benchmarks/rx6800xt/q8-qualification.json"}) {
+            const auto path = std::filesystem::path(ws) / rel;
+            std::error_code ec;
+            if (std::filesystem::exists(path, ec)) {
+                if (!qualification.empty()) qualification += ";";
+                qualification += path.u8string();
+            }
+        }
+    }
+    if (qualification.empty() && !std::getenv("LLAMA_RUNTIME_BOARD_ALLOW_UNQUALIFIED")) {
+        SRV_WRN("%s", "board takeover skipped: no qualification report is available "
+                "(set LLAMA_RUNTIME_BOARD_QUALIFICATION or LLAMA_RUNTIME_BOARD_ALLOW_UNQUALIFIED=1)\n");
+        return false;
+    }
+
+    std::string stage = "request_scan";
+    try {
+        std::string chat = "router";
+        const auto header = req.headers.find("x-llama-conversation-id");
+        if (header != req.headers.end() && !header->second.empty()) chat = header->second;
+        const std::string branch = "main";
+        auto & hub = server_runtime_hub::RuntimeHub::instance();
+        const auto & messages = body.at("messages");
+
+        // Explicit help request (the UI will grow on top of this later).
+        stage = "explicit_help";
+        const bool explicit_help = body.value("board_help", false);
+        body.erase("board_help");
+
+        // Automatic signals: the last three tool results, chronologically, and
+        // a verbatim repeated assistant message (a request-level loop).
+        stage = "tool_scan";
+        std::vector<const json *> recent_tools;
+        for (size_t i = messages.size(); i > 0 && recent_tools.size() < 3; --i) {
+            const auto & message = messages[i - 1];
+            if (!message.is_object() || message.value("role", std::string()) != "tool") continue;
+            recent_tools.push_back(&message);
+        }
+        for (auto it = recent_tools.rbegin(); it != recent_tools.rend(); ++it) {
+            hub.note_tool_result(chat, branch, "client_tool", !board_tool_message_error(**it));
+        }
+
+        stage = "loop_scan";
+        std::string last_assistant, prior_assistant;
+        for (size_t i = messages.size(); i > 0; --i) {
+            const auto & message = messages[i - 1];
+            if (!message.is_object() || message.value("role", std::string()) != "assistant") continue;
+            if (last_assistant.empty()) last_assistant = board_message_text(message);
+            else { prior_assistant = board_message_text(message); break; }
+        }
+        if (!last_assistant.empty() && last_assistant == prior_assistant) {
+            hub.note_loop_trip(chat, branch, "repeated_assistant_text");
+        }
+
+        stage = "trigger";
+        server_runtime_hub::board_signal signal;
+        if (!hub.consume_board_trigger(signal)) {
+            if (!explicit_help) return false;
+            signal.reason = "general_help";
+            signal.conversation_id = chat;
+            signal.branch_id = branch;
+        }
+
+        stage = "prompt";
+        const std::string prompt = board_prompt_from_messages(messages, signal);
+        SRV_INF("board takeover: reason=%s conversation=%s main=%s messages=%zu\n",
+                signal.reason.c_str(), chat.c_str(), main_model.c_str(), messages.size());
+
+        // Unload the main model, run the board one member at a time, reload it.
+        stage = "board";
+        const auto decision = hub.run_board(signal, prompt, catalogue, 3, main_model, qualification);
+        if (decision.selected_answer.empty()) {
+            SRV_WRN("board takeover produced no usable answer; request continues unmodified\n");
+            return false;
+        }
+
+        // The resumed main model keeps its cached conversation and prefills only
+        // this help block.
+        stage = "inject";
+        std::string help = "<board_review>\n";
+        help += "trigger: " + signal.reason + "\n";
+        help += "selected member: " + decision.selected_member + "\n";
+        help += "basis: " + decision.selection_basis + "\n";
+        help += "answer: " + decision.selected_answer.substr(0, 1024) + "\n";
+        if (!decision.helper_verdict.empty()) help += "evaluator: " + decision.helper_verdict.substr(0, 512) + "\n";
+        help += "Use this correction for your next step; the conversation above is unchanged.\n</board_review>";
+        body["messages"].push_back({{"role", "user"}, {"content", std::move(help)}});
+        req.body = body.dump();
+        SRV_INF("board takeover: help injected (%zu bytes); the main model prefills only this block\n",
+                req.body.size());
+        return true;
+    } catch (const std::exception & e) {
+        throw std::runtime_error("stage " + stage + ": " + e.what());
     }
 }

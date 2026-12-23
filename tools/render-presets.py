@@ -15,7 +15,7 @@ def render(text, models, projectors, templates):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--models',required=True);p.add_argument('--projectors',required=True);p.add_argument('--templates',required=True)
-    p.add_argument('--input',type=Path,default=Path(__file__).resolve().parents[1]/'presets/six-models.ini')
+    p.add_argument('--input',type=Path,required=True)
     p.add_argument('--output',type=Path,required=True)
     a=p.parse_args()
     text=render(a.input.read_text(encoding='utf-8-sig'),a.models,a.projectors,a.templates)

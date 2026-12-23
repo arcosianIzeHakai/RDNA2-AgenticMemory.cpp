@@ -8,10 +8,12 @@
 #include "../src/llama-ext.h"
 
 #include "fit.h"
+#include "moe-fit.h"
 #include "log.h"
 #include "llama.h"
 #include "sampling.h"
 #include "speculative.h"
+#include "speculative-tree.h"
 #include "unicode.h"
 
 #include <algorithm>
@@ -1243,6 +1245,7 @@ struct common_init_result::impl {
 
     llama_model_ptr   model;
     llama_context_ptr context;
+    std::unique_ptr<common_draft_tree_reservations> draft_tree;
 
     std::vector<llama_adapter_lora_ptr> lora;
 
@@ -1377,6 +1380,9 @@ void common_fit_apply(common_params & params, llama_model_params & mparams, llam
 }
 
 common_init_result::common_init_result(common_params & params, bool model_only) :
+    common_init_result(params, model_only, 0) {}
+
+common_init_result::common_init_result(common_params & params, bool model_only, uint32_t tree_scratch_sequences) :
     pimpl(new impl{}) {
     auto mparams = common_model_params_to_llama(params);
     const bool bee_tail_request = params.kvarn.type != LLAMA_KVARN_TYPE_DISABLED ||
@@ -1401,6 +1407,7 @@ common_init_result::common_init_result(common_params & params, bool model_only) 
         COM_ERR("%s\n", e.what());
         return;
     }
+    common_moe_fit_run(params, mparams, cparams);
 
     llama_model * model = common_model_load(params.model.get_paths(), mparams);
     if (model == NULL) {
@@ -1511,7 +1518,28 @@ common_init_result::common_init_result(common_params & params, bool model_only) 
         cparams.n_samplers = pimpl->samplers_seq_config.size();
     }
 
-    llama_context * lctx = llama_init_from_model(model, cparams);
+    llama_context * lctx = nullptr;
+    if (tree_scratch_sequences && cparams.n_seq_max == 1 && common_draft_tree_model_supported(model)) {
+        common_draft_tree_reservation_plan plan;
+        std::string error;
+        if (common_draft_tree_plan(cparams, tree_scratch_sequences, plan, error)) {
+            llama_context_ptr candidate(llama_init_from_model(model, plan.params));
+            if (candidate) {
+                auto pool = std::make_unique<common_draft_tree_reservations>(candidate.get(), plan);
+                if (pool->valid()) {
+                    pimpl->draft_tree = std::move(pool);
+                    lctx = candidate.release();
+                    COM_INF("draft tree: reserved %u scratch sequence IDs; public context unchanged\n", tree_scratch_sequences);
+                }
+            }
+        }
+        if (!lctx) {
+            COM_WRN("%s", "draft tree reservation unavailable; creating the original context\n");
+        }
+    }
+    if (!lctx) {
+        lctx = llama_init_from_model(model, cparams);
+    }
     if (lctx == NULL) {
         COM_ERR("failed to create context with model '%s'\n", params.model.path.c_str());
         return;
@@ -1530,6 +1558,10 @@ llama_model * common_init_result::model() {
 
 llama_context * common_init_result::context() {
     return pimpl->context.get();
+}
+
+common_draft_tree_reservations * common_init_result::draft_tree_reservations() {
+    return pimpl->draft_tree.get();
 }
 
 common_sampler * common_init_result::sampler(llama_seq_id seq_id) {
@@ -1558,7 +1590,11 @@ static void common_batch_set_zero_state(common_batch & batch, const llama_model 
 }
 
 common_init_result_ptr common_init_from_params(common_params & params, bool model_only) {
-    common_init_result_ptr res(new common_init_result(params, model_only));
+    return common_init_from_params(params, model_only, 0);
+}
+
+common_init_result_ptr common_init_from_params(common_params & params, bool model_only, uint32_t tree_scratch_sequences) {
+    common_init_result_ptr res(new common_init_result(params, model_only, tree_scratch_sequences));
 
     llama_model * model = res->model();
     if (model == NULL) {
@@ -1660,14 +1696,19 @@ common_init_result_ptr common_init_from_params(common_params & params, bool mode
             tmp.clear();
             tmp.push_back(decoder_start_token_id);
         }
+        bool decoder_warmup_ok = false;
         if (llama_model_has_decoder(model)) {
             tmp.resize(std::min(tmp.size(), (size_t) params.n_batch));
             common_batch batch = common_batch_get_one(lctx, tmp);
             std::vector<float> zeros;
             common_batch_set_zero_state(batch, model, zeros);
-            llama_process(lctx, LLAMA_PROCESS_TYPE_DECODE, batch.get());
+            decoder_warmup_ok = llama_process(lctx, LLAMA_PROCESS_TYPE_DECODE, batch.get()) == 0;
         }
-        llama_memory_clear(llama_get_memory(lctx), true);
+        if (decoder_warmup_ok && !llama_model_has_encoder(model)) {
+            llama_memory_clear_after_warmup(lctx);
+        } else {
+            llama_memory_clear(llama_get_memory(lctx), true);
+        }
         llama_synchronize(lctx);
         llama_perf_context_reset(lctx);
 
@@ -1931,9 +1972,10 @@ struct llama_context_params common_context_params_to_llama(const common_params &
 
     cparams.n_ctx             = params.n_ctx;
     cparams.n_seq_max         = params.n_parallel;
-    cparams.n_rs_seq          = params.speculative.need_n_rs_seq();
+    cparams.n_rs_seq          = std::max(params.speculative.need_n_rs_seq(), params.recurrent_rollback_tokens);
     cparams.n_outputs_max     = std::max(params.n_outputs_max, 0);
     cparams.n_outputs_max_per_seq = std::max(params.n_outputs_max_per_seq, 0);
+    cparams.embeddings_layer_inp_fraction = params.embeddings_layer_inp_fraction;
     cparams.n_batch           = params.n_batch;
     cparams.n_ubatch          = params.n_ubatch;
     cparams.n_threads         = params.cpuparams.n_threads;
@@ -1968,6 +2010,7 @@ struct llama_context_params common_context_params_to_llama(const common_params &
 
     cparams.moe_cache_size      = params.moe_cache_size;
     cparams.moe_cache_cpu_share = params.moe_cache_cpu_share;
+    cparams.moe_router_delta    = params.moe_router_delta.empty() ? nullptr : params.moe_router_delta.c_str();
 
     return cparams;
 }
@@ -2544,7 +2587,7 @@ common_batch common_batch_get_one(llama_context * ctx, const llama_token * token
     common_batch batch(ctx);
 
     auto mem = llama_get_memory(ctx);
-    llama_pos pos = llama_memory_seq_pos_max(mem, 0) + 1; // -1 + 1 == 0 when the memory is empty
+    llama_pos pos = llama_memory_seq_pos_max_any(mem, 0) + 1; // -1 + 1 == 0 when the memory is empty
 
     for (int32_t i = 0; i < n_tokens; ++i) {
         const bool output = i == n_tokens - 1;

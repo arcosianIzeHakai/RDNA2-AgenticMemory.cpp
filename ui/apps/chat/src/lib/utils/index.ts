@@ -367,6 +367,7 @@ export {
 	compactionTokensBefore,
 	contextTokensOf,
 	estimateTokens,
+	hasLargeToolResult,
 	keptSteps,
 	lastContextBearingMessage,
 	overflowKeptSteps,
@@ -433,3 +434,62 @@ export {
 	voiceModelRole,
 	type VoiceModeResolution
 } from './voice-mode';
+
+// Runtime control surface (/v1/runtime): op-index normalization, the log tail's
+// answers and the flattening of telemetry into read-only rows
+export {
+	canonicalRuntimeOpName,
+	findRuntimeOp,
+	flattenRuntimeValue,
+	formatRuntimeLogLine,
+	hasRuntimeLogs,
+	hasRuntimeOp,
+	normalizeRuntimeOps,
+	readCheckpointSummaries,
+	readCpuModels,
+	readLibrarySearch,
+	readRuntimeFeatures,
+	readRuntimeLogsResponse,
+	readWhiflashConversations,
+	runtimeAnswerError,
+	runtimeLogLevelClass,
+	runtimeLogsToText
+} from './runtime-ops';
+export type { LibrarySearchHit, LibrarySearchResult } from './runtime-ops';
+
+// Argus missions and the Round Table board (tolerant readers)
+export {
+	asRecord,
+	asArray,
+	asBoolean,
+	asNumber,
+	asString,
+	buildBoardReviewPrompt,
+	buildMissionDiscoveryPrompt,
+	buildMissionForest,
+	clipMissionText,
+	continueBlockReason,
+	criterionJudgeLabel,
+	draftCriteriaFromText,
+	emptyBoardReview,
+	emptyMissionStatus,
+	findDoDTask,
+	firstJsonInText,
+	flattenMissionForest,
+	gateBlockReason,
+	isMissionTerminal,
+	missionRounds,
+	missionSeedExcerpt,
+	missionStateLabel,
+	readAnyBoardReview,
+	readArgusAction,
+	readBoardReview,
+	readCriterionVerdict,
+	readDoDTasks,
+	readMissionDetail,
+	readMissionList,
+	readMissionState,
+	readMissionStatus,
+	readMissionSuggestions,
+	readRoundtableReview
+} from './missions';

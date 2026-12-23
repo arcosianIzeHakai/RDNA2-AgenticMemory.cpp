@@ -621,3 +621,6 @@ export { default as ChatFormSystemMessageAttachment } from './ChatForm/ChatFormS
  * Shown whenever the conversation has one.
  */
 export { default as ChatFormSystemMessageChip } from './ChatForm/ChatFormSystemMessageChip.svelte';
+
+// Argus missions and the Round Table board
+export * from './ChatMissions';

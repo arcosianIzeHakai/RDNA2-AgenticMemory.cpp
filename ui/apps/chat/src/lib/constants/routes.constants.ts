@@ -18,9 +18,13 @@ export const URL_PARAMS = {
 export const ROUTES = {
 	/** A conversation. */
 	CHAT: '/(chat)/chat/[id]',
+	/** Glass-box runtime panels. */
+	GLASSBOX: '/glassbox',
+	/** Library - search the indexed workspace and memory. */
+	LIBRARY: '/library',
 	/** Models manager. */
 	MODELS: '/models',
-	/** Search — mobile-only full-page conversation search. */
+	/** Search - mobile-only full-page conversation search. */
 	SEARCH: '/search',
 	/** Settings - a page on a phone, a dialog elsewhere. */
 	SETTINGS: '/settings',

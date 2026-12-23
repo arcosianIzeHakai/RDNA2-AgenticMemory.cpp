@@ -68,12 +68,39 @@ const MSTY_301_STORE_ANCHOR = 'function zge(e){return Cr(`languageModelInfoStore
 const MSTY_301_UPDATE_ANCHOR = 'thinkingConfig:w?.thinkingConfig}}async function h(g,y=!1)';
 const MSTY_301_RESTORE_ANCHOR = 'const{model:v,provider:b}=n({providerId:g.providerId,modelId:g.id}),w=r({providerId:g.providerId});if(w?.metadata.providerId==="llamacpp"&&v){';
 
+// Serialize duplicate selection/restore requests for the same managed endpoint and model.
+function addMsty301SingleFlight(source) {
+  const marker = "RDNA2_MSTY_301_SELECTION_SINGLEFLIGHT";
+  if (source.includes(marker)) {
+    if (!source.includes("_rdna2SelectionFlights.get(key)")) throw new Error("Incomplete Msty selection singleflight");
+    return source;
+  }
+  const start = `  ipcMain.handle("${MSTY_301_CHANNEL}", async (_event, args) => {`;
+  const end = '\n  });';
+  if (count(source, start) !== 1) throw new Error("Unsupported Msty selection handler");
+  const at = source.indexOf(start), finish = source.indexOf(end, at);
+  if (finish < 0) throw new Error("Unsupported Msty selection handler boundary");
+  const body = source.slice(at + start.length, finish);
+  const replacement = `  // ${marker}
+  const _rdna2SelectionFlights = new Map();
+  ipcMain.handle("${MSTY_301_CHANNEL}", async (_event, args) => {
+    const key = JSON.stringify([args?.endpoint, args?.modelId]);
+    const existing = _rdna2SelectionFlights.get(key);
+    if (existing) return existing;
+    const work = (async () => {${body}
+    })();
+    _rdna2SelectionFlights.set(key, work);
+    try { return await work; } finally { _rdna2SelectionFlights.delete(key); }`;
+  return source.slice(0, at) + replacement + source.slice(finish);
+}
+
 function patchMsty301MainSource(source) {
   if (source.includes(MSTY_301_MAIN_MARKER)) {
     if (!source.includes(MSTY_301_CHANNEL) || count(source, `ipcMain.removeHandler("${MSTY_301_CHANNEL}")`) !== 1) {
       throw new Error('Existing Msty 3.0.1 model-selection adapter is incomplete; app unchanged');
     }
-    return { source, alreadyPatched: true };
+    const upgraded = addMsty301SingleFlight(source);
+    return { source: upgraded, alreadyPatched: upgraded === source };
   }
   if (count(source, MSTY_301_REGISTER_ANCHOR) !== 1 || count(source, MSTY_301_UNREGISTER_ANCHOR) !== 1) {
     throw new Error('Unsupported Msty build: the 3.0.1 shared-runtime IPC registration seams did not match; app unchanged');
@@ -127,7 +154,7 @@ function patchMsty301MainSource(source) {
 `  });\n`;
   let output = source.replace(MSTY_301_REGISTER_ANCHOR, MSTY_301_REGISTER_ANCHOR + handler);
   output = output.replace(MSTY_301_UNREGISTER_ANCHOR, MSTY_301_UNREGISTER_ANCHOR + `\n  ipcMain.removeHandler("${MSTY_301_CHANNEL}");`);
-  return { source: output, alreadyPatched: false };
+  return { source: addMsty301SingleFlight(output), alreadyPatched: false };
 }
 
 function count(text, needle) { return text.split(needle).length - 1; }
@@ -369,6 +396,33 @@ function prepare(sourcePath, outputPath, options = {}) {
   } finally { fs.closeSync(fd); }
 }
 
+// The shared router integration is qualified for the Msty 3.0.1 adapter.
+// Legacy factory adapters require a different preset sidecar and cannot use it.
+function verifySharedRouterSources(main, renderer) {
+  if (main.includes(FACTORY) || (!main.includes(MSTY_301_REGISTER_ANCHOR) && !main.includes(MSTY_301_MAIN_MARKER)) ||
+      (!renderer.includes(MSTY_301_STORE_ANCHOR) && !renderer.includes(MSTY_301_RENDERER_MARKER))) {
+    throw new Error('Unsupported Msty build for the shared router. Setup requires the qualified Msty Studio 3.0.1 adapter; app unchanged.');
+  }
+  const mainResult = patchSource(main);
+  const rendererResult = patchRendererSource(renderer);
+  if (!mainResult.source.includes(MSTY_301_MAIN_MARKER) || !rendererResult.source.includes(MSTY_301_RENDERER_MARKER)) {
+    throw new Error('Msty shared-router compatibility could not be established; app unchanged.');
+  }
+  return { supported: true, adapter: 'msty-3.0.1-shared-router' };
+}
+function verifySharedRouterArchive(file) {
+  const archive = asarTools.archive(file), fd = fs.openSync(file, 'r');
+  try {
+    const entries = asarTools.entries(archive.header);
+    const read = name => {
+      const found = entries.filter(([n, e]) => n === name && !e.unpacked && e.offset !== undefined);
+      if (found.length !== 1 || found[0][1].size > 64 * 1024 * 1024) throw new Error('Unsupported Msty archive entry; app unchanged.');
+      return readEntry(fd, archive, found[0][1]);
+    };
+    return verifySharedRouterSources(read(MAIN_ENTRY), read(RENDERER_ENTRY));
+  } finally { fs.closeSync(fd); }
+}
+
 function assertClosed(appExe) {
   const literal = appExe.replace(/'/g, "''");
   const command = "$ErrorActionPreference='Stop'; $x=@(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq '" + literal + "' }); if($x.Count){ exit 9 }";
@@ -396,7 +450,12 @@ function install(appExe) {
 }
 
 if (require.main === module) {
+  if (process.argv[2] === '--preflight') {
+    try { if (!process.argv[3]) throw new Error('Supply the ASAR path'); console.log(JSON.stringify(verifySharedRouterArchive(path.resolve(process.argv[3])))); }
+    catch (error) { console.error(error.message); process.exitCode = 1; }
+  } else {
   try { const at = process.argv.indexOf('--app-exe'); const app = at >= 0 ? process.argv[at + 1] : ''; if (!app || !fs.existsSync(app)) throw new Error('Supply --app-exe with the installed MstyStudio.exe path'); console.log(JSON.stringify(install(path.resolve(app)), null, 2)); }
   catch (error) { console.error(error.message); process.exitCode = 1; }
+  }
 }
-module.exports = { patchSource, patchRendererSource, patchMsty301MainSource, patchMsty301RendererSource, prepare, install, ARCHIVE_ENV_MARKER, SERVICE_START_ANCHOR, SERVICE_HEALTH_ANCHOR, MSTY_301_MAIN_MARKER, MSTY_301_RENDERER_MARKER, MSTY_301_CHANNEL };
+module.exports = { verifySharedRouterSources, verifySharedRouterArchive, patchSource, patchRendererSource, patchMsty301MainSource, patchMsty301RendererSource, prepare, install, ARCHIVE_ENV_MARKER, SERVICE_START_ANCHOR, SERVICE_HEALTH_ANCHOR, MSTY_301_MAIN_MARKER, MSTY_301_RENDERER_MARKER, MSTY_301_CHANNEL };

@@ -599,6 +599,38 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 	}
 
 	/**
+	 * Resolves the model for the branch, readies its router metadata, and prepares the
+	 * context (archive recall plus automatic compaction) before a flow creates its
+	 * response node. Shared by send, edit, branch, regenerate and continue flows.
+	 */
+	async prepareContextForFlow(
+		convId: string,
+		initialBranch: DatabaseMessage[],
+		modelOverride?: string | null
+	): Promise<{ leafId?: string; messages: DatabaseMessage[] }> {
+		const contextModel = serverStore.isRouterMode
+			? modelOverride || modelsStore.selectedModelName || getConversationModel(initialBranch)
+			: undefined;
+
+		if (serverStore.isRouterMode && contextModel) {
+			await modelsStore.status.ensureLoaded(contextModel);
+
+			if (!modelsStore.props.getModelProps(contextModel)) {
+				await modelsStore.props.fetchModelProps(contextModel);
+			}
+		}
+
+		const abortController = this.getOrCreateAbortController(convId);
+
+		return this.prepareAutomaticContext(
+			convId,
+			initialBranch,
+			contextModel,
+			abortController.signal
+		);
+	}
+
+	/**
 	 * Record a working-directory change into chat history as a synthetic
 	 * user message, so the model sees it on its next turn (the client
 	 * sends the cwd itself via the x-tool-cwd header on tool calls).
@@ -763,7 +795,6 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 
 		if (index !== -1) conversationsStore.updateMessageAtIndex(index, { content });
 	}
-
 	async sendMessage(content: string, extras?: DatabaseMessageExtra[]): Promise<void> {
 		if (!content.trim() && (!extras || extras.length === 0)) return;
 
@@ -869,10 +900,9 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 			if (isNewConversation && content)
 				await conversationsStore.applyTitleFromContent(currentConv.id, content);
 
-			const prepared = await this.prepareContextForFlow(
-				currentConv.id,
-				[...conversationsStore.activeMessages]
-			);
+			const prepared = await this.prepareContextForFlow(currentConv.id, [
+				...conversationsStore.activeMessages
+			]);
 			const assistantParentId = prepared.leafId ?? userMessage.id;
 			const assistantMessage = await this.createAssistantMessage(assistantParentId);
 
@@ -909,6 +939,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 			});
 		}
 	}
+
 	setChatLoading(convId: string, loading: boolean): void {
 		if (loading) {
 			this.activity.markLocal(convId);
@@ -1544,6 +1575,24 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 	}
 
 	/**
+	 * The branch a flow reads for `convId`: the live branch when the conversation is on
+	 * screen, else the stored path to its current leaf.
+	 */
+	private async branchForConversation(convId: string): Promise<DatabaseMessage[]> {
+		if (conversationsStore.activeConversation?.id === convId) {
+			return [...conversationsStore.activeMessages];
+		}
+
+		const conversation = conversationsStore.conversations.find((item) => item.id === convId);
+
+		if (!conversation?.currNode) return [];
+
+		const allMessages = await conversationsStore.getConversationMessages(convId);
+
+		return [...filterByLeafNodeId(allMessages, conversation.currNode, false)];
+	}
+
+	/**
 	 * Whether a run the context overflowed is compacted and run again: with auto-compact on, for
 	 * the conversation on screen, once.
 	 */
@@ -1649,6 +1698,13 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 		return stored ? node : null;
 	}
 
+	/** The context window the branch's model serves, in tokens; null while unknown. */
+	private contextLimitFor(model?: string | null): number | null {
+		if (serverStore.isRouterMode && model) return modelsStore.contextSizeOf(model);
+
+		return serverStore.contextSize;
+	}
+
 	private async generateTitleWithLLM(
 		userContent: string,
 		assistantContent: string,
@@ -1728,6 +1784,215 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 			signal,
 			request.tools
 		);
+	}
+
+	/**
+	 * Builds the model-visible branch, retrieves relevant evidence from messages already
+	 * folded behind a compaction node, and compacts while the exact rendered prompt stays
+	 * over the trigger share of the model context. The full branch remains stored as the
+	 * durable archive.
+	 */
+	private async prepareAutomaticContext(
+		convId: string,
+		initialBranch: DatabaseMessage[],
+		model: string | null | undefined,
+		signal?: AbortSignal
+	): Promise<{ leafId?: string; messages: DatabaseMessage[] }> {
+		let branch = [...initialBranch];
+
+		const contextLimit = this.contextLimitFor(model);
+		// A flow already loading owns the loading state and its abort controller:
+		// preparing the context (and the summary it may run) keeps them until it ends.
+		const wasLoading = this.isChatLoadingInternal(convId);
+
+		let compactionStarted = false;
+		let lastCount = Number.POSITIVE_INFINITY;
+
+		try {
+			for (let pass = 0; pass < 4; pass++) {
+				if (signal?.aborted) throw new DOMException('The operation was aborted', 'AbortError');
+
+				const modelView = sliceAtLastCompaction([...branch]);
+				const modelViewIds = new Set(modelView.map((message) => message.id));
+				const archived = branch.filter((message) => !modelViewIds.has(message.id));
+				const currentUser = [...modelView]
+					.reverse()
+					.find(
+						(message) =>
+							message.role === MessageRole.USER &&
+							message.type !== MessageType.COMPACTION &&
+							!message.isSynthetic
+					);
+
+				let preparedMessages = modelView;
+
+				if (currentUser && archived.length > 0) {
+					const evidence = buildArchiveRecall(archived, currentUser.content);
+
+					if (evidence) {
+						preparedMessages = modelView.map((message) =>
+							message.id === currentUser.id
+								? { ...message, content: `${message.content}\n\n${evidence}` }
+								: message
+						);
+					}
+				}
+
+				// Keep a large tool result intact until it reaches the server. The server
+				// archives the original first, then compacts the request into a bounded
+				// pointer plus retrieved source-linked evidence.
+				if (hasLargeToolResult(modelView)) {
+					return { leafId: branch.at(-1)?.id, messages: preparedMessages };
+				}
+
+				if (!contextLimit || contextLimit <= 0) {
+					return { leafId: branch.at(-1)?.id, messages: preparedMessages };
+				}
+
+				const normalized = await ChatService.normalizeMessagesForApi(preparedMessages, model);
+				const request = agentMode.enabled
+					? await agenticStore.requestFor(normalized, this.toolPolicy())
+					: { messages: normalized, tools: [] };
+				const countOptions = {
+					...this.getApiOptions(),
+					model: model ?? undefined,
+					tools: request.tools
+				} as Parameters<typeof ChatService.countInputTokens>[1];
+				const tokenCount = await ChatService.countInputTokens(
+					request.messages,
+					countOptions,
+					signal
+				);
+
+				if (tokenCount === null) {
+					throw new Error(
+						'Automatic compaction could not count the rendered prompt. Check the server connection and retry.'
+					);
+				}
+
+				const triggerAt = contextLimit * COMPACTION.AUTO_TRIGGER_RATIO;
+				const targetAt = contextLimit * COMPACTION.AUTO_TARGET_RATIO;
+
+				if (
+					(!compactionStarted && tokenCount < triggerAt) ||
+					(compactionStarted && tokenCount <= targetAt)
+				) {
+					return { leafId: branch.at(-1)?.id, messages: preparedMessages };
+				}
+
+				if (!compactionStarted && tokenCount < lastCount) lastCount = tokenCount;
+
+				if (pass === 3 || (compactionStarted && tokenCount >= lastCount)) {
+					const error = new Error(
+						'Automatic compaction could not reduce this prompt below the context target. Reduce the current attachment or tool output.'
+					);
+
+					(
+						error as Error & { contextInfo?: { n_prompt_tokens: number; n_ctx: number } }
+					).contextInfo = { n_ctx: contextLimit, n_prompt_tokens: tokenCount };
+
+					throw error;
+				}
+
+				const source = sliceAtLastCompaction([...branch]);
+
+				let preserve = compactionStarted
+					? Math.min(1, this.stepsToKeep(source))
+					: this.stepsToKeep(source);
+				let cut = compactionCut(source, preserve);
+
+				while (cut === null && preserve > 0) {
+					preserve--;
+					cut = compactionCut(source, preserve);
+				}
+
+				if (cut === null) {
+					const error = new Error(
+						'The prompt reached the automatic compaction threshold, but the branch has no completed turn that can be compacted.'
+					);
+
+					(
+						error as Error & { contextInfo?: { n_prompt_tokens: number; n_ctx: number } }
+					).contextInfo = { n_ctx: contextLimit, n_prompt_tokens: tokenCount };
+
+					throw error;
+				}
+
+				this.cancelPreEncode();
+				this.setChatLoading(convId, true);
+
+				const parentId = branch.at(-1)?.id ?? null;
+				const node = await DatabaseService.createMessageBranch(
+					{
+						children: [],
+						content: '',
+						convId,
+						isSynthetic: true,
+						role: MessageRole.USER,
+						timestamp: Date.now(),
+						toolCalls: '',
+						type: MessageType.COMPACTION
+					},
+					parentId
+				);
+
+				if (conversationsStore.activeConversation?.id === convId) {
+					conversationsStore.addMessageToActive(node);
+					await conversationsStore.updateCurrentNode(node.id);
+				} else {
+					await DatabaseService.updateCurrentNode(convId, node.id);
+				}
+
+				const rollback = async () => {
+					if (conversationsStore.activeConversation?.id === convId) {
+						const index = conversationsStore.findMessageIndex(node.id);
+
+						if (index >= 0) conversationsStore.removeMessageAtIndex(index);
+					}
+
+					await DatabaseService.deleteMessage(node.id);
+
+					if (parentId) {
+						if (conversationsStore.activeConversation?.id === convId) {
+							await conversationsStore.updateCurrentNode(parentId);
+						} else {
+							await DatabaseService.updateCurrentNode(convId, parentId);
+						}
+					}
+				};
+				const summarized = await this.summarizeIntoNode(
+					convId,
+					node,
+					source,
+					rollback,
+					wasLoading,
+					{
+						maxTokens: COMPACTION.AUTO_SUMMARY_MAX_TOKENS,
+						memorySearchQuery: currentUser?.content,
+						preserve,
+						waitForPreEncode: true
+					}
+				);
+
+				if (!summarized) {
+					throw new Error(
+						'Automatic compaction did not produce a usable summary. The saved transcript is intact; retry the request.'
+					);
+				}
+
+				// Re-read the persisted branch so the next pass sees the completed summary
+				// content and kept-step boundary, not the empty node created before the
+				// summary request started.
+				branch = await this.branchForConversation(convId);
+				compactionStarted = true;
+				lastCount = tokenCount;
+			}
+
+			throw new Error('Automatic compaction stopped before reaching its target context size.');
+		} finally {
+			// Only a preparation that started loading ends it; a flow already loading keeps it.
+			if (!wasLoading) this.setChatLoading(convId, false);
+		}
 	}
 
 	/**
@@ -1909,7 +2174,15 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 		node: DatabaseMessage,
 		source: DatabaseMessage[],
 		rollback: () => Promise<void>,
-		duringRun = false
+		duringRun = false,
+		// Automatic context preparation drives the same summary with its own
+		// limits; the plain compaction paths leave these at their defaults.
+		options: {
+			maxTokens?: number;
+			memorySearchQuery?: string;
+			preserve?: number;
+			waitForPreEncode?: boolean;
+		} = {}
 	): Promise<boolean> {
 		const abortController = this.getOrCreateAbortController(convId);
 		const compactionStreamId = COMPACTION.STREAM_ID_PREFIX + convId;
@@ -1936,7 +2209,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 		// The steps the compaction keeps are part of the source the caller
 		// handed over; the summarization itself reads only what lies before
 		// them, so the summary describes the steps the model will still see.
-		const preserve = this.stepsToKeep(source);
+		const preserve = options.preserve ?? this.stepsToKeep(source);
 		const cut = compactionCut(source, preserve);
 
 		if (cut === null) {
@@ -1970,11 +2243,10 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 				[...request.messages, { content: compactionPrompt, role: MessageRole.USER }],
 				{
 					...this.getApiOptions(),
-					model: effectiveModel,
 					memoryConversationId: convId,
 					memorySearchQuery: options.memorySearchQuery,
+					model: effectiveModel,
 					...(options.maxTokens ? { max_tokens: options.maxTokens } : {}),
-					skipMemoryArchive: true,
 					onChunk: (chunk: string) => {
 						summary += chunk;
 						writeNode({ content: summary });
@@ -2001,6 +2273,7 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 
 						this.processing.applyStreamTimings(timings, promptProgress, convId);
 					},
+					skipMemoryArchive: true,
 					stream: true,
 					timings_per_token: true,
 					tools: request.tools
@@ -2040,7 +2313,9 @@ class ChatStore implements ChatStreamHost, ChatFlowsHost {
 			// stamps the true context size on the node for the gauge,
 			// independently of the per-turn pre-fill setting. A run's next
 			// request reads the reduced prefix itself.
-			if (!duringRun) {
+			if (options.waitForPreEncode) {
+				await this.triggerCompactionPreEncode(convId, node.id, effectiveModel, summaryTimings);
+			} else if (!duringRun) {
 				void this.triggerCompactionPreEncode(convId, node.id, effectiveModel, summaryTimings);
 			}
 

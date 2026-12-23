@@ -69,6 +69,11 @@ struct common_reasoning_budget_ctx {
     size_t force_pos;         // next position in forced_tokens to force
 
     int32_t end_match;        // index into end_matcher.seqs of the sequence that transitioned to DONE, -1 if none
+
+    // 1132 - soft landing: bias the end-sequence opener as the budget runs out
+    float ramp_strength;      // maximum additive logit bias, 0 disables
+    int32_t ramp_window;      // remaining-token window over which the bias ramps
+    float current_bias;       // bias added by the last apply step
 };
 
 static const char * common_reasoning_budget_name(const struct llama_sampler * /*smpl*/) {
@@ -171,6 +176,31 @@ static void common_reasoning_budget_accept(struct llama_sampler * smpl, llama_to
 static void common_reasoning_budget_apply(struct llama_sampler * smpl, llama_token_data_array * cur_p) {
     auto * ctx = (common_reasoning_budget_ctx *) smpl->ctx;
 
+    if (ctx->state == REASONING_BUDGET_COUNTING || ctx->state == REASONING_BUDGET_WAITING_UTF8) {
+        // 1132 - soft budget landing: as the remaining budget shrinks, add a
+        // quadratic logit bonus to the token that opens the end-of-thinking
+        // sequence, so the model closes reasoning by itself before the hard
+        // force. Other tokens are never touched.
+        ctx->current_bias = 0.0f;
+        if (ctx->ramp_strength > 0.0f && ctx->ramp_window > 0 && ctx->remaining < ctx->ramp_window) {
+            const float progress = 1.0f - (float) std::max(0, ctx->remaining) / (float) ctx->ramp_window;
+            ctx->current_bias = ctx->ramp_strength * progress * progress;
+            std::vector<llama_token> openers;
+            for (const auto & seq : ctx->end_matcher.seqs) {
+                if (seq.empty()) continue;
+                if (std::find(openers.begin(), openers.end(), seq.front()) != openers.end()) continue;
+                openers.push_back(seq.front());
+            }
+            for (size_t i = 0; i < cur_p->size; ++i) {
+                if (std::find(openers.begin(), openers.end(), cur_p->data[i].id) != openers.end()) {
+                    cur_p->data[i].logit += ctx->current_bias;
+                }
+            }
+        }
+        return;
+    }
+
+    ctx->current_bias = 0.0f;
     if (ctx->state != REASONING_BUDGET_FORCING) {
         // passthrough — don't modify logits
         return;
@@ -198,6 +228,7 @@ static void common_reasoning_budget_reset(struct llama_sampler * smpl) {
     ctx->end_matcher.reset();
     ctx->force_pos = 0;
     ctx->end_match = -1;
+    ctx->current_bias = 0.0f;
 }
 
 static struct llama_sampler * common_reasoning_budget_init_state(
@@ -259,6 +290,9 @@ static struct llama_sampler * common_reasoning_budget_init_state(
             /* .state         = */ initial_state,
             /* .force_pos     = */ 0,
             /* .end_match     = */ -1,
+            /* .ramp_strength = */ 0.0f,
+            /* .ramp_window   = */ 0,
+            /* .current_bias  = */ 0.0f,
         }
     );
 }
@@ -353,4 +387,19 @@ bool common_reasoning_budget_force(struct llama_sampler * smpl) {
     COM_TRC("%s", "forced into forcing state (manual transition)\n");
 
     return true;
+}
+
+void common_reasoning_budget_set_ramp(struct llama_sampler * smpl, float strength, int32_t window) {
+    if (!smpl) return;
+    auto * ctx = (common_reasoning_budget_ctx *) smpl->ctx;
+    ctx->ramp_strength = std::isfinite(strength) && strength > 0.0f ? std::min(strength, 64.0f) : 0.0f;
+    ctx->ramp_window = std::max(0, window);
+    if (ctx->ramp_strength == 0.0f || ctx->ramp_window == 0) {
+        ctx->current_bias = 0.0f;
+    }
+}
+
+float common_reasoning_budget_current_bias(const struct llama_sampler * smpl) {
+    if (!smpl) return 0.0f;
+    return ((const common_reasoning_budget_ctx *) smpl->ctx)->current_bias;
 }

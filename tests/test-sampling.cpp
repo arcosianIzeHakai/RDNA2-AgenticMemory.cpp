@@ -135,6 +135,17 @@ static void test_top_p(const std::vector<float> & probs, const std::vector<float
     tester.check();
 }
 
+static void test_top_h(const std::vector<float> & probs, const std::vector<float> & probs_expected, float p) {
+    sampler_tester tester(probs, probs_expected);
+
+    DUMP(&tester.cur_p);
+    tester.apply(llama_sampler_init_top_h(p, 0));
+    tester.apply(llama_sampler_init_dist (0));
+    DUMP(&tester.cur_p);
+
+    tester.check();
+}
+
 static void test_min_p(const std::vector<float> & probs, const std::vector<float> & probs_expected, float p) {
     sampler_tester tester(probs, probs_expected);
 
@@ -355,6 +366,15 @@ int main(void) {
     test_top_p({0.1f, 0.2f, 0.3f, 0.4f}, {0.571429f, 0.428571f}, 0.7f);
     test_top_p({0.1f, 0.2f, 0.3f, 0.4f}, {0.44444f, 0.33333f, 0.22222f}, 0.8f);
     test_top_p({0.1f, 0.2f, 0.3f, 0.4f}, {0.1f, 0.2f, 0.3f, 0.4f}, 1.0f);
+
+    test_top_h({0.1f, 0.2f, 0.3f, 0.4f}, {1.0f}, 0.0f);
+    test_top_h({0.1f, 0.2f, 0.3f, 0.4f}, {1.0f}, 0.50f);
+    test_top_h({0.1f, 0.2f, 0.3f, 0.4f}, {0.571429f, 0.428571f}, 0.60f);
+    test_top_h({0.1f, 0.2f, 0.3f, 0.4f}, {0.444444f, 0.333333f, 0.222222f}, 0.85f);
+    test_top_h({0.1f, 0.2f, 0.3f, 0.4f}, {0.1f, 0.2f, 0.3f, 0.4f}, 1.0f);
+    // Skewed raw distribution: [0.85, 0.05, 0.05, 0.05] has H_raw=0.5875 nats, H2=0.2146 (0.365*H_raw), H3=0.4094 (0.697*H_raw)
+    test_top_h({0.05f, 0.85f, 0.05f, 0.05f}, {0.85f/0.90f, 0.05f/0.90f}, 0.60f);
+    test_top_h({0.05f, 0.85f, 0.05f, 0.05f}, {0.85f/0.95f, 0.05f/0.95f, 0.05f/0.95f}, 0.72f);
 
     test_min_p({0.1f, 0.2f, 0.3f, 0.4f}, {0.1f/1.0f, 0.2f/1.0f, 0.3f/1.0f, 0.4f/1.0f}, 0.00f);
     test_min_p({0.1f, 0.2f, 0.3f, 0.4f}, {0.1f/1.0f, 0.2f/1.0f, 0.3f/1.0f, 0.4f/1.0f}, 0.24f);

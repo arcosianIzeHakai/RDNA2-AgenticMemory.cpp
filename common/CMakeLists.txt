@@ -61,6 +61,10 @@ add_library(${TARGET}
     arg.cpp
     arg.h
     base64.hpp
+    beyond-quant.cpp
+    beyond-quant.h
+    bitplane.cpp
+    bitplane.h
     chat-auto-parser-generator.cpp
     chat-auto-parser-helpers.cpp
     chat-auto-parser.h
@@ -79,10 +83,18 @@ add_library(${TARGET}
     debug.h
     download.cpp
     download.h
+    environment-lock.cpp
+    environment-lock.h
     fit.cpp
+    moe-fit.cpp
     fit.h
+    moe-fit.h
+    moe-routing.cpp
+    moe-routing.h
     fit-kvarn-tail.cpp
     fit-kvarn-tail.h
+    vram-preflight.cpp
+    vram-preflight.h
     file-lock.cpp
     file-lock.h
     hf-cache.cpp
@@ -94,6 +106,14 @@ add_library(${TARGET}
     json-schema.cpp
     json-schema.h
     json.cpp
+    goose-adjacency.cpp
+    goose-adjacency.h
+    fly-accept.cpp
+    fly-accept.h
+    jacobi-lookahead.cpp
+    jacobi-lookahead.h
+    knapspec.cpp
+    knapspec.h
     json.h
     llguidance.cpp
     log.cpp
@@ -108,12 +128,22 @@ add_library(${TARGET}
     peg-parser.h
     preset.cpp
     preset.h
+    prompt-token-cache.cpp
+    prompt-token-cache.h
     reasoning-budget.cpp
     reasoning-budget.h
     sampling.cpp
     sampling.h
+    semantic-cache.cpp
+    semantic-cache.h
+    speculative-tree.cpp
+    speculative-tree.h
     speculative.cpp
     speculative.h
+    speculative-replay.cpp
+    speculative-replay.h
+    suffix-automaton.cpp
+    suffix-automaton.h
     subproc.cpp
     subproc.h
     trie.cpp
@@ -141,7 +171,7 @@ set_target_properties(${TARGET} PROPERTIES
 )
 
 target_include_directories(${TARGET} PUBLIC .)
-target_link_libraries     (${TARGET} PUBLIC vendor::nlohmann vendor::sheredom)
+target_link_libraries     (${TARGET} PUBLIC vendor::nlohmann vendor::sheredom PRIVATE vendor::hash)
 target_compile_features   (${TARGET} PUBLIC cxx_std_17)
 
 if (LLAMA_SUBPROCESS)

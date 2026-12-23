@@ -45,7 +45,7 @@ struct llama_storage_export_stats {
 class llama_io_write_storage final : public llama_io_write_i {
 public:
     static constexpr size_t metadata_capacity = 64 * 1024;
-    explicit llama_io_write_storage(llama_storage::stream_writer & writer) : writer(writer) {
+    explicit llama_io_write_storage(llama_storage::write_sink & writer) : writer(writer) {
         metadata_ticket = llama_storage::shared_workspace().try_acquire(metadata_capacity + 256);
         if (!metadata_ticket) { throw std::runtime_error("storage-stream metadata write workspace is busy"); }
         metadata.resize(metadata_capacity);
@@ -86,6 +86,10 @@ public:
         llama_storage_adapter_detail::register_fn pin_register=nullptr;llama_storage_adapter_detail::unregister_fn pin_unregister=nullptr;
         if (llama_storage_adapter_detail::staging_callbacks(tensor,pin_register,pin_unregister)) writer.pin_staging(pin_register,pin_unregister);
         flush_metadata();
+        if (bytes && tensor != previous_tensor) {
+            writer.begin_segment();
+            previous_tensor = tensor;
+        }
         size_t done = 0;
         while (done < bytes) {
             const auto buffer = writer.acquire_buffer();
@@ -125,7 +129,8 @@ private:
             throw std::runtime_error("storage-stream byte counter overflow");
         }
     }
-    llama_storage::stream_writer & writer;
+    llama_storage::write_sink & writer;
+    const ggml_tensor * previous_tensor = nullptr;
     llama_storage::workspace_ticket metadata_ticket;
     std::vector<unsigned char> metadata;
     size_t buffered = 0;
@@ -140,7 +145,7 @@ private:
 // retain the checked two-pass file reader and report that slower fallback.
 class llama_io_read_storage final : public llama_io_read_i {
 public:
-    llama_io_read_storage(std::shared_ptr<llama_storage::stream_reader> source,
+    llama_io_read_storage(std::shared_ptr<llama_storage::verified_reader> source,
             const std::string & path, bool private_empty, uint64_t begin = 0,
             uint64_t length = llama_storage::unknown_logical_bytes)
         : source(std::move(source)), cursor(begin), origin(begin), private_empty(private_empty) {
@@ -166,9 +171,7 @@ public:
         metadata.reserve(4096);
         if (!private_empty) {
             this->source->verify_all();
-            raw_file = std::make_unique<llama_file>(path.c_str(), "rb");
-            raw_file->seek(size_t(begin), SEEK_SET);
-            legacy = std::make_unique<llama_io_read_file>(raw_file.get(), path.c_str());
+            legacy = std::make_unique<llama_io_read_file>(this->source, path.c_str(), size_t(begin));
             legacy->reserve_bounded_metadata();
         } else {
             cache_ticket = llama_storage::shared_workspace().try_acquire(metadata_capacity + 256);
@@ -405,7 +408,7 @@ private:
             throw std::runtime_error("storage-stream restore exceeds tensor allocation");
         }
     }
-    std::shared_ptr<llama_storage::stream_reader> source;
+    std::shared_ptr<llama_storage::verified_reader> source;
     uint64_t cursor = 0, origin = 0, limit = 0;
     bool private_empty = false, committed = false, dirty_private = false, publication_ready = false;
     llama_storage::workspace_ticket control;
@@ -418,7 +421,6 @@ private:
     bool cancelled = false;
     std::vector<llama_storage::workspace_ticket> metadata;
     std::vector<std::function<void()>> callbacks;
-    std::unique_ptr<llama_file> raw_file;
     std::unique_ptr<llama_io_read_file> legacy;
     size_t payloads = 0;
     double source_access_ms = 0, tensor_copy_ms = 0;

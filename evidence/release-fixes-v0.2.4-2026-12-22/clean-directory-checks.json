@@ -1,0 +1,19 @@
+{
+  "identity_mismatches": 0,
+  "user_data_included": false,
+  "powershell_files_parsed": 12,
+  "native_identity": {
+    "verified": true,
+    "release": "v0.2.4-HIP-Runtime",
+    "release_commit": "ee7d75722f00ef42fd400373b1d7aca941666e10",
+    "native_file_count": 43
+  },
+  "published": false,
+  "presets": 36,
+  "pass": true,
+  "manifest_files": 1463,
+  "identity_report_rows": 43,
+  "directory": "D:\\Codex\\releases\\v0.2.4\\RDNA2-16GB-Windows-HIP-gfx1030-v0.2.4",
+  "archive_sha256": "c8a4ccfcf098a77636035289e088fc7f37d5234b238ced2bf88305a237001372",
+  "corrected_msty_preflight": true
+}

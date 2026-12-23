@@ -6,6 +6,7 @@
 	import {
 		ChatFormContextGauge,
 		ChatMessages,
+		ChatMissionsBoardInline,
 		ChatScreenDragOverlay,
 		ChatScreenForm,
 		ChatScreenServerError,
@@ -368,6 +369,9 @@
 
 		<!-- the scroll anchor that keeps the page at its bottom, see createStickToBottom -->
 		<div bind:this={stickPin} aria-hidden="true" class="stick-to-bottom-pin"></div>
+
+		<!-- the Round Table's latest review, collapsed; it renders nothing until one exists -->
+		<ChatMissionsBoardInline />
 
 		<div
 			bind:this={formWrapper}

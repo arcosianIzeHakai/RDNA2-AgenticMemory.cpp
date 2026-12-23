@@ -1,7 +1,9 @@
 #include "server-mcp.h"
+#include "server-tool-output-shaper.h"
 
 #include "common.h"
 #include "subproc.h"
+#include <cpp-httplib/httplib.h>
 
 #include <algorithm>
 #include <atomic>
@@ -150,6 +152,7 @@ std::vector<server_mcp_server_config> server_mcp_server_config::parse_cursor_for
         server_mcp_server_config sc;
         sc.name = name;
         sc.command = cfg.value("command", std::string());
+        sc.url = cfg.value("url", std::string());
         sc.cwd = cfg.value("cwd", std::string());
         sc.timeout_ms = cfg.value("timeout_ms", sc.timeout_ms);
 
@@ -164,8 +167,8 @@ std::vector<server_mcp_server_config> server_mcp_server_config::parse_cursor_for
             }
         }
 
-        if (sc.command.empty()) {
-            SRV_WRN("MCP server '%s' has no command, skipping\n", name.c_str());
+        if (sc.command.empty() && sc.url.empty()) {
+            SRV_WRN("MCP server '%s' has no command or url, skipping\n", name.c_str());
             continue;
         }
         result.push_back(std::move(sc));
@@ -220,6 +223,8 @@ static std::string mcp_content_part_to_text(const json & part) {
     return "";
 }
 
+static constexpr size_t MCP_MAX_TOOL_OUTPUT_BYTES = 1024 * 1024;
+
 // normalize an MCP tools/call result to the /tools contract (see README-dev.md):
 // concat text parts of result.content[], render media parts as data URI lines, and surface an isError result
 static json mcp_result_to_response(const json & result) {
@@ -230,11 +235,17 @@ static json mcp_result_to_response(const json & result) {
             if (piece.empty()) {
                 continue;
             }
-            if (!text.empty()) {
-                text += "\n";
-            }
+            if (!text.empty()) text += '\n';
             text += piece;
         }
+    }
+    if (text.size() > MCP_MAX_TOOL_OUTPUT_BYTES) {
+        // 1179 - a large output stays usable: bounded view plus a handle, and
+        // the rest is paged in by range through the runtime op.
+        const auto shaped = server_tool_output_shaper::shape(text);
+        text = "[Tool output is large and pageable. The JSON below is the first page; page the rest with the "
+               "tool_output_page tool (or the runtime op runtime.tool_output.page) and its source_id, offset and "
+               "max_bytes fields.]\n" + shaped.dump();
     }
     if (result.is_object() && result.value("isError", false)) {
         return {{"error", text.empty() ? "MCP tool returned an error" : text}};
@@ -353,6 +364,14 @@ std::vector<server_mcp_tool_def> server_mcp_transport::list_tools(const std::fun
             if (t.contains("inputSchema")) {
                 def.input_schema = t.at("inputSchema");
             }
+            if (t.contains("annotations") && t.at("annotations").is_object()) {
+                const auto & annotations = t.at("annotations");
+                def.has_annotations  = true;
+                def.read_only_hint   = annotations.value("readOnlyHint", false);
+                def.destructive_hint = annotations.value("destructiveHint", false);
+                def.idempotent_hint  = annotations.value("idempotentHint", false);
+                def.open_world_hint  = annotations.value("openWorldHint", false);
+            }
             tools.push_back(std::move(def));
         }
     }
@@ -381,6 +400,11 @@ json server_mcp_transport::call_tool(const std::string & tool_name,
         return mcp_result_to_response(resp.at("result"));
     }
     return {{"error", "invalid response from MCP server"}};
+}
+
+json server_mcp_transport::send_raw_rpc(const json & request, const std::function<bool()> & should_stop) {
+    std::lock_guard<std::mutex> lock(rpc_mutex);
+    return send_rpc(request, should_stop);
 }
 
 //
@@ -694,7 +718,122 @@ server_mcp::~server_mcp() {
     }
 }
 
+//
+// server_mcp_http
+//
+
+server_mcp_http::server_mcp_http(const server_mcp_server_config & config) {
+    name = config.name;
+    url = config.url;
+    timeout_ms = config.timeout_ms;
+}
+
+server_mcp_http::~server_mcp_http() {
+    close();
+}
+
+bool server_mcp_http::start() {
+    if (running.load()) {
+        return true;
+    }
+    if (url.empty()) {
+        return false;
+    }
+    running.store(true);
+    worker = std::thread([this] { loop(); });
+    return true;
+}
+
+void server_mcp_http::close() {
+    running.store(false);
+    to_server.close_write();
+    if (worker.joinable()) {
+        worker.join();
+    }
+    from_server.close_write();
+}
+
+bool server_mcp_http::is_alive() const {
+    return running.load();
+}
+
+void server_mcp_http::loop() {
+    // Split the configured URL into the HTTP origin and the request path.
+    std::string origin = url;
+    std::string path = "/";
+    const auto scheme = url.find("://");
+    const auto slash = scheme == std::string::npos ? std::string::npos : url.find('/', scheme + 3);
+    if (slash != std::string::npos) {
+        origin = url.substr(0, slash);
+        path = url.substr(slash);
+    }
+    httplib::Client client(origin);
+    client.set_connection_timeout(std::chrono::milliseconds(std::min(timeout_ms, 5000)));
+    client.set_read_timeout(std::chrono::milliseconds(timeout_ms));
+    client.set_write_timeout(std::chrono::milliseconds(timeout_ms));
+    std::string message;
+    while (to_server.read(message, [this] { return !running.load(); }, true)) {
+        json request;
+        try {
+            request = json::parse(message);
+        } catch (...) {
+            continue;
+        }
+        const json id = request.contains("id") ? request.at("id") : json();
+        auto response = client.Post(path.c_str(), message, "application/json");
+        if (!response) {
+            json failure;
+            failure["jsonrpc"] = "2.0";
+            failure["id"] = id;
+            failure["error"] = json::object();
+            failure["error"]["code"] = -32603;
+            failure["error"]["message"] = "HTTP MCP transport failed";
+            from_server.write(failure.dump());
+            continue;
+        }
+        if (response->status < 200 || response->status >= 300) {
+            json failure;
+            failure["jsonrpc"] = "2.0";
+            failure["id"] = id;
+            failure["error"] = json::object();
+            failure["error"]["code"] = -32603;
+            failure["error"]["message"] = "HTTP MCP server answered " + std::to_string(response->status);
+            from_server.write(failure.dump());
+            continue;
+        }
+        const std::string content_type = response->get_header_value("Content-Type");
+        if (content_type.rfind("text/event-stream", 0) == 0) {
+            // One JSON-RPC message per SSE data line.
+            std::istringstream stream(response->body);
+            std::string line;
+            while (std::getline(stream, line)) {
+                if (!line.empty() && line.back() == '\r') {
+                    line.pop_back();
+                }
+                if (line.rfind("data:", 0) != 0) {
+                    continue;
+                }
+                std::string payload = line.substr(5);
+                if (!payload.empty() && payload.front() == ' ') {
+                    payload.erase(payload.begin());
+                }
+                if (!payload.empty()) {
+                    from_server.write(std::move(payload));
+                }
+            }
+            continue;
+        }
+        if (!response->body.empty()) {
+            from_server.write(std::string(response->body));
+        }
+    }
+    from_server.close_write();
+}
+
 std::shared_ptr<server_mcp_transport> server_mcp::create_transport(const server_mcp_server_config & cfg) {
+    if (!cfg.url.empty()) {
+        return std::make_shared<server_mcp_http>(cfg);
+    }
     return std::make_shared<server_mcp_stdio>(cfg);
 }
 
@@ -837,5 +976,83 @@ std::shared_ptr<server_mcp_transport> server_mcp::get_or_create(const std::strin
     }
 
     return result;
+}
+
+json server_mcp::status_snapshot() const {
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto now = std::chrono::steady_clock::now();
+    json servers = json::array();
+    for (const auto & cfg : configs) {
+        bool alive = false;
+        bool in_cooldown = false;
+        int64_t cooldown_remaining_ms = 0;
+        std::string diag;
+        auto tit = transports.find(cfg.name);
+        if (tit != transports.end() && tit->second) {
+            alive = tit->second->is_alive();
+            diag  = tit->second->diagnostics();
+        }
+        auto dit = dead_servers.find(cfg.name);
+        if (dit != dead_servers.end() && dit->second > now) {
+            in_cooldown = true;
+            cooldown_remaining_ms = std::chrono::duration_cast<std::chrono::milliseconds>(dit->second - now).count();
+        }
+        size_t tool_count = 0;
+        for (const auto & td : registry) {
+            if (td.server_name == cfg.name) ++tool_count;
+        }
+        servers.push_back({
+            {"name", cfg.name},
+            {"alive", alive},
+            {"in_cooldown", in_cooldown},
+            {"cooldown_remaining_ms", cooldown_remaining_ms},
+            {"tool_count", tool_count},
+            {"diagnostics", diag},
+        });
+    }
+    return {
+        {"server_count", configs.size()},
+        {"tool_count", registry.size()},
+        {"stopping", stopping.load()},
+        {"servers", std::move(servers)},
+    };
+}
+
+bool server_mcp::restart_server(const std::string & server_name, std::string * err_out) {
+    std::shared_ptr<server_mcp_transport> old_transport;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        dead_servers.erase(server_name);
+        auto it = transports.find(server_name);
+        if (it != transports.end()) {
+            old_transport = std::move(it->second);
+            transports.erase(it);
+        }
+    }
+    if (old_transport) {
+        old_transport->close();
+    }
+    auto fresh = get_or_create(server_name);
+    if (!fresh) {
+        if (err_out) *err_out = "failed to restart MCP server: " + server_name;
+        return false;
+    }
+    return true;
+}
+
+bool server_mcp::refresh_tools(const std::string & server_name, std::string * err_out) {
+    auto t = get_or_create(server_name);
+    if (!t) {
+        if (err_out) *err_out = "MCP server unavailable for refresh: " + server_name;
+        return false;
+    }
+    auto stop = [this]() { return stopping.load(); };
+    auto tools = t->list_tools(stop);
+    std::lock_guard<std::mutex> lock(mutex);
+    registry.erase(std::remove_if(registry.begin(), registry.end(), [&](const server_mcp_tool_def & d) {
+        return d.server_name == server_name;
+    }), registry.end());
+    registry.insert(registry.end(), tools.begin(), tools.end());
+    return true;
 }
 

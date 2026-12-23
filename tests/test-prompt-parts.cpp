@@ -33,6 +33,7 @@
 #include <cstdio>
 #include <fstream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -266,6 +267,158 @@ void test_normal_prompt_token_ids_unchanged(const test_ctx & c) {
               tok_ref.size(), tok_protect.size());
 }
 
+void test_renderer_origin_many_tools_token_equivalence(const test_ctx & c) {
+    common_chat_msg system = make_msg("system", "Keep this persona text stable.");
+    common_chat_msg user = make_msg("user", "Read the attached asset carefully.");
+    user.content.clear(); // to_json_oaicompat rejects simultaneous content and content_parts
+    user.content_parts = {
+        {"text", "Read the attached asset carefully.", ""},
+        {"media_marker", "<__provenance_media__>", ""},
+    };
+    common_chat_msg assistant = make_msg("assistant", "Earlier history remains available.");
+
+    common_chat_templates_inputs in;
+    in.messages = {system, user, assistant};
+    in.tools.reserve(134);
+    for (int i = 0; i < 134; ++i) {
+        common_chat_tool tool;
+        tool.name = "archive_tool_" + std::to_string(i);
+        tool.description = "Tool schema description " + std::to_string(i);
+        if (i == 73) {
+            // The public prompt-part mark must remain the old unmarked JSON
+            // serializer output even when a schema contains control-token text.
+            tool.description += " literal <|im_start|> token";
+        }
+        tool.parameters = R"({"type":"object","properties":{"query":{"type":"string"}}})";
+        in.tools.push_back(std::move(tool));
+    }
+    in.add_generation_prompt = true;
+
+    common_chat_prompt rendered;
+    try {
+        rendered = common_chat_templates_apply(c.qwen_tmpls.get(), in).prompt;
+    } catch (const std::exception & e) {
+        CHECK_MSG(false, "renderer threw for 134-tool media fixture: %s", e.what());
+        return;
+    }
+    CHECK(rendered.origin_tracking_enabled);
+    CHECK(concat_parts(rendered.parts) == rendered.str());
+    CHECK(rendered.str().find("literal <|im_start|> token") != std::string::npos);
+    CHECK(rendered.origin_spans.size() <= 4096);
+    bool saw_system = false;
+    bool saw_history = false;
+    bool saw_tool_schema = false;
+    for (const auto & span : rendered.origin_spans) {
+        CHECK(span.begin_byte < span.end_byte && span.end_byte <= rendered.str().size());
+        saw_system |= span.component == "system";
+        saw_history |= span.component == "history";
+        saw_tool_schema |= span.component == "tool_schema";
+    }
+    CHECK(saw_system);
+    CHECK(saw_history);
+    CHECK(saw_tool_schema);
+
+    // Source annotations are sidecar-only: the old public marks and tokenizer
+    // path remain 0/INPUT/INPUT|MEDIA, and ordinary prompts retain whole-string
+    // tokenization exactly.
+    for (const auto & part : rendered.parts) {
+        CHECK(part.mark == 0 || part.mark == COMMON_CHAT_MARK_INPUT ||
+              part.mark == (COMMON_CHAT_MARK_INPUT | COMMON_CHAT_MARK_MEDIA));
+    }
+    CHECK(!common_chat_parts_have_special_input(c.vocab, rendered.parts));
+    const auto tokenized_parts = common_tokenize_parts(c.vocab, rendered.parts, /*add_special=*/true);
+    const auto tokenized_legacy = common_tokenize(c.vocab, rendered.str(), /*add_special=*/true, /*parse_special=*/true);
+    CHECK(tokenized_parts == tokenized_legacy);
+
+    const auto ranges = rendered.token_origin_ranges(c.vocab, tokenized_parts, /*add_special=*/true);
+    CHECK(!ranges.empty());
+    bool saw_token_system = false;
+    bool saw_token_history = false;
+    bool saw_token_tool_schema = false;
+    for (const auto & range : ranges) {
+        CHECK(range.begin_token < range.end_token && range.end_token <= tokenized_parts.size());
+        CHECK(range.component == "template" || range.component == "tool_schema" ||
+              range.component == "system" || range.component == "history" || range.component == "unknown");
+        saw_token_system |= range.component == "system";
+        saw_token_history |= range.component == "history";
+        saw_token_tool_schema |= range.component == "tool_schema";
+    }
+    CHECK(saw_token_system);
+    CHECK(saw_token_history);
+    CHECK(saw_token_tool_schema);
+}
+
+void test_renderer_origin_cross_boundary_is_unknown(const test_ctx & c) {
+    common_chat_prompt prompt;
+    const std::string prefix = "<|im_start|>user\n";
+    const std::string content = "rendererprovenanceboundary";
+    const std::string suffix = "<|im_end|>";
+    prompt.parts = {{prefix, 0}, {content, COMMON_CHAT_MARK_INPUT}, {suffix, 0}};
+    prompt.origin_tracking_enabled = true;
+    const auto expected = common_tokenize_parts(c.vocab, prompt.parts, /*add_special=*/true);
+    const auto full_text = prompt.str();
+    size_t byte_offset = 0;
+    size_t crossing_token = std::string::npos;
+    size_t split_byte = std::string::npos;
+    std::vector<size_t> piece_begins(expected.size());
+    std::vector<size_t> piece_ends(expected.size());
+    for (size_t i = 0; i < expected.size(); ++i) {
+        const auto piece = common_token_to_piece(c.vocab, expected[i], /*special=*/true);
+        if (piece.compare(0, piece.size(), full_text, byte_offset, piece.size()) != 0) {
+            if (i == 0 && llama_vocab_get_add_bos(c.vocab) && expected[i] == llama_vocab_bos(c.vocab)) {
+                piece_begins[i] = piece_ends[i] = byte_offset;
+                continue;
+            }
+            CHECK_MSG(false, "test fixture token pieces did not reproduce rendered prompt");
+            return;
+        }
+        piece_begins[i] = byte_offset;
+        byte_offset += piece.size();
+        piece_ends[i] = byte_offset;
+        const size_t content_begin = prefix.size();
+        const size_t content_end = content_begin + content.size();
+        if (piece_begins[i] >= content_begin && piece_ends[i] <= content_end && piece.size() >= 2) {
+            split_byte = piece_begins[i] + piece.size() / 2;
+            crossing_token = i;
+        }
+    }
+    CHECK(byte_offset == full_text.size());
+    CHECK_MSG(crossing_token != std::string::npos, "fixture lacked a token crossing the chosen origin boundary");
+    if (crossing_token == std::string::npos) return;
+
+    prompt.origin_spans = {
+        {0, prefix.size(), "template"},
+        {prefix.size(), split_byte, "system"},
+        {split_byte, prefix.size() + content.size(), "history"},
+        {prefix.size() + content.size(), full_text.size(), "template"},
+    };
+
+    const auto ranges = prompt.token_origin_ranges(c.vocab, expected, /*add_special=*/true);
+    bool saw_template = false;
+    bool crossing_was_attributed = false;
+    for (const auto & range : ranges) {
+        saw_template |= range.component == "template";
+        crossing_was_attributed |= range.begin_token <= crossing_token && crossing_token < range.end_token;
+    }
+    CHECK(!ranges.empty());
+    CHECK(saw_template);
+    CHECK(!crossing_was_attributed);
+
+    // Explicitly unknown marked spans must remain visible to callers that
+    // derive a safe setup boundary; only unmarked renderer-template gaps are
+    // eligible for the template-identity rule.
+    common_chat_prompt unknown_prompt;
+    const std::string unknown_text = "explicit unknown origin";
+    unknown_prompt.parts = {{unknown_text, 0}};
+    unknown_prompt.origin_tracking_enabled = true;
+    unknown_prompt.origin_spans = {{0, unknown_text.size(), "unknown"}};
+    const auto unknown_tokens = common_tokenize_parts(c.vocab, unknown_prompt.parts, /*add_special=*/true);
+    const auto unknown_ranges = unknown_prompt.token_origin_ranges(c.vocab, unknown_tokens, /*add_special=*/true);
+    CHECK(std::any_of(unknown_ranges.begin(), unknown_ranges.end(), [](const auto & range) {
+        return range.component == "unknown";
+    }));
+}
+
 void test_continuation_provenance_autoparser(const test_ctx & c) {
     // CONTENT continuation with injected special tokens in both the
     // reasoning content and the message content
@@ -418,6 +571,42 @@ void test_qwen3_coder_continuation_provenance(const test_ctx & c) {
     CHECK_MSG(n_parts == n_legacy - 1,
               "injected special token in qwen3-coder continuation was parsed (parts: %zu, legacy: %zu)",
               n_parts, n_legacy);
+
+    // The same parser is selected for reasoning-capable templates such as
+    // Raon. The continued prompt parts must reproduce the complete generation
+    // prefix, with delimiters as template text and reasoning as request input.
+    auto reasoning_tmpl = common_chat_templates_init(nullptr,
+        read_file("models/templates/KRAFTON-Raon-1-mini-preview.jinja"));
+    common_chat_msg reasoning_last = make_msg("assistant", "final <|im_start|>injected");
+    reasoning_last.reasoning_content = "thinking <|im_start|>injected";
+
+    common_chat_templates_inputs reasoning_in;
+    reasoning_in.messages = {make_msg("user", "Hi"), reasoning_last};
+    reasoning_in.add_generation_prompt = true;
+    reasoning_in.continue_final_message = COMMON_CHAT_CONTINUATION_CONTENT;
+    const auto reasoning_prompt = common_chat_templates_apply(reasoning_tmpl.get(), reasoning_in);
+
+    CHECK(concat_parts(reasoning_prompt.prompt.parts) == reasoning_prompt.prompt.str());
+    CHECK_MSG(has_part(reasoning_prompt.prompt.parts, "<think>\n", false),
+              "Qwen3-Coder reasoning opener not marked as template text");
+    CHECK_MSG(has_part(reasoning_prompt.prompt.parts, reasoning_last.reasoning_content, true),
+              "Qwen3-Coder continued reasoning not marked as input");
+    CHECK_MSG(has_part(reasoning_prompt.prompt.parts, "\n</think>\n\n", false),
+              "Qwen3-Coder reasoning closer not marked as template text");
+    CHECK_MSG(has_part(reasoning_prompt.prompt.parts, reasoning_last.content, true),
+              "Qwen3-Coder continued content not marked as input");
+
+    const std::string expected_suffix = "<|im_start|>assistant\n<think>\n" +
+        reasoning_last.reasoning_content + "\n</think>\n\n" + reasoning_last.content;
+    CHECK_MSG(ends_with(reasoning_prompt.prompt.str(), expected_suffix),
+              "Qwen3-Coder prompt parts omitted bytes from its generation prefix");
+
+    const auto reasoning_tok_parts = common_tokenize_parts(c.vocab, reasoning_prompt.prompt.parts, /*add_special=*/true);
+    const auto reasoning_tok_legacy = common_tokenize(
+        c.vocab, reasoning_prompt.prompt.str(), /*add_special=*/true, /*parse_special=*/true);
+    CHECK_MSG(count_token(reasoning_tok_parts, c.im_start) + 2 ==
+              count_token(reasoning_tok_legacy, c.im_start),
+              "special tokens in continued reasoning/content were parsed as template tokens");
 }
 
 void test_gemma4_continuation_provenance(const test_ctx & c) {
@@ -628,6 +817,8 @@ int main(int argc, char ** argv) {
     test_user_input_special_token_injection(c);
     test_tool_input_special_token_injection(c);
     test_normal_prompt_token_ids_unchanged(c);
+    test_renderer_origin_many_tools_token_equivalence(c);
+    test_renderer_origin_cross_boundary_is_unknown(c);
     test_continuation_provenance_autoparser(c);
     test_gpt_oss_return_replacement(c);
     test_gpt_oss_continuation_provenance(c);

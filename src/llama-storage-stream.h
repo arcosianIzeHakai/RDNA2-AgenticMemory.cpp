@@ -4,14 +4,27 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <limits>
+#include <stdexcept>
 #include <string>
 
 namespace llama_storage {
 using digest32=std::array<unsigned char,32>;
 constexpr uint64_t unknown_logical_bytes=UINT64_MAX;
+inline constexpr char workspace_busy_prefix[]="llama_storage.workspace_busy:";
+class workspace_busy_error : public std::runtime_error {
+public:
+    explicit workspace_busy_error(const std::string & detail)
+        : std::runtime_error(std::string(workspace_busy_prefix)+detail) {}
+};
+inline bool is_workspace_busy(const std::exception & error) noexcept {
+    const char * message=error.what();
+    return message && std::strncmp(message,workspace_busy_prefix,sizeof(workspace_busy_prefix)-1)==0;
+}
 using staging_register_callback=bool(*)(void *,size_t);
 using staging_unregister_callback=void(*)(void *);
 enum storage_trace_stage : uint32_t { storage_trace_read=1,storage_trace_hash=2,storage_trace_copy=3,storage_trace_raw_read=4 };
@@ -24,7 +37,8 @@ void test_before_next_ready_wait(void (*callback)(void *),void *data) noexcept;
 struct stream_options {
     std::string cache_root; // Stable existing root shared by all model/archive callers.
     uint64_t logical_bytes=unknown_logical_bytes;
-    uint64_t maximum_logical_bytes=80000000000ull;
+    uint64_t maximum_logical_bytes=maximum_file_offset;
+    uint64_t reserve_disk_bytes=0; // Optional device policy above the admitted generation.
     uint64_t integrity_chunk_bytes=8ull*1024*1024;
     unsigned hash_workers=0; // Automatic bounded choice; never edits model sampler/thread settings.
     llama_storage_abort_callback abort=nullptr;
@@ -133,7 +147,18 @@ enum class stream_provenance { expected_root, self_checked_user_file };
 // Does not create a payload file or claim that compression reaches this bound.
 LLAMA_API uint64_t stream_physical_size_bound(uint64_t maximum_logical_bytes,const stream_options &);
 
-class stream_writer {
+class write_sink {
+public:
+    virtual ~write_sink() = default;
+    // Optional boundary hint. The logical byte stream stays unchanged.
+    virtual void begin_segment() {}
+    virtual mutable_buffer acquire_buffer() = 0;
+    virtual bool pin_staging(staging_register_callback,staging_unregister_callback) = 0;
+    virtual void commit_buffer(size_t) = 0;
+    virtual void append(const void *,size_t) = 0;
+};
+
+class stream_writer : public write_sink {
     struct impl;std::unique_ptr<impl> state;
     explicit stream_writer(std::unique_ptr<impl>);
 public:
@@ -163,7 +188,27 @@ public:
     LLAMA_API void cancel_and_drain() noexcept;
 };
 
-class stream_reader {
+// Logical authenticated source shared by contiguous and prefix-chain stores.
+// Consumers never assume that logical bytes occupy one physical file.
+class verified_reader {
+public:
+    using verified_consumer=std::function<void(uint64_t,const unsigned char *,size_t)>;
+    virtual ~verified_reader() = default;
+    virtual uint64_t logical_size() const noexcept = 0;
+    virtual stream_result descriptor() const = 0;
+    virtual stream_provenance provenance() const noexcept = 0;
+    virtual void read_at(uint64_t,void *,size_t) = 0;
+    virtual void visit_verified(uint64_t,uint64_t,const verified_consumer &) = 0;
+    virtual void visit_verified_sequential(uint64_t,uint64_t,uint64_t,uint64_t,const verified_consumer &) = 0;
+    virtual void prefetch_view_begin(uint64_t,uint64_t) = 0;
+    virtual stream_metrics verify_all() = 0;
+    virtual stream_metrics diagnostic_raw_read() = 0;
+    virtual stream_metrics metrics() const = 0;
+    virtual bool pin_staging(staging_register_callback,staging_unregister_callback) = 0;
+    virtual void cancel_and_drain() noexcept = 0;
+};
+
+class stream_reader : public verified_reader {
     struct impl;std::unique_ptr<impl> state;
     explicit stream_reader(std::unique_ptr<impl>);
 public:
@@ -189,7 +234,6 @@ public:
     // engine overlaps I/O and hashing with a dedicated ordered copy consumer.
     // This DOES NOT authorize writes to live KV. Caller must provide physically
     // isolated unpublished destinations or use full verify-before-commit.
-    using verified_consumer=std::function<void(uint64_t,const unsigned char *,size_t)>;
     LLAMA_API void visit_verified(uint64_t offset,uint64_t bytes,const verified_consumer &);
     // Explicit read-only sequential-view hint. The requested consumer span
     // must remain inside [view_begin,view_end); only complete future leaves

@@ -21,7 +21,8 @@ import tempfile
 MIB = 1024 * 1024
 PREFIX_MODE = "incremental_pre_prompt_v1"
 MAX_HEADER_BYTES = 64 * MIB
-MAX_FILE_BYTES = 80_000_000_000
+LEGACY_DISK_RESERVE_BYTES = 20_000_000_000
+MAX_POLICY_BYTES = (1 << 63) - 1
 MAX_CONTEXT_TOKENS = 4_000_000
 RESERVE_RAM_BYTES = 512 * MIB
 FILETIME_EPOCH = 116444736000000000
@@ -717,9 +718,10 @@ def native_policy_projection(policy, preset_file):
     return result
 
 
-def policy_base(cache_dir):
+def policy_base(cache_dir, max_file_bytes=0, max_model_bytes=0, reserve_disk_bytes=0):
     return {"schema": 4, "cache_dir": str(own_d_path(cache_dir)).replace("\\", "/").lower(),
-            "max_file_bytes": MAX_FILE_BYTES, "max_model_bytes": 80_000_000_000,
+            "max_file_bytes": max_file_bytes, "max_model_bytes": max_model_bytes,
+            "reserve_disk_bytes": reserve_disk_bytes,
             "reserve_ram_bytes": RESERVE_RAM_BYTES, "prefix_mode": PREFIX_MODE,
             "entries": []}
 
@@ -807,7 +809,10 @@ def build_policy(args, facts):
             if len(rows) > 1:
                 raise ValueError("Native model default is ambiguous")
             defaults[mid] = json.loads(rows[0][0] or "{}") if rows else {}
-    policy = policy_base(args.cache_dir)
+    policy = policy_base(args.cache_dir,
+                         getattr(args, "max_file_bytes", None) or 0,
+                         getattr(args, "max_model_bytes", None) or 0,
+                         getattr(args, "reserve_disk_bytes", None) or 0)
     policy["catalog"] = {**catalog_report,
                           "eligible_models": len(selected)}
     for mid in selected:
@@ -874,10 +879,64 @@ def build_policy(args, facts):
         model_cache = Path(policy["cache_dir"]) / "models" / hashlib.sha256(mid.encode("utf-8")).hexdigest()
         model_cache.mkdir(parents=True, exist_ok=True)
         policy["entries"].append({"model_id": mid, "identity": identity, "fingerprint": digest(identity),
-            "max_model_bytes": 80_000_000_000, "cache_dir": str(model_cache).replace("\\", "/").lower(),
+            "max_model_bytes": policy["max_model_bytes"], "cache_dir": str(model_cache).replace("\\", "/").lower(),
             "soft": {"templates": {"default_sha256": hashlib.sha256(default_template.encode("utf-8")).hexdigest(),
                                     "tool_use_sha256": hashlib.sha256(tool_template.encode("utf-8")).hexdigest()}}})
     return policy
+
+
+def _policy_limit(value, name):
+    if type(value) is not int or value < 0 or value > MAX_POLICY_BYTES:
+        raise ValueError(f"{name} must be an integer from zero through {MAX_POLICY_BYTES}")
+    return value
+
+
+def apply_policy_limits(policy, args, existing=None):
+    """Apply explicit CLI overrides; otherwise retain saved caps on refresh.
+
+    A zero value means that this policy adds no byte cap. The runtime still
+    applies disk-space, RAM, and storage-format admission.
+    """
+    old = existing if isinstance(existing, dict) else {}
+    old_entries = {entry.get("model_id"): entry for entry in old.get("entries", [])
+                   if isinstance(entry, dict) and isinstance(entry.get("model_id"), str)}
+    legacy_cap = any(_policy_limit(old.get(key, 0), key) > 0 for key in ("max_file_bytes", "max_model_bytes"))
+    legacy_cap = legacy_cap or any(_policy_limit(entry.get("max_model_bytes", 0), "entry.max_model_bytes") > 0
+                                   for entry in old_entries.values())
+    for key in ("max_file_bytes", "max_model_bytes", "reserve_disk_bytes"):
+        override = getattr(args, key, None)
+        if override is not None:
+            value = _policy_limit(override, key)
+        elif key in old:
+            value = _policy_limit(old[key], key)
+        elif key == "reserve_disk_bytes" and legacy_cap:
+            # Older policies relied on the native 20 GB free-disk reserve.
+            value = LEGACY_DISK_RESERVE_BYTES
+        else:
+            value = 0
+        policy[key] = value
+
+    old_ram = old.get("reserve_ram_bytes")
+    if old_ram is not None:
+        policy["reserve_ram_bytes"] = _policy_limit(old_ram, "reserve_ram_bytes")
+
+    for entry in policy["entries"]:
+        override = getattr(args, "max_model_bytes", None)
+        old_entry = old_entries.get(entry["model_id"], {})
+        if override is None and "max_model_bytes" in old_entry:
+            entry["max_model_bytes"] = _policy_limit(old_entry["max_model_bytes"], "entry.max_model_bytes")
+        else:
+            entry["max_model_bytes"] = policy["max_model_bytes"]
+    return policy
+
+
+def read_previous_policy(path):
+    if not path.is_file():
+        return None
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict) or value.get("schema") not in (3, 4) or not isinstance(value.get("entries"), list):
+        raise ValueError("Existing SSD policy is malformed; preserving it instead of replacing it")
+    return value
 
 
 def restrict_process():
@@ -935,7 +994,17 @@ def main(argv=None):
     parser.add_argument("--output", type=Path)
     parser.add_argument("--facts-cache", type=Path)
     parser.add_argument("--cache-dir", type=Path)
+    parser.add_argument("--max-file-bytes", type=int, default=None,
+                        help="per-snapshot byte cap; zero means no policy cap (default: preserve saved value or zero)")
+    parser.add_argument("--max-model-bytes", type=int, default=None,
+                        help="per-model byte cap; zero means no policy cap (default: preserve saved value or zero)")
+    parser.add_argument("--reserve-disk-bytes", type=int, default=None,
+                        help="minimum free-disk reserve; zero means no policy reserve (default: preserve saved value or zero)")
     args = apply_path_defaults(parser.parse_args(argv))
+    for name in ("max_file_bytes", "max_model_bytes", "reserve_disk_bytes"):
+        value = getattr(args, name)
+        if value is not None:
+            _policy_limit(value, name)
     lock = None
     try:
         restrict_process()
@@ -955,7 +1024,8 @@ def main(argv=None):
             return 3  # Do not overwrite the other writer; launcher disables cache on this exit.
         args.cache_dir.mkdir(parents=True, exist_ok=True)
         facts = Facts(args.facts_cache)
-        policy = build_policy(args, facts)
+        previous_policy = read_previous_policy(args.output)
+        policy = apply_policy_limits(build_policy(args, facts), args, previous_policy)
         _write_model_presets(args.preset_file, policy)
         atomic_json(args.facts_cache, facts.values)
         atomic_json(args.output, native_policy_projection(policy, args.preset_file))

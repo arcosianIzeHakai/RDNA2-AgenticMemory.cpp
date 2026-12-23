@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import json
 from pathlib import Path
 
 
@@ -50,7 +51,12 @@ def main() -> None:
         "the release build must default to non-development build metadata",
     )
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    require(changelog.startswith("# Changelog\n\n## RDNA2 Windows HIP runtime v0.2.2\n"),
+    # The release identity lives in packaging/windows/version.json (single
+    # source); hardcoding it here made this test fail at every version bump.
+    version = json.loads(
+        (ROOT / "packaging/windows/version.json").read_text(encoding="utf-8")
+    )["release"].split("-")[0]
+    require(changelog.startswith(f"# Changelog\n\n## RDNA2 Windows HIP runtime {version}"),
             "the current runtime release entry must lead the changelog")
     require("\n## v0.5.0\n" in changelog,
             "the prior v0.5.0 entry must remain in the changelog")

@@ -58,3 +58,14 @@ size_t common_reasoning_budget_forced_token_count(const struct llama_sampler * s
 // Manually transition the reasoning budget sampler into the FORCING state.
 // Returns true if the transition occurred.
 bool common_reasoning_budget_force(struct llama_sampler * smpl);
+
+// 1132 - ramp a logit bias toward the first token of the end sequence as the
+// remaining budget shrinks. `strength` is the maximum additive logit bonus
+// (0 disables the ramp) and `window` is the number of remaining tokens over
+// which it ramps quadratically. The bias is applied by the sampler's own apply
+// step, so the normal generation control consumes it; it never applies in the
+// IDLE, FORCING or DONE states.
+void common_reasoning_budget_set_ramp(struct llama_sampler * smpl, float strength, int32_t window);
+
+// The bias the last apply step added (0 when the ramp is inactive).
+float common_reasoning_budget_current_bias(const struct llama_sampler * smpl);

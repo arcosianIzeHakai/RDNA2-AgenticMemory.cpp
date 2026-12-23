@@ -75,7 +75,13 @@ async function* run(
   signal?: AbortSignal,
   options: RunOptions = {},
 ): AsyncGenerator<HarnessEvent> {
-  const { interrupted = () => false, maxTurns = Infinity, onTurnLimit, prepareTurn } = options;
+  const {
+    beforeModelTurn,
+    interrupted = () => false,
+    maxTurns = Infinity,
+    onTurnLimit,
+    prepareTurn,
+  } = options;
   const history = [...messages];
   const definitions = tools.map((tool) => tool.definition);
   const toolsByName = new Map(

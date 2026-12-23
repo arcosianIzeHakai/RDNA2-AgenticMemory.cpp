@@ -649,6 +649,17 @@ caps caps_get(jinja::program & prog) {
             }
         }
 
+        // A later recognized alias can replace an earlier value at its old
+        // render index (for example, `max` may alias `low`). Keep the public
+        // list ordered by the canonical effort scale so its final element is
+        // still the highest supported mode.
+        const auto effort_rank = [&](const std::string & value) {
+            const auto it = std::find(candidates.begin(), candidates.end(), value);
+            return static_cast<size_t>(it - candidates.begin());
+        };
+        std::stable_sort(result.reasoning_effort_levels.begin(), result.reasoning_effort_levels.end(),
+                [&](const std::string & a, const std::string & b) { return effort_rank(a) < effort_rank(b); });
+
         // a template that renders no level fails the probe for another reason, so its failures say nothing about the levels
         if (!result.reasoning_effort_levels.empty()) {
             result.reasoning_effort_rejected = rejected;

@@ -2722,7 +2722,10 @@ struct ggml_tensor * ggml_concat(
             ne[d] = a->ne[d] + b->ne[d];
             continue;
         }
-        GGML_ASSERT(a->ne[d] == b->ne[d]);
+        if (a->ne[d] != b->ne[d]) {
+            GGML_ABORT("ggml_concat: dimension %d mismatch: %lld vs %lld (concat dim %d, a='%s' b='%s')",
+                    d, (long long) a->ne[d], (long long) b->ne[d], dim, a->name, b->name);
+        }
         ne[d] = a->ne[d];
     }
 
@@ -3530,6 +3533,24 @@ void ggml_mul_mat_set_hint(
     const int32_t hint_i32 = (int32_t) hint;
 
     ggml_set_op_params_i32(a, 1, hint_i32);
+}
+
+// [TAG_ACTIVATION_SPARSITY] threshold lives in op_params slot 4 (slots 0-3 are the precision)
+void ggml_mul_mat_set_sparsity(
+        struct ggml_tensor * a,
+        float                threshold) {
+    GGML_ASSERT(a->op == GGML_OP_MUL_MAT);
+    GGML_ASSERT(threshold >= 0.0f);
+
+    ggml_set_op_params_f32(a, 4, threshold);
+}
+
+float ggml_mul_mat_get_sparsity(
+        const struct ggml_tensor * a) {
+    if (a == NULL || a->op != GGML_OP_MUL_MAT) {
+        return 0.0f;
+    }
+    return ggml_get_op_params_f32(a, 4);
 }
 
 // ggml_mul_mat_id
@@ -5932,6 +5953,12 @@ void ggml_flash_attn_ext_set_bias(
         struct ggml_tensor * bias,
         struct ggml_tensor * bias_idxs) {
     GGML_ASSERT(a->op == GGML_OP_FLASH_ATTN_EXT);
+    if (a->src[5] != NULL && a->src[5]->type != GGML_TYPE_I32) {
+        // Attached tails use the same operand slots for V and the mask.
+        // An empty indexed bias is allowed, but must retain those operands.
+        GGML_ASSERT(bias == NULL && bias_idxs == NULL);
+        return;
+    }
     a->src[6] = bias;
     a->src[7] = bias_idxs;
     GGML_ASSERT(ggml_flash_attn_ext_set_bias_validate(a));

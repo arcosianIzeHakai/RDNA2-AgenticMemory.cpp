@@ -3,7 +3,7 @@
 	import { Input } from '@ggml-org/llama-ui/ui/input';
 	import { Label } from '@ggml-org/llama-ui/ui/label';
 	import { Switch } from '@ggml-org/llama-ui/ui/switch';
-	import { ArrowRight, Copy, Edit, GitBranch, RefreshCw, Trash2 } from '@lucide/svelte';
+	import { ArrowRight, Copy, Edit, GitBranch, Radar, RefreshCw, Trash2 } from '@lucide/svelte';
 	import {
 		ActionIcon,
 		ChatMessageActionIconsBranchingControls,
@@ -19,6 +19,8 @@
 		actionsPosition: 'left' | 'right';
 		onRegenerate?: () => void;
 		onContinue?: () => void;
+		/** Seeds a mission draft from this message; absent when missions are not shown. */
+		onMakeMission?: () => void;
 		showRawOutputSwitch?: boolean;
 		rawOutputEnabled?: boolean;
 		onRawOutputToggle?: (enabled: boolean) => void;
@@ -32,6 +34,7 @@
 		actionsPosition,
 		justify,
 		onContinue,
+		onMakeMission,
 		onRawOutputToggle,
 		onRegenerate,
 		rawOutputEnabled = false,
@@ -101,6 +104,15 @@
 					icon={ArrowRight}
 					onclick={onContinue}
 					tooltip="Continue"
+				/>
+			{/if}
+
+			{#if onMakeMission}
+				<ActionIcon
+					{...ACTION_ICON_PROPS}
+					icon={Radar}
+					onclick={onMakeMission}
+					tooltip="Make this a mission"
 				/>
 			{/if}
 

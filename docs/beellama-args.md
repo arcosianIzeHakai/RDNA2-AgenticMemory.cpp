@@ -311,6 +311,14 @@ receive it through `HF_TOKEN`, never through argv or serialized presets.
 See [INI presets](preset.md) for syntax, inheritance, remote presets, and a Bee
 configuration example.
 
+## MoE router delta
+
+| Argument | Env var | Default | Behavior |
+|---|---|---|---|
+| `--moe-router-delta PATH` | `LLAMA_MOE_ROUTER_DELTA` | Disabled | Loads a ReMoE router delta (`MRDXDLT1`, see [remoe-router-delta.md](remoe-router-delta.md)) and adds its correction to the MoE router logits before gating. `[EXPERIMENTAL]` |
+
+The delta is an additive correction to each MoE layer's router logits (`ffn_gate_inp`), not a replacement of the model's gating: without a delta the graph is unchanged, and an all-zero delta leaves the logits bit-identical. A delta is bound to the model it was trained for (architecture, layer/expert/embedding counts, and the GGUF SHA-256 when the trainer recorded it) and carries a hash of its own payload; a corrupted, truncated or mismatched file is refused when the context is created (the load fails with an error, it is never silently ignored). The tensors are allocated beside the router weights, so applying it costs a router-sized matmul per layer, not a device copy. Training the delta is external - the tree ships only the loader/applier and the recipe.
+
 ## KLD measurement
 
 | Argument | Env var | Default | Behavior |

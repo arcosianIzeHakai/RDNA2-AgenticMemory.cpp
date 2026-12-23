@@ -10,6 +10,7 @@
 #include <atomic>
 #include <chrono>
 #include <thread>
+#include <future>
 #include <cstring>
 #include <cmath>
 #include <filesystem>
@@ -109,7 +110,24 @@ static void ring_reuse_cases(const fs::path & root){
     // This exact real global reservation can succeed only after idle reuse
     // memory is released. No buffers are allocated by the pressure ticket.
     {auto pressure=workspace.try_acquire(workspace_limit_bytes-baseline);CHECK(bool(pressure));
-        CHECK(workspace.snapshot().reserved_bytes==workspace_limit_bytes);}
+        CHECK(workspace.snapshot().reserved_bytes==workspace_limit_bytes);
+        // Without a request scope the same reservation fails immediately.
+        CHECK(!workspace.try_acquire(1024*1024));
+        // A request scope waits for the holder to drain instead of failing.
+        auto release=std::async(std::launch::async,[ticket=std::move(pressure)]() mutable {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));ticket.reset();});
+        {workspace_wait_scope wait(std::chrono::milliseconds(5000));
+            auto admitted=workspace.try_acquire(1024*1024);CHECK(bool(admitted));}
+        release.get();}
+    CHECK(workspace.snapshot().reserved_bytes==baseline);
+    // Nested scopes restore the enclosing deadline and the outer state.
+    {workspace_wait_scope outer(std::chrono::milliseconds(5000));
+        {workspace_wait_scope inner(std::chrono::milliseconds(10));}
+        auto pressure=workspace.try_acquire(workspace_limit_bytes-baseline);CHECK(bool(pressure));
+        auto release=std::async(std::launch::async,[ticket=std::move(pressure)]() mutable {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));ticket.reset();});
+        auto admitted=workspace.try_acquire(1024*1024);CHECK(bool(admitted));
+        release.get();}
     CHECK(workspace.snapshot().reserved_bytes==baseline);
 }
 struct trace_probe {
@@ -153,6 +171,16 @@ static void trace_cases(const fs::path &root){
 int main(int argc,char**argv){try{
     CHECK(argc==2);const auto root=fs::absolute(fs::u8path(argv[1]));CHECK(root.root_name()==L"D:");CHECK(!fs::exists(root));fs::create_directories(root);
     const auto initial=shared_workspace().snapshot().reserved_bytes;
+    {
+        stream_options geometry;geometry.cache_root=root.u8string();
+        constexpr uint64_t larger_than_old_ceiling=160'000'000'000ull;
+        CHECK(stream_physical_size_bound(larger_than_old_ceiling,geometry)>larger_than_old_ceiling);
+        rejects([&]{stream_physical_size_bound(maximum_file_offset,geometry);});
+        geometry.logical_bytes=65536;geometry.reserve_disk_bytes=UINT64_MAX;
+        const auto refused=root/"device-reserve-refused.new";
+        rejects([&]{stream_writer::create(refused.u8string(),geometry);});
+        CHECK(!fs::exists(refused));
+    }
     for(uint64_t bytes:{0ull,60ull,65537ull}){
         const auto path=root/("small-"+std::to_string(bytes)+".bin");const auto result=save(root,path,bytes,true);
         stream_options o;o.cache_root=root.u8string();o.maximum_logical_bytes=bytes;

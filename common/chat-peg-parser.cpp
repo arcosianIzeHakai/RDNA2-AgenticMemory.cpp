@@ -3,6 +3,7 @@
 #include "chat-auto-parser.h"
 #include "ggml.h"
 #include "peg-parser.h"
+#include "tool-name-mask.h"
 
 #include <cstdint>
 #include <functional>
@@ -288,7 +289,8 @@ std::string common_chat_peg_mapper::normalize_container_value(const std::string 
 }
 
 void common_chat_peg_mapper::from_ast(const common_peg_ast_arena &    arena,
-                                      const common_peg_parse_result & parse_result_arg) {
+                                      const common_peg_parse_result & parse_result_arg,
+                                      bool                            is_partial) {
     arena.visit(parse_result_arg, [this](const common_peg_ast_node & node) { map(node); });
     // Flush any pending tool call that was started but never got a name
     // This happens during partial parsing when the tool call is incomplete
@@ -299,6 +301,7 @@ void common_chat_peg_mapper::from_ast(const common_peg_ast_arena &    arena,
         if (closing_quote_pending && !pending_tool_call->arguments.empty()) {
             pending_tool_call->arguments += "\"";
         }
+        pending_tool_call->arguments_complete = !is_partial;
         result.tool_calls.push_back(pending_tool_call.value());
         pending_tool_call.reset();
     }
@@ -452,6 +455,7 @@ void common_chat_peg_mapper::map(const common_peg_ast_node & node) {
         for (int d = json_brace_depth(current_tool->arguments); d > 0; d--) {
             current_tool->arguments += "}";
         }
+        current_tool->arguments_complete = true;
         // Add tool call to results if named; otherwise discard
         if (pending_tool_call.has_value()) {
             if (!current_tool->name.empty()) {
@@ -519,7 +523,7 @@ common_peg_parser common_chat_peg_builder::standard_constructed_tools(
         }
 
         // Build function parser: <function=name>args</function>
-        auto tool_parser = tool(tool_open(literal(func_opener) + tool_name(literal(name)) + literal(func_name_suffix)) +
+        auto tool_parser = tool(tool_open(literal(func_opener) + tool_name(rule(common_tool_name_rule_name(name), literal(name))) + literal(func_name_suffix)) +
                                 space() + tool_args(args) + space() + tool_close(literal(func_closer)));
 
         tool_choices |= rule("tool-" + std::to_string(i), tool_parser);
@@ -614,7 +618,7 @@ common_peg_parser common_chat_peg_builder::python_style_tool_calls(
             args = arg_choice + zero_or_more("," + space() + arg_choice);
         }
 
-        auto tool_parser = tool(tool_open(tool_name(literal(name)) + literal("(")) +
+        auto tool_parser = tool(tool_open(tool_name(rule(common_tool_name_rule_name(name), literal(name))) + literal("(")) +
             space() + tool_args(args) + space() + tool_close(literal(")"))
         );
 
@@ -713,7 +717,7 @@ common_peg_parser common_chat_peg_builder::build_json_tools_function_is_key(
 
         auto tool_parser = tool(
             tool_open(literal("{")) + space() +
-            literal("\"") + tool_name(literal(name)) + literal("\"") +
+            literal("\"") + tool_name(rule(common_tool_name_rule_name(name), literal(name))) + literal("\"") +
             space() + literal(":") + space() +
             inner_object +
             space() + tool_close(literal("}"))
@@ -749,7 +753,7 @@ common_peg_parser common_chat_peg_builder::build_json_tools_nested_keys(
         ordered_json   params   = common_chat_tool_parameters(function);
 
         auto nested_name = literal("\"" + nested_name_field + "\"") + space() + literal(":") + space() +
-                          atomic(literal("\"") + tool_name(literal(name)) + literal("\""));
+                          atomic(literal("\"") + tool_name(rule(common_tool_name_rule_name(name), literal(name))) + literal("\""));
         auto nested_args = literal("\"" + nested_args_field + "\"") + space() + literal(":") + space() +
                           tool_args(schema(json(), "tool-" + std::to_string(i) + "-schema", params));
 
@@ -816,7 +820,7 @@ common_peg_parser common_chat_peg_builder::build_json_tools_flat_keys(
         ordered_json   params   = common_chat_tool_parameters(function);
 
         auto tool_name_ = name_key_parser + space() + literal(":") + space() +
-                         atomic(literal("\"") + tool_name(literal(name)) + literal("\""));
+                         atomic(literal("\"") + tool_name(rule(common_tool_name_rule_name(name), literal(name))) + literal("\""));
         auto tool_args_ = args_key_parser + space() + literal(":") + space() +
                          tool_args(schema(json(), "tool-" + std::to_string(i) + "-schema", params));
 
@@ -972,7 +976,7 @@ common_peg_parser common_chat_peg_builder::standard_json_tools(
     return force_tool_calls ? section : optional(section);
 }
 
-void common_chat_peg_gemma4_mapper::from_ast(const common_peg_ast_arena & arena, const common_peg_parse_result & result) {
+void common_chat_peg_gemma4_mapper::from_ast(const common_peg_ast_arena & arena, const common_peg_parse_result & result, bool /* is_partial */) {
     for (const auto & node : result.nodes) {
         visit(arena, node);
     }
@@ -1095,6 +1099,7 @@ void common_chat_peg_gemma4_mapper::visit(const common_peg_ast_arena & arena, co
             if (!name_node.is_partial) {
                 common_chat_tool_call call;
                 call.name = std::string(name_node.text);
+                call.arguments_complete = !node.is_partial;
                 if (!args_node.children.empty()) {
                     call.arguments = gemma4_to_json(arena, args_node.children[0]);
                 }
@@ -1213,7 +1218,8 @@ static std::string minimax_m3_value_to_json(const common_peg_ast_arena & arena, 
 }
 
 void common_chat_peg_minimax_m3_mapper::from_ast(const common_peg_ast_arena &    arena,
-                                                 const common_peg_parse_result & result) {
+                                                 const common_peg_parse_result & result,
+                                                 bool                            /* is_partial */) {
     for (const auto & node : result.nodes) {
         visit(arena, node);
     }
@@ -1237,6 +1243,7 @@ void common_chat_peg_minimax_m3_mapper::visit(const common_peg_ast_arena & arena
         if (name_id != COMMON_PEG_INVALID_AST_ID) {
             common_chat_tool_call call;
             call.name      = std::string(arena.get(name_id).text);
+            call.arguments_complete = !node.is_partial;
             call.arguments = minimax_m3_container_to_json(arena, node, /* is_object = */ true, !node.is_partial);
             result.tool_calls.push_back(call);
         }

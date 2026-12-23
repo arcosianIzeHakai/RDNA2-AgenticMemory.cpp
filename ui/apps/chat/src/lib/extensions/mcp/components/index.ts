@@ -383,6 +383,18 @@ export { default as ChatMessageMcpPromptContent } from './chat/ChatMessageMcpPro
 export { default as DialogMcpServerAddNew } from './dialogs/DialogMcpServerAddNew.svelte';
 
 /**
+ * **DialogMcpImport** - Import MCP servers and skills from JSON or from the
+ * configs already on this machine.
+ *
+ * Reads a pasted document or a chosen JSON file, and scans a folder the user
+ * picks (File System Access API) for Claude Desktop, opencode, Codex and
+ * workspace `.mcp.json` configs plus `SKILL.md` folders. Everything found is
+ * listed with a checkbox and its source path; nothing is added or enabled
+ * until it is ticked, because MCP servers execute code.
+ */
+export { default as DialogMcpImport } from './dialogs/DialogMcpImport.svelte';
+
+/**
  * **DialogMcpResourcesBrowser** - MCP resources browser dialog
  *
  * Dialog for browsing and attaching MCP resources to chat context.

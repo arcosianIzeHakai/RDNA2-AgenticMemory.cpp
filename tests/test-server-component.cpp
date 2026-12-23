@@ -2,10 +2,14 @@
 
 #include "../tools/server/server-chat.h"
 #include "../tools/server/server-common.h"
+#include "../tools/server/server-context.h"
 #include "../tools/server/server-decision.h"
 #include "../tools/server/server-queue.h"
 #include "../tools/server/server-schema.h"
 #include "../tools/server/server-slot-sched.h"
+#include "../tools/server/server-task.h"
+#include "../tools/server/server-tools.h"
+#include "../tools/server/server-mcp.h"
 
 #include <algorithm>
 #include <cmath>
@@ -315,6 +319,124 @@ static void test_server_tokens(testing & t) {
     t.test("storage_accounting", test_server_tokens_storage_accounting);
     t.test("clone",         test_server_tokens_clone);
     t.test("prefix_hashes", test_server_tokens_prefix_hashes);
+}
+
+static void test_runtime_archive_followup_choice(testing & t) {
+    const json client_body = {
+        {"tool_choice", {{"type", "function"}, {"function", {{"name", "archive_get"}}}}},
+        {"tools", json::array({
+            {{"type", "function"}, {"function", {{"name", "archive_get"}}}},
+            {{"type", "function"}, {"function", {{"name", "client_file_tool"}}}}
+        })},
+        {"messages", json::array({{{"role", "user"}, {"content", "retrieve source"}}})},
+        {"temperature", 0.25}
+    };
+    const json followup = server_context_detail::body_for_runtime_archive_followup(client_body);
+
+    t.assert_equal("follow-up tool choice", std::string("auto"), followup.at("tool_choice").get<std::string>());
+    t.assert_equal("runtime and client tool schemas preserved", client_body.at("tools").dump(), followup.at("tools").dump());
+    t.assert_equal("messages preserved", client_body.at("messages").dump(), followup.at("messages").dump());
+    t.assert_equal("other request options preserved", client_body.at("temperature").dump(), followup.at("temperature").dump());
+    t.assert_true("client body is unchanged", client_body.at("tool_choice").is_object());
+}
+
+static void test_runtime_archive_followup_repairs_malformed_arguments(testing & t) {
+    const std::string malformed = R"args({"source_id":"evt-test","text_offset":0,"max_bytes":2048)args";
+    const json assistant_message = {
+        {"role", "assistant"},
+        {"tool_calls", json::array({
+            {{"id", "internal-bad"}, {"type", "function"},
+             {"function", {{"name", "archive_get"}, {"arguments", malformed}}}},
+            {{"id", "client-call"}, {"type", "function"},
+             {"function", {{"name", "client_file_tool"}, {"arguments", malformed}}}}
+        })}
+    };
+
+    const json followup = server_context_detail::normalize_runtime_archive_tool_arguments_for_followup(assistant_message);
+    t.assert_equal("raw malformed arguments remain available for journaling",
+            malformed, assistant_message.at("tool_calls").at(0).at("function").at("arguments").get<std::string>());
+    t.assert_equal("internal archive call is valid JSON for the next prompt",
+            std::string("{}"), followup.at("tool_calls").at(0).at("function").at("arguments").get<std::string>());
+    t.assert_equal("external client call is unchanged",
+            malformed, followup.at("tool_calls").at(1).at("function").at("arguments").get<std::string>());
+    bool parses_as_object = false;
+    try {
+        parses_as_object = json::parse(followup.at("tool_calls").at(0).at("function").at("arguments").get<std::string>()).is_object();
+    } catch (...) {}
+    t.assert_true("repaired internal arguments survive chat argument parsing", parses_as_object);
+
+    const std::string valid_arguments = "{ \"text_offset\" : 0, \"source_id\" : \"evt-test\" }";
+    json valid_message = assistant_message;
+    valid_message["tool_calls"][0]["function"]["arguments"] = valid_arguments;
+    const json valid_followup = server_context_detail::normalize_runtime_archive_tool_arguments_for_followup(valid_message);
+    t.assert_equal("valid internal arguments retain original whitespace and key order", valid_arguments,
+            valid_followup.at("tool_calls").at(0).at("function").at("arguments").get<std::string>());
+    valid_message["tool_calls"][0]["function"]["arguments"] = json{{"source_id", "evt-test"}};
+    const json object_followup = server_context_detail::normalize_runtime_archive_tool_arguments_for_followup(valid_message);
+    t.assert_true("valid object-valued arguments are unchanged", object_followup == valid_message);
+    for (const auto & invalid : {json("[]"), json("null"), json(42), json(nullptr)}) {
+        valid_message["tool_calls"][0]["function"]["arguments"] = invalid;
+        const json repaired = server_context_detail::normalize_runtime_archive_tool_arguments_for_followup(valid_message);
+        t.assert_equal("non-object internal arguments become valid empty objects", std::string("{}"),
+                repaired.at("tool_calls").at(0).at("function").at("arguments").get<std::string>());
+    }
+}
+
+static void test_document_worker_evidence_is_not_discarded(testing & t) {
+    const json response = {{"choices", json::array({{{"message", {
+            {"role", "assistant"}, {"content", "Exact fact: 913704"},
+            {"reasoning_content", "Source evidence checked."}}}}})}};
+    auto wrap = [](int status, const std::string & raw, bool cancelled = false) {
+        return json({{"http_status", status}, {"raw_response", raw}, {"cancelled", cancelled}}).dump();
+    };
+    const std::string raw = response.dump();
+    const json accepted = server_context_detail::classify_document_worker_response(wrap(200, raw));
+    t.assert_equal("worker note decoded", std::string("Exact fact: 913704"), accepted.at("note").get<std::string>());
+    t.assert_equal("full response including reasoning retained", raw, accepted.at("raw_response").get<std::string>());
+    t.assert_true("accepted text has no structural error", accepted.at("error").get<std::string>().empty());
+
+    const json cancelled = server_context_detail::classify_document_worker_response(wrap(200, raw, true));
+    t.assert_true("cancellation is preserved for caller to journal before stopping", cancelled.at("cancelled").get<bool>());
+    t.assert_equal("cancelled response evidence remains intact", raw, cancelled.at("raw_response").get<std::string>());
+
+    for (const auto & item : std::vector<std::pair<int, std::string>>{
+            {503, "unavailable: detailed worker failure"}, {200, "{incomplete"}, {200, "{}"},
+            {200, R"({"choices":[{"message":{"content":"","reasoning_content":"partial reasoning survives"}}]})"},
+            {200, R"({"choices":[{"message":{"content":null}}]})"},
+            {200, R"({"choices":[{"message":{"content":"bad call","tool_calls":[{"id":"x"}]}}]})"},
+            {200, R"({"choices":[{"message":{"content":[{"type":"image_url","image_url":{"url":"fixture"}}]}}]})"}}) {
+        const json rejected = server_context_detail::classify_document_worker_response(wrap(item.first, item.second));
+        t.assert_equal("rejected response raw bytes retained", item.second, rejected.at("raw_response").get<std::string>());
+        t.assert_true("rejected response has actionable classification", !rejected.at("error").get<std::string>().empty());
+    }
+    const std::string malformed_envelope = "not an envelope";
+    const json malformed = server_context_detail::classify_document_worker_response(malformed_envelope);
+    t.assert_equal("malformed callback return is retained", malformed_envelope,
+            malformed.at("raw_worker_return").get<std::string>());
+    t.assert_true("malformed callback is classified", !malformed.at("error").get<std::string>().empty());
+}
+
+static void test_archive_citation_extraction(testing & t) {
+    const std::string event = "evt-" + std::string(64, 'a');
+    const std::string aux = "aux-" + std::string(64, 'f');
+    const auto ids = server_context_detail::cited_archive_sources(
+            "UTF-8 reference: \xc3\xa9 [" + event + "] duplicate `" + event + "`; (" + aux + ")");
+    t.assert_equal("citations deduplicate", size_t(2), ids.size());
+    t.assert_equal("event citation exact bytes", event, ids.at(0));
+    t.assert_equal("auxiliary citation exact bytes", aux, ids.at(1));
+    t.assert_true("ordinary prose contains no citations", server_context_detail::cited_archive_sources("no citations here").empty());
+    const auto malformed = server_context_detail::cited_archive_sources("EVT-ABC evt-short " + event + "z");
+    t.assert_equal("malformed citations are not silently omitted", size_t(3), malformed.size());
+    t.assert_equal("case is preserved for integrity classifier", std::string("EVT-ABC"), malformed.at(0));
+    t.assert_true("overlong citation is not shortened to a valid ID", malformed.at(2) != event);
+    const json hidden = {{"content", "No visible citation."}, {"reasoning_content", event},
+            {"tool_calls", json::array({{{"function", {{"name", "archive_get"}, {"arguments", aux}}}}})}};
+    t.assert_true("hidden reasoning and tool arguments are not visible citations",
+            server_context_detail::visible_archive_citations(hidden).empty());
+    const json visible = {{"content", json::array({{{"type", "text"}, {"text", event}},
+            {{"type", "output_text"}, {"text", aux}}, {{"type", "image_url"}, {"url", event}}})}};
+    const auto visible_ids = server_context_detail::visible_archive_citations(visible);
+    t.assert_equal("only visible text parts scanned", size_t(2), visible_ids.size());
 }
 
 //
@@ -1025,6 +1147,40 @@ static void test_dry_sequence_breakers(testing & t) {
     }
 }
 
+static void test_schema_grammar_and_logit_bias_projection(testing & t) {
+    common_params params_base;
+    const json schema = {
+        {"type", "object"},
+        {"properties", {{"status", {{"type", "string"}, {"enum", json::array({"ready", "blocked"})}}}}},
+        {"required", json::array({"status"})},
+        {"additionalProperties", false},
+    };
+    const auto parsed = server_schema::eval_llama_cmpl_schema(
+            nullptr, params_base, {}, json{{"json_schema", schema}});
+    t.assert_true("json_schema selects output-format grammar",
+            parsed.sampling.grammar.type == COMMON_GRAMMAR_TYPE_OUTPUT_FORMAT);
+    t.assert_true("json_schema produces a non-empty grammar",
+            !common_grammar_value(parsed.sampling.grammar).empty());
+
+    const auto schema_precedence = server_schema::eval_llama_cmpl_schema(
+            nullptr, params_base, {}, json{{"json_schema", schema}, {"grammar", "root ::= \"manual\""}});
+    t.assert_true("json_schema wins over a simultaneously supplied grammar",
+            schema_precedence.sampling.grammar.type == COMMON_GRAMMAR_TYPE_OUTPUT_FORMAT &&
+            common_grammar_value(schema_precedence.sampling.grammar) != "root ::= \"manual\"");
+
+    task_params projected;
+    llama_logit_bias banned{};
+    banned.token = 17;
+    banned.bias = -INFINITY;
+    projected.sampling.logit_bias.push_back(banned);
+    const auto json = projected.to_json();
+    t.assert_true("task projection retains token ban",
+            json.at("logit_bias").is_array() && json.at("logit_bias").size() == 1 &&
+            json.at("logit_bias").at(0).at("token") == 17 &&
+            std::isinf(json.at("logit_bias").at(0).at("bias").get<double>()) &&
+            json.at("logit_bias").at(0).at("bias").get<double>() < 0.0);
+}
+
 static void test_stop_strings(testing & t) {
     common_params params_base;
 
@@ -1213,6 +1369,194 @@ static void test_anthropic_text_content(testing & t) {
     });
 }
 
+static void test_responses_tool_choice(testing & t) {
+    const json schema = {
+        {"type", "object"},
+        {"properties", {{"query", {{"type", "string"}, {"minLength", 1}}}}},
+        {"required", json::array({"query"})},
+        {"additionalProperties", false},
+    };
+    auto convert = [&](const json & tool_choice) {
+        return server_chat_convert_responses_to_chatcmpl({
+            {"input", "Call the selected function."},
+            {"tools", json::array({{{"type", "function"}, {"name", "archive_search"},
+                {"description", "Search durable archive evidence."}, {"parameters", schema}}})},
+            {"tool_choice", tool_choice},
+        });
+    };
+
+    t.test("standard_named_function", [&](testing & t) {
+        const json converted = convert({{"type", "function"}, {"name", "archive_search"}});
+        t.assert_equal("normalized choice type", std::string("function"),
+                converted.at("tool_choice").at("type").get<std::string>());
+        t.assert_equal("normalized name", std::string("archive_search"),
+                converted.at("tool_choice").at("function").at("name").get<std::string>());
+        t.assert_equal("complete function schema preserved", schema.dump(),
+                converted.at("tools").at(0).at("function").at("parameters").dump());
+    });
+
+    t.test("responses_strict_metadata", [&](testing & t) {
+        json response_tool = {{"type", "function"}, {"name", "archive_search"},
+                {"description", "Search durable archive evidence."}, {"parameters", schema}};
+        const json absent = server_chat_convert_responses_tools(json::array({response_tool}));
+        t.assert_true("missing strict stays absent", !absent.at(0).at("function").contains("strict"));
+        t.assert_equal("schema preserved without strict", schema.dump(),
+                absent.at(0).at("function").at("parameters").dump());
+
+        for (const bool strict : {false, true}) {
+            response_tool["strict"] = strict;
+            const json converted = server_chat_convert_responses_tools(json::array({response_tool}));
+            t.assert_equal(strict ? "explicit strict true preserved" : "explicit strict false preserved",
+                    strict, converted.at(0).at("function").at("strict").get<bool>());
+            t.assert_equal("explicit strict leaves schema unchanged", schema.dump(),
+                    converted.at(0).at("function").at("parameters").dump());
+        }
+    });
+
+    t.test("string_modes_preserved", [&](testing & t) {
+        for (const char * mode : {"auto", "none", "required"}) {
+            const json converted = convert(mode);
+            t.assert_equal(mode, std::string(mode), converted.at("tool_choice").get<std::string>());
+        }
+    });
+
+    t.test("object_modes_normalized", [&](testing & t) {
+        for (const char * mode : {"auto", "none", "required"}) {
+            const json converted = convert({{"type", mode}});
+            t.assert_equal(mode, std::string(mode), converted.at("tool_choice").get<std::string>());
+        }
+    });
+
+    t.test("flat_allowed_tools_normalized", [&](testing & t) {
+        const json converted = convert({{"type", "allowed_tools"}, {"mode", "required"},
+                {"tools", json::array({{{"type", "function"}, {"name", "archive_search"}}})}});
+        const json normalized = converted.at("tool_choice");
+        t.assert_equal("mode preserved", std::string("required"),
+                normalized.at("allowed_tools").at("mode").get<std::string>());
+        t.assert_equal("name nested for shared parser", std::string("archive_search"),
+                normalized.at("allowed_tools").at("tools").at(0).at("function").at("name").get<std::string>());
+    });
+
+    t.test("chat_shape_compatibility", [&](testing & t) {
+        const json converted = convert({{"type", "function"},
+                {"function", {{"name", "archive_search"}}}});
+        t.assert_equal("legacy nested name", std::string("archive_search"),
+                converted.at("tool_choice").at("function").at("name").get<std::string>());
+    });
+
+    t.test("malformed_named_choices_rejected", [&](testing & t) {
+        for (const json bad : {
+                json{{"type", "function"}},
+                json{{"type", "function"}, {"name", ""}},
+                json{{"type", "function"}, {"name", 7}},
+                json{{"type", "browser"}, {"name", "archive_search"}},
+                json{{"type", "allowed_tools"}},
+                json{{"type", "allowed_tools"}, {"mode", "required"}, {"tools", json::array({{{"type", "browser"}, {"name", "archive_search"}}})}},
+                json{{"type", "allowed_tools"}, {"mode", "required"}, {"tools", json::array({{{"type", "function"}, {"name", ""}}})}},
+                json(7), json("sometimes")}) {
+            bool thrown = false;
+            std::string message;
+            try { (void) convert(bad); }
+            catch (const std::exception & e) { thrown = true; message = e.what(); }
+            t.assert_true("malformed choice rejected", thrown);
+            t.assert_true("actionable tool_choice diagnostic", message.find("tool_choice") != std::string::npos);
+        }
+    });
+}
+
+static void test_tool_arguments_complete_before_dispatch(testing & t) {
+    const std::string raw = R"({ "text" : "quote \" and \\ slash", "n" : 1 })";
+    server_task_result_cmpl_final result;
+    result.is_updated = true;
+    result.res_type = TASK_RESPONSE_TYPE_OAI_RESP;
+    result.stream = true;
+    result.oaicompat_msg.tool_calls.push_back({"echo", raw, "call_raw_bytes"});
+    const json events = result.to_json();
+
+    bool preserved = false;
+    for (const auto & event : events) {
+        if (event.value("event", std::string()) == "response.function_call_arguments.done") {
+            preserved = event.at("data").at("arguments").get<std::string>() == raw;
+        }
+    }
+    t.assert_true("completed argument event preserves exact bytes", preserved);
+
+    common_chat_msg_diff ready;
+    ready.tool_call_index = 0;
+    ready.tool_call_complete = true;
+    const json ready_delta = server_chat_msg_diff_to_json_oaicompat(ready);
+    t.assert_true("stream exposes argument-complete dispatch boundary",
+            ready_delta.at("tool_calls").at(0).value("arguments_complete", false));
+
+    server_task_result_cmpl_final invalid;
+    invalid.is_updated = true;
+    invalid.res_type = TASK_RESPONSE_TYPE_OAI_RESP;
+    invalid.stream = true;
+    invalid.oaicompat_msg.tool_calls.push_back({"echo", "{\"n\":", "call_incomplete"});
+    bool rejected = false;
+    try { (void) invalid.to_json(); }
+    catch (const std::runtime_error &) { rejected = true; }
+    t.assert_true("incomplete JSON never reaches completed dispatch event", rejected);
+}
+
+static void test_mcp_dispatch_preflight(testing & t) {
+    server_mcp_tool_def def;
+    def.server_name = "archive";
+    def.name = "read_record";
+    def.input_schema = {
+        {"type", "object"},
+        {"properties", {{"count", {{"type", "integer"}, {"minimum", 1}, {"maximum", 3}}}}},
+        {"required", json::array({"count"})},
+        {"additionalProperties", false},
+    };
+
+    json receipt;
+    t.assert_true("valid args pass strict MCP preflight",
+            server_tools_mcp_preflight(def, {{"count", 2}}, receipt));
+    t.assert_true("valid args have no reject receipt", receipt.empty());
+
+    t.assert_true("numeric string requiring coercion is rejected",
+            !server_tools_mcp_preflight(def, {{"count", "2"}}, receipt));
+    t.assert_equal("reject receipt is bounded status", std::string("rejected"), receipt.at("status").get<std::string>());
+    t.assert_equal("unknown MCP capability is write by default", std::string("write"),
+            receipt.at("capability").at("access").get<std::string>());
+    t.assert_true("reject receipt has stable hashes", receipt.at("arguments_sha256").get<std::string>().size() == 64 &&
+            receipt.at("receipt_sha256").get<std::string>().size() == 64);
+    t.assert_true("reject receipt omits raw arguments", receipt.dump().find("\"2\"") == std::string::npos);
+
+    t.assert_true("missing required argument is rejected",
+            !server_tools_mcp_preflight(def, json::object(), receipt));
+    t.assert_true("additional undeclared argument is rejected",
+            !server_tools_mcp_preflight(def, {{"count", 2}, {"extra", "x"}}, receipt));
+
+    server_mcp_tool_def malformed = def;
+    malformed.input_schema["properties"]["count"]["type"] = "mystery";
+    t.assert_true("unsupported schema type is rejected",
+            !server_tools_mcp_preflight(malformed, {{"count", 2}}, receipt));
+
+    server_mcp_tool_def script = def;
+    script.input_schema = {{"type", "object"}};
+    const json invalid_script = {{"language", "python"}, {"code", "def x(:\n pass"}};
+    t.assert_true("explicit invalid language/code pair is rejected",
+            !server_tools_mcp_preflight(script, invalid_script, receipt));
+}
+
+static void test_tool_raw_argument_bytes(testing & t) {
+    const std::string body = R"({"tool":"read_file","params" : { "path" : "a\\b,}\"c", "nested" : [1, 2] },"stream":false})";
+    std::string raw;
+    t.assert_true("complete request yields raw parameter bytes", server_tools_extract_raw_params(body, raw));
+    t.assert_equal("parameter whitespace and escapes remain exact",
+            std::string("{ \"path\" : \"a\\\\b,}\\\"c\", \"nested\" : [1, 2] }"), raw);
+
+    const std::string duplicate = R"({"params":{"path":"first"},"params" : { "path" : "last" }})";
+    t.assert_true("duplicate top-level params match parsed request semantics",
+            server_tools_extract_raw_params(duplicate, raw));
+    t.assert_equal("last duplicate parameter bytes are retained", std::string("{ \"path\" : \"last\" }"), raw);
+
+    t.assert_true("malformed request is rejected before dispatch",
+            !server_tools_extract_raw_params(R"({"params": {"path": )", raw));
+}
+
 static void test_pcm_f32_to_s16(testing & t) {
     auto sample = [](const std::string & bytes, size_t i) {
         int16_t v;
@@ -1232,6 +1576,28 @@ static void test_pcm_f32_to_s16(testing & t) {
     t.assert_true ("empty",          pcm_f32_to_s16(nullptr, 0).empty());
 }
 
+static void test_memory_archive_worker_trust(testing & t) {
+    const std::function<bool()> stop = [] { return false; };
+    server_http_req request{{},{},"/v1/chat/completions","","",{},stop};
+    const json task = {{"messages",json::array({{{"role","user"},{"content","Inspect the sources."}}})}};
+    t.assert_true("ordinary request requires archive", !server_context_detail::memory_archive_is_auxiliary(task,request));
+    request.headers["x-llama-memory-archive-mode"]="skip";
+    request.headers["x-llama-internal-memory-worker"]="1";
+    t.assert_true("client headers cannot skip mandatory archive", !server_context_detail::memory_archive_is_auxiliary(task,request));
+    t.assert_true("client worker header does not acquire native identity", !request.is_internal_memory_worker);
+    request.is_internal_memory_worker=true;
+    t.assert_true("native worker uses separate parent-journal path", server_context_detail::memory_archive_is_auxiliary(task,request));
+    const auto encoded = server_context_detail::classify_document_worker_response(json({
+        {"http_status",200},{"cancelled",true},
+        {"raw_response",json({{"incomplete",true},{"partial_output",json::array({{
+            {"index",0},{"message",{{"reasoning_content","keep exact partial reasoning"},
+                                     {"content","partial visible text"}}}}})}}).dump()}}).dump());
+    t.assert_true("worker cancellation remains explicit", encoded.at("cancelled").get<bool>());
+    const auto raw=json::parse(encoded.at("raw_response").get<std::string>());
+    t.assert_equal("partial worker reasoning survives envelope", std::string("keep exact partial reasoning"),
+        raw.at("partial_output")[0].at("message").at("reasoning_content").get<std::string>());
+}
+
 int main(int argc, char ** argv) {
     testing t;
 
@@ -1245,6 +1611,11 @@ int main(int argc, char ** argv) {
     }
 
     t.test("server_tokens", test_server_tokens);
+    t.test("runtime_archive_followup_choice", test_runtime_archive_followup_choice);
+    t.test("memory_archive_worker_trust", test_memory_archive_worker_trust);
+    t.test("runtime_archive_followup_repairs_malformed_arguments", test_runtime_archive_followup_repairs_malformed_arguments);
+    t.test("document_worker_evidence_is_not_discarded", test_document_worker_evidence_is_not_discarded);
+    t.test("archive_citation_extraction", test_archive_citation_extraction);
     t.test("utf8",          test_utf8);
     t.test("sse",           test_sse);
     t.test("json_helpers",  test_json_helpers);
@@ -1261,9 +1632,14 @@ int main(int argc, char ** argv) {
     t.test("decision_media_order", test_decision_media_order);
     t.test("glob_match",      test_glob_match);
     t.test("dry_sequence_breakers", test_dry_sequence_breakers);
+    t.test("schema_grammar_and_logit_bias_projection", test_schema_grammar_and_logit_bias_projection);
     t.test("stop_strings",    test_stop_strings);
     t.test("speech_convert",  test_speech_convert);
     t.test("anthropic_text_content", test_anthropic_text_content);
+    t.test("responses_tool_choice", test_responses_tool_choice);
+    t.test("tool_arguments_complete_before_dispatch", test_tool_arguments_complete_before_dispatch);
+    t.test("mcp_dispatch_preflight", test_mcp_dispatch_preflight);
+    t.test("tool_raw_argument_bytes", test_tool_raw_argument_bytes);
     t.test("pcm_f32_to_s16",  test_pcm_f32_to_s16);
 
     return t.summary();

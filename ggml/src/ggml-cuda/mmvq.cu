@@ -882,10 +882,15 @@ static constexpr __host__ __device__ int calc_rows_per_block(ggml_type type, int
 #define GGML_RDNA2_HALVE_ITERS_FACTOR 6
 #endif
 #ifndef GGML_RDNA2_MALL_SLC
-#define GGML_RDNA2_MALL_SLC 0
+#define GGML_RDNA2_MALL_SLC 1
 #endif
 #ifndef GGML_RDNA2_MALL_MIN_BYTES
 #define GGML_RDNA2_MALL_MIN_BYTES (110ull * 1024 * 1024)
+#endif
+// Runtime gate for the Infinity Cache non-temporal weight loads (roadmap 1234).
+// Measured on gfx1030; GGML_CUDA_RDNA2_MALL=0/1 overrides the built-in default.
+#ifndef GGML_RDNA2_MALL_DEFAULT
+#define GGML_RDNA2_MALL_DEFAULT 0
 #endif
 
 #if defined(GGML_USE_HIP) && GGML_RDNA2_MALL_SLC
@@ -1206,7 +1211,30 @@ template <> struct mmvq_iq_lut_storage<GGML_TYPE_IQ2_S> {
 #endif
 #endif
 
-template <ggml_type type, int ncols_dst, bool has_fusion, bool small_k = false, bool halve_iters = false, bool separate_inputs = false, bool stream_slc = false>
+// [TAG_ACTIVATION_SPARSITY] block visits of the sparse mmvq path, read back by the host
+static bool ggml_cuda_sparsity_stats_enabled() {
+    static const bool enabled = [] {
+        const char * s = getenv("GGML_SPARSITY_STATS");
+        return s != nullptr && atoi(s) != 0;
+    }();
+    return enabled;
+}
+
+// [skipped, total] counters in device memory, zeroed once and read back after each
+// uncaptured sparse op when stats are on. Graph capture keeps accumulating them.
+static unsigned long long * ggml_cuda_sparsity_counters() {
+    static unsigned long long * counters = [] {
+        unsigned long long * ptr = nullptr;
+        if (cudaMalloc(&ptr, 2 * sizeof(unsigned long long)) != cudaSuccess) {
+            return (unsigned long long *) nullptr;
+        }
+        cudaMemset(ptr, 0, 2 * sizeof(unsigned long long));
+        return ptr;
+    }();
+    return counters;
+}
+
+template <ggml_type type, int ncols_dst, bool has_fusion, bool small_k = false, bool halve_iters = false, bool separate_inputs = false, bool stream_slc = false, bool has_sparsity = false>
 __launch_bounds__(calc_nwarps(type, ncols_dst, get_device_table_id(), small_k, halve_iters)*ggml_cuda_get_physical_warp_size(), 1)
 static __global__ void mul_mat_vec_q(
         const void * vx_ptr, const void * vy_ptr, const int32_t * ids_ptr, const ggml_cuda_mm_fusion_args_device fusion, float * dst_ptr,
@@ -1392,6 +1420,31 @@ static __global__ void mul_mat_vec_q(
 
     for (int kbx = tid / (qi/vdr); kbx < blocks_per_row_x; kbx += blocks_per_iter) {
         const int kby = kbx * (qk/QK8_1); // y block index that aligns with kbx
+
+        // [TAG_ACTIVATION_SPARSITY] skip a block whose activations are all below the threshold.
+        // Every thread of a kbx group sees the same y block, so the decision is uniform per group.
+        if constexpr (has_sparsity && ncols_dst == 1 && type == GGML_TYPE_Q8_0 && !has_fusion && !separate_inputs) {
+            if (fusion.sparsity > 0.0f && ids == nullptr) {
+                const block_q8_1 * yb = &y[kby];
+                const float d = __low2float(yb->ds);
+                int amax = 0;
+#pragma unroll
+                for (int i = 0; i < QK8_1; ++i) {
+                    const int v = (int) yb->qs[i];
+                    amax = v < 0 ? (amax > -v ? amax : -v) : (amax > v ? amax : v);
+                }
+                const bool leader = tid % (qi/vdr) == 0;
+                if (leader && fusion.sparsity_counters) {
+                    atomicAdd(&fusion.sparsity_counters[1], 1ull);
+                }
+                if (d * amax < fusion.sparsity) {
+                    if (leader && fusion.sparsity_counters) {
+                        atomicAdd(&fusion.sparsity_counters[0], 1ull);
+                    }
+                    continue;
+                }
+            }
+        }
 
         // x block quant index when casting the quants to int
         const int kqs = vdr * (tid % (qi/vdr));
@@ -2430,7 +2483,16 @@ static void mul_mat_vec_q_switch_fusion(
                          sample_ratio, stride_sample_x, stride_sample_y, stride_sample_dst, ids_stride);
                 }
             } else {
-                ggml_cuda_kernel_launch(mul_mat_vec_q<type, c_ncols_dst, false, small_k, halve_iters, false, true>, launch_params,
+                if constexpr (type == GGML_TYPE_Q8_0 && c_ncols_dst == 1) {
+                    if (fusion.sparsity > 0.0f && ids == nullptr) {
+                        ggml_cuda_kernel_launch(mul_mat_vec_q<type, c_ncols_dst, false, small_k, halve_iters, false, true, true>, launch_params,
+                             vx, vy, ids, fusion, dst, nrows_x, ncols_x, nchannels_y, stride_row_x, stride_col_y, stride_col_dst,
+                             channel_ratio, stride_channel_x, stride_channel_y, stride_channel_dst,
+                             sample_ratio, stride_sample_x, stride_sample_y, stride_sample_dst, ids_stride);
+                        return;
+                    }
+                }
+                ggml_cuda_kernel_launch(mul_mat_vec_q<type, c_ncols_dst, false, small_k, halve_iters, false, true, false>, launch_params,
                      vx, vy, ids, fusion, dst, nrows_x, ncols_x, nchannels_y, stride_row_x, stride_col_y, stride_col_dst,
                      channel_ratio, stride_channel_x, stride_channel_y, stride_channel_dst,
                      sample_ratio, stride_sample_x, stride_sample_y, stride_sample_dst, ids_stride);
@@ -2462,7 +2524,16 @@ static void mul_mat_vec_q_switch_fusion(
     GGML_ASSERT(!has_fusion && "fusion not supported for this ncols_dst");
 
     const ggml_cuda_kernel_launch_params launch_params = ggml_cuda_kernel_launch_params(block_nums, block_dims, nbytes_shared, stream);
-    ggml_cuda_kernel_launch(mul_mat_vec_q<type, c_ncols_dst, false, small_k, halve_iters>, launch_params,
+    if constexpr (type == GGML_TYPE_Q8_0 && c_ncols_dst == 1) {
+        if (fusion.sparsity > 0.0f && ids == nullptr) {
+            ggml_cuda_kernel_launch(mul_mat_vec_q<type, c_ncols_dst, false, small_k, halve_iters, false, false, true>, launch_params,
+                vx, vy, ids, fusion, dst, nrows_x, ncols_x, nchannels_y, stride_row_x, stride_col_y, stride_col_dst,
+                channel_ratio, stride_channel_x, stride_channel_y, stride_channel_dst,
+                sample_ratio, stride_sample_x, stride_sample_y, stride_sample_dst, ids_stride);
+            return;
+        }
+    }
+    ggml_cuda_kernel_launch(mul_mat_vec_q<type, c_ncols_dst, false, small_k, halve_iters, false, false, false>, launch_params,
         vx, vy, ids, fusion, dst, nrows_x, ncols_x, nchannels_y, stride_row_x, stride_col_y, stride_col_dst,
         channel_ratio, stride_channel_x, stride_channel_y, stride_channel_dst,
         sample_ratio, stride_sample_x, stride_sample_y, stride_sample_dst, ids_stride);
@@ -2904,6 +2975,38 @@ static void mul_mat_vec_q_switch_type(
     }
 }
 
+// [TAG_ACTIVATION_SPARSITY] copy the block counters back when stats were requested
+static void ggml_cuda_sparsity_collect(unsigned long long * counters, cudaStream_t stream) {
+    if (counters == nullptr) {
+        return;
+    }
+    // a capturing stream forbids the sync; the counters keep accumulating and the
+    // next uncaptured op reads the total
+    cudaStreamCaptureStatus status = cudaStreamCaptureStatusNone;
+    CUDA_CHECK(cudaStreamIsCapturing(stream, &status));
+    if (status != cudaStreamCaptureStatusNone) {
+        return;
+    }
+    static unsigned long long * host = [] {
+        void * ptr = nullptr;
+        if (cudaMallocHost(&ptr, 2 * sizeof(unsigned long long)) != cudaSuccess) {
+            return (unsigned long long *) nullptr;
+        }
+        return (unsigned long long *) ptr;
+    }();
+    if (host == nullptr) {
+        return;
+    }
+    CUDA_CHECK(cudaMemcpyAsync(host, counters, 2 * sizeof(unsigned long long), cudaMemcpyDeviceToHost, stream));
+    CUDA_CHECK(cudaStreamSynchronize(stream));
+    static unsigned long long last[2] = { 0, 0 };
+    const int64_t delta_skipped = host[0] >= last[0] ? (int64_t)(host[0] - last[0]) : 0;
+    const int64_t delta_total   = host[1] >= last[1] ? (int64_t)(host[1] - last[1]) : 0;
+    ggml_sparsity_note_blocks(delta_skipped, delta_total);
+    last[0] = host[0];
+    last[1] = host[1];
+}
+
 void ggml_cuda_mul_mat_vec_q(
         ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * ids, ggml_tensor * dst,
         const ggml_cuda_mm_fusion_args_host * fusion, const ggml_tensor * input_scale) {
@@ -3122,9 +3225,23 @@ void ggml_cuda_mul_mat_vec_q(
 
     const int64_t ids_stride = ids ? ids->nb[1] / ggml_type_size(ids->type) : 0;
 
+    // [TAG_ACTIVATION_SPARSITY] threshold-skip for Q8_0 decode-shaped matmuls
+    const float sparsity = ggml_mul_mat_get_sparsity(dst);
+    fusion_local.sparsity = sparsity;
+    unsigned long long * sparsity_counters = nullptr;
+    if (sparsity > 0.0f && src0->type == GGML_TYPE_Q8_0 && ids == nullptr && ncols_dst == 1 &&
+            ggml_cuda_sparsity_stats_enabled()) {
+        sparsity_counters = ggml_cuda_sparsity_counters();
+    }
+    fusion_local.sparsity_counters = sparsity_counters;
+
     bool stream_slc = false;
 #if defined(GGML_USE_HIP) && GGML_RDNA2_MALL_SLC
-    if (ncols_dst == 1 && !ids && src0->buffer &&
+    static const bool rdna2_mall_enabled = [] {
+        const char * s = getenv("GGML_CUDA_RDNA2_MALL");
+        return s != nullptr ? atoi(s) != 0 : (GGML_RDNA2_MALL_DEFAULT != 0);
+    }();
+    if (rdna2_mall_enabled && ncols_dst == 1 && !ids && src0->buffer &&
         ggml_backend_buffer_get_size(src0->buffer) > GGML_RDNA2_MALL_MIN_BYTES) {
         stream_slc = true;
     }
@@ -3135,6 +3252,12 @@ void ggml_cuda_mul_mat_vec_q(
         ne01,              ncols_dst,     s01, stride_col_y,     stride_col_dst,
         ne02, nchannels_y, nchannels_dst, s02, stride_channel_y, stride_channel_dst,
         ne03,              ne3,           s03, s13,              s3,               ids_stride, stream_slc, stream);
+
+    if (sparsity > 0.0f && src0->type == GGML_TYPE_Q8_0 && ids == nullptr && ncols_dst == 1 &&
+            fusion_local.gate == nullptr && fusion_local.x_bias == nullptr) {
+        ggml_sparsity_note_op(true);
+        ggml_cuda_sparsity_collect(sparsity_counters, stream);
+    }
 }
 
 void ggml_cuda_op_mul_mat_vec_q(
@@ -3161,9 +3284,21 @@ void ggml_cuda_op_mul_mat_vec_q(
     const int stride_col_y = src1_padded_row_size / QK8_1;
 
     ggml_cuda_mm_fusion_args_device fusion_local{};
+    fusion_local.sparsity = ggml_mul_mat_get_sparsity(dst);
+    unsigned long long * sparsity_counters = nullptr;
+    if (fusion_local.sparsity > 0.0f && src0->type == GGML_TYPE_Q8_0 && src1_ncols == 1 &&
+            ggml_cuda_sparsity_stats_enabled()) {
+        sparsity_counters = ggml_cuda_sparsity_counters();
+    }
+    fusion_local.sparsity_counters = sparsity_counters;
     mul_mat_vec_q_switch_type(
         src0_dd_i, src0->type, src1_ddq_i, nullptr, fusion_local, dst_dd_i, ne00, row_diff, src1_ncols, stride_row_x, stride_col_y, nrows_dst,
         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, false, stream);
+
+    if (fusion_local.sparsity > 0.0f && src0->type == GGML_TYPE_Q8_0 && src1_ncols == 1) {
+        ggml_sparsity_note_op(true);
+        ggml_cuda_sparsity_collect(sparsity_counters, stream);
+    }
 
     GGML_UNUSED_VARS(src1, dst, src1_ddf_i, src1_ncols, src1_padded_row_size);
 }

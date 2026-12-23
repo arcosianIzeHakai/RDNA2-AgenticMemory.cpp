@@ -402,6 +402,8 @@ struct cmd_params {
     std::vector<bool>                repack;
     std::vector<size_t>              fit_params_target;
     std::vector<uint32_t>            fit_params_min_ctx;
+    uint32_t                         ctx_size;
+    bool                             explicit_fit;
     ggml_numa_strategy               numa;
     int                              reps;
     ggml_sched_priority              prio;
@@ -451,6 +453,8 @@ static const cmd_params cmd_params_defaults = {
     /* repack               */ { llama_model_default_params().use_extra_bufts },
     /* fit_params_target    */ { 0 },
     /* fit_params_min_ctx   */ { 0 },
+    /* ctx_size             */ 0,
+    /* explicit_fit         */ false,
     /* numa                 */ GGML_NUMA_STRATEGY_DISABLED,
     /* reps                 */ 5,
     /* prio                 */ GGML_SCHED_PRIO_NORMAL,
@@ -480,6 +484,7 @@ static void print_usage(int /* argc */, char ** argv) {
     printf("  --progress                                  print test progress indicators\n");
     printf("  --kv-memory                                capture synchronized KV component and device allocation checkpoints\n");
     printf("  --no-warmup                                 skip warmup runs before benchmarking\n");
+    printf("  --ctx-size <n>                              allocate a fixed context capacity, independent of benchmark geometry\n");
     printf("  -fitt, --fit-target <MiB>                   fit model to device memory with this margin per device in MiB (default: off)\n");
     printf("  -fitc, --fit-ctx <n>                        minimum ctx size for --fit-target (default: 0)\n");
     if (llama_supports_rpc()) {
@@ -702,6 +707,8 @@ static cmd_params parse_cmd_params(int argc, char ** argv) {
     params.kv_memory            = cmd_params_defaults.kv_memory;
     params.no_warmup            = cmd_params_defaults.no_warmup;
     params.offline              = cmd_params_defaults.offline;
+    params.ctx_size             = cmd_params_defaults.ctx_size;
+    params.explicit_fit         = cmd_params_defaults.explicit_fit;
 
     if (const char * env = getenv("HF_TOKEN")) {
         params.hf_token = env;
@@ -1249,7 +1256,20 @@ static cmd_params parse_cmd_params(int argc, char ** argv) {
                 params.kv_memory = true;
             } else if (arg == "--no-warmup") {
                 params.no_warmup = true;
+            } else if (arg == "--ctx-size") {
+                if (++i >= argc) {
+                    invalid_param = true;
+                    break;
+                }
+                size_t consumed = 0;
+                const unsigned long long value = std::stoull(argv[i], &consumed);
+                if (argv[i][0] < '0' || argv[i][0] > '9' || consumed != std::strlen(argv[i]) || value == 0 || value > UINT32_MAX) {
+                    invalid_param = true;
+                    break;
+                }
+                params.ctx_size = static_cast<uint32_t>(value);
             } else if (arg == "-fitt" || arg == "--fit-target") {
+                params.explicit_fit = true;
                 if (++i >= argc) {
                     invalid_param = true;
                     break;
@@ -1259,6 +1279,7 @@ static cmd_params parse_cmd_params(int argc, char ** argv) {
                     params.fit_params_target.push_back(std::stoull(v));
                 }
             } else if (arg == "-fitc" || arg == "--fit-ctx") {
+                params.explicit_fit = true;
                 if (++i >= argc) {
                     invalid_param = true;
                     break;
@@ -1281,6 +1302,11 @@ static cmd_params parse_cmd_params(int argc, char ** argv) {
     if (invalid_param) {
         fprintf(stderr, "error: invalid parameter for argument: %s\n", arg.c_str());
         print_usage(argc, argv);
+        exit(1);
+    }
+
+    if (params.ctx_size != 0 && params.explicit_fit) {
+        fprintf(stderr, "error: --ctx-size cannot be combined with --fit-target or --fit-ctx\n");
         exit(1);
     }
 
@@ -1439,6 +1465,7 @@ struct cmd_params_instance {
     bool               repack;
     size_t             fit_target;
     uint32_t           fit_min_ctx;
+    uint32_t           ctx_size;
 
     llama_model_params to_llama_mparams() const {
         llama_model_params mparams = llama_model_default_params();
@@ -1506,7 +1533,7 @@ struct cmd_params_instance {
     llama_context_params to_llama_cparams() const {
         llama_context_params cparams = llama_context_default_params();
 
-        cparams.n_ctx           = n_prompt + n_gen + n_depth;
+        cparams.n_ctx           = ctx_size != 0 ? ctx_size : n_prompt + n_gen + n_depth;
         cparams.n_batch         = n_batch;
         cparams.n_ubatch        = n_ubatch;
         cparams.type_k          = type_k.ggml;
@@ -1598,6 +1625,7 @@ static std::vector<cmd_params_instance> get_cmd_params_instances(const cmd_param
                 /* .repack                = */ rpk,
                 /* .fit_target            = */ fpt,
                 /* .fit_min_ctx           = */ fpc,
+                /* .ctx_size              = */ params.ctx_size,
             };
             instances.push_back(instance);
         }
@@ -1638,6 +1666,7 @@ static std::vector<cmd_params_instance> get_cmd_params_instances(const cmd_param
                 /* .repack                = */ rpk,
                 /* .fit_target            = */ fpt,
                 /* .fit_min_ctx           = */ fpc,
+                /* .ctx_size              = */ params.ctx_size,
             };
             instances.push_back(instance);
         }
@@ -1678,6 +1707,7 @@ static std::vector<cmd_params_instance> get_cmd_params_instances(const cmd_param
                 /* .repack                = */ rpk,
                 /* .fit_target            = */ fpt,
                 /* .fit_min_ctx           = */ fpc,
+                /* .ctx_size              = */ params.ctx_size,
             };
             instances.push_back(instance);
         }
@@ -2650,7 +2680,7 @@ static bool test_gen(llama_context * ctx, int n_gen, int n_threads) {
     llama_token token = llama_vocab_get_add_bos(vocab) ? llama_vocab_bos(vocab) : std::rand() % n_vocab;
 
     common_batch batch(ctx);
-    llama_pos pos = llama_memory_seq_pos_max(llama_get_memory(ctx), 0) + 1;
+    llama_pos pos = llama_memory_seq_pos_max_any(llama_get_memory(ctx), 0) + 1;
 
     for (int i = 0; i < n_gen; i++) {
         batch.clear();
@@ -2874,6 +2904,19 @@ int llama_bench(int argc, char ** argv) {
 
     std::vector<cmd_params_instance> params_instances = get_cmd_params_instances(params);
 
+    if (params.ctx_size != 0) {
+        for (const auto & inst : params_instances) {
+            const int64_t geometry = int64_t(inst.n_prompt) + inst.n_gen + inst.n_depth;
+            if (inst.n_prompt < 0 || inst.n_gen < 0 || inst.n_depth < 0 || geometry > params.ctx_size) {
+                fprintf(stderr,
+                        "error: benchmark geometry (prompt=%d, gen=%d, depth=%d; total=%" PRId64
+                        ") is invalid for --ctx-size %u\n",
+                        inst.n_prompt, inst.n_gen, inst.n_depth, geometry, params.ctx_size);
+                return 1;
+            }
+        }
+    }
+
     llama_model *               lmodel    = nullptr;
     const cmd_params_instance * prev_inst = nullptr;
 
@@ -3009,6 +3052,11 @@ int llama_bench(int argc, char ** argv) {
             fprintf(stderr, "%s: error: failed to create context with model '%s'\n", __func__, inst.model.c_str());
             llama_model_free(lmodel);
             return 1;
+        }
+
+        if (params.ctx_size != 0) {
+            fprintf(stderr, "llama-bench: allocated context n_ctx=%u (requested --ctx-size=%u)\n",
+                    llama_n_ctx(ctx), params.ctx_size);
         }
 
         test t(inst, lmodel, ctx);
@@ -3167,10 +3215,17 @@ int llama_bench(int argc, char ** argv) {
                         exit(1);
                     }
 
-                    // store the context state for reuse in later runs
-                    cstate.depth = t.n_depth;
-                    cstate.buf.resize(llama_state_seq_get_size(ctx, 0));
-                    llama_state_seq_get_data(ctx, cstate.buf.data(), cstate.buf.size(), 0);
+                    // store the context state for reuse in later runs; a refused or
+                    // short export is not cacheable, so the depth is recomputed next run
+                    const size_t state_size = llama_state_seq_get_size(ctx, 0);
+                    cstate.buf.resize(state_size);
+                    if (state_size != 0 &&
+                            llama_state_seq_get_data(ctx, cstate.buf.data(), state_size, 0) == state_size) {
+                        cstate.depth = t.n_depth;
+                    } else {
+                        cstate.depth = 0;
+                        cstate.buf.clear();
+                    }
                 } else {
                     if (params.progress) {
                         fprintf(stderr, "llama-bench: benchmark %d/%zu: depth run %d/%d (cached)\n", params_idx, params_count,

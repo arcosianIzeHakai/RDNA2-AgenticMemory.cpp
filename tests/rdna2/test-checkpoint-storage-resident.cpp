@@ -31,6 +31,12 @@ static generated_reader fixture(uint64_t payload_bytes=104ull*1024*1024,uint64_t
         r.word(payload_bytes);r.payload(payload_bytes,i?0xa5:0x3c);r.word(uint64_t(0));r.word(uint64_t(0));}
     return r;
 }
+static generated_reader checkpoint_list_fixture(const std::vector<int64_t> & boundaries){
+    generated_reader r;r.word(ck::magic);r.word(ck::version);r.word(uint32_t(boundaries.size()));uint8_t value=1;
+    for(const int64_t boundary:boundaries){r.word(boundary);r.word(llama_pos(0));r.word(llama_pos(boundary-1));
+        r.word(uint64_t(8));r.payload(8,value++);r.word(uint64_t(0));r.word(uint64_t(0));}
+    return r;
+}
 struct generated_visitor_reader : generated_reader {
     size_t visits=0,payload_reads=0;uint64_t borrowed_bytes=0;
     enum fault_type {none,gap,short_range,overrun};fault_type fault=none;
@@ -53,6 +59,52 @@ struct generated_visitor_reader : generated_reader {
 int main(){
     try{
         auto &pool=llama_storage::shared_workspace();const auto baseline=pool.snapshot().reserved_bytes;
+        {
+            // Required old frozen-layer anchors survive retention pressure;
+            // the newest ordinary checkpoints fill the remaining budget.
+            auto reader=checkpoint_list_fixture({32,64,96,128,160,192});
+            auto metadata=ck::scan(reader,0,reader.logical_size(),256,256);
+            CHECK(metadata.prompt_tokens==256 && reader.payload_read==0);
+            auto retained=ck::materialize(reader,metadata,3,ck::resident_admit,nullptr,nullptr,{32,512});
+            CHECK(retained.size()==3 && reader.payload_read==24);
+            auto it=retained.begin();CHECK((*it++)->n_tokens==32);CHECK((*it++)->n_tokens==160);CHECK((*it)->n_tokens==192);
+
+            // Candidate ranking must use the exact same pinned-plus-newest
+            // retention set as materialization, or it can reject a restorable
+            // ancient frozen boundary before loading the selected snapshot.
+            llama_tokens saved_ids(256);std::iota(saved_ids.begin(),saved_ids.end(),1);
+            auto requested_ids=saved_ids;requested_ids[64]=9000;
+            server_tokens saved_tokens(saved_ids,false),requested_tokens(requested_ids,false);
+            const auto ranked=ck::plan_reuse(metadata,saved_tokens,requested_tokens,1,3,{32,512});
+            CHECK(ranked.lexical_tokens==64 && ranked.restorable_tokens==32);
+            const auto rewritten=ck::plan_reuse(metadata,saved_tokens,requested_tokens,1,3,{32,80,512});
+            CHECK(rewritten.lexical_tokens==64 && rewritten.restorable_tokens==32);
+
+            // An eligible required boundary absent from this snapshot is a
+            // fail-closed metadata error before any checkpoint payload load.
+            auto missing_reader=checkpoint_list_fixture({32,64,96,128,160,192});
+            auto missing=ck::scan(missing_reader,0,missing_reader.logical_size(),256,256);
+            bool rejected=false;
+            try{auto unused=ck::materialize(missing_reader,missing,3,ck::resident_admit,nullptr,nullptr,{48});(void)unused;}
+            catch(...){rejected=true;}
+            CHECK(rejected && missing_reader.payload_read==0);
+
+            // A layer added after this snapshot must not make an older
+            // manifest fail validation or displace saved-range anchors.
+            auto older_reader=checkpoint_list_fixture({32,64,96,128});
+            auto older=ck::scan(older_reader,0,older_reader.logical_size(),128,128);
+            auto older_retained=ck::materialize(older_reader,older,3,ck::resident_admit,nullptr,nullptr,{32,160,192});
+            CHECK(older_retained.size()==3);
+            auto old_it=older_retained.begin();CHECK((*old_it++)->n_tokens==32);CHECK((*old_it++)->n_tokens==96);CHECK((*old_it)->n_tokens==128);
+
+            // The full prompt state itself satisfies an equal boundary; an
+            // appendix checkpoint at the exact full-state token count is not required.
+            auto full_reader=checkpoint_list_fixture({32,64});
+            auto full=ck::scan(full_reader,0,full_reader.logical_size(),96,96);
+            auto full_retained=ck::materialize(full_reader,full,3,ck::resident_admit,nullptr,nullptr,{96});
+            CHECK(full_retained.size()==2);
+            auto full_it=full_retained.begin();CHECK((*full_it++)->n_tokens==32);CHECK((*full_it)->n_tokens==64);
+        }
         {
             // A ranked descriptor manifest can move to the winner and then
             // materialize without rescanning its nonzero-offset envelope.

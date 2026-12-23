@@ -128,7 +128,11 @@ export function installFakeServer(options: FakeServerOptions = {}): () => void {
 	window.fetch = async (input, init) => {
 		const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 
-		if (url.includes('/v1/chat/completions') && !url.includes('/control')) {
+		if (
+			url.includes('/v1/chat/completions') &&
+			!url.includes('/control') &&
+			!url.includes('/input_tokens')
+		) {
 			if (status !== 200) return json({ error: { code: status, message: errorMessage } }, status);
 
 			const body = JSON.parse(String(init?.body ?? '{}'));

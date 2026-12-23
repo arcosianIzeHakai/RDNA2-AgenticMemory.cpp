@@ -1741,6 +1741,110 @@ struct llama_sampler * llama_sampler_init_top_p(float p, size_t min_keep) {
     );
 }
 
+// top-h (NeurIPS 2025: Entropy-Constrained Truncation on RAW logits)
+
+struct llama_sampler_top_h {
+    const float  p;
+    const size_t min_keep;
+};
+
+static const char * llama_sampler_top_h_name(const struct llama_sampler * /*smpl*/) {
+    return "top-h";
+}
+
+static void llama_sampler_top_h_apply(struct llama_sampler * smpl, llama_token_data_array * cur_p) {
+    auto * ctx = (llama_sampler_top_h *) smpl->ctx;
+
+    if (ctx->p >= 1.0f || cur_p->size == 0) {
+        return;
+    }
+
+    // Compute exact full-vocabulary softmax over the incoming raw logits and
+    // sort descending so prefix scans maximize retained probability mass M_k.
+    llama_sampler_softmax_impl(cur_p, true);
+    cur_p->sorted = true;
+
+    const size_t min_k = std::clamp<size_t>(ctx->min_keep, 1, cur_p->size);
+    if (ctx->p <= 0.0f) {
+        cur_p->size = min_k;
+        return;
+    }
+
+    double h_raw = 0.0;
+    for (size_t i = 0; i < cur_p->size; ++i) {
+        const double pi = static_cast<double>(cur_p->data[i].p);
+        if (pi > 1e-30) {
+            h_raw -= pi * std::log(pi);
+        }
+    }
+
+    const double h_bound = static_cast<double>(ctx->p) * h_raw;
+
+    double mass_k = 0.0;
+    double neg_p_log_p_k = 0.0;
+    size_t best_k = min_k;
+
+    // Maximize cumulative mass M_k = sum_{i<=k} p_i subject to:
+    //   H(q^(k)) = ( -sum_{i<=k} p_i ln p_i ) / M_k + ln(M_k) <= h_bound
+    for (size_t i = 0; i < cur_p->size; ++i) {
+        const double pi = static_cast<double>(cur_p->data[i].p);
+        mass_k += pi;
+        if (pi > 1e-30) {
+            neg_p_log_p_k -= pi * std::log(pi);
+        }
+        const size_t k = i + 1;
+        if (k < min_k) {
+            continue;
+        }
+        const double h_k = (mass_k > 1e-30)
+                ? std::max(0.0, (neg_p_log_p_k / mass_k) + std::log(mass_k))
+                : 0.0;
+        if (k == min_k || h_k <= h_bound + 1e-9) {
+            best_k = k;
+        }
+    }
+
+    cur_p->size = best_k;
+}
+
+static struct llama_sampler * llama_sampler_top_h_clone(const struct llama_sampler * smpl) {
+    const auto * ctx = (const llama_sampler_top_h *) smpl->ctx;
+    return llama_sampler_init_top_h(ctx->p, ctx->min_keep);
+}
+
+static void llama_sampler_top_h_free(struct llama_sampler * smpl) {
+    delete (llama_sampler_top_h *) smpl->ctx;
+}
+
+static struct llama_sampler_i llama_sampler_top_h_i = {
+    /* .name              = */ llama_sampler_top_h_name,
+    /* .accept            = */ nullptr,
+    /* .apply             = */ llama_sampler_top_h_apply,
+    /* .reset             = */ nullptr,
+    /* .clone             = */ llama_sampler_top_h_clone,
+    /* .free              = */ llama_sampler_top_h_free,
+    /* .backend_init      = */ nullptr,
+    /* .backend_accept    = */ nullptr,
+    /* .backend_apply     = */ nullptr,
+    /* .backend_set_input = */ nullptr,
+    /* .backend_reset     = */ nullptr,
+    /* .copy_state        = */ nullptr,
+};
+
+struct llama_sampler * llama_sampler_init_top_h(float p, size_t min_keep) {
+    if (p >= 1.0f) {
+        return llama_sampler_init_empty("?top-h");
+    }
+
+    return llama_sampler_init(
+        /* .iface = */ &llama_sampler_top_h_i,
+        /* .ctx   = */ new llama_sampler_top_h {
+            /* .p        = */ p,
+            /* .min_keep = */ min_keep,
+        }
+    );
+}
+
 // min-p
 
 struct llama_sampler_min_p : public llama_sampler_backend {
@@ -2671,6 +2775,7 @@ struct llama_sampler_grammar {
     std::string grammar_root;
 
     struct llama_grammar * grammar;
+    std::unordered_map<std::string, float> tool_name_biases;
 };
 
 static const char * llama_sampler_grammar_name(const struct llama_sampler * /*smpl*/) {
@@ -2738,6 +2843,7 @@ static struct llama_sampler * llama_sampler_grammar_clone(const struct llama_sam
 
             result_ctx->grammar = llama_grammar_clone_impl(*ctx->grammar);
         }
+        result_ctx->tool_name_biases = ctx->tool_name_biases;
     }
 
     return result;
@@ -2786,6 +2892,7 @@ static struct llama_sampler * llama_sampler_init_grammar_impl(
             /* .grammar_str  = */ grammar_str,
             /* .grammar_root = */ grammar_root,
             /* .grammar      = */ grammar,
+            /* .tool_name_biases = */ {},
         };
         if (!ctx->grammar) {
             delete ctx;
@@ -2797,6 +2904,7 @@ static struct llama_sampler * llama_sampler_init_grammar_impl(
             /* .grammar_str  = */ {},
             /* .grammar_root = */ {},
             /* .grammar      = */ nullptr,
+            /* .tool_name_biases = */ {},
         };
     }
 
@@ -2822,6 +2930,41 @@ struct llama_sampler * llama_sampler_init_grammar_lazy_patterns(
                const llama_token * trigger_tokens,
                             size_t num_trigger_tokens) {
     return llama_sampler_init_grammar_impl(vocab, grammar_str, grammar_root, /* lazy= */ true, trigger_tokens, num_trigger_tokens, trigger_patterns, num_trigger_patterns);
+}
+
+bool llama_sampler_grammar_is_active(const llama_sampler * sampler) {
+    if (!sampler || sampler->iface != &llama_sampler_grammar_i || !sampler->ctx) {
+        return false;
+    }
+    const auto * ctx = static_cast<const llama_sampler_grammar *>(sampler->ctx);
+    return ctx->grammar && !ctx->grammar->awaiting_trigger;
+}
+
+bool llama_sampler_set_tool_name_bias(llama_sampler * sampler, const char * rule_name, float bias) {
+    if (!sampler || sampler->iface != &llama_sampler_grammar_i || !rule_name || !std::isfinite(bias)) {
+        return false;
+    }
+    auto * ctx = static_cast<llama_sampler_grammar *>(sampler->ctx);
+    if (!ctx->grammar || ctx->grammar->tool_name_rule_ids.find(rule_name) == ctx->grammar->tool_name_rule_ids.end()) {
+        return false;
+    }
+    if (bias <= 0.0f) {
+        ctx->tool_name_biases.erase(rule_name);
+    } else {
+        ctx->tool_name_biases[rule_name] = std::min(bias, 2.0f);
+    }
+    return true;
+}
+
+size_t llama_sampler_apply_tool_name_bias(const llama_sampler * sampler, llama_token_data_array * candidates) {
+    if (!sampler || sampler->iface != &llama_sampler_grammar_i || !candidates) {
+        return 0;
+    }
+    const auto * ctx = static_cast<const llama_sampler_grammar *>(sampler->ctx);
+    if (ctx->grammar) {
+        return llama_grammar_apply_tool_name_bias_impl(*ctx->grammar, candidates, ctx->tool_name_biases);
+    }
+    return 0;
 }
 
 // penalties

@@ -147,6 +147,10 @@ GGML_API void ggml_rope_yarn_corr_dims(
 
 GGML_API bool ggml_rope_get_truncate(const struct ggml_tensor * a);
 
+// [TAG_ACTIVATION_SPARSITY] record work done by a sparse matmul kernel (thread-safe)
+GGML_API void ggml_sparsity_note_op(bool sparse_kernel);
+GGML_API void ggml_sparsity_note_blocks(int64_t blocks_skipped, int64_t blocks_total);
+
 //
 // logging
 //

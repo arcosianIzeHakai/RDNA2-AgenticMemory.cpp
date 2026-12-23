@@ -71,6 +71,7 @@ public:
     seq_rm_capability get_seq_rm_capability() const override;
 
     void clear(bool data) override;
+    void clear_after_warmup(llama_context * ctx) override;
 
     bool can_seq_rm(llama_seq_id seq_id, llama_pos p0, llama_pos p1) const override;
     bool seq_rm_plan(
@@ -88,6 +89,7 @@ public:
 
     llama_pos seq_pos_min(llama_seq_id seq_id) const override;
     llama_pos seq_pos_max(llama_seq_id seq_id) const override;
+    llama_pos seq_pos_max_any(llama_seq_id seq_id) const override;
 
     std::map<ggml_backend_buffer_type_t, size_t> memory_breakdown() const override;
     llama_kv_memory_stats kv_memory_stats() const override;

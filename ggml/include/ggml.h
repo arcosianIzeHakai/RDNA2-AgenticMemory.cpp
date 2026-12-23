@@ -1381,6 +1381,32 @@ extern "C" {
             struct ggml_tensor * a,
             enum ggml_op_hint    hint);
 
+    // [TAG_ACTIVATION_SPARSITY]
+    // opt-in activation sparsity for a matrix multiplication: when threshold > 0,
+    // a block of src[1] (the activations) whose every entry has |x| < threshold is
+    // skipped, so its weight blocks are not read. threshold == 0 (the default) is
+    // the ordinary dense matmul. This is a hint: backends without a sparse kernel
+    // run the dense path unchanged.
+    GGML_API void ggml_mul_mat_set_sparsity(
+            struct ggml_tensor * a,
+            float                threshold);
+
+    GGML_API float ggml_mul_mat_get_sparsity(
+            const struct ggml_tensor * a);
+
+    // counters of the sparse matmul kernels, for tests and measurements
+    struct ggml_sparsity_stats {
+        int64_t ops_sparse;          // mul_mat ops that took a sparse kernel
+        int64_t ops_dense_fallback;  // mul_mat ops with sparsity set but no sparse kernel for the shape/type
+        int64_t blocks_skipped;     // activation blocks skipped
+        int64_t blocks_total;       // activation blocks seen by the sparse kernels
+    };
+
+    GGML_API void ggml_sparsity_get_stats(
+            struct ggml_sparsity_stats * stats);
+
+    GGML_API void ggml_sparsity_reset_stats(void);
+
     // indirect matrix multiplication
     // an id of -1 skips the slot and zeroes the matching row of the result
     GGML_API struct ggml_tensor * ggml_mul_mat_id(

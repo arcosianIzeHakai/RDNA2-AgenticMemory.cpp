@@ -266,6 +266,40 @@ static std::string json_ensure_ascii_preserving_format(const std::string & json_
 
 static std::string float_repr(double val);
 
+// Preserve renderer-only provenance when an input container is serialized to
+// JSON. Ordinary input/media bits intentionally do not cross this conversion:
+// JSON serialization has historically returned an unmarked string, and those
+// bits affect public prompt/tokenization behavior. If multiple origins are
+// present, their union remains distinguishable and the renderer treats it as
+// unknown rather than claiming one source.
+static uint32_t value_custom_origin_marks(const value & val, int depth = 0) {
+    constexpr uint32_t custom_origin_mask = ~uint32_t(0x3);
+    if (!val) {
+        return 0;
+    }
+    if (is_val<value_string>(val)) {
+        uint32_t marks = 0;
+        for (const auto & part : cast_val<value_string>(val)->val_str.parts) {
+            marks |= part.mark & custom_origin_mask;
+        }
+        return marks;
+    }
+    if ((is_val<value_array>(val) || is_val<value_object>(val)) && depth >= JINJA_RECURSIVE_LIMIT) {
+        throw std::invalid_argument("value is nested more than " + std::to_string(JINJA_RECURSIVE_LIMIT) + " levels deep");
+    }
+    uint32_t marks = 0;
+    if (is_val<value_array>(val)) {
+        for (const auto & item : val->as_array()) {
+            marks |= value_custom_origin_marks(item, depth + 1);
+        }
+    } else if (is_val<value_object>(val)) {
+        for (const auto & kv : val->as_ordered_object()) {
+            marks |= value_custom_origin_marks(kv.second, depth + 1);
+        }
+    }
+    return marks;
+}
+
 static value tojson(const func_args & args) {
     args.ensure_count(1, 5);
     value val_ascii      = args.get_kwarg_or_pos("ensure_ascii", 1);
@@ -290,7 +324,14 @@ static value tojson(const func_args & args) {
     if (ensure_ascii) {
         json_str = json_ensure_ascii_preserving_format(json_str);
     }
-    return mk_val<value_string>(json_str);
+    auto result = mk_val<value_string>(json_str);
+    const uint32_t custom_origin_marks = value_custom_origin_marks(args.get_pos(0));
+    if (custom_origin_marks != 0) {
+        for (auto & part : result->val_str.parts) {
+            part.mark = custom_origin_marks;
+        }
+    }
+    return result;
 }
 
 static value & get_attribute(const value & val, const value & attr, value & default_val) {

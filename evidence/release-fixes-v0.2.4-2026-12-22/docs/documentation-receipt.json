@@ -1,0 +1,21 @@
+{
+  "files": [
+    {
+      "path": "docs/runtime-explained-and-reddit-draft-PENDING-REVIEW.md",
+      "sha256": "ed244b8b9fc27de177457d563b72218a9745a3545b914aec783fb35d50082999"
+    },
+    {
+      "path": "docs/release.md",
+      "sha256": "464ebb649afaa523ec7db56d171858145747570a28c0fe6819d820c60f8caa0e"
+    },
+    {
+      "path": "docs/releases/v0.2.4-windows-hip.md",
+      "sha256": "acf0bbdc1b5b7b4484d519999fe53e356e0a810366523cadaca9045f9c6e3956"
+    },
+    {
+      "path": "docs/msty-integration.md",
+      "sha256": "f0064dd041c8ad7f27285933204e9edec85689d0e848a7ad5a1867a835cd2cf6"
+    }
+  ],
+  "scope": "Corrected current release prose; pending draft remains unpublished; qualified Msty 3.0.1 adapter preflight documented"
+}

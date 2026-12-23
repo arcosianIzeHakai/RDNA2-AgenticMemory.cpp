@@ -1,8 +1,16 @@
 #pragma once
 
+#include "server-memory-archive.h"
+#include "server-prefix-diagnostics.h"
+#include "tool-name-mask.h"
+
 #include "common.h"
+#include "../../common/speculative-replay.h"
 #include "llama.h"
 #include "server-loop-guard.h"
+#include "server-effort-dial.h"
+#include "server-agent-safety.h"
+#include "server-streaming-tool.h"
 
 #include <string>
 #include <functional>
@@ -90,6 +98,7 @@ enum server_task_type {
     SERVER_TASK_TYPE_GET_LORA,
     SERVER_TASK_TYPE_SET_LORA,
     SERVER_TASK_TYPE_TTS,
+    SERVER_TASK_TYPE_CACHE_FLUSH, // router initiated worker shutdown; flush pending native cache state
 };
 
 // TODO: change this to more generic "response_format" to replace the "format_response_*" in server-common
@@ -121,6 +130,11 @@ enum server_control_action {
     SERVER_CONTROL_ACTION_RESPONSE_CREATE, // generate after control_text, see control_response
     SERVER_CONTROL_ACTION_RESPONSE_CANCEL, // stop the response being generated
     SERVER_CONTROL_ACTION_CLEAR,           // drop the conversation
+    // 1225 - create an explicit KV checkpoint of the slot's live prompt state at
+    // the batch boundary. Unlike the automatic interval path it is not gated on
+    // the memory type (full/R-S rollback, SWA or MTP).
+    SERVER_CONTROL_ACTION_CHECKPOINT,
+    SERVER_CONTROL_ACTION_KV, // pin/unpin/query the slot's raw KV cells, or evict a causal suffix
 };
 
 // a response of a realtime conversation
@@ -132,8 +146,16 @@ struct server_control_response {
     std::string                    voice;          // empty: model default
 };
 
+// Applies the bounded counterfactual settings subset to a sampling config.
+// Returns the accepted key names in a stable order; unknown keys are ignored
+// and never silently reinterpreted. Values are clamped to their safe ranges.
+std::vector<std::string> server_apply_sampling_override(
+        common_params_sampling & sampling, const nlohmann::json & settings);
+
 struct task_params {
     bool stream          = false;
+    // Native delivery for durable partial capture; never a client/preset knob.
+    bool archive_partial_delivery = false;
     bool include_usage   = false;
     bool cache_prompt    = true; // remember the prompt to avoid reprocessing all prompt
     bool return_tokens   = false;
@@ -149,6 +171,10 @@ struct task_params {
 
     int32_t n_cache_reuse = 0; // min chunk size to attempt reusing from the cache via KV shifting (0 = disabled)
 
+    // 1218 - priority of this request's inference lease. Higher runs first at
+    // a ubatch boundary; triggered missions use the configured default.
+    int32_t preempt_priority = 2;
+
     int64_t t_max_prompt_ms  = -1; // TODO: implement
     int64_t t_max_predict_ms = -1; // if positive, limit the generation phase to this time limit
 
@@ -159,10 +185,25 @@ struct task_params {
 
     bool timings_per_token   = false;
     bool post_sampling_probs = false;
+    // 1209 - opt-in progress events with calibrated ETA (feature-gated and
+    // throttled); false keeps the stream byte-identical.
+    bool include_progress    = false;
 
     struct common_params_sampling sampling;
     struct common_params_speculative speculative;
     common_reasoning_loop_guard_params reasoning_loop_guard;
+    // 1168 - resolved once per request; the slot, retrieval and draft planning
+    // all read the same bundle (the level is kept for the gates that compare it).
+    server_effort_dial::level effort_level    = server_effort_dial::level::standard;
+    server_effort_dial::request_execution effort_plan;
+    bool                      effort_enabled  = false;
+    bool                      effort_escalate = true;
+    // 1134 - resolved persona adapter stack for this request: the name, the
+    // order-sensitive identity and the environment-lock strings. Empty when no
+    // persona applies.
+    std::string               persona;
+    std::string               persona_identity;
+    std::vector<std::string>  persona_adapters;
 
     // response formatting
     bool               verbose  = false;
@@ -173,6 +214,7 @@ struct task_params {
     // realtime control (SERVER_TASK_TYPE_CONTROL)
     server_control_action control_action = SERVER_CONTROL_ACTION_NONE;
     std::string           control_cmpl_id;
+    int32_t               control_slot_id = -1; // explicit slot target, -1: resolve by control_cmpl_id
     std::vector<float>    control_audio; // PCM F32 samples for SERVER_CONTROL_ACTION_AUDIO_APPEND
     std::string           control_text;  // raw text, special tokens are parsed
     server_control_response control_response;
@@ -199,6 +241,18 @@ struct task_result_state {
     common_chat_msg chat_msg;
     std::vector<std::string> generated_tool_call_ids;
     std::unordered_set<size_t> sent_tool_call_names;
+    std::map<size_t, server_agent_safety::StreamingToolArgAccumulator> streaming_tool_arg_accumulators;
+    bool streaming_tool_arg_error = false;
+
+    // 1178 - calls whose argument JSON has closed, published for early
+    // dispatch. Read-only execution decides what to do with them; nothing is
+    // executed here.
+    std::vector<server_streaming_tool::call> completed_tool_calls;
+    // Request identity copied from the task when this state is created. Early
+    // dispatch is keyed by it, so a result can never cross conversations.
+    server_memory_archive::identity archive_identity;
+    // Publishes a call once, keyed by call ID, when its arguments close.
+    void publish_completed_tool_call(size_t tool_call_index);
 
     // for OpenAI Responses and Anthropic streaming API:
     // track output item / content block state across chunks
@@ -225,12 +279,35 @@ struct task_result_state {
 struct server_task {
     int id = -1; // to be filled by server_queue
 
+    // Internal metadata only; never rendered into the model prompt or schema.
+    server_memory_archive::identity trace_archive_identity;
+    // Cache ownership can differ from archive ownership for internal workers.
+    server_memory_archive::identity trace_cache_identity;
+    std::vector<size_t> trace_frozen_checkpoint_tokens;
+    std::string trace_cache_restore_parent;
+    std::string trace_cache_restore_prior;
+    std::string trace_prefix_hash;
+    std::string trace_operation_id;
+    std::string trace_compaction_receipt_key;
+    std::vector<server_prefix_diagnostics::component_range> trace_component_ranges;
+    std::shared_ptr<const common_chat_prompt> trace_prompt_origins;
+    std::vector<common_tool_name_bias> tool_name_biases;
+    // At most 32 source IDs; archive bytes remain in the scoped durable store.
+    std::vector<std::string> archive_draft_source_ids;
+    // 1153 - prompt source IDs in message order, for per-message attribution.
+    // Bounded at capture time; empty when the request has no archive identity.
+    std::vector<std::string> trace_prompt_source_ids;
+
     // TODO @ngxson : remove this field and implement a mapping task_id -> idx in the response_reader
     size_t index = 0; // used when there are multiple prompts (batch request)
 
     // used by SERVER_TASK_TYPE_CANCEL
     int id_target = -1;
     int id_slot   = -1;
+
+    // Used by SERVER_TASK_TYPE_CACHE_FLUSH. Router unload requests may ask the
+    // worker to cancel an active completion after preserving its evaluated state.
+    bool cache_flush_cancel_active = false;
 
     // used by parallel sampling (multiple completions from same prompt)
     int id_parent  = -1;
@@ -383,6 +460,20 @@ struct server_task {
         copy.id        = id_child;
         copy.id_parent = id_parent;
         copy.params    = params;
+        copy.trace_archive_identity = trace_archive_identity;
+        copy.trace_cache_identity = trace_cache_identity;
+        copy.trace_frozen_checkpoint_tokens = trace_frozen_checkpoint_tokens;
+        copy.trace_cache_restore_parent = trace_cache_restore_parent;
+        copy.trace_cache_restore_prior = trace_cache_restore_prior;
+        copy.trace_prefix_hash = trace_prefix_hash;
+        copy.trace_operation_id = trace_operation_id;
+        copy.trace_compaction_receipt_key = trace_compaction_receipt_key;
+        copy.trace_component_ranges = trace_component_ranges;
+        copy.trace_prompt_origins = trace_prompt_origins;
+        copy.tool_name_biases = tool_name_biases;
+        copy.archive_draft_source_ids = archive_draft_source_ids;
+        copy.trace_prompt_source_ids = trace_prompt_source_ids;
+        copy.cache_flush_cancel_active = cache_flush_cancel_active;
         copy.type      = type;
         copy.tokens    = tokens.clone();
         copy.id_slot   = -1; // child tasks cannot specify slot
@@ -444,6 +535,14 @@ struct server_task_result {
     }
 };
 
+// Native-only sampled-token capture associated with one completed assistant
+// source. It is deliberately absent from the response JSON surface.
+struct server_replay_memo_capture {
+    common_speculative_replay_scope source_scope;
+    llama_tokens sampled_tokens;
+    bool complete = false;
+};
+
 // using shared_ptr for polymorphism of server_task_result
 using server_task_result_ptr = std::unique_ptr<server_task_result>;
 
@@ -471,6 +570,10 @@ struct completion_token_output {
 struct server_task_result_cmpl_final : server_task_result {
     common_chat_input content;
     llama_tokens tokens;
+    // Private native capture for opt-in replay-memo storage. This is never
+    // added to response JSON and is populated independently of return_tokens.
+    server_replay_memo_capture replay_memo;
+    size_t previously_delivered_bytes = 0;
 
     bool stream;
     bool include_usage;
@@ -520,7 +623,7 @@ struct server_task_result_cmpl_final : server_task_result {
 
     virtual void update(task_result_state & state) override {
         is_updated = true;
-        oaicompat_msg = state.update_chat_msg(content, false, oaicompat_msg_diffs);
+        oaicompat_msg = state.update_chat_msg(content.substr(previously_delivered_bytes), false, oaicompat_msg_diffs);
 
         oai_resp_id = state.oai_resp_id;
         oai_resp_reasoning_id = state.oai_resp_reasoning_id;
@@ -564,6 +667,10 @@ struct server_task_result_cmpl_partial : server_task_result {
     completion_token_output prob_output;
     server_slot_stats stats;
     result_prompt_progress progress;
+    // 1209 - populated only for opted-in streams; never part of the normal
+    // chunk JSON, so default streams stay byte-identical.
+    bool has_progress = false;
+    nlohmann::json progress_estimate = nlohmann::json::object();
 
     // response formatting
     bool               verbose  = false;
@@ -728,11 +835,17 @@ struct server_task_result_slot_erase : server_task_result {
 struct server_task_result_control : server_task_result {
     bool        success = false;
     std::string message; // optional detail when success is false
+    // Optional structured result (KV control), carried as JSON text so the
+    // fork's common_json never crosses into nlohmann through operator string.
+    std::string data;
 
     virtual json to_json() override {
         json out = json { { "success", success } };
         if (!message.empty()) {
             out["message"] = message;
+        }
+        if (!data.empty()) {
+            out["data"] = json::parse(data);
         }
         return out;
     }
@@ -751,6 +864,17 @@ struct server_task_result_get_lora : server_task_result {
 
 struct server_task_result_apply_lora : server_task_result {
     virtual json to_json() override;
+};
+
+// used by the router before it asks a worker process to exit
+struct server_task_result_cache_flush : server_task_result {
+    bool success = false;
+    std::string message;
+
+    virtual json to_json() override;
+    virtual server_task_result * clone() const override {
+        return new server_task_result_cache_flush(*this);
+    }
 };
 
 // used exclusively by router mode

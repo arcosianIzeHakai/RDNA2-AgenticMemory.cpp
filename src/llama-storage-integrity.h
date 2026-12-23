@@ -9,7 +9,7 @@
 
 namespace llama_storage_integrity {
 using digest32 = std::array<unsigned char, 32>;
-constexpr uint64_t maximum_logical_bytes = 80000000000ull;
+constexpr uint64_t maximum_logical_bytes = llama_storage::maximum_file_offset;
 constexpr uint64_t minimum_chunk_bytes = 64ull * 1024;
 constexpr uint64_t maximum_chunk_bytes = 64ull * 1024 * 1024;
 // In-memory builder ONLY, never valid in a persisted specification/table.
@@ -64,6 +64,12 @@ using leaf_completion = void (*)(void *, status, uint64_t, const digest32 *) noe
 LLAMA_API bool valid_specification(const specification &) noexcept;
 LLAMA_API uint64_t leaf_count(const specification &) noexcept;
 LLAMA_API bool constant_time_equal(const digest32 &, const digest32 &) noexcept;
+// Ordinary SHA-256 for existing content-addressed blocks. This does not use
+// Merkle domain tags and does not change any persisted digest format. Input is
+// borrowed for this synchronous call; the caller owns/accounts for its storage.
+// All provider/context allocations are charged to the supplied workspace.
+LLAMA_API status hash_raw(const void *, size_t, llama_storage::workspace &, digest32 &,
+    llama_storage_abort_callback = nullptr, void * = nullptr) noexcept;
 LLAMA_API status hash_leaf(const specification &, const borrowed_chunk &,
     llama_storage::workspace &, digest32 &, llama_storage_abort_callback = nullptr, void * = nullptr) noexcept;
 // Single-owner synchronous worker context. Provider/object allocations remain

@@ -73,12 +73,17 @@ export function sliceAtLastCompaction(messages: DatabaseMessage[]): DatabaseMess
 	]
 		.filter(Boolean)
 		.join(NEWLINE.repeat(2));
-	const framedNode: DatabaseMessage = {
-		...compactionNode,
-		// a replacement function keeps the summary literal: a string would read
-		// $& or $$ in it as patterns
-		content: COMPACTION.CONTEXT_TEMPLATE.replace(COMPACTION.SUMMARY_PLACEHOLDER, () => summary)
-	};
+	const framedNode: DatabaseMessage = framedCompactionNodes.has(compactionNode)
+		? compactionNode
+		: {
+				...compactionNode,
+				// a replacement function keeps the summary literal: a string would read
+				// $& or $$ in it as patterns
+				content: COMPACTION.CONTEXT_TEMPLATE.replace(COMPACTION.SUMMARY_PLACEHOLDER, () => summary)
+			};
+
+	// mark the copy, so slicing an already sliced list frames nothing twice
+	framedCompactionNodes.add(framedNode);
 	const steps = before.filter((m) => !isPrefix(m) && m.type !== MessageType.COMPACTION);
 	const starts = stepStarts(steps);
 	const kept = Math.min(compactionNode.kept ?? 0, starts.length);

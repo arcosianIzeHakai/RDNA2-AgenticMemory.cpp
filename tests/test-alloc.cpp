@@ -1263,6 +1263,38 @@ static void test_view_init_after_max_size_split() {
     GGML_ASSERT(view1->view_src == parent);
 }
 
+#ifdef _WIN32
+static void test_cpu_demand_zero_allocation() {
+    ggml_context_ptr ctx(ggml_init({4 * ggml_tensor_overhead(), nullptr, true}));
+    GGML_ASSERT(ctx);
+
+    const auto row_size = ggml_row_size(GGML_TYPE_Q8_0, 128);
+    auto * k = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_Q8_0, 128, 4);
+    auto * v = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_Q8_0, 128, 4);
+    auto * view = ggml_view_1d(ctx.get(), k, 128, row_size);
+    auto cpu_type = ggml_backend_cpu_buffer_type();
+    const auto expected_size = ggml_backend_alloc_ctx_tensors_from_buft_size(ctx.get(), cpu_type);
+    ggml_backend_buffer_ptr buffer(ggml_backend_alloc_ctx_tensors_cpu_demand_zero(ctx.get()));
+    GGML_ASSERT(buffer && ggml_backend_buffer_get_type(buffer.get()) == cpu_type);
+    GGML_ASSERT(ggml_backend_buffer_get_size(buffer.get()) == expected_size);
+
+    const std::vector<uint8_t> zero(row_size, 0);
+    const std::vector<uint8_t> updated(row_size, 0x5a);
+    std::vector<uint8_t> actual(row_size);
+    ggml_backend_tensor_get(view, actual.data(), 0, row_size);
+    GGML_ASSERT(actual == zero);
+    ggml_backend_tensor_set(view, updated.data(), 0, row_size);
+    ggml_backend_tensor_get(k, actual.data(), row_size, row_size);
+    GGML_ASSERT(actual == updated);
+    ggml_backend_tensor_get(v, actual.data(), row_size, row_size);
+    GGML_ASSERT(actual == zero);
+
+    ggml_backend_buffer_clear(buffer.get(), 0);
+    ggml_backend_tensor_get(view, actual.data(), 0, row_size);
+    GGML_ASSERT(actual == zero);
+}
+#endif
+
 static void run(const char * name, void (*f)()) {
     printf("%s ", name);
     fflush(stdout);
@@ -1308,5 +1340,8 @@ int main() {
     run("test_buft_get_alloc_size_n_custom_override_ctx_size", test_buft_get_alloc_size_n_custom_override_ctx_size);
     run("test_buft_get_alloc_size_n_does_not_allocate", test_buft_get_alloc_size_n_does_not_allocate);
     run("test_view_init_after_max_size_split", test_view_init_after_max_size_split);
+#ifdef _WIN32
+    run("test_cpu_demand_zero_allocation", test_cpu_demand_zero_allocation);
+#endif
     return 0;
 }

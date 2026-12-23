@@ -659,6 +659,24 @@ std::pair<const mtmd::input_chunk_ptr *, size_t> server_tokens::find_next_media_
     return { nullptr, 0 };
 }
 
+uint32_t server_tokens::media_chunk_ordinal(size_t idx) const {
+    // Deterministic position of this chunk among the chunks of the same media
+    // input (one media can split into several chunks: image slices, audio
+    // tracks). Identical requests produce identical ordinals, so it can be
+    // part of a persistent cache key without depending on processing order.
+    const auto target = map_idx_to_media.find(idx);
+    if (target == map_idx_to_media.end() || !target->second) return 0;
+    const char * target_id = mtmd_input_chunk_get_id(target->second.get());
+    if (!target_id || !*target_id) return 0;
+    uint32_t ordinal = 0;
+    for (auto it = map_idx_to_media.begin(); it != target; ++it) {
+        if (!it->second) continue;
+        const char * id = mtmd_input_chunk_get_id(it->second.get());
+        if (id && std::strcmp(id, target_id) == 0) ++ordinal;
+    }
+    return ordinal;
+}
+
 void server_tokens::push_back(llama_token tok) {
     if (tok == LLAMA_TOKEN_NULL) {
         throw std::runtime_error("Invalid token");
@@ -732,6 +750,10 @@ void server_tokens::insert(const llama_tokens & inp_tokens) {
 
 const llama_tokens & server_tokens::get_tokens() const {
     GGML_ASSERT(!has_mtmd);
+    return tokens;
+}
+
+const llama_tokens & server_tokens::get_tokens_with_media() const {
     return tokens;
 }
 
@@ -1300,11 +1322,13 @@ size_t validate_utf8(const std::string& text) {
 static void load_mtmd_bitmaps(
         mtmd_context * mctx,
         const std::vector<raw_buffer> & files,
+        size_t n_files,
         const mtmd_helper_init_opt & init_opt,
         bool is_placeholder,
         mtmd::bitmaps & bitmaps,
         std::vector<mtmd_helper::video_ptr> & videos) {
-    for (auto & file : files) {
+    for (size_t i = 0; i < n_files; ++i) {
+        const auto & file = files[i];
         auto out = mtmd_helper_bitmap_init_from_buf(mctx, file.data(), file.size(), is_placeholder, init_opt);
         if (!out.bitmap) {
             throw std::runtime_error("Failed to load image or audio file");
@@ -1316,14 +1340,14 @@ static void load_mtmd_bitmaps(
     }
 }
 
-server_tokens process_mtmd_chat_prompt(
+static server_tokens process_mtmd_chat_text(
         mtmd_context * mctx,
-        const common_chat_session & session,
+        const std::string & text,
+        const std::string & marker,
         const std::vector<raw_buffer> & files,
         const mtmd_helper_init_opt & init_opt,
-        bool is_placeholder) {
-    const std::string text = session.prompt().str();
-    const std::string & marker = session.media_marker();
+        bool is_placeholder,
+        bool is_prefix) {
 
     // the marker is new for each request, so user text cannot contain it
     // search the full text: jinja ops like replace() or join() can drop COMMON_CHAT_MARK_MEDIA but keep the marker text
@@ -1348,14 +1372,14 @@ server_tokens process_mtmd_chat_prompt(
     }
 
     const size_t n_media = std::count_if(segs.begin(), segs.end(), [](const segment & s) { return s.is_media; });
-    if (n_media != files.size()) {
+    if (n_media > files.size() || (!is_prefix && n_media != files.size())) {
         throw std::invalid_argument(string_format("number of media markers in the prompt (%zu) does not match number of media files (%zu)", n_media, files.size()));
     }
 
     // these will be freed upon going out of scope
     mtmd::bitmaps bitmaps;
     std::vector<mtmd_helper::video_ptr> videos;
-    load_mtmd_bitmaps(mctx, files, init_opt, is_placeholder, bitmaps, videos);
+    load_mtmd_bitmaps(mctx, files, n_media, init_opt, is_placeholder, bitmaps, videos);
 
     std::vector<mtmd_input_text> texts(segs.size());
     std::vector<mtmd_input_part> parts(segs.size());
@@ -1378,6 +1402,25 @@ server_tokens process_mtmd_chat_prompt(
     return server_tokens(chunks, true);
 }
 
+server_tokens process_mtmd_chat_prompt(
+        mtmd_context * mctx,
+        const common_chat_session & session,
+        const std::vector<raw_buffer> & files,
+        const mtmd_helper_init_opt & init_opt,
+        bool is_placeholder) {
+    return process_mtmd_chat_text(mctx, session.prompt().str(), session.media_marker(),
+                                 files, init_opt, is_placeholder, false);
+}
+
+server_tokens process_mtmd_chat_prefix(
+        mtmd_context * mctx,
+        const common_chat_session & session,
+        const std::string & text,
+        const std::vector<raw_buffer> & files,
+        const mtmd_helper_init_opt & init_opt) {
+    return process_mtmd_chat_text(mctx, text, session.media_marker(), files, init_opt, false, true);
+}
+
 server_tokens process_mtmd_prompt(
         mtmd_context * mctx,
         const std::string & prompt,
@@ -1387,7 +1430,7 @@ server_tokens process_mtmd_prompt(
     // these will be freed upon going out of scope
     mtmd::bitmaps bitmaps;
     std::vector<mtmd_helper::video_ptr> videos;
-    load_mtmd_bitmaps(mctx, files, init_opt, is_placeholder, bitmaps, videos);
+    load_mtmd_bitmaps(mctx, files, files.size(), init_opt, is_placeholder, bitmaps, videos);
     // process prompt
     std::vector<server_tokens> inputs;
     // multimodal
@@ -1471,14 +1514,17 @@ server_tokens server_tokenize_prompt_parts(
         const std::vector<raw_buffer> & files,
         const mtmd_helper_init_opt & init_opt,
         bool add_special,
-        bool is_placeholder) {
+        bool is_placeholder,
+        common_prompt_token_cache * token_cache) {
     const bool protect = common_chat_parts_have_special_input(vocab, parts);
 
     // No media to interleave: plain input-marking-aware tokenization.
     // Covers text-only models as well as multimodal-capable models without
     // attachments, so the special-token protection applies in both cases.
     if (mctx == nullptr || files.empty()) {
-        const auto tokens = common_tokenize_parts(vocab, parts, add_special);
+        const auto tokens = token_cache != nullptr
+                ? common_tokenize_parts_cached(vocab, parts, add_special, *token_cache)
+                : common_tokenize_parts(vocab, parts, add_special);
         return server_tokens(tokens, /*has_mtmd=*/mctx != nullptr);
     }
 
@@ -1980,6 +2026,88 @@ static json msty_autossd_pre_prompt_metadata(
     return result;
 }
 
+void server_apply_default_reasoning_settings(json & body, const server_chat_params & opt, bool with_tools,
+        bool allow_runtime_reasoning_state) {
+    if (!body.is_object()) return;
+    const auto has_trusted_resolution = [&]() {
+        return body.contains("_llama_memory_archive") && body.at("_llama_memory_archive").is_object() &&
+                json_value(body.at("_llama_memory_archive"), "reasoning_settings_resolved", false);
+    };
+    if (allow_runtime_reasoning_state && has_trusted_resolution()) return;
+
+    // This key is runtime-owned and is never accepted from an unprepared
+    // request. Callers with an existing archive manifest carry the trusted
+    // resolution marker above and retain its exact historical value.
+    body.erase("_llama_memory_archive");
+    body.erase("_llama_effective_enable_thinking");
+
+    if (body.contains("chat_template_kwargs") && !body.at("chat_template_kwargs").is_object()) return;
+    if (!opt.use_jinja) return;
+    const json kwargs = json_value(body, "chat_template_kwargs", json::object());
+    const bool request_effort = body.contains("reasoning_effort") ||
+            (kwargs.is_object() && kwargs.contains("reasoning_effort"));
+    const bool server_effort = opt.chat_template_kwargs.find("reasoning_effort") != opt.chat_template_kwargs.end();
+    const auto template_bool_false = [](const std::string & value) {
+        return value == "false" || value == "\"false\"";
+    };
+    const auto server_enable = opt.chat_template_kwargs.find("enable_thinking");
+    const bool server_disabled = server_enable != opt.chat_template_kwargs.end() && template_bool_false(server_enable->second);
+    const bool request_disabled = (kwargs.is_object() && kwargs.contains("enable_thinking") &&
+            kwargs.at("enable_thinking").is_boolean() && !kwargs.at("enable_thinking").get<bool>()) ||
+            (body.contains("enable_thinking") && body.at("enable_thinking").is_boolean() &&
+             !body.at("enable_thinking").get<bool>());
+    bool zero_budget = opt.reasoning_budget == 0;
+    const char * request_budget_key = body.contains("reasoning_budget_tokens") ? "reasoning_budget_tokens" :
+            (body.contains("thinking_budget_tokens") ? "thinking_budget_tokens" : nullptr);
+    if (request_budget_key) {
+        zero_budget = !body.at(request_budget_key).is_number_integer() ||
+                body.at(request_budget_key).get<int64_t>() == 0;
+    }
+    const bool disabled = server_disabled || request_disabled || zero_budget;
+    if (request_disabled && body.contains("enable_thinking") && body.at("enable_thinking").is_boolean()) {
+        body["_llama_effective_enable_thinking"] = false;
+    }
+    if (disabled) return;
+
+    const auto caps = common_chat_templates_get_caps_for_tools(opt.tmpls.get(), with_tools);
+    const auto levels = caps.at("reasoning_effort_levels").get<std::vector<std::string>>();
+    if (!request_effort && !server_effort && !levels.empty()) {
+        body["reasoning_effort"] = levels.back();
+    }
+
+    const bool supports_thinking = common_chat_templates_support_enable_thinking(opt.tmpls.get(), with_tools);
+    if (!body.contains("enable_thinking") && !(kwargs.is_object() && kwargs.contains("enable_thinking")) &&
+            server_enable == opt.chat_template_kwargs.end()) {
+        // Pin the selected variant's result separately from user-supplied
+        // kwargs. This avoids changing the client's nested kwargs object on
+        // replay while preserving the exact selected behavior in a new archive.
+        body["_llama_effective_enable_thinking"] = supports_thinking || !levels.empty();
+    } else if (body.contains("enable_thinking") && body.at("enable_thinking").is_boolean()) {
+        body["_llama_effective_enable_thinking"] = body.at("enable_thinking");
+    }
+}
+
+int server_reasoning_budget_cap(const json & body, int default_budget) {
+    int reasoning_budget = json_value(body, "reasoning_budget_tokens",
+                           json_value(body, "thinking_budget_tokens", -1));
+    if (reasoning_budget == -1) {
+        const std::string effort = json_value(body, "effort",
+                                   json_value(body, "thinking_effort", std::string()));
+        if (!effort.empty()) {
+            const int cap = json_value(body, "max_tokens", 8192);
+            if (effort == "none" || effort == "off")        reasoning_budget = 0;
+            else if (effort == "low")                       reasoning_budget = std::min(512, std::max(0, cap));
+            else if (effort == "medium")                    reasoning_budget = std::min(2048, std::max(0, cap));
+            else if (effort == "high")                      reasoning_budget = std::min(8192, std::max(0, cap));
+            else if (effort == "max")                       reasoning_budget = std::min(16384, std::max(0, cap));
+        }
+    }
+    if (reasoning_budget == -1) {
+        reasoning_budget = default_budget;
+    }
+    return reasoning_budget;
+}
+
 // used by /chat/completions endpoint
 json oaicompat_chat_params_parse(
     const llama_vocab * vocab,
@@ -1987,7 +2115,8 @@ json oaicompat_chat_params_parse(
     const server_chat_params & opt,
     std::vector<raw_buffer> & out_files,
     common_chat_session & out_session,
-    bool allow_media_marker_parts)
+    bool allow_media_marker_parts,
+    bool allow_runtime_reasoning_state)
 {
     json llama_params;
 
@@ -2049,6 +2178,11 @@ json oaicompat_chat_params_parse(
         json_schema["type"] = "object";
     }
 
+    // Resolving defaults can insert fields into the ordered JSON object.
+    // Do so before taking a reference to its messages.
+    const bool with_tools = tools.is_array() && !tools.empty();
+    server_apply_default_reasoning_settings(body, opt, with_tools, allow_runtime_reasoning_state);
+
     // get input files
     if (!body.contains("messages")) {
         throw std::invalid_argument("'messages' is required");
@@ -2084,7 +2218,7 @@ json oaicompat_chat_params_parse(
         oaicompat_content_load_media(content, opt, out_files, media_marker, allow_media_marker_parts);
     }
 
-    auto caps = common_chat_templates_get_caps(opt.tmpls.get());
+    auto caps = common_chat_templates_get_caps_for_tools(opt.tmpls.get(), with_tools);
 
     common_chat_templates_inputs inputs;
     inputs.messages               = common_chat_msgs_parse_oaicompat(messages);
@@ -2120,6 +2254,9 @@ json oaicompat_chat_params_parse(
         inputs.reasoning_format = common_reasoning_format_from_name(body.at("reasoning_format").get<std::string>());
     }
     inputs.enable_thinking = opt.enable_thinking;
+    if (body.contains("_llama_effective_enable_thinking") && body.at("_llama_effective_enable_thinking").is_boolean()) {
+        inputs.enable_thinking = body.at("_llama_effective_enable_thinking").get<bool>();
+    }
     if (!inputs.tools.empty() && inputs.tool_choice != COMMON_CHAT_TOOL_CHOICE_NONE) {
         if (body.contains("grammar")) {
             throw std::invalid_argument("Cannot use custom grammar constraints with tools.");
@@ -2188,11 +2325,7 @@ json oaicompat_chat_params_parse(
 
     // Reasoning budget: pass parameters through to sampling layer
     {
-        int reasoning_budget = json_value(body, "reasoning_budget_tokens",
-                               json_value(body, "thinking_budget_tokens", -1));
-        if (reasoning_budget == -1) {
-            reasoning_budget = opt.reasoning_budget;
-        }
+        const int reasoning_budget = server_reasoning_budget_cap(body, opt.reasoning_budget);
 
         if (!out_session.thinking_end_tags().empty()) {
             llama_params["reasoning_budget_tokens"] = reasoning_budget;
@@ -2521,8 +2654,66 @@ bool is_valid_utf8(const std::string & str) {
             return false;
         }
     }
-
     return true;
+}
+
+std::string sanitize_invalid_utf8(const std::string & str, size_t & replaced_bytes) {
+    replaced_bytes = 0;
+    if (str.empty() || is_valid_utf8(str)) {
+        return str;
+    }
+    static const char replacement[] = "\xEF\xBF\xBD"; // U+FFFD
+    const unsigned char * bytes = reinterpret_cast<const unsigned char *>(str.data());
+    const size_t length = str.length();
+    std::string out;
+    out.reserve(length);
+    size_t i = 0;
+    while (i < length) {
+        const unsigned char lead = bytes[i];
+        size_t sequence = 0;
+        if (lead <= 0x7F) {
+            sequence = 1;
+        } else if ((lead & 0xE0) == 0xC0) {
+            sequence = 2;
+        } else if ((lead & 0xF0) == 0xE0) {
+            sequence = 3;
+        } else if ((lead & 0xF8) == 0xF0) {
+            sequence = 4;
+        }
+        bool valid = sequence > 0 && i + sequence <= length;
+        for (size_t k = 1; valid && k < sequence; ++k) {
+            valid = (bytes[i + k] & 0xC0) == 0x80;
+        }
+        if (valid) {
+            out.append(str, i, sequence);
+            i += sequence;
+        } else {
+            out.append(replacement, 3);
+            ++replaced_bytes;
+            ++i;
+        }
+    }
+    return out;
+}
+
+size_t sanitize_chat_msg_utf8(common_chat_msg & msg) {
+    size_t total = 0;
+    auto repair = [&total](std::string & text) {
+        if (text.empty() || is_valid_utf8(text)) return;
+        size_t replaced = 0;
+        text = sanitize_invalid_utf8(text, replaced);
+        total += replaced;
+    };
+    repair(msg.content);
+    repair(msg.reasoning_content);
+    for (auto & part : msg.content_parts) {
+        repair(part.text);
+    }
+    for (auto & call : msg.tool_calls) {
+        repair(call.name);
+        repair(call.arguments);
+    }
+    return total;
 }
 
 llama_tokens format_prompt_infill(

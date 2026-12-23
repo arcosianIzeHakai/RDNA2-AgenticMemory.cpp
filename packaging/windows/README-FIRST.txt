@@ -1,4 +1,4 @@
-RDNA2 Windows HIP Runtime v0.2.3 - Qwen4 Support and RDNA2 Decode Optimizations
+RDNA2 Windows HIP Runtime v0.2.4 - Persistent Memory and RDNA2 Runtime
 
 This build integrates the 14 Navi21 optimization patches with upstream
 compatibility and kernel safety fixes. It includes Qwen4 model/tokenizer and
@@ -42,15 +42,30 @@ Each model has its own cache allowance. Matching prefixes/checkpoints can be
 restored; new or changed prompt text still has to be evaluated by the model.
 The cache does not make an incompatible or divergent prompt a cache hit.
 
+ARGUS HUD (CLIENT-AGNOSTIC FLOATING BUBBLE)
+
+The launcher starts Argus HUD (RDNA2.Hud.ps1) automatically once the server
+reports Ready. It stays hidden (tray icon only) until the first API request
+hits the runtime from any client (web UI, VS Code, LM Studio, OpenCode, curl),
+then opens a floating non-activating bubble and a compact panel for Argus
+missions, Definition of Done status, and Round Table links.
+
+- Disable per launch: pass -NoHud to Start-RDNA2.ps1 (or uncheck "Show Argus
+  HUD" in the GUI launcher).
+- Standalone (for manual/headless llama-server runs): run Create-Shortcuts.ps1
+  and use the "Argus HUD" desktop shortcut, or launch RDNA2.Hud.ps1 directly.
+
 OPTIONAL MSTY SETUP
 
 Close Msty Studio and run Setup-Msty.cmd. The patcher checks for a supported
 Msty build, retains an app backup, and installs the chat-identity, managed
-local-model-selection and optional native tool-guard integrations. Restart
-Msty after setup. Model selection can request loading through the registered
-managed local endpoint; the runtime and its per-model settings remain the
-source of truth. Msty itself is not included. Python 3.10+ is needed only for
-the optional tool-guard bridge.
+model-selection and native tool-guard integrations. This combined setup uses
+Python 3.10+. Start Start-RDNA2-Router.cmd, then configure Msty's local llama.cpp
+provider with the URL printed by that router. Restart Msty and select a model.
+The shared router loads its saved preset from this package's native runtime.
+Missing model dependencies are reported in the router console. The ordinary
+Start-RDNA2.cmd remains available for a single selected model. Msty itself is
+installed separately. See docs/msty-integration.md for the complete procedure.
 
 FILES AND SUPPORT
 
@@ -66,4 +81,4 @@ move model files, or install Msty. Review README.md in the source repository
 for measured results, limitations, and app-integration notes.
 
 Native SSD reuse, archive search/get and compaction quickstart:
-https://github.com/nahshongraham97/RDNA2-AgenticMemory.cpp/blob/main/docs/memory-quickstart.md
+https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/blob/main/docs/memory-quickstart.md

@@ -1197,7 +1197,8 @@ static struct ggml_tensor ** ggml_backend_alloc_ctx_tensors_from_buft_collect(
     return tensors;
 }
 
-ggml_backend_buffer_t ggml_backend_alloc_ctx_tensors_from_buft(struct ggml_context * ctx, ggml_backend_buffer_type_t buft) {
+static ggml_backend_buffer_t ggml_backend_alloc_ctx_tensors_from_buft_impl(
+        struct ggml_context * ctx, ggml_backend_buffer_type_t buft, bool cpu_demand_zero) {
     GGML_ASSERT(ggml_get_no_alloc(ctx) == true);
 
     int n_tensors = 0;
@@ -1206,10 +1207,27 @@ ggml_backend_buffer_t ggml_backend_alloc_ctx_tensors_from_buft(struct ggml_conte
         return NULL;
     }
 
+#ifdef _WIN32
+    ggml_backend_buffer_t buffer = cpu_demand_zero
+        ? ggml_backend_cpu_alloc_buffer_n_demand_zero(tensors, n_tensors)
+        : ggml_backend_buft_alloc_buffer_n(buft, tensors, n_tensors);
+#else
+    GGML_UNUSED(cpu_demand_zero);
     ggml_backend_buffer_t buffer = ggml_backend_buft_alloc_buffer_n(buft, tensors, n_tensors);
+#endif
     free(tensors);
     return buffer;
 }
+
+ggml_backend_buffer_t ggml_backend_alloc_ctx_tensors_from_buft(struct ggml_context * ctx, ggml_backend_buffer_type_t buft) {
+    return ggml_backend_alloc_ctx_tensors_from_buft_impl(ctx, buft, false);
+}
+
+#ifdef _WIN32
+ggml_backend_buffer_t ggml_backend_alloc_ctx_tensors_cpu_demand_zero(struct ggml_context * ctx) {
+    return ggml_backend_alloc_ctx_tensors_from_buft_impl(ctx, ggml_backend_cpu_buffer_type(), true);
+}
+#endif
 
 size_t ggml_backend_alloc_ctx_tensors_from_buft_size(struct ggml_context * ctx, ggml_backend_buffer_type_t buft) {
     GGML_ASSERT(ggml_get_no_alloc(ctx) == true);

@@ -3,10 +3,16 @@
 #include "common.h"
 #include "llama.h"
 #include "log.h"
+#include "server-checkpoint-registry.h"
 #include "speculative.h"
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <unordered_set>
 
 //
@@ -100,13 +106,107 @@ size_t server_prompt_cache::n_tokens() const {
     return res;
 }
 
+size_t server_prompt_cache::evict_by_residency(size_t total_budget, const server_prompt_cache_state * keep) {
+    // 1124 - a victim is demoted to the SSD tier when that tier is on; it is
+    // erased from RAM only after the spill succeeded (fail closed).
+    const auto retire = [this](std::list<server_prompt_cache_state>::iterator victim) {
+        if (tier_enabled && !tier_spill(*victim)) {
+            SRV_WRN("%s", " - SSD tier spill failed, keeping the cached prompt in RAM\n");
+            return false;
+        }
+        states.erase(victim);
+        return true;
+    };
+
+    if (fifo_eviction) {
+        // 1124 - control arm: the previous insertion-order eviction.
+        size_t removed = 0;
+        while (accounted_size() > total_budget) {
+            auto victim = states.begin();
+            while (victim != states.end() && &*victim == keep) ++victim;
+            if (victim == states.end()) break;
+            if (!retire(victim)) break;
+            ++removed;
+        }
+        return removed;
+    }
+    const size_t reserved = keep ? keep->accounted_size() : 0;
+    const size_t budget = total_budget > reserved ? total_budget - reserved : 0;
+    std::vector<server_checkpoint_registry::residency_candidate> candidates;
+    std::vector<std::list<server_prompt_cache_state>::iterator> refs;
+    int64_t order = 0;
+    for (auto it = states.begin(); it != states.end(); ++it, ++order) {
+        if (&*it == keep) continue;
+        // The expected work a restore saves is the restorable prefix length,
+        // bounded by this state's own token length. Weight it by observed use
+        // so a longer, equally-used snapshot outranks a shorter one.
+        double extra = double(it->uses) + double(it->registry_restores);
+        if (extra > 0.0) {
+            // 1124 - predictive, not self-reinforcing: a state whose prefix is
+            // contained in a newer cached state (same lineage) gets no extra
+            // credit for its past hits, because the newer state can serve that
+            // prefix better. A state with the same archive conversation is the
+            // same lineage even when a generation boundary keeps the token
+            // containment a few tokens short.
+            for (auto newer = std::next(it); newer != states.end(); ++newer) {
+                const int shared = newer->prompt.tokens.get_common_prefix(it->prompt.tokens);
+                const bool same_lineage = !it->conversation_id.empty() &&
+                        it->conversation_id == newer->conversation_id;
+                if (shared == int(it->prompt.tokens.size()) ||
+                        (same_lineage && shared > 0 && size_t(shared) + 16 >= it->prompt.tokens.size())) {
+                    extra = 0.0;
+                    break;
+                }
+            }
+        }
+        if (extra > 0.0 && it->last_used_ms > 0) {
+            // 1124 - fade accumulated hits with age: an old state's uses decay
+            // exponentially in restore events (half-life of 8 restores) so a
+            // fresh state is not outranked forever by stale hits.
+            constexpr double half_life_events = 8.0;
+            const double age = double(std::max<int64_t>(0, int64_t(restore_successes) - it->last_used_ms));
+            extra *= std::exp(-age / half_life_events * 0.6931471805599453);
+        }
+        const double weight = 1.0 + extra;
+        const double value = double(it->prompt.tokens.size()) * weight;
+        candidates.push_back({std::to_string(refs.size()), it->accounted_size(),
+                value, it->last_used_ms != 0 ? it->last_used_ms : order, false});
+        refs.push_back(it);
+    }
+    server_checkpoint_registry::residency_limits limits;
+    limits.vram_bytes = budget;
+    const auto plan = server_checkpoint_registry::plan_checkpoint_residency(candidates, limits);
+    std::vector<size_t> evicted;
+    for (const auto & placement : plan.placements) {
+        if (placement.tier != server_checkpoint_registry::residency_tier::evicted) continue;
+        evicted.push_back(size_t(std::stoul(placement.id)));
+    }
+    // Erase from the back: erasing one list node leaves the other iterators valid.
+    std::sort(evicted.begin(), evicted.end(), std::greater<size_t>());
+    size_t removed = 0;
+    for (const size_t index : evicted) {
+        SRV_TRC(" - counterfactual residency evicts cached prompt (uses = %llu, size = %.3f MiB)\n",
+                (unsigned long long) refs[index]->uses, refs[index]->accounted_size() / (1024.0 * 1024.0));
+        if (retire(refs[index])) ++removed;
+    }
+    return removed;
+}
+
 server_prompt_cache_state * server_prompt_cache::admit(server_prompt_cache_state && candidate) {
     ++admission_attempts;
     // first check if the current state is contained fully in the cache
     for (auto it = states.begin(); it != states.end(); ++it) {
         const int cur_lcp_len = it->prompt.tokens.get_common_prefix(candidate.prompt.tokens);
+        // 1124 - a longer same-lineage state covers the candidate even when a
+        // generation boundary keeps containment a few tokens short.
+        const bool same_lineage = !candidate.conversation_id.empty() &&
+                candidate.conversation_id == it->conversation_id;
+        const bool covered = cur_lcp_len == (int) candidate.prompt.tokens.size() ||
+                (same_lineage && cur_lcp_len > 0 &&
+                 size_t(cur_lcp_len) + 16 >= candidate.prompt.tokens.size() &&
+                 it->prompt.tokens.size() > candidate.prompt.tokens.size());
 
-        if (cur_lcp_len == (int) candidate.prompt.tokens.size() && are_lora_equal(it->prompt.lora, candidate.prompt.lora)) {
+        if (covered && are_lora_equal(it->prompt.lora, candidate.prompt.lora)) {
             SRV_TRC("%s", " - prompt is already in the cache, skipping\n");
             ++admission_failures;
             return nullptr;
@@ -183,15 +283,34 @@ server_prompt_cache_state * server_prompt_cache::admit(server_prompt_cache_state
         }
     }
 
+    // 1124 - de-duplicate a lineage at admission: a longer admitted state
+    // replaces the shorter states whose prefix it covers, so an old truncated
+    // snapshot cannot keep competing with (and outliving) its own extension.
+    for (auto it = states.begin(); it != states.end();) {
+        if (it == admitted) {
+            ++it;
+            continue;
+        }
+        const int shared = it->prompt.tokens.get_common_prefix(admitted->prompt.tokens);
+        const bool same_lineage = !it->conversation_id.empty() &&
+                it->conversation_id == admitted->conversation_id;
+        const bool covered = shared == int(it->prompt.tokens.size()) ||
+                (same_lineage && shared > 0 && size_t(shared) + 16 >= it->prompt.tokens.size());
+        if (covered && it->prompt.tokens.size() < admitted->prompt.tokens.size() &&
+                are_lora_equal(it->prompt.lora, admitted->prompt.lora)) {
+            SRV_TRC(" - removing shorter cached prompt superseded by a longer admission, length %d\n",
+                    int(it->prompt.tokens.size()));
+            it = states.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
     if (limit_size > 0) {
         // The candidate is already present and fully materialized. Evict only
-        // older entries until unique payload accounting is within budget.
-        while (!states.empty() && accounted_size() > limit_size) {
-            SRV_WRN(" - making room for prompt cache entry, removing oldest entry (size = %.3f MiB)\n",
-                    states.front().accounted_size() / (1024.0 * 1024.0));
-
-            states.pop_front();
-        }
+        // entries the residency plan ranks below the byte budget; the
+        // just-admitted entry is never a victim.
+        evict_by_residency(limit_size, &*admitted);
     }
 
     ++admission_successes;
@@ -200,17 +319,23 @@ server_prompt_cache_state * server_prompt_cache::admit(server_prompt_cache_state
 
 server_prompt_cache_state * server_prompt_cache::insert(
         const server_prompt & prompt,
-        server_prompt_data && data) {
+        server_prompt_data && data,
+        const std::string & conversation_id,
+        const std::string & branch_id) {
     server_prompt_cache_state candidate;
     candidate.prompt = prompt.clone();
     candidate.data = std::move(data);
+    candidate.conversation_id = conversation_id;
+    candidate.branch_id = branch_id;
     return admit(std::move(candidate));
 }
 
 server_prompt_cache_state * server_prompt_cache::alloc(
         const server_prompt & prompt,
         size_t state_size_tgt,
-        size_t state_size_dft) {
+        size_t state_size_dft,
+        const std::string & conversation_id,
+        const std::string & branch_id) {
     server_prompt_data data;
     try {
         data.main.resize(state_size_tgt);
@@ -221,7 +346,7 @@ server_prompt_cache_state * server_prompt_cache::alloc(
         SRV_ERR("failed to allocate memory for prompt cache state: %s\n", e.what());
         return nullptr;
     }
-    return insert(prompt, std::move(data));
+    return insert(prompt, std::move(data), conversation_id, branch_id);
 }
 
 bool server_prompt_cache::erase(const server_prompt_cache_state * entry) {
@@ -415,7 +540,7 @@ std::list<server_prompt_cache_state>::const_iterator server_prompt_cache::find_b
         const auto plan_cur = server_prompt_plan_reuse(
                 it->prompt, tokens_new, reuse_alignment, 0, true);
         const size_t lcp_cur = plan_cur.lexical_tokens;
-        const size_t restorable_cur = plan_cur.restorable_tokens;
+        size_t restorable_cur = plan_cur.restorable_tokens;
 
         const float f_keep_cur = float(lcp_cur) / it->prompt.tokens.size();
         const float f_sim_cur  = float(lcp_cur) / tokens_new.size();
@@ -430,6 +555,13 @@ std::list<server_prompt_cache_state>::const_iterator server_prompt_cache::find_b
         if (restorable_cur == 0 && native_rollback_limit != UINT32_MAX &&
                 rollback > int64_t(native_rollback_limit)) {
             continue;
+        }
+        // 1124 - a self-contained saved state can serve its exact shared token
+        // prefix even without a prompt checkpoint: the restore is followed by
+        // the normal suffix truncation. Dense models never synthesize
+        // checkpoints, so without this their RAM-cached states are unusable.
+        if (restorable_cur == 0 && lcp_cur > 0 && lcp_cur < it->prompt.tokens.size()) {
+            restorable_cur = lcp_cur;
         }
 
         // don't trash large prompts
@@ -476,7 +608,13 @@ bool server_prompt_cache::load(
         const server_prompt_cache_state_io & io,
         const server_prompt_cache_state * excluded,
         uint32_t native_rollback_limit,
-        const std::vector<common_adapter_lora_info> * lora_new) {
+        const std::vector<common_adapter_lora_info> * lora_new,
+        const std::function<uint64_t(const server_prompt_cache_state &)> & refresh_value) {
+    // 1124 - a prompt demoted to the SSD tier is read back first, then the
+    // ordinary lookup sees it like any RAM entry.
+    if (tier_enabled && !tier_entries.empty()) {
+        tier_fill_best(tokens_new);
+    }
     size_t lexical_tokens = 0;
     const auto it_best = find_better(prompt, tokens_new, live_native_restorable_tokens, reuse_alignment,
             excluded, native_rollback_limit, lora_new, lexical_tokens);
@@ -505,6 +643,11 @@ bool server_prompt_cache::load(
             SRV_DBG("%s", "__TEST_TAG_PROMPT_CACHE_FULL_RESTORE__\n");
         }
         prompt = it_best->prompt.clone();
+        ++it_best->uses;
+        it_best->last_used_ms = int64_t(restore_successes) + 1;
+        // 1124 - a restored entry is re-valued from the live checkpoint
+        // registry on every load, so a later eviction ranks it by current use.
+        if (refresh_value) it_best->registry_restores = refresh_value(*it_best);
         ++restore_successes;
     }
 
@@ -548,7 +691,8 @@ bool server_prompt_cache::load(
         const server_prompt_cache_state * excluded,
         server_prompt_restore_timings * timings,
         uint32_t native_rollback_limit,
-        const std::vector<common_adapter_lora_info> * lora_new) {
+        const std::vector<common_adapter_lora_info> * lora_new,
+        const std::function<uint64_t(const server_prompt_cache_state &)> & refresh_value) {
     native_rollback_limit = prompt_cache_native_rollback_limit(ctx_tgt, ctx_dft, native_rollback_limit);
     constexpr llama_state_seq_flags flags = LLAMA_STATE_SEQ_FLAGS_SELF_CONTAINED;
     server_prompt_cache_state_io io {
@@ -566,16 +710,71 @@ bool server_prompt_cache::load(
     };
 
     return load(prompt, tokens_new, live_native_restorable_tokens, reuse_alignment, io, excluded,
-            native_rollback_limit, lora_new);
+            native_rollback_limit, lora_new, refresh_value);
+}
+
+void server_prompt_cache::set_ram_auto(
+        const server_prompt_ram::policy & policy,
+        std::function<server_prompt_ram::sample()> sampler,
+        const server_prompt_ram::sample & first) {
+    ram_auto           = true;
+    ram_policy         = policy;
+    ram_sampler        = std::move(sampler);
+    ram_state          = {};
+    ram_last_sample_ms = ggml_time_ms();
+
+    const auto decision = server_prompt_ram::update(ram_state, first, ram_policy);
+    limit_size = size_t(decision.budget_bytes);
+
+    SRV_INF(" - prompt cache RAM budget (auto): %.3f MiB [free %.3f, reserve %.3f, ws %.3f MiB]\n",
+            double(limit_size) / (1024.0*1024.0),
+            double(first.free_ram_bytes) / (1024.0*1024.0),
+            double(server_prompt_ram::reserve_bytes(first, ram_policy)) / (1024.0*1024.0),
+            double(first.process_ws_bytes) / (1024.0*1024.0));
+}
+
+void server_prompt_cache::rebalance_ram(bool force) {
+    if (!ram_auto || !ram_sampler) {
+        return;
+    }
+
+    const int64_t now = ggml_time_ms();
+    if (!force && ram_last_sample_ms > 0 &&
+            now - ram_last_sample_ms < int64_t(ram_policy.min_sample_interval_ms)) {
+        return;
+    }
+    ram_last_sample_ms = now;
+
+    const auto current  = ram_sampler();
+    const auto decision = server_prompt_ram::update(ram_state, current, ram_policy);
+
+    if (decision.budget_bytes != uint64_t(limit_size)) {
+        SRV_INF(" - prompt cache RAM budget (auto): %.3f -> %.3f MiB (%s; free %.3f, reserve %.3f, ws %.3f MiB)\n",
+                double(limit_size) / (1024.0*1024.0),
+                double(decision.budget_bytes) / (1024.0*1024.0),
+                decision.reason,
+                double(current.free_ram_bytes) / (1024.0*1024.0),
+                double(server_prompt_ram::reserve_bytes(current, ram_policy)) / (1024.0*1024.0),
+                double(current.process_ws_bytes) / (1024.0*1024.0));
+        limit_size = size_t(decision.budget_bytes);
+    }
+
+    if (decision.shrank) {
+        // Demote the LRU entries to the SSD tier through the existing spill
+        // path. A failed spill keeps the entry in RAM (fail closed).
+        evict_by_residency(limit_size);
+    }
 }
 
 void server_prompt_cache::update() {
-    if (limit_size > 0) {
-        while (!states.empty() && accounted_size() > limit_size) {
-            SRV_WRN(" - cache accounted-payload limit reached, removing oldest entry (size = %.3f MiB)\n", states.front().accounted_size() / (1024.0 * 1024.0));
+    // 125 - follow the live RAM budget before enforcing the limits.
+    rebalance_ram();
 
-            states.pop_front();
-        }
+    if (limit_size > 0 && accounted_size() > limit_size) {
+        SRV_WRN(" - cache accounted-payload limit reached (%.3f MiB > %.3f MiB), retaining by residency value\n",
+                accounted_size() / (1024.0 * 1024.0), limit_size / (1024.0 * 1024.0));
+
+        evict_by_residency(limit_size);
     }
 
     // average size per token
@@ -794,4 +993,248 @@ server_slot_plan server_slot_sched::select(const std::vector<server_slot_info> &
     }
 
     return { ret->id, update_cache };
+}
+//
+// 1124 - prompt cache SSD tier: an evicted entry is stored as the payload of a
+// paged-KV tier page and read back through the read-through reader on a later
+// matching request.
+//
+
+namespace {
+
+constexpr uint32_t kTierMagic   = 0x31544350u; // "PCT1"
+constexpr uint32_t kTierVersion = 1;
+
+uint32_t tier_fnv(const uint8_t * data, size_t size) {
+    uint32_t hash = 2166136261u;
+    for (size_t i = 0; i < size; ++i) {
+        hash ^= data[i];
+        hash *= 16777619u;
+    }
+    return hash;
+}
+
+void tier_put_u64(std::vector<uint8_t> & out, uint64_t value) {
+    for (int i = 0; i < 8; ++i) out.push_back(uint8_t(value >> (8 * i)));
+}
+
+void tier_put_bytes(std::vector<uint8_t> & out, const uint8_t * data, size_t size) {
+    tier_put_u64(out, size);
+    if (size > 0) out.insert(out.end(), data, data + size);
+}
+
+bool tier_get_u64(const std::vector<uint8_t> & in, size_t & at, uint64_t & value) {
+    if (at + 8 > in.size()) return false;
+    value = 0;
+    for (int i = 0; i < 8; ++i) value |= uint64_t(in[at++]) << (8 * i);
+    return true;
+}
+
+bool tier_get_bytes(const std::vector<uint8_t> & in, size_t & at, std::vector<uint8_t> & out) {
+    uint64_t size = 0;
+    if (!tier_get_u64(in, at, size) || size > in.size() - at) return false;
+    out.assign(in.begin() + at, in.begin() + at + size);
+    at += size;
+    return true;
+}
+
+} // namespace
+
+size_t server_prompt_cache::tier_bytes() const {
+    size_t total = 0;
+    for (const auto & [path, entry] : tier_entries) total += entry.bytes;
+    return total;
+}
+
+bool server_prompt_cache::tier_serialize(const server_prompt_cache_state & state, std::vector<uint8_t> & out) const {
+    std::vector<uint8_t> payload;
+    tier_put_u64(payload, kTierVersion);
+    const auto packed = state.prompt.tokens.serialize();
+    tier_put_bytes(payload, reinterpret_cast<const uint8_t *>(packed.data()), packed.size());
+    tier_put_bytes(payload, reinterpret_cast<const uint8_t *>(state.conversation_id.data()), state.conversation_id.size());
+    tier_put_bytes(payload, reinterpret_cast<const uint8_t *>(state.branch_id.data()), state.branch_id.size());
+    tier_put_u64(payload, state.uses);
+    tier_put_u64(payload, uint64_t(state.last_used_ms));
+    tier_put_u64(payload, state.registry_restores);
+    tier_put_bytes(payload, state.data.main.data(), state.data.main.size());
+    tier_put_bytes(payload, state.data.drft.data(), state.data.drft.size());
+    tier_put_bytes(payload, state.data.spec.data(), state.data.spec.size());
+    tier_put_u64(payload, state.prompt.checkpoints.size());
+    for (const auto & ckpt : state.prompt.checkpoints) {
+        tier_put_u64(payload, uint64_t(ckpt->n_tokens));
+        tier_put_u64(payload, uint64_t(int64_t(ckpt->id_task)));
+        tier_put_u64(payload, uint64_t(int64_t(ckpt->pos_min)));
+        tier_put_u64(payload, uint64_t(int64_t(ckpt->pos_max)));
+        tier_put_bytes(payload, ckpt->data_tgt.data(), ckpt->data_tgt.size());
+        tier_put_bytes(payload, ckpt->data_dft.data(), ckpt->data_dft.size());
+        tier_put_bytes(payload, ckpt->data_spec.data(), ckpt->data_spec.size());
+    }
+
+    out.clear();
+    for (int i = 0; i < 4; ++i) out.push_back(uint8_t(kTierMagic >> (8 * i)));
+    out.insert(out.end(), payload.begin(), payload.end());
+    const uint32_t checksum = tier_fnv(payload.data(), payload.size());
+    for (int i = 0; i < 4; ++i) out.push_back(uint8_t(checksum >> (8 * i)));
+    return true;
+}
+
+bool server_prompt_cache::tier_parse(const std::vector<uint8_t> & file, server_prompt_cache_state & out) const {
+    out = {};
+    if (file.size() < 8) return false;
+    uint32_t magic = 0, checksum = 0;
+    for (int i = 0; i < 4; ++i) {
+        magic    |= uint32_t(file[size_t(i)]) << (8 * i);
+        checksum |= uint32_t(file[file.size() - 4 + size_t(i)]) << (8 * i);
+    }
+    if (magic != kTierMagic) return false;
+    std::vector<uint8_t> payload(file.begin() + 4, file.end() - 4);
+    if (tier_fnv(payload.data(), payload.size()) != checksum) return false;
+
+    size_t at = 0;
+    uint64_t version = 0;
+    if (!tier_get_u64(payload, at, version) || version != kTierVersion) return false;
+    std::vector<uint8_t> packed, text;
+    if (!tier_get_bytes(payload, at, packed)) return false;
+    // server_tokens::serialize() produces bytes; deserialize() takes the same
+    // buffer seen as llama_token words (the slot-save path does the same cast).
+    if (packed.size() % sizeof(llama_token) != 0) return false;
+    llama_tokens words(packed.size() / sizeof(llama_token));
+    std::memcpy(words.data(), packed.data(), packed.size());
+    out.prompt.tokens = server_tokens::deserialize(words, false);
+    if (!tier_get_bytes(payload, at, text)) return false;
+    out.conversation_id.assign(text.begin(), text.end());
+    if (!tier_get_bytes(payload, at, text)) return false;
+    out.branch_id.assign(text.begin(), text.end());
+    uint64_t uses = 0, last_used = 0, registry = 0;
+    if (!tier_get_u64(payload, at, uses) || !tier_get_u64(payload, at, last_used) ||
+            !tier_get_u64(payload, at, registry)) return false;
+    out.uses = uses;
+    out.last_used_ms = int64_t(last_used);
+    out.registry_restores = registry;
+    std::vector<uint8_t> bytes;
+    if (!tier_get_bytes(payload, at, bytes)) return false;
+    out.data.main.assign(bytes.begin(), bytes.end());
+    if (!tier_get_bytes(payload, at, bytes)) return false;
+    out.data.drft.assign(bytes.begin(), bytes.end());
+    if (!tier_get_bytes(payload, at, bytes)) return false;
+    out.data.spec = std::move(bytes);
+    uint64_t n_checkpoints = 0;
+    if (!tier_get_u64(payload, at, n_checkpoints)) return false;
+    for (uint64_t c = 0; c < n_checkpoints; ++c) {
+        uint64_t n_tokens = 0, id_task = 0, pos_min = 0, pos_max = 0;
+        if (!tier_get_u64(payload, at, n_tokens) || !tier_get_u64(payload, at, id_task) ||
+                !tier_get_u64(payload, at, pos_min) || !tier_get_u64(payload, at, pos_max)) return false;
+        auto ckpt = std::make_shared<common_prompt_checkpoint>();
+        ckpt->n_tokens = int64_t(n_tokens);
+        ckpt->id_task = int(id_task);
+        ckpt->pos_min = llama_pos(pos_min);
+        ckpt->pos_max = llama_pos(pos_max);
+        if (!tier_get_bytes(payload, at, bytes)) return false;
+        ckpt->data_tgt.resize(bytes.size());
+        std::memcpy(ckpt->data_tgt.data(), bytes.data(), bytes.size());
+        if (!tier_get_bytes(payload, at, bytes)) return false;
+        ckpt->data_dft.resize(bytes.size());
+        std::memcpy(ckpt->data_dft.data(), bytes.data(), bytes.size());
+        if (!tier_get_bytes(payload, at, bytes)) return false;
+        ckpt->data_spec = std::move(bytes);
+        out.prompt.checkpoints.push_back(std::move(ckpt));
+    }
+    return at == payload.size();
+}
+
+bool server_prompt_cache::tier_spill(const server_prompt_cache_state & state) {
+    if (!tier_enabled) return false;
+    std::vector<uint8_t> payload;
+    if (!tier_serialize(state, payload)) {
+        ++tier_failures;
+        return false;
+    }
+    size_t page = 0;
+    std::string error;
+    // The page starts on the staging RAM page and is demoted to SSD.
+    if (!server_paged_kv::allocate_page(tier_table, page, &error)) {
+        ++tier_failures;
+        return false;
+    }
+    if (!server_paged_kv::attach_payload(tier_table, tier_payloads, tier_io, page,
+                payload.data(), payload.size(), &error) ||
+            !server_paged_kv::move_payload(tier_table, tier_payloads, tier_io, page,
+                    server_paged_kv::tier::ssd, &error)) {
+        server_paged_kv::release_page_with_payload(tier_table, tier_payloads, page, nullptr);
+        ++tier_failures;
+        return false;
+    }
+    server_prompt_tier_entry entry;
+    entry.path = "page-" + std::to_string(page) + "-" + std::to_string(++tier_serial);
+    entry.tokens = state.prompt.tokens.clone();
+    entry.conversation_id = state.conversation_id;
+    entry.branch_id = state.branch_id;
+    entry.page = page;
+    entry.bytes = payload.size();
+    entry.uses = state.uses;
+    entry.last_used_ms = state.last_used_ms;
+    entry.registry_restores = state.registry_restores;
+    const size_t entry_tokens = entry.tokens.size();
+    const uint64_t entry_bytes = entry.bytes;
+    tier_entries[entry.path] = std::move(entry);
+    ++tier_spills;
+    SRV_INF(" - SSD tier spills cached prompt (%zu tokens, %llu bytes) to page %zu\n",
+            entry_tokens, (unsigned long long) entry_bytes, page);
+    // Enforce the tier budget: the oldest spilled entries go first.
+    while (tier_limit_bytes > 0 && tier_bytes() > tier_limit_bytes && !tier_entries.empty()) {
+        auto victim = tier_entries.begin();
+        server_paged_kv::release_page_with_payload(tier_table, tier_payloads, victim->second.page, nullptr);
+        tier_entries.erase(victim);
+        ++tier_drops;
+    }
+    return true;
+}
+
+bool server_prompt_cache::tier_fill_best(const server_tokens & tokens_new) {
+    std::string best;
+    size_t best_lcp = 0;
+    for (const auto & [path, entry] : tier_entries) {
+        const size_t lcp = size_t(entry.tokens.get_common_prefix(tokens_new));
+        if (lcp == 0) continue;
+        // Same rule as the RAM lookup: do not trash large prompts.
+        if (float(lcp) / float(entry.tokens.size()) < 0.25f) continue;
+        if (best.empty() || lcp > best_lcp) {
+            best = path;
+            best_lcp = lcp;
+        }
+    }
+    if (best.empty()) return false;
+    const size_t indexed_tokens = tier_entries.at(best).tokens.size();
+    const size_t page = tier_entries.at(best).page;
+    std::vector<uint8_t> payload;
+    std::string error;
+    // The reader serves the payload from its tier (SSD), accounts the read and
+    // promotes the page into the staging RAM page.
+    if (!server_paged_kv::read_payload_through(tier_table, tier_payloads, tier_io, page, payload,
+                tier_reader, true, &error)) {
+        ++tier_failures;
+        server_paged_kv::release_page_with_payload(tier_table, tier_payloads, page, nullptr);
+        tier_entries.erase(best);
+        ++tier_drops;
+        SRV_WRN(" - SSD tier entry %s is unreadable, dropped\n", best.c_str());
+        return false;
+    }
+    SRV_INF(" - SSD tier reader: page=%zu bytes=%zu ssd reads=%llu promoted=%llu refused=%llu\n",
+            page, payload.size(), (unsigned long long) tier_reader.reads_per_tier[2],
+            (unsigned long long) tier_reader.promoted_on_read, (unsigned long long) tier_reader.refused_promotions);
+    server_prompt_cache_state filled;
+    if (!tier_parse(payload, filled) || filled.prompt.tokens.size() != indexed_tokens) {
+        ++tier_failures;
+        server_paged_kv::release_page_with_payload(tier_table, tier_payloads, page, nullptr);
+        tier_entries.erase(best);
+        ++tier_drops;
+        SRV_WRN(" - SSD tier entry %s does not round-trip, dropped\n", best.c_str());
+        return false;
+    }
+    server_paged_kv::release_page_with_payload(tier_table, tier_payloads, page, nullptr);
+    tier_entries.erase(best);
+    ++tier_fills;
+    SRV_TRC(" - SSD tier restores cached prompt with %zu tokens (lcp = %zu)\n", filled.prompt.tokens.size(), best_lcp);
+    states.push_back(std::move(filled));
+    return true;
 }

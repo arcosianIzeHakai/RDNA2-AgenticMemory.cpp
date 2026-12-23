@@ -91,14 +91,16 @@ static ggml_backend_buft_alloc_buffer_n_plan_t ggml_backend_buft_alloc_buffer_n_
 
 // default implementation of alloc_buffer_n
 // allocates tensors from a list into one or more buffers of the given type
-static ggml_backend_buffer_t ggml_backend_buft_alloc_buffer_n_default(ggml_backend_buffer_type_t buft, struct ggml_tensor ** tensors, int n_tensors) {
+static ggml_backend_buffer_t ggml_backend_buft_alloc_buffer_n_default(
+        ggml_backend_buffer_type_t buft, struct ggml_tensor ** tensors, int n_tensors,
+        ggml_backend_buffer_t (*alloc_buffer)(ggml_backend_buffer_type_t, size_t) = ggml_backend_buft_alloc_buffer) {
     const ggml_backend_buft_alloc_buffer_n_plan_t plan = ggml_backend_buft_alloc_buffer_n_plan(buft, tensors, n_tensors);
 
     std::vector<ggml_backend_buffer_t> buffers;
     buffers.reserve(plan.size());
 
     for (const ggml_backend_buft_alloc_buffer_n_plan_item & item : plan) {
-        ggml_backend_buffer_t buffer = ggml_backend_buft_alloc_buffer(buft, item.size);
+        ggml_backend_buffer_t buffer = alloc_buffer(buft, item.size);
         if (buffer == NULL) {
             GGML_LOG_ERROR("%s: failed to allocate %s buffer of size %zu\n", __func__, ggml_backend_buft_name(buft), item.size);
             for (ggml_backend_buffer_t b : buffers) {
@@ -940,6 +942,29 @@ void ggml_backend_tensor_copy_async(ggml_backend_t backend_src, ggml_backend_t b
     ggml_backend_synchronize(backend_src);
     ggml_backend_synchronize(backend_dst);
     ggml_backend_tensor_copy(src, dst);
+}
+
+// 1235 - split-input copy selection. The scheduler historically used every
+// async path the destination backend supports. The switch makes the overlap
+// arm explicit: AUTO keeps that behavior, SYNC removes all asynchronous copies,
+// ASYNC routes the copy through the public async API (which still falls back to
+// a synchronized copy when the backend cannot copy asynchronously).
+enum ggml_backend_sched_copy_mode ggml_backend_sched_copy_mode_from_env(const char * value) {
+    if (value == nullptr || *value == '\0') {
+        return GGML_BACKEND_SCHED_COPY_AUTO;
+    }
+    char * end = nullptr;
+    const long parsed = strtol(value, &end, 10);
+    if (end == value || (end != nullptr && *end != '\0')) {
+        return GGML_BACKEND_SCHED_COPY_AUTO;
+    }
+    return parsed > 0 ? GGML_BACKEND_SCHED_COPY_ASYNC : GGML_BACKEND_SCHED_COPY_SYNC;
+}
+
+enum ggml_backend_sched_copy_mode ggml_backend_sched_copy_mode(void) {
+    static const enum ggml_backend_sched_copy_mode mode =
+            ggml_backend_sched_copy_mode_from_env(getenv("GGML_SCHED_ASYNC_COPY"));
+    return mode;
 }
 
 // events
@@ -2455,8 +2480,10 @@ static bool ggml_backend_sched_copy_input(ggml_backend_sched_t sched, struct ggm
     }
 
     // without pipeline parallelism the input copy has a single slot, so it can be written in order on the split backend
+    const enum ggml_backend_sched_copy_mode copy_mode = ggml_backend_sched_copy_mode();
     ggml_backend_buffer_t input_buf = input->view_src ? input->view_src->buffer : input->buffer;
-    if (sched->fast_async_host_input[split_backend_id] && sched->events[split_backend_id][sched->cur_copy] == NULL &&
+    if (copy_mode != GGML_BACKEND_SCHED_COPY_SYNC &&
+            sched->fast_async_host_input[split_backend_id] && sched->events[split_backend_id][sched->cur_copy] == NULL &&
             ggml_backend_dev_type(ggml_backend_get_device(input_backend)) == GGML_BACKEND_DEVICE_TYPE_CPU &&
             ggml_backend_buffer_is_host(input_buf) && !ggml_backend_sched_is_host_weight(input) && ggml_nbytes(input) > 0) {
         ggml_backend_tensor_set_async(split_backend, input_cpy, input->data, 0, ggml_nbytes(input));
@@ -2488,7 +2515,12 @@ static bool ggml_backend_sched_copy_input(ggml_backend_sched_t sched, struct ggm
 
     // try async copy, but if not possible, we can still use a sync copy without synchronizing the dst backend, since we handle the synchronization here with multiple copies and events
     // TODO: add public function to facilitate this, since applications do not have direct access to the backend interface
-    if (!split_backend->iface.cpy_tensor_async || !split_backend->iface.cpy_tensor_async(input_backend, split_backend, input, input_cpy)) {
+    if (copy_mode == GGML_BACKEND_SCHED_COPY_ASYNC) {
+        ggml_backend_tensor_copy_async(input_backend, split_backend, input, input_cpy);
+    } else if (copy_mode == GGML_BACKEND_SCHED_COPY_AUTO &&
+            split_backend->iface.cpy_tensor_async && split_backend->iface.cpy_tensor_async(input_backend, split_backend, input, input_cpy)) {
+        // async copy queued on the source backend
+    } else {
         ggml_backend_synchronize(input_backend);
         if (sched->events[split_backend_id][sched->cur_copy] != NULL) {
             ggml_backend_event_synchronize(sched->events[split_backend_id][sched->cur_copy]);
@@ -2597,7 +2629,9 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
         }
         // after the copies above, which may read host memory reused by the copies of the next split
         // before the weights, whose copy callback may queue large uploads
-        ggml_backend_sched_prefetch_inputs(sched, split_id);
+        if (ggml_backend_sched_copy_mode() != GGML_BACKEND_SCHED_COPY_SYNC) {
+            ggml_backend_sched_prefetch_inputs(sched, split_id);
+        }
         for (int input_id = 0; input_id < split->n_inputs; input_id++) {
             struct ggml_tensor * input = split->inputs[input_id].tensor;
             if (ggml_backend_sched_is_host_weight(input) && ggml_backend_sched_split_input_requires_copy(sched, &split->inputs[input_id])) {
@@ -3299,6 +3333,29 @@ static ggml_backend_buffer_t ggml_backend_cpu_buffer_type_alloc_buffer(ggml_back
 
     return ggml_backend_buffer_init(buft, ggml_backend_cpu_buffer_i, data, size);
 }
+
+#ifdef _WIN32
+static ggml_backend_buffer_t ggml_backend_cpu_alloc_demand_zero(ggml_backend_buffer_type_t buft, size_t size) {
+    void * data = VirtualAlloc(nullptr, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    if (!data) {
+        GGML_LOG_ERROR("%s: could not commit %zu bytes (Windows error %lu)\n",
+                       __func__, size, GetLastError());
+        return nullptr;
+    }
+
+    auto iface = ggml_backend_cpu_buffer_i;
+    iface.free_buffer = [](ggml_backend_buffer_t buffer) {
+        const BOOL released = VirtualFree(buffer->context, 0, MEM_RELEASE);
+        GGML_ASSERT(released);
+    };
+    return ggml_backend_buffer_init(buft, iface, data, size);
+}
+
+ggml_backend_buffer_t ggml_backend_cpu_alloc_buffer_n_demand_zero(struct ggml_tensor ** tensors, int n_tensors) {
+    return ggml_backend_buft_alloc_buffer_n_default(
+        ggml_backend_cpu_buffer_type(), tensors, n_tensors, ggml_backend_cpu_alloc_demand_zero);
+}
+#endif
 
 static size_t ggml_backend_cpu_buffer_type_get_alignment(ggml_backend_buffer_type_t buft) {
     return TENSOR_ALIGNMENT;

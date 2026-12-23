@@ -479,11 +479,13 @@ is the quality or performance optimum for a particular model.
 - `llama_kv_tail_get_coverage_aggregate` for context/server aggregation
 - `LLAMA_STATE_SEQ_FLAGS_BODY_ONLY` for an intentional lower-precision state export
 
-Implementation decisions and non-local hardware verification packages are in
-[`development/std-quant-kv-precision-tail.md`](development/std-quant-kv-precision-tail.md) and
-[`development/std-quant-kv-precision-tail-backend-verification.md`](development/std-quant-kv-precision-tail-backend-verification.md).
-KVarN-specific workspace, attention, and state decisions are in
-[`development/kvarn-precision-tail.md`](development/kvarn-precision-tail.md).
+Implementation decisions and non-local hardware verification packages were kept in
+`development/std-quant-kv-precision-tail.md` and
+`development/std-quant-kv-precision-tail-backend-verification.md`.
+KVarN-specific workspace, attention, and state decisions were kept in
+`development/kvarn-precision-tail.md`.
+Those three companion documents are not present in this tree; the sections above are the
+current reference.
 
 ### State and compatibility
 
@@ -774,6 +776,16 @@ before interpreting small differences.
 
 The base file is tied to its vocabulary, evaluation tokens, and context size.
 It is a measurement artifact, not a portable model format.
+
+## MoE expert placement and router delta
+
+MoE experts that do not fit in VRAM can stay in host memory with a device-side expert cache, a fingerprinted `--fit-plan` placement planner and a streamed-expert tier (see [MoE cache](moe-cache.md)). On top of any MoE model, `--moe-router-delta PATH` loads a ReMoE router delta - an additive, model-bound correction to the router logits applied before gating - and refuses a corrupted or mismatched file at context creation; no delta means the graph is exactly the base model's. Training a delta is external: [ReMoE router delta](remoe-router-delta.md) documents the format, the recipe and the mandatory quality gate.
+
+Vision inputs through a local mmproj are cached by the server media cache (chunks keyed by encoder id, content id, ordinal and shape): a repeated image skips the encoder (measured 282/276 ms vs 2068 ms for the first encode), and when the prompt cache serves the exact repeat no encoder runs at all. A changed image misses.
+
+## Video and image inputs
+
+Image content parts go through the mtmd path and the server media cache (see the vision note above: a repeated image skips the encoder, and the prompt cache serves the exact repeat). Video content parts (`input_video`) work when ffmpeg is available: the mtmd video path decodes the clip with the configured ffmpeg (`--video-ffmpeg-dir`, `--video-fps`), and a repeated video is served from the media cache. Measured on Ornith-1.5-9B + its mmproj with a 10 s countdown clip (digits 1-5): 20 frames decoded on the first request and read in order by the model, `prompt_n=4` on the repeat (media cache hit). A reasoning model that spends its whole token budget thinking can leave the visible content empty - the frame reading is then in the reasoning text.
 
 ## Removed systems
 

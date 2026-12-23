@@ -2,8 +2,13 @@
 
 #include "server-common.h"
 #include "server-task.h"
+#include "server-paged-kv.h"
+#include "server-prompt-ram.h"
 
+#include <algorithm>
+#include <cstdlib>
 #include <list>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -18,6 +23,17 @@ static inline bool server_speculative_has_only_type(
         found = true;
     }
     return found;
+}
+
+// Bound grammar probing before enumerating the vocabulary. The caller has
+// already combined remaining context and output allowance. Keep one target
+// batch row per slot for its pending, already-sampled anchor token.
+static inline int32_t server_grammar_forced_draft_limit(
+        int32_t remaining, int32_t configured, int32_t n_batch, int32_t n_parallel) {
+    if (remaining <= 0 || configured <= 0 || n_batch <= 0 || n_parallel <= 0) {
+        return 0;
+    }
+    return std::min({remaining, configured, std::max(0, n_batch / n_parallel - 1)});
 }
 
 // Some memory layouts need a durable checkpoint even when ordinary attention
@@ -44,6 +60,23 @@ static inline int32_t server_prompt_reuse_alignment(int32_t kvarn_group) {
     return kvarn_group > 0 ? kvarn_group : 1;
 }
 
+// The restore probe decodes one token after the stored rows, so it may run
+// only when the nominal checkpoint boundary is exactly the stored KV extent
+// plus one. The same predicate verifies the rollback afterwards: a probe row
+// that was not removed leaves the extent one position ahead.
+static inline bool server_restore_probe_extent_ok(int64_t n_tokens, llama_pos pos_max) {
+    return n_tokens > 0 && pos_max == (llama_pos) n_tokens - 1;
+}
+
+// The probe row can be dropped exactly only where the memory supports
+// arbitrary-range removal. A bounded suffix rollback passes the pre-check
+// (the probe's range is still empty) but may refuse the removal once the row
+// exists; a refused rollback would leave the row and the advanced state
+// behind, so such memories get no probe (the fingerprint is optional).
+static inline bool server_restore_probe_rollback_exact(bool arbitrary_ranges) {
+    return arbitrary_ranges;
+}
+
 static inline int64_t server_prompt_checkpoint_boundary(
         int64_t n_prompt_tokens,
         int64_t n_tokens_remaining,
@@ -68,6 +101,25 @@ static inline int64_t server_prompt_checkpoint_interval(
     const int64_t budget_step = (n_ctx + n_checkpoints - 1) / n_checkpoints;
     const int64_t requested = std::max<int64_t>(std::max(0, min_step), budget_step);
     return ((requested + alignment - 1) / alignment) * alignment;
+}
+
+// Restored KV is valid only for the exact cached prefix. A counterfactual
+// prompt may change its suffix and settings, never the tokens before the
+// checkpoint. Reports the first mismatching (or out-of-range) position.
+template <typename CachedTokens, typename IncomingTokens>
+static inline bool server_checkpoint_prefix_matches(
+        const CachedTokens & cached, const IncomingTokens & incoming, size_t n, size_t & mismatch) {
+    mismatch = 0;
+    if (n > cached.size() || n > incoming.size()) {
+        mismatch = std::min(cached.size(), incoming.size());
+        return false;
+    }
+    for (; mismatch < n; ++mismatch) {
+        if (cached[mismatch] != incoming[mismatch]) {
+            return false;
+        }
+    }
+    return true;
 }
 
 // which prompt goes to which slot: slot prompt state, prompt cache and slot selection
@@ -270,6 +322,16 @@ struct server_prompt_cache_state {
     server_prompt prompt;
     server_prompt_data data;
 
+    // 1124 - usage telemetry: successful restores of this cached prompt. It is
+    // mutable because the restore lookup is const; it never changes identity.
+    mutable uint64_t uses = 0;
+    mutable int64_t  last_used_ms = 0;
+    // 1124 - archive scope of the cached prompt and the restore-queue count of
+    // its checkpoint, bridged from the checkpoint registry by the caller.
+    std::string conversation_id;
+    std::string branch_id;
+    mutable uint64_t registry_restores = 0;
+
     size_t accounted_size() const {
         size_t res = data.size();
 
@@ -281,19 +343,100 @@ struct server_prompt_cache_state {
     }
 };
 
+// 1124 - SSD tier of the prompt cache. An entry evicted from RAM is written to
+// one file and read back when a later request matches it; the index (tokens and
+// ranking metadata) stays in RAM so a match never needs the file. Default off:
+// LLAMA_PROMPT_CACHE_TIER_DIR selects the directory, LLAMA_PROMPT_CACHE_TIER_MIB
+// bounds it (0 = unbounded).
+struct server_prompt_tier_entry {
+    std::string   path;
+    server_tokens tokens;
+    std::string   conversation_id;
+    std::string   branch_id;
+    size_t        page = 0; // paged-KV page backing the payload
+    uint64_t      bytes = 0;
+    uint64_t      uses = 0;
+    int64_t       last_used_ms = 0;
+    uint64_t      registry_restores = 0;
+};
+
 struct server_prompt_cache {
     server_prompt_cache(int32_t limit_size_mib, size_t limit_tokens) {
         this->limit_size   = 1024ull*1024ull*(limit_size_mib < 0 ? 0 : limit_size_mib);
         this->limit_tokens = limit_tokens;
+        // 1124 - measurement control: the FIFO arm reproduces the old eviction
+        // order. Default is the value-ranked residency policy.
+        const char * fifo = std::getenv("LLAMA_PROMPT_CACHE_FIFO");
+        fifo_eviction = fifo != nullptr && *fifo != '\0' && std::string(fifo) != "0";
+        // 1124 - SSD tier of the prompt cache, default off.
+        const char * tier = std::getenv("LLAMA_PROMPT_CACHE_TIER_DIR");
+        tier_enabled = tier != nullptr && *tier != '\0';
+        if (tier_enabled) {
+            tier_dir = tier;
+            const char * tier_mib = std::getenv("LLAMA_PROMPT_CACHE_TIER_MIB");
+            const long mib = tier_mib != nullptr ? std::strtol(tier_mib, nullptr, 10) : 0;
+            tier_limit_bytes = mib > 0 ? size_t(mib) * 1024 * 1024 : 0;
+            // One page holds one serialized prompt state, so the page size is
+            // the payload ceiling; the SSD page count follows the byte limit.
+            server_paged_kv::config tier_cfg;
+            tier_cfg.page_size = size_t(256) * 1024 * 1024;
+            tier_cfg.capacity_pages = { 0, 1, 8 }; // one staging RAM page, SSD pages
+            if (tier_limit_bytes > 0) {
+                tier_cfg.capacity_pages[2] = std::max<size_t>(1, tier_limit_bytes / tier_cfg.page_size);
+            }
+            std::string ignored;
+            server_paged_kv::init(tier_table, tier_cfg, &ignored);
+            tier_io.ssd_dir = tier_dir;
+        }
     }
 
     std::list<server_prompt_cache_state> states;
+
+    // 1124 - when true, evict in insertion order (the pre-residency policy).
+    bool fifo_eviction = false;
 
     // in bytes, 0 = no limit
     size_t limit_size = 0;
 
     // in tokens, 0 = no limit
     size_t limit_tokens = 0;
+
+    // 125 - dynamic RAM budget (`-cram auto`): the policy state and the live
+    // sampler installed by the owner after the model and KV placement exist.
+    bool ram_auto = false;
+    server_prompt_ram::policy ram_policy;
+    server_prompt_ram::state  ram_state;
+    std::function<server_prompt_ram::sample()> ram_sampler;
+    int64_t ram_last_sample_ms = 0;
+
+    // 1124 - SSD tier (default off). A demoted entry is backed by a paged-KV
+    // page whose payload is served by the read-through reader
+    // (server-paged-kv), so the tier read is accounted per tier and can
+    // promote the page; a restore matching an entry reads it back into states
+    // before the ordinary lookup runs.
+    bool tier_enabled = false;
+    std::string tier_dir;
+    size_t tier_limit_bytes = 0;
+    uint64_t tier_serial = 0;
+    std::map<std::string, server_prompt_tier_entry> tier_entries;
+    uint64_t tier_spills = 0;
+    uint64_t tier_fills = 0;
+    uint64_t tier_failures = 0;
+    uint64_t tier_drops = 0;
+    // One page per spilled entry plus one staging RAM page that a read can
+    // promote into.
+    server_paged_kv::page_table tier_table;
+    server_paged_kv::payload_store tier_payloads;
+    server_paged_kv::payload_io tier_io;
+    server_paged_kv::reader_stats tier_reader;
+
+    size_t tier_bytes() const;
+    // Serializes one state and stores it as a page payload at the SSD tier.
+    bool tier_spill(const server_prompt_cache_state & state);
+    // Reads back the best indexed entry for these tokens, if any, into states.
+    bool tier_fill_best(const server_tokens & tokens_new);
+    bool tier_serialize(const server_prompt_cache_state & state, std::vector<uint8_t> & out) const;
+    bool tier_parse(const std::vector<uint8_t> & in, server_prompt_cache_state & out) const;
 
     uint64_t admission_attempts = 0;
     uint64_t admission_successes = 0;
@@ -307,11 +450,19 @@ struct server_prompt_cache {
     // allocator overhead are intentionally excluded.
     size_t accounted_size() const;
 
+    // 1124 - value-aware retention: ranks the cached prompts by restore uses
+    // through the shared checkpoint residency plan and evicts the least
+    // valuable ones until the accounted payload fits total_budget. The entry
+    // named by keep is never a victim. Returns the number removed.
+    size_t evict_by_residency(size_t total_budget, const server_prompt_cache_state * keep = nullptr);
+
     size_t n_tokens() const;
 
-    server_prompt_cache_state * alloc(const server_prompt & prompt, size_t state_size_main, size_t state_size_drft);
+    server_prompt_cache_state * alloc(const server_prompt & prompt, size_t state_size_main, size_t state_size_drft,
+            const std::string & conversation_id = {}, const std::string & branch_id = {});
 
-    server_prompt_cache_state * insert(const server_prompt & prompt, server_prompt_data && data);
+    server_prompt_cache_state * insert(const server_prompt & prompt, server_prompt_data && data,
+            const std::string & conversation_id = {}, const std::string & branch_id = {});
 
     bool erase(const server_prompt_cache_state * entry);
 
@@ -331,7 +482,8 @@ struct server_prompt_cache {
             const server_prompt_cache_state_io & io,
             const server_prompt_cache_state * excluded = nullptr,
             uint32_t native_rollback_limit = UINT32_MAX,
-            const std::vector<common_adapter_lora_info> * lora_new = nullptr);
+            const std::vector<common_adapter_lora_info> * lora_new = nullptr,
+            const std::function<uint64_t(const server_prompt_cache_state &)> & refresh_value = {});
 
     bool load(
             server_prompt & prompt,
@@ -345,9 +497,20 @@ struct server_prompt_cache {
             const server_prompt_cache_state * excluded = nullptr,
             server_prompt_restore_timings * timings = nullptr,
             uint32_t native_rollback_limit = UINT32_MAX,
-            const std::vector<common_adapter_lora_info> * lora_new = nullptr);
+            const std::vector<common_adapter_lora_info> * lora_new = nullptr,
+            const std::function<uint64_t(const server_prompt_cache_state &)> & refresh_value = {});
 
     void update();
+
+    // 125 - `-cram auto`: the budget follows live memory samples. Install the
+    // policy, the sampler and the first sample; rebalance_ram() re-samples
+    // (throttled) and applies the decision to limit_size, demoting the LRU
+    // entries to the SSD tier through the existing spill path when it shrinks.
+    void set_ram_auto(const server_prompt_ram::policy & policy,
+            std::function<server_prompt_ram::sample()> sampler,
+            const server_prompt_ram::sample & first);
+    void rebalance_ram(bool force = false);
+    uint64_t ram_budget_bytes() const { return ram_state.budget_bytes; }
 
 private:
     server_prompt_cache_state * admit(server_prompt_cache_state && candidate);

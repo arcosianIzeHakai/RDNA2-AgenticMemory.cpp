@@ -1257,7 +1257,7 @@ bool server_realtime_slot::response_step() {
 
     // the pipeline decodes on its own, the response ends before the context is full
     const bool ctx_full = gen.valid() ?
-        llama_memory_seq_pos_max(llama_get_memory(ctx), seq_id) + 2 >= n_ctx :
+        llama_memory_seq_pos_max_any(llama_get_memory(ctx), seq_id) + 2 >= n_ctx :
         n_past + 1 >= n_ctx;
     const bool done = stop || cancelled || ctx_full || (n_predict > 0 && n_decoded >= n_predict);
     if (!done) {
@@ -1280,7 +1280,7 @@ bool server_realtime_slot::response_step() {
     if (done) {
         if (gen.valid()) {
             // the pipeline decoded the response, the sequence ends where it stopped
-            n_past = llama_memory_seq_pos_max(llama_get_memory(ctx), seq_id) + 1;
+            n_past = llama_memory_seq_pos_max_any(llama_get_memory(ctx), seq_id) + 1;
         }
         response_end();
     }

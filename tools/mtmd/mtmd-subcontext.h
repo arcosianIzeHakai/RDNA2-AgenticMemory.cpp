@@ -49,6 +49,9 @@ struct mtmd_backends {
     // its buffers fit the largest graph reserved by the subcontexts
     ggml_backend_sched_ptr sched;
 
+    // Size-only memory probes track the largest graph without allocating its buffers.
+    std::vector<size_t> measured_compute_bytes;
+
     // reallocations of a graph with the same size as the previous one, the GGML_SCHED_NO_REALLOC builds abort on them
     int32_t n_reallocs_unexpected = 0;
 

@@ -71,7 +71,7 @@ try {
       if (parsed.pathname === '/models/load') { loaded = true; return makeResponse(200, { success: true }); }
       return makeResponse(404, { error: 'not found' });
     };
-    const handler = vm.runInNewContext(`(${handlerSource})`, { URL, AbortController, fetch: fakeFetch, setTimeout, clearTimeout, Date, Promise, JSON, Error });
+    const handler = vm.runInNewContext(`(${handlerSource})`, { URL, AbortController, fetch: fakeFetch, setTimeout, clearTimeout, Date, Promise, JSON, Error, _rdna2SelectionFlights: new Map() });
     const result = await handler({}, { endpoint: 'http://127.0.0.1:11454/v1', modelId: 'heretic/Q8_0.gguf' });
     assert.deepEqual(JSON.parse(JSON.stringify(result)), { managed: true, ready: true, modelId: 'heretic/Q8_0.gguf' }, JSON.stringify({ result, requests }));
     assert.ok(requests.some(request => request.path === '/models/load' && request.method === 'POST'));
@@ -80,7 +80,7 @@ try {
   async function exerciseUnmanagedProviderIsUntouched() {
     let calls = 0;
     const fakeFetch = async () => { calls++; return makeResponse(500, 'unexpected'); };
-    const handler = vm.runInNewContext(`(${handlerSource})`, { URL, AbortController, fetch: fakeFetch, setTimeout, clearTimeout, Date, Promise, JSON, Error });
+    const handler = vm.runInNewContext(`(${handlerSource})`, { URL, AbortController, fetch: fakeFetch, setTimeout, clearTimeout, Date, Promise, JSON, Error, _rdna2SelectionFlights: new Map() });
     const result = await handler({}, { endpoint: 'https://api.example.com/v1', modelId: 'model' });
     assert.deepEqual(JSON.parse(JSON.stringify(result)), { managed: false });
     assert.equal(calls, 0, 'hosted provider receives no model-management request');
@@ -88,7 +88,7 @@ try {
 
   async function exerciseUnrecognizedLoopbackIsUntouched() {
     const fakeFetch = async () => makeResponse(404, { error: 'not found' });
-    const handler = vm.runInNewContext(`(${handlerSource})`, { URL, AbortController, fetch: fakeFetch, setTimeout, clearTimeout, Date, Promise, JSON, Error });
+    const handler = vm.runInNewContext(`(${handlerSource})`, { URL, AbortController, fetch: fakeFetch, setTimeout, clearTimeout, Date, Promise, JSON, Error, _rdna2SelectionFlights: new Map() });
     const result = await handler({}, { endpoint: 'http://localhost:11434/v1', modelId: 'model' });
     assert.deepEqual(JSON.parse(JSON.stringify(result)), { managed: false });
   }
@@ -100,7 +100,7 @@ try {
       requests.push(parsed.pathname);
       return makeResponse(200, { implementation: 'rdna2-managed-runtime', schema: 1, features: ['memory-archive', 'automatic-compaction'] });
     };
-    const handler = vm.runInNewContext(`(${handlerSource})`, { URL, AbortController, fetch: fakeFetch, setTimeout, clearTimeout, Date, Promise, JSON, Error });
+    const handler = vm.runInNewContext(`(${handlerSource})`, { URL, AbortController, fetch: fakeFetch, setTimeout, clearTimeout, Date, Promise, JSON, Error, _rdna2SelectionFlights: new Map() });
     const result = await handler({}, { endpoint: 'http://127.0.0.1:8080/v1', modelId: 'model' });
     assert.deepEqual(JSON.parse(JSON.stringify(result)), { managed: false });
     assert.deepEqual(requests, ['/rdna2/status'], 'non-router server never receives a model-management request');

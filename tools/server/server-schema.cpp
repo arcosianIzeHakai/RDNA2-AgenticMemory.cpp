@@ -46,6 +46,8 @@ std::vector<std::unique_ptr<field>> make_llama_cmpl_schema(const common_params &
     add((new field_nested("stream_options"))
         ->add_subfield((new field_bool("include_usage", params.include_usage))
             ->set_desc("Whether to include usage information in the stream"))
+        ->add_subfield((new field_bool("include_progress", params.include_progress))
+            ->set_desc("Emit throttled progress events with calibrated ETA (requires the eta_progress runtime feature)"))
         ->set_desc("Additional options for streaming responses"));
 
     add((new field_bool("cache_prompt", params.cache_prompt))
@@ -88,6 +90,10 @@ std::vector<std::unique_ptr<field>> make_llama_cmpl_schema(const common_params &
         ->set_hard_limits(0, INT32_MAX)
         ->set_desc("Min chunk size to attempt reusing from the cache via KV shifting. See --cache-reuse arg"));
 
+    add((new field_num("preempt_priority", params.preempt_priority))
+        ->set_hard_limits(0, 100)
+        ->set_desc("Priority of this request's inference lease for preemptive scheduling (higher runs first at a ubatch boundary; default 2)"));
+
     // TODO: implement t_max_prompt_ms
     // add((new field_num("t_max_prompt_ms", params.t_max_prompt_ms))
 
@@ -109,6 +115,10 @@ std::vector<std::unique_ptr<field>> make_llama_cmpl_schema(const common_params &
     add((new field_num("top_k", params.sampling.top_k))
         ->set_limits(0, INT32_MAX)
         ->set_desc("Limit the next token selection to the K most probable tokens (0 = disabled)"));
+
+    add((new field_num("top_h", params.sampling.top_h))
+        ->set_limits(0.0f, 1.0f)
+        ->set_desc("Limit the next token selection using entropy-constrained Top-H on raw logits (1.0 = disabled)"));
 
     add((new field_num("top_p", params.sampling.top_p))
         ->set_limits(0.0f, 1.0f)
@@ -292,7 +302,10 @@ std::vector<std::unique_ptr<field>> make_llama_cmpl_schema(const common_params &
         ->set_desc("Set a JSON schema (json_schema) or GBNF grammar string (grammar) for constrained generation. json_schema takes precedence if both are provided")
         ->set_handler([&](field_eval_context & ctx, const json & data) {
             auto & params = ctx.params;
-            if (data.contains("json_schema") && !data.contains("grammar")) {
+            // A schema is the structured, higher-level constraint and must
+            // win when clients send both aliases in one payload. Keep this
+            // precedence in sync with the public field description below.
+            if (data.contains("json_schema")) {
                 try {
                     auto schema                  = json_value(data, "json_schema", json::object());
                     if (schema.is_object() && schema.empty()) {

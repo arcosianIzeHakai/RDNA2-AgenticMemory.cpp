@@ -187,8 +187,10 @@ mtmd_backends::~mtmd_backends() {
 
 std::map<ggml_backend_dev_t, size_t> mtmd_backends::get_mem_compute() const {
     std::map<ggml_backend_dev_t, size_t> res;
-    for (ggml_backend_t b : ptrs) {
-        res[ggml_backend_get_device(b)] += ggml_backend_sched_get_buffer_size(sched.get(), b);
+    for (size_t i = 0; i < ptrs.size(); ++i) {
+        const auto backend_i = ptrs[i];
+        res[ggml_backend_get_device(backend_i)] += measured_compute_bytes.empty()
+                ? ggml_backend_sched_get_buffer_size(sched.get(), backend_i) : measured_compute_bytes[i];
     }
     return res;
 }
@@ -591,7 +593,16 @@ void mtmd_subcontext::warmup_steps() {
 
 mtmd_subcontext::support_info_graph mtmd_subcontext::reserve_compute_meta(const mtmd_image_f32_batch & batch) {
     ggml_cgraph * gf = mtmd_get_graph_builder(this, batch)->build();
-    ggml_backend_sched_reserve(backends.sched.get(), gf);
+    auto & measured = backends.measured_compute_bytes;
+    if (measured.empty()) {
+        ggml_backend_sched_reserve(backends.sched.get(), gf);
+    } else {
+        std::vector<size_t> bytes(measured.size());
+        ggml_backend_sched_reserve_size(backends.sched.get(), gf, bytes.data());
+        for (size_t i = 0; i < bytes.size(); ++i) {
+            measured[i] = std::max(measured[i], bytes[i]);
+        }
+    }
     backends.last_graph_sig = 0;
 
     const int n_splits = ggml_backend_sched_get_n_splits(backends.sched.get());
@@ -1062,9 +1073,14 @@ bool mtmd_subcontext::encode(mtmd_subctx_encode_params * params) {
     }
 
     // if buffers are not allocated, we need to do a warmup run to allocate them
-    if (!is_allocated) {
+    static const bool profile_vision = std::getenv("MTMD_PROFILE_VISION") != nullptr;
+    const bool profile = profile_vision && model.modality == MTMD_MODALITY_VISION;
+    const bool needs_warmup = !is_allocated;
+    const int64_t warmup_start_us = profile ? ggml_time_us() : 0;
+    if (needs_warmup) {
         warmup(*params->imgs);
     }
+    const int64_t warmup_end_us = profile ? ggml_time_us() : 0;
 
     if (model.proj_type == PROJECTOR_TYPE_KOKORO && !params->kokoro) {
         return encode_kokoro(params);
@@ -1101,6 +1117,7 @@ bool mtmd_subcontext::encode(mtmd_subctx_encode_params * params) {
     // the last node is the embedding tensor, code2wav has no out_embd
     // read it before scheduling: backends may reorder the nodes of graphs with several outputs (Metal)
     ggml_tensor * embeddings = nullptr;
+    const int64_t graph_start_us = profile ? ggml_time_us() : 0;
     ggml_backend_sched_reset(backends.sched.get());
     ggml_cgraph * gf = backends.alloc_graph([&]() {
         ggml_cgraph * g = mtmd_get_graph_builder(this, imgs, params)->build();
@@ -1111,6 +1128,7 @@ bool mtmd_subcontext::encode(mtmd_subctx_encode_params * params) {
         LOG_ERR("%s: failed to allocate compute graph\n", __func__);
         return false;
     }
+    const int64_t graph_end_us = profile ? ggml_time_us() : 0;
 
     // set inputs
     const auto & hparams = model.hparams;
@@ -3082,11 +3100,22 @@ bool mtmd_subcontext::encode(mtmd_subctx_encode_params * params) {
     }
     mtmd_set_n_threads(thread_backends, params->n_threads);
 
-    auto status = ggml_backend_sched_graph_compute(backends.sched.get(), gf);
+    const int64_t compute_start_us = profile ? ggml_time_us() : 0;
+    int64_t submit_end_us = 0;
+    ggml_status status;
+    if (profile) {
+        // Preserve the synchronized scheduler path and time its two calls.
+        status = ggml_backend_sched_graph_compute_async(backends.sched.get(), gf);
+        submit_end_us = ggml_time_us();
+        ggml_backend_sched_synchronize(backends.sched.get());
+    } else {
+        status = ggml_backend_sched_graph_compute(backends.sched.get(), gf);
+    }
     if (status != GGML_STATUS_SUCCESS) {
         LOG_ERR("%s: ggml_backend_sched_graph_compute failed with error %d\n", __func__, status);
         return false;
     }
+    const int64_t compute_end_us = profile ? ggml_time_us() : 0;
 
     if (model.proj_type == PROJECTOR_TYPE_KOKORO) {
         const auto * io = params->kokoro;
@@ -3128,6 +3157,16 @@ bool mtmd_subcontext::encode(mtmd_subctx_encode_params * params) {
         } else {
             LOG_WRN("%s: output buffer is empty, skipping copy\n", __func__);
         }
+    }
+    if (profile) {
+        LOG_INF("mtmd vision timing: width=%d height=%d batch=%d warmup=%d nodes=%d "
+                "warmup_ms=%.3f graph_ms=%.3f inputs_ms=%.3f compute_ms=%.3f output_ms=%.3f "
+                "submit_ms=%.3f sync_ms=%.3f\n",
+                image_size_width, image_size_height, n_batch_cur, int(needs_warmup), ggml_graph_n_nodes(gf),
+                (warmup_end_us - warmup_start_us) / 1000.0, (graph_end_us - graph_start_us) / 1000.0,
+                (compute_start_us - graph_end_us) / 1000.0, (compute_end_us - compute_start_us) / 1000.0,
+                (ggml_time_us() - compute_end_us) / 1000.0, (submit_end_us - compute_start_us) / 1000.0,
+                (compute_end_us - submit_end_us) / 1000.0);
     }
 
     //

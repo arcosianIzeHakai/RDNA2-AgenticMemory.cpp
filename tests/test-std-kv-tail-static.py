@@ -370,7 +370,7 @@ def main() -> None:
     if "model.split_mode()" in constructor:
         raise AssertionError("standard overlay placement still uses CLI split mode instead of realized body storage")
     standard_order = [
-        constructor.find('ctxs_bufs.emplace(std::move(ctx), buft, "kv cache")'),
+        constructor.find('ctxs_bufs.emplace(std::move(ctx), buft, "kv cache"'),
         constructor.find("validate_meta_body(layer, owner_k"),
         constructor.find("finalize_tail_overlay_metadata()"),
         constructor.find('ggml_format_name(layer.k_tail, "cache_k_tail_l%d"'),

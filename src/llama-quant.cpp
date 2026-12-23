@@ -199,9 +199,22 @@ struct quantize_state_impl {
 
     quantize_state_impl(const llama_model & model, const llama_model_quantize_params * params) : model(model), params(params) {
         // compile regex patterns once - they are expensive
+        // 1214 - a per-tensor bit-width plan arrives through tt_overrides. The
+        // default path (no plan) is unchanged; an invalid plan fails closed.
         if (params->tt_overrides) {
             for (const auto * o = params->tt_overrides; o->pattern != nullptr; o++) {
-                tensor_type_patterns.push_back({o->pattern, std::regex(o->pattern), o->type});
+                if (o->pattern[0] == '\0') {
+                    GGML_ABORT("%s: tensor type override has an empty pattern\n", __func__);
+                }
+                if (int(o->type) < 0 || o->type >= GGML_TYPE_COUNT) {
+                    GGML_ABORT("%s: tensor type override for %s has an invalid type\n", __func__, o->pattern);
+                }
+                try {
+                    tensor_type_patterns.push_back({o->pattern, std::regex(o->pattern), o->type});
+                } catch (const std::regex_error & e) {
+                    GGML_ABORT("%s: tensor type override pattern %s is not a valid regex: %s\n",
+                            __func__, o->pattern, e.what());
+                }
             }
         }
 

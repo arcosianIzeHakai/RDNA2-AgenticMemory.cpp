@@ -8,6 +8,7 @@ import {
 	compactionTokensBefore,
 	contextTokensOf,
 	estimateTokens,
+	hasLargeToolResult,
 	keptSteps,
 	overflowKeptSteps,
 	shouldAutoCompact,

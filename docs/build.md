@@ -94,6 +94,33 @@ cmake --build build --config Release
   - **Fedora / RHEL / Rocky / Alma:** `sudo dnf install openssl-devel`
   - **Arch / Manjaro:** `sudo pacman -S openssl`
 
+### Portable x86 CPU build (runtime ISA dispatch)
+
+A release binary must not require the build host's ISA. `GGML_NATIVE=ON` compiles
+with `-march=native`; on a Zen 4 host that means AVX-512 VNNI and the binary
+crashes on any older CPU. For release artifacts configure the multi-variant CPU
+backend instead:
+
+```bash
+cmake -B build-portable -DCMAKE_BUILD_TYPE=Release \
+  -DGGML_NATIVE=OFF -DGGML_CPU_ALL_VARIANTS=ON -DGGML_BACKEND_DL=ON
+cmake --build build-portable
+```
+
+This produces `ggml-cpu.dll` plus one `ggml-cpu-<variant>.dll` per ISA level
+(`x64`, `sse42`, `sandybridge`, `ivybridge`, `piledriver`, `haswell`,
+`skylakex`, `cannonlake`, `cascadelake`, `icelake`, `cooperlake`, `zen4`,
+`alderlake`, `sapphirerapids` on x86). At startup the loader picks the highest
+variant the host supports and logs it, for example:
+
+```
+load_backend: loaded CPU backend from ...\ggml-cpu-zen4.dll
+```
+
+The dispatcher is the portable default. `-march=native` builds remain useful
+as a separate, clearly named artifact for owners with AVX-512 CPUs; see the
+CPU variant policy in [release.md](release.md).
+
 ## BLAS Build
 
 Building the program with BLAS support may lead to some performance improvements in prompt processing using batch sizes higher than 32 (the default is 512). Using BLAS doesn't affect the generation performance. There are currently several different BLAS implementations available for build and use:

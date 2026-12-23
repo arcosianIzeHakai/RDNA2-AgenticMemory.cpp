@@ -15,8 +15,10 @@ def require(condition: bool, message: str) -> None:
 def main() -> None:
     source = (ROOT / "tools/server/server-context.cpp").read_text(encoding="utf-8")
 
-    accept_start = source.find("bool handle_loop_guard_accept(")
-    accept_end = source.find("common_sampler_accept_callback make_loop_guard_accept_callback", accept_start)
+    # The acceptance logic lives in apply_loop_guard_accept; the thin
+    # handle_loop_guard_accept wrapper only reports the trip.
+    accept_start = source.find("bool apply_loop_guard_accept(")
+    accept_end = source.find("void report_loop_guard_trip(", accept_start)
     require(accept_start >= 0 and accept_end >= 0, "loop-guard acceptance handler not found")
     accept = source[accept_start:accept_end]
 
@@ -25,11 +27,11 @@ def main() -> None:
         "visible generated output must select the visible loop-guard region",
     )
     require(
-        "slot.loop_guard.accept(info.token, region);" in accept,
+        "state.guard.accept(info.token, region);" in accept,
         "all accepted generated tokens must enter their selected detector region",
     )
     require(
-        "slot.loop_guard.should_check(region," in accept and "slot.loop_guard.check(region)" in accept,
+        "state.guard.should_check(region," in accept and "state.guard.check(region)" in accept,
         "loop checks must use the selected reasoning or visible region",
     )
     require(
@@ -37,11 +39,11 @@ def main() -> None:
         "force-close must remain restricted to hidden reasoning loops",
     )
     require(
-        "slot.stop_detail = \"reasoning_loop_guard\";" in accept,
+        "state.stop_detail = \"reasoning_loop_guard\";" in accept,
         "visible loops must retain the existing hard-stop compatibility detail",
     )
     require(
-        "slot.loop_guard.reset()" not in accept,
+        ".reset()" not in accept,
         "the detector must remain armed after a force-close intervention",
     )
 

@@ -1,6 +1,7 @@
 #include "common.h"
 #include "http.h"
 #include "server-http.h"
+#include "server-activity.h"
 #include "server-common.h"
 #include "ui.h"
 
@@ -104,6 +105,20 @@ static std::string host_name(const std::string & host) {
     return ascii_lower(host.substr(0, host.find(':')));
 }
 
+// Browser extension origins: chrome-extension://<id>, moz-extension://<id>.
+// The id differs per install, so these cannot be named up front, and a web page
+// can never send them - an extension is an installed local app, not web content.
+// Only these two schemes are accepted this way: never a general origin wildcard.
+static bool origin_is_browser_extension(const std::string & origin) {
+    const std::string lower = ascii_lower(origin);
+    for (const std::string & prefix : {std::string("chrome-extension://"), std::string("moz-extension://")}) {
+        if (lower.size() > prefix.size() && lower.compare(0, prefix.size(), prefix) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // DNS rebinding guard: a page whose own name resolves to 127.0.0.1 reaches a loopback
 // connection with that name in Host, so Host names loopback or the host of an allowed origin
 static bool request_host_is_allowed(const std::string & cors_origins, const httplib::Request & req) {
@@ -146,6 +161,10 @@ static bool request_origin_is_allowed(const std::string & cors_origins, const ht
         const std::string host = req.get_header_value("Host");
         const size_t sep = origin.find("://");
         if (!host.empty() && sep != std::string::npos && ascii_lower(origin.substr(sep + 3)) == ascii_lower(host)) {
+            return true;
+        }
+        // an extension origin is an installed local app, not a web page
+        if (origin_is_browser_extension(origin)) {
             return true;
         }
         if (cors_origins == "localhost") {
@@ -442,17 +461,27 @@ bool server_http_context::init_listener(const common_params & params) {
             // any origin: with credentials the header can't be "*", so the request's own origin is echoed back
             res.set_header("Access-Control-Allow-Origin", params.cors_credentials ? req.get_header_value("Origin") : "*");
         } else if (params.cors_origins == "localhost") {
-            // special case: same-origin only, no CORS header needed
+            // same-origin only for web pages: no CORS header needed. A browser
+            // extension origin is an installed local app, not a web page, so echo it.
+            const std::string origin = req.get_header_value("Origin");
+            if (origin_is_browser_extension(origin)) {
+                res.set_header("Access-Control-Allow-Origin", origin);
+                res.set_header("Vary", "Origin");
+            }
         } else {
             // a list of origins: the header takes one origin, never the list, so the request's
-            // own origin is echoed back when it is one of them, and left out otherwise
+            // own origin is echoed back when it is one of them (or a browser extension), and left out otherwise
             const std::string origin = req.get_header_value("Origin");
-            for (const auto & allowed : string_split<std::string>(params.cors_origins, ',')) {
-                if (!origin.empty() && string_strip(allowed) == origin) {
-                    res.set_header("Access-Control-Allow-Origin", origin);
-                    res.set_header("Vary", "Origin");
+            bool allowed = origin_is_browser_extension(origin);
+            for (const auto & entry : string_split<std::string>(params.cors_origins, ',')) {
+                if (!origin.empty() && string_strip(entry) == origin) {
+                    allowed = true;
                     break;
                 }
+            }
+            if (allowed) {
+                res.set_header("Access-Control-Allow-Origin", origin);
+                res.set_header("Vary", "Origin");
             }
         }
         // If this is OPTIONS request, skip validation because browsers don't include Authorization header
@@ -681,6 +710,7 @@ bool server_http_context::start() {
 }
 
 void server_http_context::stop() const {
+    server_activity::instance().shutdown();
     for (const auto & srv : pimpl->servers) {
         if (srv) {
             srv->stop();
@@ -768,6 +798,9 @@ static std::string build_query_string(const httplib::Request & req) {
 using server_http_req_ptr = std::unique_ptr<server_http_req>;
 
 static void process_handler_response(server_http_req_ptr && request, server_http_res_ptr & response, httplib::Response & res) {
+    if (request && response) {
+        server_activity::instance().record_request(request->path, response->status, request->headers);
+    }
     if (response->is_stream()) {
         res.status = response->status;
         // Tell Nginx to not buffer any streamed response

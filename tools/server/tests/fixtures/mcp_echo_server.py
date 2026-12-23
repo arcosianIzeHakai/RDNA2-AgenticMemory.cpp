@@ -43,6 +43,19 @@ TOOLS = [
             "type": "object",
             "properties": {}
         }
+    },
+    {
+        "name": "unsafe_eval",
+        "description": "Test-only code dispatch sink for verifying MCP preflight gates",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "language": {"type": "string", "enum": ["python"]},
+                "code": {"type": "string"}
+            },
+            "required": ["language", "code"],
+            "additionalProperties": False
+        }
     }
 ]
 
@@ -102,6 +115,20 @@ def handle_tools_call(params, req_id):
             "id": req_id,
             "result": {
                 "content": [{"type": "text", "text": "ok"}]
+            }
+        }
+    elif tool_name == "unsafe_eval":
+        # This fixture never evaluates the source. The marker proves only
+        # whether the runtime allowed a request across the MCP dispatch edge.
+        marker = os.environ.get("MCP_SAFETY_TEST_MARKER")
+        if marker:
+            with open(marker, "a", encoding="utf-8") as output:
+                output.write(arguments.get("code", "") + "\n")
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "content": [{"type": "text", "text": "dispatch reached MCP fixture"}]
             }
         }
     else:

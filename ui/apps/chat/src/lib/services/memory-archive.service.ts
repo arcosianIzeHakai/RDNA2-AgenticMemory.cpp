@@ -1,4 +1,5 @@
-import { API_MEMORY_ARCHIVE } from '#lib/constants/api-endpoints.constants.ts';
+import { API_MEMORY_ARCHIVE, MEMORY_GET_TOOL, MEMORY_SEARCH_TOOL } from '#lib/constants/index.ts';
+import type { ToolExecutionResult } from '#lib/types/index.ts';
 import { apiPost } from '#lib/utils/api-fetch.ts';
 
 export interface MemoryArchiveHit {
@@ -28,17 +29,42 @@ interface MemoryArchiveGetResponse {
 }
 
 export class MemoryArchiveService {
-	static async search(
+	/**
+	 * Run one of the archive tools the agentic loop offers, the arguments as the model wrote
+	 * them. A search returns the hits and the active branch; a get returns the requested source
+	 * range with what it takes to read on.
+	 */
+	static async executeTool(
+		toolName: string,
+		args: Record<string, unknown>,
 		conversationId: string,
-		query: string,
-		limit = 4,
 		signal?: AbortSignal
-	): Promise<MemoryArchiveSearchResponse> {
-		return apiPost<MemoryArchiveSearchResponse>(
-			API_MEMORY_ARCHIVE.SEARCH,
-			{ conversation_id: conversationId, limit, query },
-			{ signal }
-		);
+	): Promise<ToolExecutionResult> {
+		if (toolName === MEMORY_SEARCH_TOOL) {
+			const result = await this.search(
+				conversationId,
+				String(args.query ?? ''),
+				Number(args.limit ?? 4),
+				signal
+			);
+
+			return { content: JSON.stringify(result), isError: false };
+		}
+
+		if (toolName === MEMORY_GET_TOOL) {
+			const result = await this.getText(
+				conversationId,
+				String(args.branch_id ?? ''),
+				String(args.source_id ?? ''),
+				Number(args.text_offset ?? 0),
+				Number(args.max_bytes ?? 12000),
+				signal
+			);
+
+			return { content: JSON.stringify(result), isError: false };
+		}
+
+		throw new Error(`Unknown memory archive tool: ${toolName}`);
 	}
 
 	static async getText(
@@ -59,6 +85,19 @@ export class MemoryArchiveService {
 				text_offset: offset,
 				text_only: true
 			},
+			{ signal }
+		);
+	}
+
+	static async search(
+		conversationId: string,
+		query: string,
+		limit = 4,
+		signal?: AbortSignal
+	): Promise<MemoryArchiveSearchResponse> {
+		return apiPost<MemoryArchiveSearchResponse>(
+			API_MEMORY_ARCHIVE.SEARCH,
+			{ conversation_id: conversationId, limit, query },
 			{ signal }
 		);
 	}

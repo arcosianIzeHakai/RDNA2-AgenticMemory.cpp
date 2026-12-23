@@ -9895,7 +9895,13 @@ static void ggml_compute_forward_flash_attn_ext_tail_ref(
     const ggml_tensor * kt_current = dst->src[10];
     const ggml_tensor * vt_current = dst->src[11];
 
-    GGML_ASSERT(q && k && v && kt && vt && mt && qo && rd);
+    if (!(q && k && v && kt && vt && mt && qo && rd)) {
+        // Name the missing operands instead of a bare assert: this is a graph
+        // construction error, and the backend cannot guess which one it was.
+        GGML_ABORT("flash_attn_ext tail ref: missing operand(s): q=%d k=%d v=%d kt=%d vt=%d mt=%d qo=%d rd=%d",
+                q != nullptr, k != nullptr, v != nullptr, kt != nullptr, vt != nullptr,
+                mt != nullptr, qo != nullptr, rd != nullptr);
+    }
     GGML_ASSERT((kt_current == nullptr) == (vt_current == nullptr));
     GGML_ASSERT(q->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32);
     GGML_ASSERT(kt->ne[0] == q->ne[0] && vt->ne[0] == v->ne[0]);
@@ -10064,7 +10070,10 @@ void ggml_compute_forward_flash_attn_ext(
     if (ggml_compute_forward_flash_attn_ext_kvarn(params, dst)) {
         return;
     }
-    if (dst->src[5] != nullptr) {
+    // src[5] is shared with the indexed-bias KV row list (src[5]=rows,
+    // src[6]=table, src[7]=indices). Only a real exact-KV tail additionally
+    // carries query_order (src[8]) and run_desc (src[9]).
+    if (dst->src[5] != nullptr && dst->src[8] != nullptr && dst->src[9] != nullptr) {
         ggml_compute_forward_flash_attn_ext_tail_ref(params, dst);
         return;
     }
@@ -13859,12 +13868,129 @@ static void ggml_compute_forward_internal_saxpy(
 
 typedef void (*ggml_internal_op_fun)(const ggml_compute_params * params, ggml_tensor * dst);
 
+// dst = two-level masked MHA: query-aware page selection from the coarse K
+// level, then exact softmax attention over the fine rows of the selected pages.
+// src[0] Q        [head_dim, n_heads, n_tokens]
+// src[1] K fine   [head_dim, rows, n_heads]
+// src[2] V fine   [head_dim, rows, n_heads]
+// src[3] K coarse [head_dim, pages, n_heads]
+// op params at GGML_INTERNAL_OP_PARAMS: head_dim, n_heads, n_tokens, top_k,
+// page_rows, causal. Page p owns the fine rows [p*page_rows, (p+1)*page_rows).
+// With causal, the n_tokens queries are the last n_tokens positions, so row r
+// is visible to token t when r <= (rows - n_tokens) + t.
+static void ggml_compute_forward_internal_hvkv_attn(
+        const ggml_compute_params * params,
+        ggml_tensor * dst) {
+    const ggml_tensor * q  = dst->src[0];
+    const ggml_tensor * kf = dst->src[1];
+    const ggml_tensor * vf = dst->src[2];
+    const ggml_tensor * kc = dst->src[3];
+
+    GGML_ASSERT(q && kf && vf && kc);
+    GGML_ASSERT(q->type == GGML_TYPE_F32 && kf->type == GGML_TYPE_F32 &&
+                vf->type == GGML_TYPE_F32 && kc->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32);
+    GGML_ASSERT(q->nb[0] == sizeof(float) && kf->nb[0] == sizeof(float) &&
+                vf->nb[0] == sizeof(float) && kc->nb[0] == sizeof(float) && dst->nb[0] == sizeof(float));
+
+    const int64_t hd        = ggml_get_op_params_i32(dst, GGML_INTERNAL_OP_PARAMS + 0);
+    const int64_t n_heads   = ggml_get_op_params_i32(dst, GGML_INTERNAL_OP_PARAMS + 1);
+    const int64_t n_tokens  = ggml_get_op_params_i32(dst, GGML_INTERNAL_OP_PARAMS + 2);
+    const int64_t top_k     = ggml_get_op_params_i32(dst, GGML_INTERNAL_OP_PARAMS + 3);
+    const int64_t page_rows = ggml_get_op_params_i32(dst, GGML_INTERNAL_OP_PARAMS + 4);
+    const bool    causal    = ggml_get_op_params_i32(dst, GGML_INTERNAL_OP_PARAMS + 5) != 0;
+
+    const int64_t rows  = kf->ne[1];
+    const int64_t pages = kc->ne[1];
+
+    GGML_ASSERT(hd > 0 && n_heads > 0 && n_tokens > 0 && page_rows > 0 && top_k > 0);
+    GGML_ASSERT(q->ne[0] == hd && q->ne[1] == n_heads && q->ne[2] == n_tokens);
+    GGML_ASSERT(kf->ne[0] == hd && kf->ne[2] == n_heads);
+    GGML_ASSERT(vf->ne[0] == hd && vf->ne[1] == rows && vf->ne[2] == n_heads);
+    GGML_ASSERT(kc->ne[0] == hd && kc->ne[2] == n_heads);
+    GGML_ASSERT(dst->ne[0] == hd && dst->ne[1] == n_heads && dst->ne[2] == n_tokens);
+    GGML_ASSERT(!causal || n_tokens <= rows);
+
+    const int64_t k = top_k < pages ? top_k : pages;
+    const float scale = 1.0f/sqrtf((float) hd);
+    const int64_t n_past = rows - n_tokens;
+
+    std::vector<std::pair<float, int64_t>> ranked;
+    ranked.reserve(pages);
+    std::vector<std::pair<int64_t, float>> cand;
+    cand.reserve(rows);
+
+    for (int64_t w = params->ith; w < n_heads*n_tokens; w += params->nth) {
+        const int64_t h = w % n_heads;
+        const int64_t t = w / n_heads;
+
+        const float * qv = (const float *) ((const char *) q->data + h*q->nb[1] + t*q->nb[2]);
+
+        // the coarse level ranks the pages for this query only
+        ranked.clear();
+        for (int64_t p = 0; p < pages; ++p) {
+            const float * kp = (const float *) ((const char *) kc->data + p*kc->nb[1] + h*kc->nb[2]);
+            float s = 0.0f;
+            for (int64_t d = 0; d < hd; ++d) {
+                s += qv[d]*kp[d];
+            }
+            ranked.emplace_back(s, p);
+        }
+        std::partial_sort(ranked.begin(), ranked.begin() + k, ranked.end(),
+                [](const auto & a, const auto & b) {
+                    return a.first != b.first ? a.first > b.first : a.second < b.second;
+                });
+
+        // the fine level is read for the rows of those pages that the mask allows
+        cand.clear();
+        float max = -INFINITY;
+        for (int64_t j = 0; j < k; ++j) {
+            const int64_t p = ranked[j].second;
+            const int64_t r0 = p*page_rows;
+            const int64_t r1 = std::min(rows, r0 + page_rows);
+            for (int64_t r = r0; r < r1; ++r) {
+                if (causal && r > n_past + t) {
+                    continue;
+                }
+                const float * kr = (const float *) ((const char *) kf->data + r*kf->nb[1] + h*kf->nb[2]);
+                float s = 0.0f;
+                for (int64_t d = 0; d < hd; ++d) {
+                    s += qv[d]*kr[d];
+                }
+                s *= scale;
+                cand.emplace_back(r, s);
+                max = std::max(max, s);
+            }
+        }
+
+        float * ov = (float *) ((char *) dst->data + h*dst->nb[1] + t*dst->nb[2]);
+        for (int64_t d = 0; d < hd; ++d) {
+            ov[d] = 0.0f;
+        }
+        if (cand.empty()) {
+            continue;
+        }
+        double sum = 0.0;
+        for (auto & c : cand) {
+            c.second = expf(c.second - max);
+            sum += c.second;
+        }
+        for (const auto & c : cand) {
+            const float wgt = (float) (c.second/sum);
+            const float * vr = (const float *) ((const char *) vf->data + c.first*vf->nb[1] + h*vf->nb[2]);
+            for (int64_t d = 0; d < hd; ++d) {
+                ov[d] += wgt*vr[d];
+            }
+        }
+    }
+}
+
 static const struct {
     const char         * id;
     ggml_internal_op_fun fun;
 } ggml_internal_ops[] = {
     { "ggml_internal_saxpy",      ggml_compute_forward_internal_saxpy },
     { "ggml_internal_top_k_rows", ggml_compute_forward_top_k_rows     },
+    { "ggml_internal_hvkv_attn",  ggml_compute_forward_internal_hvkv_attn },
 };
 
 static ggml_internal_op_fun ggml_internal_op_find(const char * id) {

@@ -233,6 +233,10 @@ public:
     // returns a pair of pointer to the chunk (nullptr if not found) and its start index in tokens
     std::pair<const mtmd::input_chunk_ptr *, size_t> find_next_media_chunk(size_t idx) const;
 
+    // 0-based ordinal of the media chunk at idx among chunks sharing its
+    // media ID; part of the persistent media-embedding cache key.
+    uint32_t media_chunk_ordinal(size_t idx) const;
+
     void push_back(llama_token tok);
 
     // will create a copy of the chunk if it contains non-text data
@@ -250,6 +254,9 @@ public:
 
     // for compatibility with speculative decoding, ctx shift
     const llama_tokens & get_tokens() const;
+    // Same token list, but media chunks are LLAMA_TOKEN_NULL placeholders and
+    // are allowed. Callers must validate every token before using it as text.
+    const llama_tokens & get_tokens_with_media() const;
 
     llama_tokens get_text_tokens() const;
 
@@ -373,6 +380,15 @@ server_tokens process_mtmd_chat_prompt(
         const mtmd_helper_init_opt & init_opt,
         bool is_placeholder = false);
 
+// Retokenize a rendered prefix using the chat's request-local marker. Media
+// files after the end of the prefix are left for the remaining prompt.
+server_tokens process_mtmd_chat_prefix(
+        mtmd_context * mctx,
+        const common_chat_session & session,
+        const std::string & text,
+        const std::vector<raw_buffer> & files,
+        const mtmd_helper_init_opt & init_opt);
+
 // decode one media url (http/file/data-uri) into out_files; throws on failure
 void handle_media(std::vector<raw_buffer> & out_files, const std::string & url, const std::string & media_path, bool allow_private_urls);
 
@@ -421,7 +437,8 @@ server_tokens server_tokenize_prompt_parts(
                                         const std::vector<raw_buffer> & files,
                                         const mtmd_helper_init_opt & init_opt,
                                         bool add_special,
-                                        bool is_placeholder = false);
+                                        bool is_placeholder = false,
+                                        common_prompt_token_cache * token_cache = nullptr);
 
 /**
  * break the input "prompt" object into multiple prompt if needed, then tokenize them
@@ -486,7 +503,18 @@ json oaicompat_chat_params_parse(
     const server_chat_params & opt,
     std::vector<raw_buffer> & out_files,
     common_chat_session & out_session,
-    bool allow_media_marker_parts = false); // only for messages built by the server, never from the request
+    bool allow_media_marker_parts = false, // only for messages built by the server, never from the request
+    bool allow_runtime_reasoning_state = false);
+
+// Add the selected template's highest proven reasoning mode only when no
+// explicit client or server setting has already chosen the behavior.
+void server_apply_default_reasoning_settings(
+    json & body, const server_chat_params & opt, bool with_tools, bool allow_runtime_reasoning_state = false);
+
+// 1168 - the effective reasoning-budget cap of a request: an explicit request
+// budget, the legacy effort mapping, or the server default. Shared by the chat
+// parser and the effort dial so both resolve the same cap.
+int server_reasoning_budget_cap(const json & body, int default_budget);
 
 // used by /embeddings endpoint, content has the same format as a chat message content array
 server_tokens tokenize_oai_content_array(
@@ -728,6 +756,13 @@ std::string format_oai_resp_sse(const json & data);
 std::string format_anthropic_sse(const json & data);
 
 bool is_valid_utf8(const std::string & str);
+
+// Replaces every invalid UTF-8 sequence with U+FFFD and returns the repaired
+// text. `replaced_bytes` counts the bytes that were dropped. JSON cannot carry
+// invalid UTF-8, so text that may contain a partial token sequence is repaired
+// here before it is serialized.
+std::string sanitize_invalid_utf8(const std::string & str, size_t & replaced_bytes);
+size_t sanitize_chat_msg_utf8(common_chat_msg & msg);
 
 //
 // formatting output responses

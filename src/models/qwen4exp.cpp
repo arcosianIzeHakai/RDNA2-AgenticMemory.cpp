@@ -540,48 +540,56 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
             res_hc = build_ple(inp->get_recr(), ple_emb, res_hc, il);
         }
 
-        hc_mix attn_mix = build_hc_mix(res_hc,
-                model.layers[il].hc_attn_norm,
-                model.layers[il].hc_attn_down,
-                model.layers[il].hc_attn_up,
-                model.layers[il].hc_attn_inject,
-                model.layers[il].hc_attn_down_inject,
-                il);
-        ggml_tensor * cur = attn_mix.cur;
+        if (!knapspec_skip_attn(il)) {
+            hc_mix attn_mix = build_hc_mix(res_hc,
+                    model.layers[il].hc_attn_norm,
+                    model.layers[il].hc_attn_down,
+                    model.layers[il].hc_attn_up,
+                    model.layers[il].hc_attn_inject,
+                    model.layers[il].hc_attn_down_inject,
+                    il);
+            ggml_tensor * cur = attn_mix.cur;
 
-        ggml_build_forward_expand(gf, cur);
+            ggml_build_forward_expand(gf, cur);
 
-        if (hparams.is_recr(il)) {
-            cur = build_layer_attn_linear(inp->get_recr(), cur, il);
-        } else {
-            cur = build_layer_attn(inp->get_attn(), mctx_hyb, inp_kpool, cur, inp_pos, il);
-        }
+            if (hparams.is_recr(il)) {
+                cur = build_layer_attn_linear(inp->get_recr(), cur, il);
+            } else {
+                cur = build_layer_attn(inp->get_attn(), mctx_hyb, inp_kpool, cur, inp_pos, il);
+            }
 
-        if (il == n_layer - 1 && crop_before_nextn(inp_out_ids)) {
-            // everything below is per token, so drop the rows that produce no output
-            cur = ggml_get_rows(ctx0, cur, inp_out_ids);
-            attn_mix.inject = ggml_get_rows(ctx0, attn_mix.inject, inp_out_ids);
+            if (il == n_layer - 1 && crop_before_nextn(inp_out_ids)) {
+                // everything below is per token, so drop the rows that produce no output
+                cur = ggml_get_rows(ctx0, cur, inp_out_ids);
+                attn_mix.inject = ggml_get_rows(ctx0, attn_mix.inject, inp_out_ids);
 
+                res_hc = ggml_reshape_2d(ctx0, res_hc, n_embd*hc, res_hc->ne[2]);
+                res_hc = ggml_get_rows(ctx0, res_hc, inp_out_ids);
+                res_hc = ggml_reshape_3d(ctx0, res_hc, n_embd, hc, res_hc->ne[1]);
+            }
+
+            res_hc = build_hc_combine(res_hc, cur, attn_mix.inject, il);
+        } else if (il == n_layer - 1 && crop_before_nextn(inp_out_ids)) {
             res_hc = ggml_reshape_2d(ctx0, res_hc, n_embd*hc, res_hc->ne[2]);
             res_hc = ggml_get_rows(ctx0, res_hc, inp_out_ids);
             res_hc = ggml_reshape_3d(ctx0, res_hc, n_embd, hc, res_hc->ne[1]);
         }
 
-        res_hc = build_hc_combine(res_hc, cur, attn_mix.inject, il);
+        if (!knapspec_skip_mlp(il)) {
+            hc_mix ffn_mix = build_hc_mix(res_hc,
+                    model.layers[il].hc_ffn_norm,
+                    model.layers[il].hc_ffn_down,
+                    model.layers[il].hc_ffn_up,
+                    model.layers[il].hc_ffn_inject,
+                    model.layers[il].hc_ffn_down_inject,
+                    il);
+            ggml_tensor * cur = ffn_mix.cur;
 
-        hc_mix ffn_mix = build_hc_mix(res_hc,
-                model.layers[il].hc_ffn_norm,
-                model.layers[il].hc_ffn_down,
-                model.layers[il].hc_ffn_up,
-                model.layers[il].hc_ffn_inject,
-                model.layers[il].hc_ffn_down_inject,
-                il);
-        cur = ffn_mix.cur;
+            cur = build_layer_ffn(cur, il);
+            cb(cur, "ffn_out", il);
 
-        cur = build_layer_ffn(cur, il);
-        cb(cur, "ffn_out", il);
-
-        res_hc = build_hc_combine(res_hc, cur, ffn_mix.inject, il);
+            res_hc = build_hc_combine(res_hc, cur, ffn_mix.inject, il);
+        }
 
         res_hc = build_cvec(res_hc, il);
         cb(res_hc, "l_last", il);

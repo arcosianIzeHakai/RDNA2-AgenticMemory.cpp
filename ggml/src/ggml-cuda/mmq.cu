@@ -4,6 +4,10 @@
 #include "mmid.cuh"
 
 #include <cstdint>
+#include <cstdio>
+#include <mutex>
+#include <set>
+#include <tuple>
 
 static void ggml_cuda_mul_mat_q_switch_type(ggml_backend_cuda_context & ctx, const mmq_args & args, cudaStream_t stream, const ggml_prec prec_src1) {
     switch (args.type_x) {
@@ -328,6 +332,26 @@ void ggml_cuda_mul_mat_q(
         }
     }
     GGML_ASSERT(J_best > 0);
+
+#if defined(GGML_USE_HIP)
+    static const bool debug_routes = []() {
+        const char * value = getenv("GGML_KVARN_DEBUG_ROUTES");
+        return value && atoi(value) != 0;
+    }();
+    if (debug_routes && GGML_CUDA_CC_IS_RDNA2(cc) && src0->type == GGML_TYPE_Q8_0 && !ids) {
+        const ggml_cuda_mmq_config config = ggml_cuda_mmq_get_config(src0->type, J_best, fallback, cc, prec_src1);
+        auto key = std::make_tuple(ctx.device, ne00, ne01, ne11, J_best, gate != nullptr);
+        static std::mutex routes_mutex;
+        static std::set<decltype(key)> logged_routes;
+        std::lock_guard<std::mutex> lock(routes_mutex);
+        if (logged_routes.size() < 64 && logged_routes.insert(key).second) {
+            std::fprintf(stderr,
+                "mmq-route backend=HIP type=q8_0 inputs=%lld rows=%lld tokens=%lld I=%d J=%d threads=%d lds=%zu fused_gate=%d\n",
+                (long long) ne00, (long long) ne01, (long long) ne11, config.I, J_best,
+                nthreads_best, size_t(mmq_get_nbytes_shared(config, cc)), gate != nullptr);
+        }
+    }
+#endif
 
     // A tile of size J can read in at most J - 1 extra columns.
     // For simplicity, round up the padding of a full tile to a multiple of the number of bytes that nthreads can load in parallel.

@@ -5,13 +5,14 @@
 	// thumbnails under it. Expanding it lists each call as its own row.
 
 	import ToolCallElapsed from './ToolCallElapsed.svelte';
+	import { Radar } from '@lucide/svelte';
 	import {
 		ChatAttachmentsGalleryImage,
 		CollapsibleContentBlock,
 		ScrollCarousel
 	} from '#lib/components/app/index.ts';
 	import { ScrollCarouselVariant } from '#lib/enums/index.ts';
-	import { settingsStore } from '#lib/stores/index.ts';
+	import { missionsStore, settingsStore } from '#lib/stores/index.ts';
 	import type { AgenticSection } from '#lib/types/index.ts';
 	import { imageExtras, toolCallShownArg } from '#lib/utils/index.ts';
 	import { describeToolActivity, summarizeToolCalls } from '#lib/utils/tool-call-phrasing.ts';
@@ -57,6 +58,19 @@
 	const summary = $derived(activity ?? summarizeToolCalls(sections));
 
 	const images = $derived(sections.flatMap((section) => imageExtras(section.toolResultExtras)));
+
+	// Seeds a mission draft from the group's calls and their results; the user
+	// edits the goal and the DoD before anything starts.
+	function makeMission(): void {
+		const text = sections
+			.map(
+				(section) =>
+					`${section.toolName}${section.toolArgs ? ` ${section.toolArgs}` : ''}\n${section.toolResult ?? ''}`
+			)
+			.join('\n\n');
+
+		missionsStore.seedFromTool(sections[0]?.toolName ?? 'tool', text);
+	}
 </script>
 
 <div class="tool-call-group min-w-0">
@@ -96,6 +110,20 @@
 					/>
 				{/each}
 			</ScrollCarousel>
+		</div>
+	{/if}
+
+	{#if sections.length > 0}
+		<!-- outside the trigger: a button can never nest in the collapsible's -->
+		<div class="mt-0.5 flex justify-end">
+			<button
+				class="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-caption text-muted-foreground hover:bg-muted hover:text-foreground"
+				onclick={makeMission}
+				type="button"
+			>
+				<Radar class="size-3.5" />
+				Make this a mission
+			</button>
 		</div>
 	{/if}
 </div>

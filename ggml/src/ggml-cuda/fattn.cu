@@ -1,4 +1,10 @@
 #include "common.cuh"
+
+// 1117 - the mixed-format attention launcher is optional: the header-presence
+// check keeps this file compiling unchanged in builds without it.
+#if __has_include("palquant-attn.cuh")
+#include "palquant-attn.cuh"
+#endif
 #include "fattn.cuh"
 
 #include "fattn-common.cuh"
@@ -8,6 +14,16 @@
 #include "fattn-vec.cuh"
 #include "fattn-standard-window.cuh"
 #include "fattn.cuh"
+
+#if defined(GGML_USE_HIP)
+#include "rdna2-autotune.cuh"
+#endif
+
+#include <cstdio>
+#include <cstdlib>
+#include <mutex>
+#include <set>
+#include <tuple>
 
 #if !defined(GGML_USE_MUSA)
 
@@ -1091,6 +1107,63 @@ static best_fattn_kernel ggml_cuda_get_best_fattn_kernel(const int device, const
     return tile_kernel;
 }
 
+static const char * ggml_cuda_fattn_standard_route_name(const best_fattn_kernel route) {
+    switch (route) {
+        case BEST_FATTN_KERNEL_TILE:    return "tile";
+        case BEST_FATTN_KERNEL_VEC:     return "vector";
+        case BEST_FATTN_KERNEL_MMA_F16: return "mma-f16";
+        case BEST_FATTN_KERNEL_NONE:    return "none";
+    }
+    return "unknown";
+}
+
+static void ggml_cuda_fattn_standard_debug_route(
+        const int device, const ggml_tensor * dst, const best_fattn_kernel route, const char * route_override = nullptr) {
+    static const bool enabled = []() {
+        const char * value = getenv("GGML_KVARN_DEBUG_ROUTES");
+        return value != nullptr && atoi(value) != 0;
+    }();
+    if (!enabled || dst == nullptr || device < 0 || device >= GGML_CUDA_MAX_DEVICES) {
+        return;
+    }
+
+    const ggml_tensor * Q = dst->src[0];
+    const ggml_tensor * K = dst->src[1];
+    const ggml_tensor * V = dst->src[2];
+    const ggml_tensor * kv_rows = dst->src[5] != nullptr && dst->src[5]->type == GGML_TYPE_I32 ? dst->src[5] : nullptr;
+    const int64_t n_kv = kv_rows != nullptr ? kv_rows->ne[0] : K->ne[1];
+    const int gqa = K->ne[2] > 0 ? int(Q->ne[2] / K->ne[2]) : 0;
+    const auto & device_info = ggml_cuda_info().devices[device];
+    auto key = std::make_tuple(
+        device, device_info.cc, device_info.warp_size, route_override != nullptr ? 500 : int(route),
+        Q->ne[0], V->ne[0], Q->ne[1], n_kv, Q->ne[3], gqa, int(K->type), int(V->type));
+
+    static std::mutex route_mutex;
+    static std::set<decltype(key)> logged_routes;
+    {
+        std::lock_guard<std::mutex> lock(route_mutex);
+        if (logged_routes.size() >= 512 || !logged_routes.insert(key).second) {
+            return;
+        }
+    }
+
+    std::fprintf(stderr,
+        "flash-attn-route backend=%s cc=%d wave=%d q=%s k=%s v=%s dk=%lld dv=%lld "
+        "nq=%lld nkv=%lld batch=%lld gqa=%d route=%s\n",
+#if defined(GGML_USE_HIP)
+        "HIP",
+#elif defined(GGML_USE_MUSA)
+        "MUSA",
+#else
+        "CUDA",
+#endif
+        device_info.cc, device_info.warp_size,
+        ggml_type_name(Q->type), ggml_type_name(K->type), ggml_type_name(V->type),
+        (long long) Q->ne[0], (long long) V->ne[0], (long long) Q->ne[1],
+        (long long) n_kv, (long long) Q->ne[3], gqa,
+        route_override != nullptr ? route_override : ggml_cuda_fattn_standard_route_name(route));
+}
+
 size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * dst) {
     GGML_ASSERT(dst->op == GGML_OP_FLASH_ATTN_EXT);
 
@@ -1144,7 +1217,51 @@ size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * d
 }
 
 static void ggml_cuda_flash_attn_ext_dispatch(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
-    switch (ggml_cuda_get_best_fattn_kernel(ggml_cuda_get_device(), dst)) {
+    const best_fattn_kernel route = ggml_cuda_get_best_fattn_kernel(ggml_cuda_get_device(), dst);
+    ggml_cuda_fattn_standard_debug_route(ctx.device, dst, route);
+#if defined(GGML_USE_HIP)
+    // [TAG_SHAPE_AUTOTUNE] 1220: the FlashAttention kernel choice also goes
+    // through the application-owned table, with the same hysteresis as the
+    // mul_mat hook. Only the vec/tile pair is measured (the MMA route is not
+    // reachable on RDNA2), both compute the same result, and a shape without a
+    // decision keeps the static route below. No measurement under capture:
+    // hook_pick refuses it and the default route stays authoritative.
+    if ((route == BEST_FATTN_KERNEL_VEC || route == BEST_FATTN_KERNEL_TILE) &&
+            dst->src[5] == nullptr && dst->src[0]->ne[0] != 576) {
+        const ggml_tensor * Q = dst->src[0];
+        const ggml_tensor * K = dst->src[1];
+        const ggml_tensor * V = dst->src[2];
+        const bool vec_legal = Q->ne[0] % 64 == 0 && Q->ne[0] <= 512 && Q->ne[0] != 192 &&
+                K->ne[1] % FATTN_KQ_STRIDE == 0 &&
+                ggml_cuda_get_fattn_vec_case(Q->ne[0], K->type, V->type) != nullptr;
+        uint32_t legal_mask = 1u << rdna2_autotune::FAM_FA_TILE;
+        if (vec_legal) {
+            legal_mask |= 1u << rdna2_autotune::FAM_FA_VEC;
+        }
+        char shape_key[160];
+        snprintf(shape_key, sizeof(shape_key), "fa:%s-%s:dk%lld:dv%lld:q%lld:kv%lld:gqa%d",
+                ggml_type_name(K->type), ggml_type_name(V->type),
+                (long long) Q->ne[0], (long long) V->ne[0], (long long) Q->ne[1],
+                (long long) K->ne[1], K->ne[2] > 0 ? int(Q->ne[2] / K->ne[2]) : 0);
+        const int fam = rdna2_autotune::hook_pick(shape_key, rdna2_autotune::FAM_FA_COUNT, legal_mask,
+            [&](int f) {
+                if (f == rdna2_autotune::FAM_FA_VEC) {
+                    ggml_cuda_flash_attn_ext_vec(ctx, dst);
+                } else {
+                    ggml_cuda_flash_attn_ext_tile(ctx, dst);
+                }
+            }, ctx.stream());
+        if (fam == rdna2_autotune::FAM_FA_VEC) {
+            ggml_cuda_flash_attn_ext_vec(ctx, dst);
+            return;
+        }
+        if (fam == rdna2_autotune::FAM_FA_TILE) {
+            ggml_cuda_flash_attn_ext_tile(ctx, dst);
+            return;
+        }
+    }
+#endif
+    switch (route) {
         case BEST_FATTN_KERNEL_NONE:
             GGML_ABORT("fatal error");
         case BEST_FATTN_KERNEL_TILE:
@@ -1268,7 +1385,23 @@ void ggml_cuda_flash_attn_ext(ggml_backend_cuda_context & ctx, ggml_tensor * dst
     }
 
 #if defined(GGML_USE_HIP)
-    if (ggml_cuda_fattn_standard_try_window(ctx,dst)) return;
+    if (ggml_cuda_fattn_standard_try_window(ctx, dst)) {
+        ggml_cuda_fattn_standard_debug_route(ctx.device, dst, BEST_FATTN_KERNEL_NONE, "standard-window");
+        return;
+    }
+#endif
+    // 1117 - mixed-format (PalQuant) attention is opt-in: a graph node must
+    // carry the magic in op_params[0] and the environment must enable it, so
+    // the default route below is unchanged for every ordinary graph.
+#if __has_include("palquant-attn.cuh")
+    if (dst->op_params[0] == PALQUANT_ATTN_MAGIC && getenv("GGML_CUDA_PALQUANT") != nullptr) {
+        if (palquant_attn_score_launch((const float *) dst->src[0]->data,
+                (const unsigned char *) dst->src[1]->data, (const int *) dst->src[2]->data,
+                (float *) dst->data, int(dst->ne[0]), int(dst->src[0]->ne[0]), ctx.stream())) {
+            return;
+        }
+        GGML_LOG_WARN("%s: PalQuant attention launch failed, using the default route\n", __func__);
+    }
 #endif
     ggml_cuda_flash_attn_ext_dispatch(ctx, dst);
 }

@@ -75,3 +75,9 @@ export { voiceTranscriptsStore } from './voice-transcripts.svelte';
 export { versionStore } from './version.svelte';
 
 export { deviceStore } from './device.svelte';
+
+// RUNTIME CONTROL SURFACE (live log tail of /v1/runtime)
+export { runtimeLogsStore } from './runtime-logs.svelte';
+
+// ARGUS MISSIONS / ROUND TABLE BOARD
+export { missionsStore } from './missions.svelte';

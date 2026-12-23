@@ -3,6 +3,7 @@
 #include "llama-impl.h"
 #include "llama-model.h"
 #include "llama-moe-cache.h"
+#include "llama-moe-router.h"
 #include "llama-batch.h"
 #include "llama-cparams.h"
 #include "llama-sampler.h"
@@ -21,6 +22,7 @@
 #include <cassert>
 #include <cinttypes>
 #include <cmath>
+#include <cstdlib>
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -31,6 +33,25 @@
 #include <unordered_set>
 
 // dedup helpers
+
+// [TAG_ACTIVATION_SPARSITY] 1231 opt-in threshold skip for weight matmuls, default off.
+// LLAMA_ACT_SPARSE_THRESHOLD is a magnitude: activation blocks with every |x| below
+// it are skipped by the sparse kernels. Unset or 0 keeps the ordinary dense matmul.
+static float llama_activation_sparsity_threshold() {
+    static const float threshold = [] {
+        const char * value = getenv("LLAMA_ACT_SPARSE_THRESHOLD");
+        if (value == nullptr || value[0] == '\0') {
+            return 0.0f;
+        }
+        char * end = nullptr;
+        const float parsed = strtof(value, &end);
+        if (end == value || !(parsed > 0.0f)) {
+            return 0.0f;
+        }
+        return parsed;
+    }();
+    return threshold;
+}
 
 static void llm_flash_attn_ext_set_kvarn_domain(
         ggml_tensor * cur,
@@ -177,6 +198,12 @@ static llm_attn_mask build_attn_inp_attn_mask(
     llm_attn_mask attn_mask;
 
     attn_mask.n_kv = mctx->get_n_kv();
+    // 1112 - the sparse post-pass is a no-op while the gate is off.
+    if (cparams.block_sparse_enabled) {
+        attn_mask.block_size   = cparams.block_sparse_block_size;
+        attn_mask.top_k_blocks = cparams.block_sparse_top_k;
+        attn_mask.local_blocks = cparams.block_sparse_local;
+    }
 
     const uint32_t n_kv_rows = cparams.fused_kv_rows && cparams.kv_unified ? mctx->get_n_kv_rows() : 0;
 
@@ -465,6 +492,46 @@ bool llm_graph_input_out_ids::can_reuse(const llm_graph_params & params) {
     res &= n_outputs == params.n_outputs;
 
     return res;
+}
+
+void llm_graph_input_lm_head_ids::set_input(const llama_ubatch * ubatch) {
+    GGML_UNUSED(ubatch);
+
+    if (!allowed || allowed->empty()) {
+        return;
+    }
+
+    if (ids && (size_t) ids->ne[0] == allowed->size()) {
+        std::vector<int32_t> data;
+        data.reserve(allowed->size());
+        for (const llama_token id : *allowed) {
+            data.push_back(int32_t(id));
+        }
+        ggml_backend_tensor_set(ids, data.data(), 0, data.size()*sizeof(int32_t));
+    }
+
+    // Copy the packed rows of a host-resident output weight: the selected rows
+    // keep the exact quantized values, so the sliced matmul is bit-identical
+    // to the dense one on the allowed tokens.
+    if (w_slice && w && w->data && (size_t) w_slice->ne[1] == allowed->size()) {
+        const size_t row_size = ggml_row_size(w->type, w->ne[0]);
+        std::vector<uint8_t> data(row_size * allowed->size());
+        const uint8_t * src = static_cast<const uint8_t *>(w->data);
+        for (size_t i = 0; i < allowed->size(); ++i) {
+            const size_t id = size_t((*allowed)[i]);
+            std::memcpy(data.data() + i*row_size, src + id*row_size, row_size);
+        }
+        ggml_backend_tensor_set(w_slice, data.data(), 0, data.size());
+    }
+}
+
+bool llm_graph_input_lm_head_ids::can_reuse(const llm_graph_params & params) {
+    if (!allowed || params.allowed_tokens == nullptr || ids == nullptr) {
+        return false;
+    }
+    // The graph topology only depends on the number of allowed rows: the ids
+    // and the packed weight rows are refilled by set_input() on every decode.
+    return params.allowed_tokens->size() == (size_t) ids->ne[0];
 }
 
 void llm_graph_input_moe_ids::set_input(const llama_ubatch * ubatch) {
@@ -2013,6 +2080,8 @@ void llm_graph_result::reset() {
     t_layer_inp.resize(LLAMA_MAX_LAYERS + 1);
     std::fill(t_layer_inp.begin(), t_layer_inp.end(), nullptr);
 
+    t_attn_capture.clear();
+
     t_sampled.clear();
     t_sampled_probs.clear();
     t_sampled_logits.clear();
@@ -2069,8 +2138,10 @@ void llm_graph_result::set_outputs(const llm_graph_params & params) {
     {
         const auto & embeddings_layer_inp = params.cparams.embeddings_layer_inp;
         for (size_t il = 0; il < embeddings_layer_inp.size() && !params.cparams.embeddings_layer_inp_dev; ++il) {
-            if (embeddings_layer_inp[il]) {
-                GGML_ASSERT(t_layer_inp[il] != nullptr && "layer input tensor is null");
+            // Not every architecture exposes its layer input (mellum builds no
+            // t_layer_inp). Capture is per layer: an unavailable layer is
+            // skipped instead of aborting the whole graph build.
+            if (embeddings_layer_inp[il] && t_layer_inp[il] != nullptr) {
                 ggml_set_output(t_layer_inp[il]);
             }
         }
@@ -2146,6 +2217,7 @@ llm_graph_context::llm_graph_context(const llm_graph_params & params) :
     hparams          (model.hparams),
     cparams          (params.cparams),
     ubatch           (params.ubatch),
+    attention_capture(params.attention_capture),
     prec_policy      (model.prec_policy),
     n_embd           (hparams.n_embd),
     n_layer          (hparams.n_layer()),
@@ -2188,6 +2260,7 @@ llm_graph_context::llm_graph_context(const llm_graph_params & params) :
     h_nextn_src      (params.h_nextn_src),
     w_scales         (params.w_scales),
     samplers         (params.samplers),
+    allowed_tokens   (params.allowed_tokens),
     cb_func          (params.cb),
     res              (params.res),
     ctx0             (res->get_ctx()),
@@ -2207,6 +2280,98 @@ ggml_tensor * llm_graph_context::build_cvec(
          ggml_tensor * cur,
                  int   il) const {
     return cvec->apply_to(ctx0, cur, il);
+}
+
+// ---------------------------------------------------------------------------
+// Activation steering (CAA-style hidden-state addition)
+// ---------------------------------------------------------------------------
+
+void llm_graph_input_steering::set_input(const llama_ubatch * ubatch) {
+    if (!vec || !enabled || vector.empty() || !ubatch) {
+        return;
+    }
+    const int64_t n_tokens = (int64_t) ubatch->n_tokens;
+    if (vec->ne[1] != n_tokens) {
+        // The batch shape does not match the graph: leave the zeros in place
+        // rather than steering an unrelated set of rows.
+        return;
+    }
+    // Only the rows that are steered carry the vector. The rows of the prompt
+    // keep a zero row, so their activations (and the KV entries they produce)
+    // are identical to an unsteered run.
+    std::vector<float> rows((size_t) n_tokens * (size_t) n_embd, 0.0f);
+    for (int64_t i = 0; i < n_tokens; ++i) {
+        if (ubatch->output != nullptr && !ubatch->output[i]) {
+            continue;
+        }
+        const llama_pos p = ubatch->pos != nullptr ? ubatch->pos[i] : (llama_pos) i;
+        if (min_position >= 0 && p < (llama_pos) min_position) {
+            continue;
+        }
+        std::memcpy(&rows[(size_t) i * (size_t) n_embd], vector.data(),
+                (size_t) n_embd*sizeof(float));
+    }
+    ggml_backend_tensor_set(vec, rows.data(), 0, rows.size()*sizeof(float));
+}
+
+bool llm_graph_input_steering::can_reuse(const llm_graph_params & params) {
+    const auto * st = params.cparams.activation_steering;
+    if (!st || !st->enabled) {
+        // Steering was removed or disabled: the cached graph still contains the
+        // add, so it must not be reused.
+        return false;
+    }
+    return st->generation  == generation  &&
+           st->layer       == layer       &&
+           st->min_position == min_position &&
+           st->n_dims      == (int32_t) vector.size();
+}
+
+ggml_tensor * llm_graph_context::build_steering(
+         ggml_tensor * cur,
+                 int   il) const {
+    const auto * st = cparams.activation_steering;
+    if (!st || !st->enabled || st->layer != il) {
+        return cur;
+    }
+    // A vector that does not match the model embedding size is not applied at
+    // all. This fails safe: a wrong-sized vector must never corrupt the
+    // residual stream.
+    if (st->n_dims <= 0 || st->n_dims != n_embd || st->vector.size() != (size_t) n_embd) {
+        return cur;
+    }
+    if (cur->ne[0] != n_embd) {
+        return cur;
+    }
+    if (cur->ne[1] != n_tokens) {
+        // The residual was narrowed to the output rows (the output cropping at
+        // the last layer). The per-row steering mask cannot be mapped onto
+        // those rows without the row selection, so the steering is skipped at
+        // this layer instead of adding a mismatched tensor. The steering still
+        // applies at every layer whose row count matches the batch.
+        return cur;
+    }
+
+    auto input = std::make_unique<llm_graph_input_steering>(n_embd);
+    input->enabled      = true;
+    input->layer        = st->layer;
+    input->strength     = st->strength;
+    input->min_position = st->min_position;
+    input->generation   = st->generation;
+    input->vector       = st->vector;
+    // The strength is folded into the vector so the graph stays a plain add.
+    for (auto & v : input->vector) {
+        v *= st->strength;
+    }
+
+    input->vec = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, n_embd, n_tokens);
+    ggml_set_input(input->vec);
+    ggml_set_name(input->vec, "steering_vec");
+
+    auto * vec = input->vec;
+    res->add_input(std::move(input));
+
+    return ggml_add(ctx0, cur, vec);
 }
 
 ggml_tensor * llm_graph_context::build_hadamard_inverse_embd(
@@ -2303,11 +2468,107 @@ ggml_tensor * llm_graph_context::get_input_scale(const ggml_tensor * w) const {
     return s;
 }
 
+static bool lm_head_slice_op_supported(ggml_backend_sched_t sched, const ggml_tensor * op) {
+    if (op == nullptr || sched == nullptr) {
+        return false;
+    }
+    const int n_backends = ggml_backend_sched_get_n_backends(sched);
+    for (int i = 0; i < n_backends; ++i) {
+        if (ggml_backend_supports_op(ggml_backend_sched_get_backend(sched, i), op)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 118 - lm-head slice: project only the allowed rows of the output weight and
+// scatter the result into a full-vocabulary tensor (-inf elsewhere). The
+// single output row is the last position of the batch; multi-row builds stay
+// dense. Returns nullptr whenever the exact slice cannot be built.
+ggml_tensor * llm_graph_context::build_lm_head_slice(
+          ggml_tensor * w,
+          ggml_tensor * cur) const {
+    if (!cparams.lm_head_slice || w != model.output || allowed_tokens == nullptr || allowed_tokens->empty()) {
+        return nullptr;
+    }
+    if (cur->ne[1] != 1) {
+        // prefill positions other than the last stay dense
+        return nullptr;
+    }
+    if (!loras->empty()) {
+        // LoRA deltas are added over the full vocabulary
+        return nullptr;
+    }
+    if (get_weight_scale(w) != nullptr || get_input_scale(w) != nullptr) {
+        return nullptr;
+    }
+    if (sinq_scales != nullptr && sinq_scales->count(w) != 0) {
+        return nullptr;
+    }
+    if (w->type == GGML_TYPE_NVFP4 || llama_activation_sparsity_threshold() > 0.0f) {
+        return nullptr;
+    }
+    if (sched == nullptr) {
+        return nullptr;
+    }
+
+    const int64_t n_allowed = (int64_t) allowed_tokens->size();
+    const int64_t n_vocab   = w->ne[1];
+    if (n_allowed <= 0 || n_allowed > n_vocab) {
+        return nullptr;
+    }
+
+    // The packed-row path reads the weight on the host and preserves its type,
+    // so the sliced matmul is bit-identical to the dense one. A device-resident
+    // weight uses the generic F32 gather instead (dequantized rows).
+    const bool packed = w->buffer != nullptr && ggml_backend_buffer_is_host(w->buffer);
+
+    auto inp = std::make_unique<llm_graph_input_lm_head_ids>(allowed_tokens);
+    inp->ids = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_allowed);
+    ggml_set_input(inp->ids);
+    ggml_set_name(inp->ids, "lm_head_allowed_ids");
+
+    ggml_tensor * head = nullptr;
+    if (packed) {
+        inp->w       = w;
+        inp->w_slice = ggml_new_tensor_2d(ctx0, w->type, w->ne[0], n_allowed);
+        ggml_set_input(inp->w_slice);
+        ggml_set_name(inp->w_slice, "lm_head_allowed_weight");
+        head = inp->w_slice;
+    } else {
+        head = ggml_get_rows(ctx0, w, inp->ids); // F32 [n_embd, n_allowed]
+    }
+
+    ggml_tensor * compact   = ggml_mul_mat(ctx0, head, cur);                    // [n_allowed, 1]
+    ggml_tensor * compact_t = ggml_cont(ctx0, ggml_transpose(ctx0, compact));   // [1, n_allowed]
+    ggml_tensor * filled    = ggml_fill(ctx0, ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, 1, n_vocab), -INFINITY);
+    ggml_tensor * scatter   = ggml_set_rows(ctx0, filled, compact_t, inp->ids);
+    ggml_tensor * result    = ggml_reshape_2d(ctx0, scatter, n_vocab, 1);
+
+    if (!lm_head_slice_op_supported(sched, head) ||
+        !lm_head_slice_op_supported(sched, compact) ||
+        !lm_head_slice_op_supported(sched, compact_t) ||
+        !lm_head_slice_op_supported(sched, filled) ||
+        !lm_head_slice_op_supported(sched, scatter)) {
+        return nullptr;
+    }
+
+    res->add_input(std::move(inp));
+
+    return result;
+}
+
 ggml_tensor * llm_graph_context::build_lora_mm(
           ggml_tensor * w,
           ggml_tensor * cur) const {
     // a Hadamard-folded weight reads the transformed input; a LoRA delta lives in the primal basis and reads `cur`
     ggml_tensor * cur_mm = build_hadamard_input(w, cur);
+    if (cur_mm == cur) {
+        // 118 - the opt-in allowed-token slice of the lm head
+        if (ggml_tensor * sliced = build_lm_head_slice(w, cur_mm)) {
+            return sliced;
+        }
+    }
     if (sinq_scales) {
         const auto it = sinq_scales->find(w);
         if (it != sinq_scales->end()) {
@@ -2328,6 +2589,12 @@ ggml_tensor * llm_graph_context::build_lora_mm(
     }
 
     prec_policy.apply(res, w);
+
+    // [TAG_ACTIVATION_SPARSITY] opt-in threshold skip; the backends without a sparse kernel stay dense
+    const float sparsity_threshold = llama_activation_sparsity_threshold();
+    if (sparsity_threshold > 0.0f) {
+        ggml_mul_mat_set_sparsity(res, sparsity_threshold);
+    }
 
     for (const auto & lora : *loras) {
         llama_adapter_lora_weight * lw = lora.first->get_weight(w);
@@ -2851,6 +3118,24 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
     if (probs_in == nullptr) {
         logits = build_lora_mm(gate_inp, cur); // [n_expert, n_tokens]
         cb(logits, "ffn_moe_logits", il);
+
+        // 1274 - an optional ReMoE router delta corrects the logits before any
+        // gating or top-k selection. Off by default; the tensors are weights on
+        // the router's device, so this is a plain matmul, not a device copy.
+        if (cparams.moe_router != nullptr) {
+            ggml_tensor * da = cparams.moe_router->a(il);
+            if (da != nullptr) {
+                // a Hadamard-folded router weight reads the transformed input;
+                // the delta was trained in the same basis
+                ggml_tensor * cur_router = build_hadamard_input(gate_inp, cur);
+                ggml_tensor * dlogits = ggml_mul_mat(ctx0, da, cur_router); // [n_expert, n_tokens] or [rank, n_tokens]
+                if (ggml_tensor * db = cparams.moe_router->b(il)) {
+                    dlogits = ggml_mul_mat(ctx0, db, dlogits); // low-rank: B (A x)
+                }
+                logits = ggml_add(ctx0, logits, dlogits);
+                cb(logits, "ffn_moe_logits_router_delta", il);
+            }
+        }
     } else {
         logits = probs_in;
     }
@@ -3709,6 +3994,8 @@ ggml_tensor * llm_graph_context::build_attn_mha(
     GGML_ASSERT(!tail_read_idxs || use_native_tail);
     const bool use_flash_attn = cparams.flash_attn && kq_b == nullptr &&
             (k_tail == nullptr || use_native_tail);
+    // 1265 - opt-in capture of this layer's attention scores and weights.
+    const bool capture_attn = !attention_capture.empty() && attention_capture.count(il) != 0;
     GGML_ASSERT(use_flash_attn || kv_rows == nullptr);
     GGML_ASSERT(!kv_rows || !k_tail);
     GGML_ASSERT(!bias_table || !k_tail);
@@ -3771,6 +4058,39 @@ ggml_tensor * llm_graph_context::build_attn_mha(
         ggml_flash_attn_ext_set_n_kv_max(cur, static_cast<int32_t>(n_kv_max));
         ggml_prec_set_acc(cur, GGML_PREC_F32);
 
+        if (capture_attn) {
+            // 1118 SAFETY BOUND: capture only a single-token decode step. The
+            // auxiliary score matrix is [n_kv, n_tokens, n_head] f32 and grows
+            // with the batch - capturing during a prefill at a large context
+            // materialized gigabytes and crashed the GPU driver. The byte cap
+            // is a second, hard limit on top.
+            const int64_t score_bytes = k->ne[1] * q->ne[2] * q->ne[3] * 4;
+            if (q->ne[1] != 1 || kv_rows != nullptr || k_tail != nullptr || score_bytes > (512ll << 20)) {
+                LLAMA_LOG_DEBUG("%s: layer %d capture skipped (n_tokens=%lld kv_rows=%d k_tail=%d score_bytes=%lld)\n",
+                        __func__, il, (long long) q->ne[1], int(kv_rows != nullptr), int(k_tail != nullptr),
+                        (long long) score_bytes);
+            }
+        }
+        if (capture_attn && q->ne[1] == 1 && kv_rows == nullptr && k_tail == nullptr &&
+                k->ne[1] * q->ne[2] * q->ne[3] * 4 <= (512ll << 20)) {
+            // 1118 - the FA kernel never materializes its softmax, so for a
+            // captured layer only (default off) compute the same scores with
+            // the plain path: one extra matmul + softmax on this layer. Not
+            // reachable from the attention output, so both tensors are marked
+            // as outputs and expanded explicitly. The gathered-rows and
+            // exact-tail graphs are skipped rather than captured wrong, and so
+            // is any step whose score matrix would exceed 512 MiB (a long
+            // prefill at a large context) - a decode step always fits.
+            ggml_tensor * kq_capture = ggml_mul_mat(ctx0, k, q);
+            ggml_tensor * kq_scores = ggml_cont(ctx0, kq_capture);
+            ggml_tensor * kq_weights = ggml_soft_max_ext(ctx0, kq_capture, kq_mask, kq_scale, hparams.f_max_alibi_bias);
+            ggml_set_output(kq_scores);
+            ggml_set_output(kq_weights);
+            ggml_build_forward_expand(gf, kq_scores);
+            ggml_build_forward_expand(gf, kq_weights);
+            res->add_attn_capture(il, { kq_scores, kq_weights });
+        }
+
         if (v_mla) {
 #if 0
             // v_mla can be applied as a matrix-vector multiplication with broadcasting across dimension 3 == n_tokens.
@@ -3832,9 +4152,22 @@ ggml_tensor * llm_graph_context::build_attn_mha(
                     kq_tail->ne[0], q->ne[2], q->ne[1], q->ne[3]);
             kq_tail = ggml_permute(ctx0, kq_tail, 0, 2, 1, 3);
             kq = ggml_concat(ctx0, kq, kq_tail, 0);
+            // The tail mask and bias may be head-broadcast (ne[2] == 1) while
+            // the body mask is per head. Broadcast them to the body shape
+            // before concatenating on the KV axis.
+            if (kq_mask_tail->ne[1] != kq_mask->ne[1] || kq_mask_tail->ne[2] != kq_mask->ne[2] ||
+                    kq_mask_tail->ne[3] != kq_mask->ne[3]) {
+                kq_mask_tail = ggml_repeat_4d(ctx0, kq_mask_tail, kq_mask_tail->ne[0],
+                        kq_mask->ne[1], kq_mask->ne[2], kq_mask->ne[3]);
+            }
             kq_mask = ggml_concat(ctx0, kq_mask, kq_mask_tail, 0);
             if (kq_b) {
                 GGML_ASSERT(kq_b_tail);
+                if (kq_b_tail->ne[1] != kq_b->ne[1] || kq_b_tail->ne[2] != kq_b->ne[2] ||
+                        kq_b_tail->ne[3] != kq_b->ne[3]) {
+                    kq_b_tail = ggml_repeat_4d(ctx0, kq_b_tail, kq_b_tail->ne[0],
+                            kq_b->ne[1], kq_b->ne[2], kq_b->ne[3]);
+                }
                 kq_b = ggml_concat(ctx0, kq_b, kq_b_tail, 0);
             }
         }
@@ -3865,9 +4198,23 @@ ggml_tensor * llm_graph_context::build_attn_mha(
             cb(kq, "kq_scaled_2", il);
         }
 
+        // 1265 - opt-in capture of this layer's attention scores and weights.
+        // soft_max_ext is an in-place view, so the scores are copied first when
+        // (and only when) a capture was requested. Marking both as outputs
+        // keeps their buffers alive until the graph finishes, so the context
+        // can read them after compute.
+        ggml_tensor * kq_scores = capture_attn ? ggml_cont(ctx0, kq) : nullptr;
         kq = ggml_soft_max_ext(ctx0, kq, kq_mask, kq_scale, hparams.f_max_alibi_bias);
         ggml_soft_max_add_sinks(kq, sinks);
         cb(kq, "kq_soft_max", il);
+        if (capture_attn) {
+            ggml_set_output(kq_scores);
+            ggml_set_output(kq);
+            // The scores copy has no consumer, so it is not reachable from the
+            // attention output; expand it explicitly to keep it in the graph.
+            ggml_build_forward_expand(gf, kq_scores);
+            res->add_attn_capture(il, { kq_scores, kq });
+        }
 
         const bool quant_v_body = v_tail && ggml_is_quantized(v->type);
         if (!v_trans && !quant_v_body) {
@@ -3967,8 +4314,19 @@ static void validate_native_tail_operation(
             op->src[5]->type != route->exact_type_k || op->src[6]->type != route->exact_type_v ||
             route->has_body != mctx->has_kv_body(il) ||
             route->body_execution_rows != mctx->get_tail_body_execution_rows(il)) {
+        const auto tensor_type = [](const ggml_tensor * tensor) {
+            return tensor ? ggml_type_name(tensor->type) : "missing";
+        };
         throw std::logic_error(format(
-                "KV tail layer %d execution descriptor does not match final tensor types or extents", il));
+                "KV tail layer %d execution descriptor mismatch: "
+                "body %s/%s expected %s/%s, exact %s/%s expected %s/%s, "
+                "body present %d expected %d, rows %u expected %u",
+                il, tensor_type(op->src[1]), tensor_type(op->src[2]),
+                ggml_type_name(route->body_type_k), ggml_type_name(route->body_type_v),
+                tensor_type(op->src[5]), tensor_type(op->src[6]),
+                ggml_type_name(route->exact_type_k), ggml_type_name(route->exact_type_v),
+                mctx->has_kv_body(il), route->has_body,
+                mctx->get_tail_body_execution_rows(il), route->body_execution_rows));
     }
     auto * dev = route->owner;
     if (!dev || !ggml_backend_dev_supports_op(dev, op)) {

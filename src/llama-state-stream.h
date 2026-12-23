@@ -6,7 +6,7 @@
 #include <memory>
 
 class llama_io_write_i;
-namespace llama_storage { class stream_reader; }
+namespace llama_storage { class verified_reader; }
 
 struct llama_storage_restore_stats {
     double prepare_ms = 0;
@@ -44,7 +44,7 @@ LLAMA_API bool llama_state_storage_discard_empty(llama_context * ctx);
 // writes require the exclusive epoch contract above; all publications are
 // deferred. Nonempty destinations use verified two-pass compatibility I/O.
 LLAMA_API llama_state_seq_restore_plan * llama_state_seq_prepare_stream(
-        llama_context * ctx, const std::shared_ptr<llama_storage::stream_reader> & reader,
+        llama_context * ctx, const std::shared_ptr<llama_storage::verified_reader> & reader,
         const char * source_path, llama_seq_id seq_id,
         llama_token * tokens_out, size_t n_token_capacity,
         size_t * n_token_count_out, size_t * n_bytes_out,

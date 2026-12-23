@@ -1,5 +1,8 @@
 // Focused CPU-only CNG/Merkle tests. No payload files, GPU or model contexts.
 #include "llama-storage-integrity.h"
+extern "C" {
+#include "hash/sha256/sha256.h"
+}
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -112,8 +115,9 @@ static void corruption_and_validation(llama_storage::workspace & w) {
     CHECK(root_from_leaf_digests(s,input,w,d,always_abort)==status::cancelled);CHECK(d==digest32{});
     CHECK(hash_leaf(s,chunk(s,bytes,0,ticket),w,d,always_abort)==status::cancelled);CHECK(d==digest32{});
     for(auto bad: {specification{0,1,65536,1},specification{1,2,65536,1},specification{1,1,0,1},specification{1,1,65537,1},specification{1,1,65536,maximum_logical_bytes+1},specification{1,1,65536,UINT64_MAX}})CHECK(!valid_specification(bad));
-    CHECK(valid_specification({1,1,65536,maximum_logical_bytes}));CHECK(leaf_count({1,1,65536,maximum_logical_bytes})==1220704);
-    // Metadata bound only: no80GB allocation or payload throughput claim.
+    CHECK(valid_specification({1,1,65536,maximum_logical_bytes}));
+    CHECK(leaf_count({1,1,65536,maximum_logical_bytes})==(1ull<<47));
+    // Geometry only. No multi-gigabyte allocation or I/O is required.
     specification empty{1,1,65536,0},empty_other{1,1,131072,0};digest_source none;digest32 a,b;
     CHECK(root_from_leaf_digests(empty,none,w,a)==status::ok);CHECK(root_from_leaf_digests(empty_other,none,w,b)==status::ok);CHECK(a!=b);
     // Merkle roots are deliberately not conventional raw-content SHA identities.
@@ -180,13 +184,58 @@ static void reusable_leaf_context(llama_storage::workspace & w) {
     }
     CHECK(w.snapshot().reserved_bytes==before);
 }
+static void raw_sha_compatibility(llama_storage::workspace & w) {
+    const auto before=w.snapshot().reserved_bytes;
+    digest32 actual;
+    CHECK(hash_raw(nullptr,0,w,actual)==status::ok);
+    CHECK(actual==unhex("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));
+    CHECK(hash_raw("abc",3,w,actual)==status::ok);
+    CHECK(actual==unhex("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+    {
+        auto ticket=w.try_acquire(8*1024*1024);CHECK(bool(ticket));
+        const auto bytes=payload(ticket.bytes());
+        for (size_t count:{size_t(65535),size_t(65536),size_t(1024*1024+7),bytes.size()}) {
+            sha256_t legacy;
+            sha256_init(&legacy);
+            sha256_update(&legacy,bytes.data(),count);
+            digest32 expected;
+            sha256_final(&legacy,expected.data());
+            CHECK(hash_raw(bytes.data(),count,w,actual)==status::ok);
+            CHECK(actual==expected);
+            CHECK(w.snapshot().reserved_bytes==before+ticket.bytes());
+        }
+        unsigned calls=0;
+        CHECK(hash_raw(bytes.data(),bytes.size(),w,actual,[](void * p)->bool {
+            return ++*static_cast<unsigned *>(p)==3;
+        },&calls)==status::cancelled);
+        CHECK(calls==3 && actual==digest32{});
+        CHECK(hash_raw(bytes.data(),bytes.size(),w,actual,[](void *)->bool {
+            throw std::runtime_error("cancel");
+        })==status::cancelled);
+        CHECK(actual==digest32{});
+    }
+    actual.fill(255);
+    CHECK(hash_raw(nullptr,1,w,actual)==status::invalid_argument);
+    CHECK(actual==digest32{});
+    CHECK(hash_raw("a",maximum_logical_bytes+1,w,actual)==status::invalid_argument);
+    CHECK(actual==digest32{});
+    CHECK(hash_raw("abc",3,w,actual,always_abort)==status::cancelled);
+    CHECK(actual==digest32{});
+    {
+        const auto snapshot=w.snapshot();
+        auto all=w.try_acquire(snapshot.limit_bytes-snapshot.reserved_bytes);CHECK(bool(all));
+        CHECK(hash_raw("abc",3,w,actual)==status::out_of_memory);
+        CHECK(actual==digest32{});
+    }
+    CHECK(w.snapshot().reserved_bytes==before);
+}
 int main() {
 #if !defined(_WIN32)
     std::puts("CNG backend requires Windows; not a GPU test");return 77;
 #else
     try {
         auto & w=llama_storage::shared_workspace();const auto before=w.snapshot().reserved_bytes;
-        vectors_and_parallel(w);corruption_and_validation(w);lifecycle_and_limits(w);reusable_leaf_context(w);
+        vectors_and_parallel(w);corruption_and_validation(w);lifecycle_and_limits(w);reusable_leaf_context(w);raw_sha_compatibility(w);
         CHECK(w.snapshot().reserved_bytes==before);CHECK(w.snapshot().peak_reserved_bytes<=llama_storage::workspace_limit_bytes);
         std::printf("storage integrity: %u focused CPU checks passed\n",checks);return 0;
     }catch(const std::exception & e){std::fprintf(stderr,"%s\n",e.what());return 1;}

@@ -141,7 +141,7 @@ int main(int argc, char ** argv) {
             llama_memory_seq_add(mem, 0, n_past - n_batch,         n_past,         ib*bd);
             llama_memory_seq_div(mem, 0, n_past - n_batch + ib*bd, n_past + ib*bd, n_grp);
 
-            n_past = llama_memory_seq_pos_max(mem, 0) + 1;
+            n_past = llama_memory_seq_pos_max_any(mem, 0) + 1;
         }
 
         batch.clear();
@@ -174,7 +174,7 @@ int main(int argc, char ** argv) {
         llama_memory_seq_rm (mem, 0, n_keep            , n_keep + n_discard);
         llama_memory_seq_add(mem, 0, n_keep + n_discard, n_ctx,  -n_discard);
 
-        n_past = llama_memory_seq_pos_max(mem, 0) + 1;
+        n_past = llama_memory_seq_pos_max_any(mem, 0) + 1;
 
         batch.clear();
 
@@ -203,7 +203,7 @@ int main(int argc, char ** argv) {
             llama_memory_seq_rm (mem, 0, n_keep            , n_keep + n_discard);
             llama_memory_seq_add(mem, 0, n_keep + n_discard, n_ctx,  -n_discard);
 
-            n_past = llama_memory_seq_pos_max(mem, 0) + 1;
+            n_past = llama_memory_seq_pos_max_any(mem, 0) + 1;
         }
     }
 

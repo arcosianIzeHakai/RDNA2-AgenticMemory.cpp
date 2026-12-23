@@ -1,10 +1,15 @@
 // Actual framed CPU storage + CPU tensor adapters, no model/GPU inference.
 #include "llama-io-storage.h"
+#include "llama-storage-chain.h"
 #include "ggml-cpu.h"
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
+#include <vector>
 
 namespace fs=std::filesystem;
 using namespace llama_storage;
@@ -22,10 +27,74 @@ struct cpu_tensor {
     }
     ~cpu_tensor(){if(buffer)ggml_backend_buffer_free(buffer);if(ctx)ggml_free(ctx);}
 };
+struct recording_sink final : write_sink {
+    std::array<unsigned char,5> page{};
+    std::vector<unsigned char> bytes;
+    std::vector<size_t> segment_offsets;
+    std::vector<size_t> segment_events;
+    std::vector<char> events;
+    mutable_buffer acquire_buffer() override { return {page.data(),page.size()}; }
+    bool pin_staging(staging_register_callback,staging_unregister_callback) override { return false; }
+    void commit_buffer(size_t count) override {
+        CHECK(count<=page.size());
+        events.push_back('p');
+        bytes.insert(bytes.end(),page.begin(),page.begin()+count);
+    }
+    void append(const void * data,size_t count) override {
+        CHECK(data || !count);
+        events.push_back('a');
+        const auto * begin=static_cast<const unsigned char *>(data);
+        bytes.insert(bytes.end(),begin,begin+count);
+    }
+    void begin_segment() override {
+        segment_offsets.push_back(bytes.size());
+        segment_events.push_back(events.size());
+        events.push_back('s');
+    }
+};
 static stream_options options(const fs::path &root,uint64_t bytes){stream_options o;o.cache_root=root.u8string();o.logical_bytes=bytes;o.maximum_logical_bytes=bytes;return o;}
 int main(int argc,char **argv){try{
     CHECK(argc==2);const auto root=fs::absolute(fs::u8path(argv[1]));CHECK(root.root_name()==L"D:");CHECK(!fs::exists(root));fs::create_directories(root);
     const auto baseline=shared_workspace().snapshot().reserved_bytes;
+    {
+        constexpr size_t tensor_bytes=64;
+        cpu_tensor first(tensor_bytes),second(tensor_bytes);
+        std::vector<unsigned char> first_data(tensor_bytes),second_data(tensor_bytes);
+        for(size_t i=0;i<tensor_bytes;++i){first_data[i]=pattern(i+13);second_data[i]=pattern(i+113);}
+        ggml_backend_tensor_set(first.tensor,first_data.data(),0,tensor_bytes);
+        ggml_backend_tensor_set(second.tensor,second_data.data(),0,tensor_bytes);
+        const unsigned char prefix[]={0x11,0x22,0x33},middle[]={0x44,0x55,0x66,0x77},tail[]={0x88,0x99};
+        recording_sink writer;llama_io_write_storage sink(writer);
+        sink.write(prefix,sizeof(prefix)); // buffered until the first tensor delimiter
+        sink.write_tensor(first.tensor,4,13);
+        sink.write_tensor(first.tensor,20,9); // adjacent range in the same tensor: no new segment
+        sink.write_tensor(first.tensor,32,0); // empty ranges do not begin a segment
+        sink.write(middle,sizeof(middle));
+        sink.write_tensor(second.tensor,5,10);
+        sink.write_tensor(second.tensor,20,3); // same pointer remains in the existing segment
+        sink.write_tensor(first.tensor,40,7); // changing back to the first pointer starts a new segment
+        sink.write(tail,sizeof(tail));
+        sink.finish_metadata();
+
+        std::vector<unsigned char> expected;
+        expected.insert(expected.end(),std::begin(prefix),std::end(prefix));
+        expected.insert(expected.end(),first_data.begin()+4,first_data.begin()+17);
+        expected.insert(expected.end(),first_data.begin()+20,first_data.begin()+29);
+        expected.insert(expected.end(),std::begin(middle),std::end(middle));
+        expected.insert(expected.end(),second_data.begin()+5,second_data.begin()+15);
+        expected.insert(expected.end(),second_data.begin()+20,second_data.begin()+23);
+        expected.insert(expected.end(),first_data.begin()+40,first_data.begin()+47);
+        expected.insert(expected.end(),std::begin(tail),std::end(tail));
+        CHECK(sink.n_bytes()==expected.size());
+        CHECK(writer.bytes==expected);
+        CHECK((writer.segment_offsets==std::vector<size_t>{sizeof(prefix),sizeof(prefix)+13+9+sizeof(middle),
+                sizeof(prefix)+13+9+sizeof(middle)+10+3}));
+        CHECK(writer.segment_events.size()==3);
+        CHECK(writer.events.at(writer.segment_events[0]-1)=='a'); // buffered prefix flushed before hint
+        CHECK(writer.events.at(writer.segment_events[1]-1)=='a'); // buffered middle flushed before hint
+        CHECK(writer.events.at(writer.segment_events[2]-1)=='p'); // no metadata between adjacent tensor groups
+        CHECK(writer.events.back()=='a'); // trailing metadata flushed after the final tensor scope
+    }
     constexpr size_t scalar=65536+37,large=65536+19,tensor_bytes=257,trailer=13;
     const size_t total=scalar+large+tensor_bytes+trailer;
     std::vector<unsigned char> expected(total);for(size_t i=0;i<total;++i)expected[i]=pattern(i);
@@ -134,6 +203,55 @@ int main(int argc,char **argv){try{
         auto occupied=shared_workspace().try_acquire(workspace_limit_bytes-before-1024*1024-65536);CHECK(bool(occupied));
         const auto held=shared_workspace().snapshot().reserved_bytes;rejects([&]{llama_io_read_storage source(reader,path.u8string(),true);});
         CHECK(shared_workspace().snapshot().reserved_bytes==held);occupied.reset();
+    }
+    {
+        // Deferred publication consumes authenticated logical offsets, never
+        // a physical framed file or (for chain sources) a manifest pathname.
+        std::shared_ptr<verified_reader> reader=stream_reader::open(path.u8string(),result,o);
+        llama_io_read_storage source(reader,(root/"not-a-native-state.json").u8string(),false,11,17);
+        cpu_tensor tensor(17);ggml_backend_tensor_memset(tensor.tensor,0xa5,0,17);
+        unsigned char first=0;source.read(&first,1);CHECK(first==expected[11]);
+        const auto payload=source.read_payload(16);source.stage_tensor_payload(tensor.tensor,payload,0,1,16);
+        const unsigned char marker=0x7e;source.stage_tensor_set(tensor.tensor,&marker,0,1);
+        bool published=false;source.on_commit([&]{published=true;});
+        std::vector<unsigned char> before(17);ggml_backend_tensor_get(tensor.tensor,before.data(),0,17);
+        CHECK(std::all_of(before.begin(),before.end(),[](unsigned char c){return c==0xa5;}));
+        rejects([&]{source.commit();});CHECK(!published);
+        source.prepare_publication();source.commit();CHECK(published);
+        ggml_backend_tensor_get(tensor.tensor,before.data(),0,17);CHECK(before[0]==marker);
+        CHECK(std::equal(before.begin()+1,before.end(),expected.begin()+12));
+    }
+    {
+        std::shared_ptr<verified_reader> reader=stream_reader::open(path.u8string(),result,o);
+        llama_io_read_storage source(reader,(root/"not-a-native-state.json").u8string(),false,0,17);
+        cpu_tensor tensor(17);ggml_backend_tensor_memset(tensor.tensor,0xa5,0,17);
+        source.stage_tensor_clear(tensor.tensor,0,17);bool published=false;source.on_commit([&]{published=true;});
+        source.cancel();rejects([&]{source.prepare_publication();});CHECK(!published);
+        std::vector<unsigned char> actual(17);ggml_backend_tensor_get(tensor.tensor,actual.data(),0,17);
+        CHECK(std::all_of(actual.begin(),actual.end(),[](unsigned char c){return c==0xa5;}));
+    }
+    {
+        // Exercise the actual chain through both native tensor adapters. No
+        // model is loaded; a CPU tensor supplies the private publication epoch.
+        const auto chain_root=root/"chain-adapter";
+        llama_storage_chain::options chain_options;
+        chain_options.block_bytes=65536;chain_options.maximum_logical_bytes=total;
+        chain_options.maximum_storage_bytes=16*1024*1024;chain_options.stream=o;
+        const llama_storage_chain::identity id{"adapter-profile","adapter-model","adapter-config","adapter-chat"};
+        auto writer=llama_storage_chain::writer::create(chain_root.u8string(),id,"main","","","",std::string(64,'b'),total,chain_options);
+        writer->append(expected.data(),expected.size());writer->finish_and_publish();writer.reset();
+        for(bool private_epoch:{false,true}) {
+            std::shared_ptr<verified_reader> reader=llama_storage_chain::reader::open_head(chain_root.u8string(),id,"main",chain_options);
+            llama_io_read_storage source(reader,(chain_root/"logical-native-state").u8string(),private_epoch,scalar+large,tensor_bytes);
+            cpu_tensor tensor(tensor_bytes);ggml_backend_tensor_memset(tensor.tensor,0xa5,0,tensor_bytes);
+            source.read_tensor(tensor.tensor,0,tensor_bytes);bool published=false;
+            source.on_commit([&]{published=true;});
+            std::vector<unsigned char> actual(tensor_bytes);ggml_backend_tensor_get(tensor.tensor,actual.data(),0,tensor_bytes);
+            if(!private_epoch)CHECK(std::all_of(actual.begin(),actual.end(),[](unsigned char c){return c==0xa5;}));
+            CHECK(!published);source.prepare_publication();source.commit();CHECK(published);
+            ggml_backend_tensor_get(tensor.tensor,actual.data(),0,tensor_bytes);
+            CHECK(std::equal(actual.begin(),actual.end(),expected.begin()+scalar+large));
+        }
     }
     {
         // Cache validity is never published from an unauthenticated refill.

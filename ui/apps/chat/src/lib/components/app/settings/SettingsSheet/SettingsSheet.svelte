@@ -20,9 +20,12 @@
 	import { RefreshCw, RotateCcw, SlidersHorizontal } from '@lucide/svelte';
 	import { SearchInput } from '#lib/components/app/index.ts';
 	import {
+		SettingsChatCpuModelsTab,
 		SettingsChatFieldsInset,
 		SettingsChatImportExportTab,
+		SettingsChatLogsTab,
 		SettingsChatMcpServersTab,
+		SettingsChatRuntimeTab,
 		SettingsChatVoiceTab,
 		SettingsHuggingFaceAccount
 	} from '#lib/components/app/settings/index.ts';
@@ -109,7 +112,10 @@
 	const dataSections = SETTINGS_CHAT_SECTIONS.filter(
 		(entry) => entry.slug === SETTINGS_SECTION_SLUGS.IMPORT_EXPORT
 	);
-	const mainSections = $derived([...mcpSections, ...dataSections]);
+	const logsSections = SETTINGS_CHAT_SECTIONS.filter(
+		(entry) => entry.slug === SETTINGS_SECTION_SLUGS.LOGS
+	);
+	const mainSections = $derived([...mcpSections, ...logsSections, ...dataSections]);
 
 	const form = useSettingsForm(() => mcpSections.length > 0);
 
@@ -120,7 +126,7 @@
 				...entry,
 				groups: entry.groups.map(form.shownOnThisDevice).filter((group) => group.fields.length > 0)
 			}))
-			.filter((entry) => entry.groups.length > 0)
+			.filter((entry) => entry.hasOwnPage || entry.groups.length > 0)
 	);
 
 	const allFields = SETTINGS_CHAT_SECTIONS.flatMap((entry) => entry.fields ?? []);
@@ -453,6 +459,8 @@
 
 	<SettingsHuggingFaceAccount inset />
 
+	{@render sectionRows(logsSections)}
+
 	{@render sectionRows(dataSections)}
 
 	<InsetList caption={SETTINGS_SHEET_TEXT.SAVED_NOTE}>
@@ -491,6 +499,12 @@
 		<SettingsChatMcpServersTab />
 	{:else if slug === SETTINGS_SECTION_SLUGS.IMPORT_EXPORT}
 		<SettingsChatImportExportTab inset />
+	{:else if slug === SETTINGS_SECTION_SLUGS.LOGS}
+		<SettingsChatLogsTab />
+	{:else if slug === SETTINGS_SECTION_SLUGS.RUNTIME}
+		<SettingsChatRuntimeTab />
+	{:else if slug === SETTINGS_SECTION_SLUGS.CPU_MODELS}
+		<SettingsChatCpuModelsTab />
 	{:else if slug === SETTINGS_SECTION_SLUGS.VOICE}
 		<SettingsChatVoiceTab
 			fields={advancedSection?.fields ?? []}

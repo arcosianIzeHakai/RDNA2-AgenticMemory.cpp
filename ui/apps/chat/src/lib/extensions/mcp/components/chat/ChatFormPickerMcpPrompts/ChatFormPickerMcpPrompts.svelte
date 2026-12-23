@@ -17,6 +17,7 @@
 	import type { MCPServerSettingsEntry } from '#lib/types/index.ts';
 	import { debounce, uuid } from '#lib/utils/index.ts';
 	import { SvelteMap } from 'svelte/reactivity';
+	import { untrack } from 'svelte';
 
 	interface Props {
 		class?: string;
@@ -74,7 +75,9 @@
 
 	$effect(() => {
 		if (isOpen) {
-			loadPrompts();
+			untrack(() => {
+				void loadPrompts();
+			});
 			selectedIndex = 0;
 		} else {
 			selectedPrompt = null;

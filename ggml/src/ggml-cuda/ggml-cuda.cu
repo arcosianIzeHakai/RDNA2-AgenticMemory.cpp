@@ -35,6 +35,7 @@
 #include "ggml-cuda/im2col.cuh"
 #include "ggml-cuda/kvarn-wht.cuh"
 #include "ggml-cuda/kvarn.cuh"
+#include "ggml-cuda/palette.cuh"
 #include "ggml-cuda/internal-ops.cuh"
 #include "ggml-cuda/mmf.cuh"
 #include "ggml-cuda/mmq.cuh"
@@ -42,6 +43,7 @@
 #include "ggml-cuda/mmvf.cuh"
 #include "ggml-cuda/mmvq.cuh"
 #include "ggml-cuda/mmvdq.cuh"
+#include "ggml-cuda/rdna2-autotune.cuh"
 #include "ggml-cuda/norm.cuh"
 #include "ggml-cuda/opt-step-adamw.cuh"
 #include "ggml-cuda/opt-step-sgd.cuh"
@@ -1816,6 +1818,30 @@ static void * ggml_cuda_host_malloc(size_t size) {
         return nullptr;
     }
 
+    // Pinned memory is non-pageable, so a large pinned buffer can exhaust the
+    // lockable memory and make later small pinned allocations fail; on a
+    // 16 GiB machine a 7 GiB host expert buffer left nothing for the async
+    // staging ring, and device copies of the model then failed or stalled.
+    // Keep a single pinned allocation within a bounded budget and let the
+    // caller fall back to pageable memory otherwise.
+#ifndef GGML_CUDA_HOST_PINNED_MAX_MIB
+#define GGML_CUDA_HOST_PINNED_MAX_MIB 2048
+#endif
+    static const size_t pinned_max_bytes = [] {
+        const char * s = getenv("GGML_CUDA_HOST_PINNED_MAX_MIB");
+        return (s != nullptr && *s != '\0' ? (size_t) strtoull(s, nullptr, 10)
+                : (size_t) GGML_CUDA_HOST_PINNED_MAX_MIB) * 1024 * 1024;
+    }();
+    if (size > pinned_max_bytes) {
+        static bool warned = false;
+        if (!warned) {
+            warned = true;
+            GGML_LOG_WARN("%s: %.2f MiB exceeds the %zu MiB pinned-memory budget, using pageable memory\n",
+                    __func__, size / 1024.0 / 1024.0, pinned_max_bytes / 1024 / 1024);
+        }
+        return nullptr;
+    }
+
     void * ptr = nullptr;
     cudaError_t err = cudaMallocHost((void **) &ptr, size);
     if (err != cudaSuccess) {
@@ -1970,8 +1996,15 @@ static void ggml_cuda_mul_mat_cublas_impl(ggml_backend_cuda_context & ctx, const
 
     const int64_t ldc = nb1 / sizeof(float);
     const int64_t ne_dst = ggml_nelements(dst);
+#if defined(GGML_USE_HIP)
+    static const bool profile_blas = ggml_cuda_env_flag("GGML_HIP_PROFILE_BLAS");
+    const int64_t setup_start_us = profile_blas ? ggml_time_us() : 0;
+#endif
     cudaStream_t main_stream = ctx.stream();
     cublasHandle_t cublas_h = ctx.cublas_handle();
+#if defined(GGML_USE_HIP)
+    const int64_t setup_end_us = profile_blas ? ggml_time_us() : 0;
+#endif
 
     const size_t src0_ts = ggml_type_size(src0->type);
     GGML_ASSERT(nb00 == src0_ts);
@@ -2092,6 +2125,9 @@ static void ggml_cuda_mul_mat_cublas_impl(ggml_backend_cuda_context & ctx, const
     // Theoretically cublasGemmStridedBatchedEx would always work, even for a single matrix.
     // However, for some old NVIDIA and AMD GPUs the strided/Ex GEMM is much slower,
     //     probably because the internal kernel selection logic is suboptimal.
+#if defined(GGML_USE_HIP)
+    const int64_t submit_start_us = profile_blas ? ggml_time_us() : 0;
+#endif
     if (compute_type == GGML_TYPE_F32 && ne12 == 1 && ne13 == 1) {
         CUBLAS_CHECK(
             cublasSgemm(cublas_h, CUBLAS_OP_T, CUBLAS_OP_N,
@@ -2163,6 +2199,20 @@ static void ggml_cuda_mul_mat_cublas_impl(ggml_backend_cuda_context & ctx, const
                 cu_compute_type,
                 CUBLAS_GEMM_DEFAULT_TENSOR_OP));
     }
+
+#if defined(GGML_USE_HIP)
+    if (profile_blas) {
+        const int64_t setup_us = setup_end_us - setup_start_us;
+        const int64_t prepare_us = submit_start_us - setup_end_us;
+        const int64_t submit_us = ggml_time_us() - submit_start_us;
+        if (setup_us >= 1000 || prepare_us >= 1000 || submit_us >= 1000) {
+            GGML_LOG_INFO("HIP BLAS host timing: device=%d m=%lld n=%lld k=%lld batches=%lld type=%s "
+                          "setup_ms=%.3f prepare_ms=%.3f submit_ms=%.3f\n",
+                          ctx.device, (long long) ne01, (long long) ne11, (long long) ne10, (long long) (ne12 * ne13),
+                          ggml_type_name(compute_type), setup_us / 1000.0, prepare_us / 1000.0, submit_us / 1000.0);
+        }
+    }
+#endif
 
     // Convert output back to F32 if needed
     if (cu_data_type != CUDA_R_32F) {
@@ -2316,6 +2366,61 @@ static bool ggml_cuda_mul_mat(ggml_backend_cuda_context & ctx, const ggml_tensor
     }
     if (!use_mmq_few && ggml_cuda_should_use_mmvq(src0->type, cc, ne11)) {
         const bool fold = scale_fold && ggml_cuda_should_fuse_mul_mat_vec_q(dst);
+        // RDNA2 per-shape autotuner (roadmap 1220): when both vector and tiled kernels are
+        // legal for this exact shape, keep whichever measured faster. No decision -> the
+        // static table below stays authoritative. An activation-sparsity op always keeps the
+        // vector kernel, the only one with a sparse path, so the tuning cannot disable it.
+        if (rdna2_autotune::enabled(cc) && ggml_mul_mat_get_sparsity(dst) == 0.0f &&
+                ggml_cuda_should_use_mmq(src0->type, cc, ne11, /*n_experts =*/ 0)) {
+            rdna2_autotune::state & tune = rdna2_autotune::get_state();
+            const rdna2_autotune::key key = { src0->type, ne00, ne01, ne11, /*id =*/ false };
+            int fam = rdna2_autotune::lookup(tune, key);
+            if (fam < 0) {
+                fam = rdna2_autotune::tune(tune, key,
+                    (1u << rdna2_autotune::FAM_MMVQ) | (1u << rdna2_autotune::FAM_MMQ),
+                    [&](int f) {
+                        if (f == rdna2_autotune::FAM_MMVQ) {
+                            ggml_cuda_mul_mat_vec_q(ctx, src0, src1, nullptr, dst, fold ? &fusion : nullptr);
+                        } else {
+                            ggml_cuda_mul_mat_q(ctx, src0, src1, nullptr, dst, scale_fold ? &fusion : nullptr);
+                        }
+                    }, ctx.stream());
+            }
+            if (fam == rdna2_autotune::FAM_MMQ) {
+                ggml_cuda_mul_mat_q(ctx, src0, src1, nullptr, dst, scale_fold ? &fusion : nullptr);
+                return scale_fold;
+            }
+            if (fam == rdna2_autotune::FAM_MMVQ) {
+                ggml_cuda_mul_mat_vec_q(ctx, src0, src1, nullptr, dst, fold ? &fusion : nullptr);
+                return fold;
+            }
+        }
+        // [TAG_SHAPE_AUTOTUNE] application-owned table (roadmap 1220): consult it for the
+        // family and feed it the measured timings when the shape is new. With no hook
+        // registered hook_pick returns -1 and the static default below is unchanged.
+        if (!rdna2_autotune::enabled(cc) && ggml_mul_mat_get_sparsity(dst) == 0.0f &&
+                ggml_cuda_should_use_mmq(src0->type, cc, ne11, /*n_experts =*/ 0)) {
+            char shape_key[160];
+            snprintf(shape_key, sizeof(shape_key), "mm:%s:K%lld:M%lld:n%lld",
+                    ggml_type_name(src0->type), (long long) ne00, (long long) ne01, (long long) ne11);
+            const uint32_t legal_mask = (1u << rdna2_autotune::FAM_MMVQ) | (1u << rdna2_autotune::FAM_MMQ);
+            const int fam = rdna2_autotune::hook_pick(shape_key, rdna2_autotune::FAM_COUNT, legal_mask,
+                [&](int f) {
+                    if (f == rdna2_autotune::FAM_MMVQ) {
+                        ggml_cuda_mul_mat_vec_q(ctx, src0, src1, nullptr, dst, fold ? &fusion : nullptr);
+                    } else {
+                        ggml_cuda_mul_mat_q(ctx, src0, src1, nullptr, dst, scale_fold ? &fusion : nullptr);
+                    }
+                }, ctx.stream());
+            if (fam == rdna2_autotune::FAM_MMQ) {
+                ggml_cuda_mul_mat_q(ctx, src0, src1, nullptr, dst, scale_fold ? &fusion : nullptr);
+                return scale_fold;
+            }
+            if (fam == rdna2_autotune::FAM_MMVQ) {
+                ggml_cuda_mul_mat_vec_q(ctx, src0, src1, nullptr, dst, fold ? &fusion : nullptr);
+                return fold;
+            }
+        }
         ggml_cuda_mul_mat_vec_q(ctx, src0, src1, nullptr, dst, fold ? &fusion : nullptr);
         return fold;
     }
@@ -2409,6 +2514,31 @@ static bool ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor * 
                 const int mmvq_mmid_max = get_mmvq_mmid_max_batch(src0->type, cc);
                 if (ne2 <= mmvq_mmid_max) {
                     const bool fold = scale_fold && ggml_cuda_should_fuse_mul_mat_vec_q(dst);
+                    // RDNA2 per-shape autotuner (roadmap 1220), see ggml_cuda_mul_mat.
+                    if (rdna2_autotune::enabled(cc) && ggml_cuda_should_use_mmq(src0->type, cc, ne12, /*n_experts =*/ ne02)) {
+                        rdna2_autotune::state & tune = rdna2_autotune::get_state();
+                        const rdna2_autotune::key key = { src0->type, ne00, ne01, ne2, /*id =*/ true };
+                        int fam = rdna2_autotune::lookup(tune, key);
+                        if (fam < 0) {
+                            fam = rdna2_autotune::tune(tune, key,
+                                (1u << rdna2_autotune::FAM_MMVQ) | (1u << rdna2_autotune::FAM_MMQ),
+                                [&](int f) {
+                                    if (f == rdna2_autotune::FAM_MMVQ) {
+                                        ggml_cuda_mul_mat_vec_q(ctx, src0, src1, ids, dst, fold ? &fusion : nullptr);
+                                    } else {
+                                        ggml_cuda_mul_mat_q(ctx, src0, src1, ids, dst, scale_fold ? &fusion : nullptr);
+                                    }
+                                }, ctx.stream());
+                        }
+                        if (fam == rdna2_autotune::FAM_MMQ) {
+                            ggml_cuda_mul_mat_q(ctx, src0, src1, ids, dst, scale_fold ? &fusion : nullptr);
+                            return scale_fold;
+                        }
+                        if (fam == rdna2_autotune::FAM_MMVQ) {
+                            ggml_cuda_mul_mat_vec_q(ctx, src0, src1, ids, dst, fold ? &fusion : nullptr);
+                            return fold;
+                        }
+                    }
                     ggml_cuda_mul_mat_vec_q(ctx, src0, src1, ids, dst, fold ? &fusion : nullptr);
                     return fold;
                 }
@@ -4592,6 +4722,14 @@ static bool ggml_backend_cuda_device_supports_op(ggml_backend_dev_t dev, const g
                 default:
                     return false;
             }
+#if defined(GGML_CUDA_KVARN)
+        // The KVARN compute cases are implemented below; without these entries
+        // the scheduler aborts on their pre-allocated buffer views.
+        case GGML_OP_KVARN_WHT:
+        case GGML_OP_KVARN_STORE:
+        case GGML_OP_KVARN_MATERIALIZE:
+            return true;
+#endif
         case GGML_OP_MUL_MAT:
         case GGML_OP_MUL_MAT_ID:
             {
@@ -5423,6 +5561,13 @@ static void * ggml_backend_cuda_reg_get_proc_address(ggml_backend_reg_t reg, con
     }
     if (strcmp(name, "ggml_backend_cuda_greedy_ids_async") == 0) {
         return (void *)ggml_backend_cuda_greedy_ids_async;
+    }
+    // 1117 - PalQuant row codec on device rows.
+    if (strcmp(name, "ggml_backend_palette_store_rows") == 0) {
+        return (void *)ggml_cuda_palette_store_rows;
+    }
+    if (strcmp(name, "ggml_backend_palette_decode_rows") == 0) {
+        return (void *)ggml_cuda_palette_decode_rows;
     }
     return nullptr;
 }

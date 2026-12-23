@@ -4,6 +4,7 @@
 #include "llama-graph.h"
 #include "llama-kv-cells.h"
 #include "llama-kv-cache-tail.h"
+#include "llama-kv-h1b.h"
 #include "llama-memory.h"
 
 #include <atomic>
@@ -157,6 +158,7 @@ public:
     seq_rm_capability get_seq_rm_capability() const override;
 
     void clear(bool data) override;
+    void clear_after_warmup(llama_context * ctx) override;
 
     bool can_seq_rm(llama_seq_id seq_id, llama_pos p0, llama_pos p1) const override;
     bool seq_rm_plan(
@@ -164,6 +166,13 @@ public:
             llama_pos & planned_p0, llama_pos & planned_p1) const override;
     bool seq_rm  (llama_seq_id seq_id,                              llama_pos p0, llama_pos p1) override;
     bool seq_rm_cell(llama_seq_id seq_id, uint32_t cell_idx) override;
+
+    // 1113 - emergency tiered eviction, behind LLAMA_KV_EMERGENCY_EVICT
+    // (soft|hard|emergency; unset = off, no behavior change). Fails closed
+    // (returns 0) for unknown tiers, multiple streams, a tail cache or a KV
+    // codec outside the plain F32/F16/Q8_0 row layouts. Returns the number of
+    // freed cells.
+    uint32_t emergency_evict();
 
     int cells_at_pos(llama_seq_id seq_id, llama_pos pos, uint32_t * cell_indices, int n_max) override;
 
@@ -212,6 +221,95 @@ public:
 
     ggml_type type_k() const;
     ggml_type type_v() const;
+
+    // 1117 PalQuant: optional per-row palette storage for the standard dense
+    // body. Default off; enabled with the environment variable
+    // LLAMA_KV_PALETTE=<palette entries>. A written row keeps its bytes: they
+    // hold a self-describing palette block (see llama-kv-palette.h) that is
+    // decoded in place before the attention path reads the row. The switch is
+    // intentionally per-row and not a cache type: the cache tensors, their
+    // types and the graph stay the standard ones.
+    bool palette_enabled() const;
+
+    // Decode every stored block of a cache tensor in place. Idempotent: rows
+    // without a valid block header are left untouched.
+    void palette_decode(ggml_tensor * t) const;
+    void palette_decode_all() const;
+
+    // Encode the rows written by a ubatch (call after a successful compute).
+    void palette_encode_ubatch(const slot_info & sinfo) const;
+
+    // 1121 PrismKV: optional per-row prism plane storage with the same hooks
+    // as the palette switch. Enabled with LLAMA_KV_PRISM=<z slices>; the two
+    // row codecs are mutually exclusive (never double-encoded). The deployment
+    // q8_0/q8_0 cache is untouched - the codec needs an F16 host body.
+    bool prism_enabled() const;
+    void prism_decode(ggml_tensor * t) const;
+    void prism_decode_all() const;
+    void prism_encode_ubatch(const slot_info & sinfo) const;
+
+    // 1123 KV-merge: optional radius-capped merge of the rows written by one
+    // ubatch, applied after a successful compute. Default off; enabled with
+    // LLAMA_KV_MERGE=<radius_cap>. It is row-mutating like the codecs and
+    // mutually exclusive with them. The representative of a merged group keeps
+    // the highest member position, so causal order is preserved and no future
+    // row leaks into an earlier query; the other cells are freed through
+    // seq_rm_cell() so the allocation bookkeeping stays consistent.
+    bool merge_enabled() const;
+    void merge_ubatch(const slot_info & sinfo);
+
+    // 1122 H1B-KV: whole-cache hybrid shadow, default off (LLAMA_KV_H1B=<recent
+    // window>). One block per cache tensor keeps the recent window at the high
+    // f16 tier and ages older rows into the one-bit tier by position; the block
+    // is decoded into the dense rows before every read and rebuilt after a
+    // write. The dense rows stay the attention body, so a layer without a
+    // shadow stays dense. Needs a host F16 body and is mutually exclusive with
+    // the other row codecs.
+    bool h1b_enabled() const;
+    bool h1b_body_ok(const ggml_tensor * t) const;
+    void h1b_encode_ubatch(const slot_info & sinfo) const;
+    void h1b_decode_all() const;
+    void h1b_decode(ggml_tensor * t) const;
+
+    // 1120 BitDecoding: optional per-row bit-plane storage, default off
+    // (LLAMA_KV_BIT=<planes 1..16>). A written row keeps its bytes: they hold a
+    // self-describing bit-plane block (see llama-kv-bitdecoding.h) that is
+    // decoded in place before the attention path reads the row. Needs a host
+    // F16 body and is mutually exclusive with the other row codecs.
+    bool bit_enabled() const;
+    bool bit_body_ok(const ggml_tensor * t) const;
+    void bit_decode(ggml_tensor * t) const;
+    void bit_decode_all() const;
+    void bit_encode_ubatch(const slot_info & sinfo) const;
+
+    // 1240 - one K/V row of `il` at `cell`, for KV injection. Fails closed on a
+    // tail cache, a transposed V or an unsupported body type.
+    bool set_kv_row(int32_t il, uint32_t cell, llama_pos pos,
+            const float * k, size_t n_k, const float * v, size_t n_v) override;
+    bool get_kv_row(int32_t il, uint32_t cell, float * k, size_t n_k, float * v, size_t n_v) const override;
+
+    // 1241 HVKV: query-aware two-level read of one layer on the host. The dense
+    // rows of the stream are the fine level; the page coarse level is owned by
+    // an arena outside the dense row space for the read (bounds and generation
+    // checked). `query_cell` is the cache cell whose K row is the query.
+    // Returns false (and the caller keeps the dense path) when the switch is
+    // off, the body is not a host F16 one, or the arena cannot serve the read.
+    bool hvkv_attention_row(int32_t il, uint32_t query_cell, size_t top_k,
+            std::vector<float> & out, std::string * error = nullptr);
+
+    // 1241 HVKV: the same read with the computed query values (the graph's q
+    // tensor after RoPE) instead of a cache cell. `n_query` must equal the row
+    // head width; a per-head slice is the caller's job until the head loop
+    // lands in the graph op.
+    bool hvkv_attention(int32_t il, const float * query, size_t n_query, size_t top_k,
+            std::vector<float> & out, std::string * error = nullptr);
+    // 1241 HVKV: the masked, scaled, per-head form a CPU graph callback passes.
+    // query is [head_dim, n_head] contiguous (post-RoPE), mask is one host
+    // float per cache cell (large negative = hidden), scale is kq_scale and
+    // GQA maps head h to KV head h*n_head_kv/n_head. out is [head_dim, n_head].
+    bool hvkv_attention_masked(int32_t il, const float * query, size_t n_head, size_t n_head_kv,
+            const float * mask, size_t n_mask, float scale, size_t top_k,
+            std::vector<float> & out, std::string * error = nullptr);
 
     std::vector<uint32_t> get_layer_ids() const;
     ggml_tensor * get_k_storage(int32_t il) const;
@@ -536,6 +634,52 @@ private:
 
     // env: LLAMA_KV_CACHE_DEBUG
     int debug = 0;
+
+    // env: LLAMA_KV_PALETTE - palette entries per row block, 0 = disabled
+    uint32_t palette_size = 0;
+    // env: LLAMA_KV_PRISM - z slices per prism row block, 0 = disabled
+    uint32_t prism_z_levels = 0;
+    // env: LLAMA_KV_MERGE - radius cap of the merge, 0 = disabled
+    double merge_radius_cap = 0.0;
+    // env: LLAMA_KV_HVKV - top-k pages of the two-level HVKV reader, 0 = disabled
+    uint32_t hvkv_top_k = 0;
+    // env: LLAMA_KV_H1B - recent high-precision window of the H1B hybrid rows, 0 = disabled
+    uint32_t h1b_recent_window = 0;
+
+    // 1120 - env: LLAMA_KV_BIT - bit planes per row, 0 = disabled
+    uint32_t bit_planes = 0;
+
+    // 1241 - HVKV engages only where its hierarchical block is consumable by a
+    // query-aware attention path; today that is nowhere in the row-codec hooks.
+    bool hvkv_enabled() const;
+    bool hvkv_body_ok(const ggml_tensor * t) const;
+
+    // 1122 H1B-KV: the whole-cache hybrid shadow. One block per cache tensor:
+    // the recent window stays at the high tier (f16), older rows age into the
+    // one-bit tier by position. The dense rows stay the attention body; the
+    // shadow is decoded into them before every read and rebuilt after a write.
+    struct h1b_shadow {
+        server_h1b::block block;
+        std::vector<uint32_t> cells;      // cell of each block row, in block order
+        std::vector<llama_pos> positions; // recorded position of each row
+    };
+    mutable std::map<const ggml_tensor *, h1b_shadow> h1b_shadows;
+
+    // shared preconditions of the row codecs (single stream, FA, no exact
+    // tail)
+    bool row_codec_layout_ok() const;
+
+    // per-codec body gates: which element types each codec can rewrite in place
+    bool palette_body_ok(const ggml_tensor * t) const;
+    bool prism_body_ok(const ggml_tensor * t) const;
+    bool merge_body_ok(const ggml_tensor * t) const;
+
+    void palette_encode_rows(ggml_tensor * t, const std::vector<uint32_t> & rows) const;
+    bool palette_row_compatible(const ggml_tensor * t) const;
+    bool prism_row_compatible(const ggml_tensor * t) const;
+    void prism_encode_rows(ggml_tensor * t, const std::vector<uint32_t> & rows) const;
+    bool bit_row_compatible(const ggml_tensor * t) const;
+    void bit_encode_rows(ggml_tensor * t, const std::vector<uint32_t> & rows) const;
 
     // this is the SWA type of the cache - not to be confused with the model SWA type
     const llama_swa_type swa_type = LLAMA_SWA_TYPE_NONE;

@@ -6,11 +6,13 @@
 
 #include <cmath>
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <set>
 #include <numeric>
 #include <stdexcept>
+#include <string_view>
 
 #define MAX_REPETITION_THRESHOLD 2000
 #define GRAMMAR_RECURSIVE_LIMIT 256
@@ -1535,6 +1537,7 @@ struct llama_grammar * llama_grammar_init_impl(
     return new llama_grammar {
         vocab,
         std::make_shared<const llama_grammar_rules>(std::move(vec_rules)),
+        {},
         std::move(stacks),
         /* .partial_utf8 = */             {},
         /* .lazy = */                     false,
@@ -1647,12 +1650,21 @@ struct llama_grammar * llama_grammar_init_impl(
 
     auto opaque_tokens = llama_grammar_opaque_tokens(vec_rules);
 
+    std::unordered_map<std::string, uint32_t> tool_name_rule_ids;
+    constexpr std::string_view tool_name_rule_prefix = "tool-name-mask-";
+    for (const auto & [name, rule_id] : parser.symbol_ids) {
+        if (name.compare(0, tool_name_rule_prefix.size(), tool_name_rule_prefix) == 0 && rule_id < vec_rules.size()) {
+            tool_name_rule_ids.emplace(name, rule_id);
+        }
+    }
+
     // Important: vec_rules has to be moved here, not copied, because stacks contains
     // pointers to elements of vec_rules. If vec_rules were copied into llama_grammar
     // then the pointers would be invalidated when the local vec_rules goes out of scope.
     return new llama_grammar {
         vocab,
         std::make_shared<const llama_grammar_rules>(std::move(vec_rules)),
+        std::move(tool_name_rule_ids),
         std::move(stacks),
         /* .partial_utf8 = */             {},
         /* .lazy = */                     lazy,
@@ -1719,6 +1731,142 @@ void llama_grammar_apply_impl(const struct llama_grammar & grammar, llama_token_
     for (const auto & reject : rejects) {
         cur_p->data[reject.index].logit = -INFINITY;
     }
+}
+
+bool llama_grammar_stack_is_in_rule(
+        const struct llama_grammar & grammar,
+        const llama_grammar_stack & stack,
+        uint32_t rule_id) {
+    if (rule_id >= grammar.rules->size()) {
+        return false;
+    }
+    const auto & rule = grammar.rules->at(rule_id);
+    const uintptr_t first = reinterpret_cast<uintptr_t>(rule.data());
+    const uintptr_t last = first + rule.size() * sizeof(llama_grammar_element);
+    if (stack.empty()) {
+        return false;
+    }
+    const auto * pos = stack.back();
+    const uintptr_t address = reinterpret_cast<uintptr_t>(pos);
+    if (address < first || address >= last) {
+        return false;
+    }
+    // A completed named rule leaves its END sentinel on the stack until its
+    // parent continuation expands. That boundary belongs to the next field.
+    return pos->type != LLAMA_GRETYPE_END && pos->type != LLAMA_GRETYPE_ALT;
+}
+
+size_t llama_grammar_apply_tool_name_bias_impl(
+        const struct llama_grammar & grammar,
+            llama_token_data_array * cur_p,
+        const std::unordered_map<std::string, float> & biases) {
+    constexpr size_t max_candidate_scan = 262144;
+    if (biases.empty() || grammar.awaiting_trigger || !grammar.vocab || cur_p->size > max_candidate_scan ||
+        grammar.partial_utf8.n_remain != 0) {
+        return 0;
+    }
+
+    struct trie_node {
+        std::unordered_map<uint32_t, size_t> next;
+        float bias = 0.0f;
+    };
+    std::vector<trie_node> trie(1);
+    std::array<bool, 256> possible_first_bytes = {};
+
+    // Prepare only currently active named-name alternatives. This early check
+    // keeps ordinary prose and argument sampling out of the vocabulary scan.
+    for (const auto & [rule_name, raw_bias] : biases) {
+        const auto rule_it = grammar.tool_name_rule_ids.find(rule_name);
+        if (rule_it == grammar.tool_name_rule_ids.end() || !std::isfinite(raw_bias) || raw_bias <= 0.0f ||
+            rule_it->second >= grammar.rules->size()) {
+            continue;
+        }
+        const uint32_t rule_id = rule_it->second;
+        const float bias = std::min(raw_bias, 2.0f);
+        for (const auto & stack : grammar.stacks) {
+            if (!llama_grammar_stack_is_in_rule(grammar, stack, rule_id)) {
+                continue;
+            }
+            const auto * pos = stack.back();
+            std::vector<uint32_t> remaining;
+            for (; pos->type != LLAMA_GRETYPE_END; ++pos) {
+                if (pos->type != LLAMA_GRETYPE_CHAR) {
+                    remaining.clear();
+                    break;
+                }
+                remaining.push_back(pos->value);
+            }
+            if (remaining.empty()) {
+                continue;
+            }
+            size_t node = 0;
+            for (const uint32_t cp : remaining) {
+                auto it = trie[node].next.find(cp);
+                if (it == trie[node].next.end()) {
+                    const size_t child = trie.size();
+                    trie[node].next.emplace(cp, child);
+                    trie.emplace_back();
+                    node = child;
+                } else {
+                    node = it->second;
+                }
+                trie[node].bias = std::max(trie[node].bias, bias);
+            }
+            const uint32_t first_cp = remaining.front();
+            const uint8_t first_byte = first_cp <= 0x7f ? static_cast<uint8_t>(first_cp) :
+                first_cp <= 0x7ff ? static_cast<uint8_t>(0xc0 | (first_cp >> 6)) :
+                first_cp <= 0xffff ? static_cast<uint8_t>(0xe0 | (first_cp >> 12)) :
+                                     static_cast<uint8_t>(0xf0 | (first_cp >> 18));
+            possible_first_bytes[first_byte] = true;
+        }
+    }
+    if (trie.size() == 1 && trie[0].next.empty()) {
+        return 0;
+    }
+
+    size_t biased = 0;
+    for (size_t i = 0; i < cur_p->size; ++i) {
+        const llama_token id = cur_p->data[i].id;
+        const std::string & piece = grammar.vocab->token_to_piece(id);
+        if (grammar.vocab->is_eog(id) || piece.empty() || piece[0] == 0 ||
+            !possible_first_bytes[static_cast<uint8_t>(piece[0])] || llama_grammar_is_opaque(grammar, id)) {
+            continue;
+        }
+        auto decoded = llama_grammar_decode_utf8(piece, grammar.partial_utf8);
+        const auto & code_points = decoded.first;
+        if (code_points.empty() || decoded.second.n_remain != 0) {
+            continue;
+        }
+        size_t node = 0;
+        bool valid_prefix = true;
+        for (const uint32_t cp : code_points) {
+            if (cp == 0) {
+                break;
+            }
+            const auto next = trie[node].next.find(cp);
+            if (next == trie[node].next.end()) {
+                valid_prefix = false;
+                break;
+            }
+            node = next->second;
+        }
+        if (!valid_prefix) {
+            continue;
+        }
+        // A candidate ending after the name cannot carry the name preference
+        // into the following delimiter, schema or argument value.
+        if (trie[node].bias > 0.0f && trie[node].next.empty()) {
+            cur_p->data[i].logit += trie[node].bias;
+            ++biased;
+        } else if (!trie[node].next.empty()) {
+            cur_p->data[i].logit += trie[node].bias > 0.0f ? trie[node].bias : 0.0f;
+            if (trie[node].bias > 0.0f) {
+                ++biased;
+            }
+        }
+    }
+    if (biased) cur_p->sorted = false;
+    return biased;
 }
 
 void llama_grammar_accept_impl(struct llama_grammar & grammar, llama_token token) {

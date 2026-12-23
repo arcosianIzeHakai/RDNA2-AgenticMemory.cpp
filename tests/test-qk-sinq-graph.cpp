@@ -88,6 +88,41 @@ int main() {
         std::printf("%s K=%d: base-only scale, original LoRA input, unassociated QK/F32 unchanged\n", ggml_type_name(type), k);
       }
     }
+
+    // Layer-input capture is per layer and availability-guarded: an enabled
+    // layer that the architecture does not expose (mellum never builds a
+    // t_layer_inp) is skipped instead of aborting the graph build.
+    {
+        llm_graph_result result(128);
+        llama_model_ptr model(llama_model_create(LLM_ARCH_MELLUM, llama_model_default_params()));
+        require(model != nullptr, "could not create metadata-only mellum model");
+        model->hparams.n_layer_all = 2;
+        model->hparams.n_embd = 128;
+        llm_graph_params params = {};
+        params.model = model.get();
+        params.res = &result;
+        params.cparams.embeddings_layer_inp = { false, true };
+        result.set_outputs(params);
+        require(result.get_layer_inp(1) == nullptr, "the unexposed layer must stay uncaptured");
+    }
+    {
+        // An exposed layer keeps being captured and marked as an output.
+        llm_graph_result result(128);
+        llama_model_ptr model(llama_model_create(LLM_ARCH_LLAMA, llama_model_default_params()));
+        require(model != nullptr, "could not create metadata-only model");
+        model->hparams.n_layer_all = 2;
+        model->hparams.n_embd = 128;
+        llm_graph_params params = {};
+        params.model = model.get();
+        params.res = &result;
+        params.cparams.embeddings_layer_inp = { false, true };
+        auto * tensor = ggml_new_tensor_1d(result.get_ctx(), GGML_TYPE_F32, 128);
+        result.t_layer_inp = { nullptr, tensor };
+        result.set_outputs(params);
+        require((tensor->flags & GGML_TENSOR_FLAG_OUTPUT) != 0,
+                "an exposed layer input was not marked as an output");
+    }
+
     std::puts("QK SINQ graph transport: OK");
     return 0;
 }

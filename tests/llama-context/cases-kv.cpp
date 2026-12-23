@@ -449,7 +449,9 @@ struct case_state_restore_failure : ctx_test {
                 return llama_state_seq_set_data(ctx.get(), state.data(), state.size(), 0) == 0;
             }},
             { "file", [&]() {
-                GGML_ASSERT(llama_state_seq_save_file(ctx.get(), path.c_str(), 0, tokens_save.data(), tokens_save.size()) > 0);
+                if (llama_state_seq_save_file(ctx.get(), path.c_str(), 0, tokens_save.data(), tokens_save.size()) == 0) {
+                    throw std::runtime_error("the sequence state file save returned 0");
+                }
                 llama_memory_seq_rm(mem, 0, -1, -1);
 
                 std::vector<uint8_t> data;

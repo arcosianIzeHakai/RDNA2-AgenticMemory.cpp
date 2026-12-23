@@ -48,8 +48,11 @@ def main() -> None:
     assert "metadata.swap(*prepared_owner)" not in kvarn, (
         "KVarN restore must preserve metadata object identity for shared MTP views"
     )
-    assert "metadata->swap_logical_state_from(**prepared_owner)" in kvarn, (
+    assert "metadata->swap_logical_state_unchecked(**prepared_owner)" in kvarn, (
         "KVarN restore must install validated logical state into the stable metadata object"
+    )
+    assert "metadata->logical_state_swap_compatible(*metadata_prepared)" in kvarn, (
+        "KVarN restore must validate the prepared metadata before atomic publication"
     )
     assert "get_tail_query_order(swa), get_tail_run_desc(swa), mask" in graph, (
         "iSWA tail planning must use the query order for the selected cache group"

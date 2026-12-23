@@ -2,6 +2,7 @@
 
 #include "llama-io.h"
 #include "llama-mmap.h"
+#include "llama-storage-stream.h"
 #include "ggml.h"
 #include "ggml-backend.h"
 
@@ -106,6 +107,18 @@ public:
         }
 #endif
     }
+    // Authenticated logical sources can span immutable prefix-chain packs.
+    // Retain the exact same deferred tensor/metadata publication contract;
+    // never reinterpret their manifest or pack path as a flat native state.
+    llama_io_read_file(std::shared_ptr<llama_storage::verified_reader> source,
+            const char * path, size_t begin) : file(nullptr), source_path(path),
+            original_size(source ? size_t(source->logical_size()) : 0),
+            verified_source(std::move(source)), source_cursor(begin) {
+        if (!verified_source || begin > original_size ||
+                verified_source->logical_size() > std::numeric_limits<size_t>::max()) {
+            throw std::runtime_error("invalid deferred logical SSD source");
+        }
+    }
     ~llama_io_read_file() {
         cancel();
         if (spool) { std::fclose(spool); }
@@ -121,17 +134,22 @@ public:
         callbacks.reserve(4096);
     }
     void read(void * dst, size_t size) override {
-        checked_source_range(file->tell(), size);
-        file->read_raw(dst, size);
+        checked_source_range(tell_source(), size);
+        if (verified_source) {
+            verified_source->read_at(source_cursor, dst, size);
+            source_cursor += size;
+        } else {
+            file->read_raw(dst, size);
+        }
         size_read += size;
     }
     llama_io_read_payload read_payload(size_t size) override {
         if (++payload_count > llama_file_stream::max_payloads) {
             throw std::runtime_error("SSD state deferred-payload metadata limit");
         }
-        const size_t start = file->tell();
+        const size_t start = tell_source();
         checked_source_range(start, size);
-        file->seek(start + size, SEEK_SET);
+        seek_source(start + size);
         size_read += size;
         return {size, start, this, {}};
     }
@@ -170,22 +188,42 @@ public:
         callbacks.push_back(std::move(callback));
     }
     void commit() override {
-        const size_t end = file->tell();
-        file->seek(0, SEEK_END);
-        if (file->tell() != original_size) { throw std::runtime_error("SSD state size changed before commit"); }
-        file->seek(end, SEEK_SET);
+        const size_t end = tell_source();
+        if (verified_source) {
+            if (verified_source->logical_size() != original_size) {
+                throw std::runtime_error("SSD logical state size changed before commit");
+            }
+            verified_source->verify_all();
+        } else {
+            file->seek(0, SEEK_END);
+            if (file->tell() != original_size) { throw std::runtime_error("SSD state size changed before commit"); }
+            file->seek(end, SEEK_SET);
+        }
         std::unique_ptr<llama_file> staged;
         if (spool) {
             if (std::fflush(spool) != 0) { throw std::runtime_error("SSD state spool flush failed"); }
             staged = std::make_unique<llama_file>(spool);
         }
         std::vector<uint8_t> transfer;
-        transfer.resize(llama_file_stream::chunk_bytes);
+        if (!verified_source || spool) { transfer.resize(llama_file_stream::chunk_bytes); }
         try {
             for (const auto & info : rinfos) {
                 if (info.clear) {
                     llama_file_stream::check_ram();
                     ggml_backend_tensor_memset(info.tensor, 0, info.offset, info.size);
+                    continue;
+                }
+                if (verified_source && !info.spool) {
+                    verified_source->visit_verified(info.file_offset, info.size,
+                            [&](uint64_t at, const unsigned char * data, size_t count) {
+                        if (at < info.file_offset || at - info.file_offset > info.size ||
+                                count > info.size - size_t(at - info.file_offset)) {
+                            throw std::runtime_error("deferred SSD source consumer range changed");
+                        }
+                        llama_file_stream::check_ram();
+                        ggml_backend_tensor_set(info.tensor, data,
+                                info.offset + size_t(at - info.file_offset), count);
+                    });
                     continue;
                 }
                 auto * input = info.spool ? staged.get() : file;
@@ -198,17 +236,22 @@ public:
                     done += count;
                 }
             }
-            file->seek(end, SEEK_SET);
+            seek_source(end);
             for (auto & callback : callbacks) { callback(); }
             cancel();
         } catch (...) {
-            file->seek(end, SEEK_SET);
+            seek_source(end);
             throw;
         }
     }
     void cancel() override { rinfos.clear(); callbacks.clear(); }
     size_t n_bytes() override { return size_read; }
 private:
+    size_t tell_source() const { return verified_source ? source_cursor : file->tell(); }
+    void seek_source(size_t at) {
+        if (verified_source) { source_cursor = at; }
+        else { file->seek(at, SEEK_SET); }
+    }
     struct read_info {
         ggml_tensor * tensor;
         size_t size;
@@ -278,6 +321,8 @@ private:
     llama_file * file;
     std::string source_path;
     size_t original_size;
+    std::shared_ptr<llama_storage::verified_reader> verified_source;
+    size_t source_cursor = 0;
     size_t size_read = 0;
     size_t payload_count = 0;
     size_t spool_bytes = 0;

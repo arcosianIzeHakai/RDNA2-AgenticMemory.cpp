@@ -2,6 +2,8 @@
 
 #include "build-info.h"
 #include "server-chat.h"
+#include "server-runtime-hub.h"
+#include "server-tool-call-recovery.h"
 #include "chat.h"
 #include "common.h"
 #include "json-schema-to-grammar.h"
@@ -11,11 +13,46 @@
 #include "server-common.h"
 
 #include <chrono>
+#include <algorithm>
 #include <sstream>
 
 //
 // task_params
 //
+
+std::vector<std::string> server_apply_sampling_override(
+        common_params_sampling & sampling, const nlohmann::json & settings) {
+    std::vector<std::string> applied;
+    auto number = [&](const char * key) -> const nlohmann::json * {
+        const auto it = settings.find(key);
+        return it != settings.end() && it->is_number() ? &*it : nullptr;
+    };
+    if (const auto * value = number("temperature")) {
+        sampling.temp = std::clamp(value->get<float>(), 0.0f, 2.0f);
+        applied.emplace_back("temperature");
+    }
+    if (const auto * value = number("top_k")) {
+        sampling.top_k = std::clamp(value->get<int32_t>(), int32_t(0), int32_t(1 << 20));
+        applied.emplace_back("top_k");
+    }
+    if (const auto * value = number("top_p")) {
+        sampling.top_p = std::clamp(value->get<float>(), 0.0f, 1.0f);
+        applied.emplace_back("top_p");
+    }
+    if (const auto * value = number("min_p")) {
+        sampling.min_p = std::clamp(value->get<float>(), 0.0f, 1.0f);
+        applied.emplace_back("min_p");
+    }
+    if (const auto * value = number("repeat_penalty")) {
+        sampling.penalty_repeat = std::clamp(value->get<float>(), 0.0f, 4.0f);
+        applied.emplace_back("repeat_penalty");
+    }
+    if (const auto * value = number("seed")) {
+        sampling.seed = value->get<uint32_t>();
+        applied.emplace_back("seed");
+    }
+    return applied;
+}
 
 json task_params::format_logit_bias(const std::vector<llama_logit_bias> & logit_bias) const {
     json data = json::array();
@@ -47,6 +84,7 @@ json task_params::to_json(bool only_metrics) const {
             {"dynatemp_range",            sampling.dynatemp_range},
             {"dynatemp_exponent",         sampling.dynatemp_exponent},
             {"top_k",                     sampling.top_k},
+            {"top_h",                     sampling.top_h},
             {"top_p",                     sampling.top_p},
             {"min_p",                     sampling.min_p},
             {"top_n_sigma",               sampling.top_n_sigma},
@@ -106,6 +144,7 @@ json task_params::to_json(bool only_metrics) const {
         {"dynatemp_range",            sampling.dynatemp_range},
         {"dynatemp_exponent",         sampling.dynatemp_exponent},
         {"top_k",                     sampling.top_k},
+        {"top_h",                     sampling.top_h},
         {"top_p",                     sampling.top_p},
         {"min_p",                     sampling.min_p},
         {"top_n_sigma",               sampling.top_n_sigma},
@@ -171,6 +210,37 @@ task_result_state::task_result_state(common_chat_session session)
     , oai_resp_message_id("msg_" + random_string()) {
 }
 
+void task_result_state::publish_completed_tool_call(size_t tool_call_index) {
+    // Identity comes from the assembled message; the arguments come from the
+    // accumulator, which verified the exact balanced object.
+    if (tool_call_index >= chat_msg.tool_calls.size()) return;
+    const auto & msg = chat_msg.tool_calls[tool_call_index];
+    if (msg.id.empty() || msg.name.empty()) return;
+    for (const auto & existing : completed_tool_calls) {
+        if (existing.call_id == msg.id) return; // duplicate delta
+    }
+    const auto it = streaming_tool_arg_accumulators.find(tool_call_index);
+    if (it == streaming_tool_arg_accumulators.end()) return;
+    nlohmann::json parsed;
+    std::string raw, error;
+    if (!it->second.extract_complete_object(parsed, raw, error)) return;
+    server_streaming_tool::call value;
+    value.call_id = msg.id;
+    value.name = msg.name;
+    value.arguments = std::move(parsed);
+    value.profile_id = archive_identity.profile_id;
+    value.conversation_id = archive_identity.conversation_id;
+    value.branch_id = archive_identity.branch_id;
+    completed_tool_calls.push_back(value);
+    // 1178 - hand the closed call to the exactly-once dispatcher. Without a
+    // durable identity nothing is submitted (the result could not be scoped).
+    if (archive_identity) {
+        server_runtime_hub::RuntimeHub::instance().submit_early_call(
+                value.profile_id, value.conversation_id, value.branch_id,
+                value.call_id, value.name, value.arguments);
+    }
+}
+
 common_chat_msg task_result_state::update_chat_msg(
         const common_chat_input & added,
         bool is_partial,
@@ -178,21 +248,58 @@ common_chat_msg task_result_state::update_chat_msg(
         bool filter_tool_calls) {
     auto msg_prv_copy = chat_msg;
     auto new_msg = is_partial ? chat_session.feed(added) : chat_session.finish(added);
+    if (!is_partial) {
+        // A model may emit a usable call in markup the configured parser does
+        // not know, alone or next to a call it did parse. Recover the rest
+        // instead of returning the broken call as plain text; a recovered
+        // call that duplicates a parsed one is not appended twice.
+        auto recovered = server_tool_call_recovery::recover(new_msg.content);
+        if (!recovered.calls.empty()) {
+            const size_t added = server_tool_call_recovery::merge_unique_calls(
+                    new_msg.tool_calls, std::move(recovered.calls));
+            if (added > 0) {
+                SRV_DBG("recovered %zu tool call(s) from assistant content\n", added);
+                new_msg.content = std::move(recovered.remaining_content);
+            }
+        }
+    }
     if (!new_msg.empty()) {
         new_msg.set_tool_call_ids(generated_tool_call_ids, gen_tool_call_id);
         chat_msg = new_msg;
         auto all_diffs = common_chat_msg_diff::compute_diffs(msg_prv_copy, chat_msg);
 
         if (!filter_tool_calls) {
+            for (auto & d : all_diffs) {
+                if (d.tool_call_index != std::string::npos && !d.tool_call_delta.arguments.empty()) {
+                    auto & acc = streaming_tool_arg_accumulators[d.tool_call_index];
+                    std::string err;
+                    if (!acc.push_bytes(d.tool_call_delta.arguments, err)) {
+                        streaming_tool_arg_error = true;
+                    } else if (acc.is_utf8_clean() && acc.has_complete_object()) {
+                        d.tool_call_complete = true;
+                        publish_completed_tool_call(d.tool_call_index);
+                    }
+                }
+            }
             diffs = std::move(all_diffs);
         } else {
             for (auto & d : all_diffs) {
+                if (d.tool_call_index != std::string::npos && !d.tool_call_delta.arguments.empty()) {
+                    auto & acc = streaming_tool_arg_accumulators[d.tool_call_index];
+                    std::string err;
+                    if (!acc.push_bytes(d.tool_call_delta.arguments, err)) {
+                        streaming_tool_arg_error = true;
+                    } else if (acc.is_utf8_clean() && acc.has_complete_object()) {
+                        d.tool_call_complete = true;
+                        publish_completed_tool_call(d.tool_call_index);
+                    }
+                }
                 // If this is a new type of delta, flush all currently pending tool call names
                 for (size_t i = 0; i < chat_msg.tool_calls.size(); ++i) {
                     if (sent_tool_call_names.count(i) || chat_msg.tool_calls[i].name.empty()) {
                         continue;
                     }
-                    if (d.tool_call_index != i || !d.tool_call_delta.arguments.empty()) {
+                    if (d.tool_call_index != i || !d.tool_call_delta.arguments.empty() || d.tool_call_complete) {
                         common_chat_msg_diff header;
                         header.tool_call_index      = i;
                         header.tool_call_delta.id   = chat_msg.tool_calls[i].id;
@@ -207,14 +314,14 @@ common_chat_msg task_result_state::update_chat_msg(
                 } else {
                     size_t i = d.tool_call_index;
                     if (sent_tool_call_names.count(i)) {
-                        if (!d.tool_call_delta.arguments.empty()) {
+                        if (!d.tool_call_delta.arguments.empty() || d.tool_call_complete) {
                             d.tool_call_delta.name = "";
                             d.tool_call_delta.id   = "";
                             diffs.push_back(std::move(d));
                         }
                     } else {
                         // Not sent yet.
-                        if (!d.tool_call_delta.arguments.empty() || !is_partial) {
+                        if (!d.tool_call_delta.arguments.empty() || !is_partial || d.tool_call_complete) {
                             d.tool_call_delta.name = chat_msg.tool_calls[i].name;
                             d.tool_call_delta.id   = chat_msg.tool_calls[i].id;
                             diffs.push_back(std::move(d));
@@ -326,6 +433,19 @@ std::vector<unsigned char> completion_token_output::str_to_bytes(const std::stri
 //
 json server_task_result_cmpl_final::to_json() {
     GGML_ASSERT(is_updated && "update() must be called before to_json()");
+    // Streaming clients can only dispatch a completed call once the exact
+    // argument bytes form a complete JSON object. Validate without parsing and
+    // reserializing them so formatting/escape bytes remain verbatim on wire.
+    for (const auto & tool_call : oaicompat_msg.tool_calls) {
+        try {
+            const json args = json::parse(tool_call.arguments);
+            if (!args.is_object()) {
+                throw std::runtime_error("tool arguments must be a JSON object");
+            }
+        } catch (const std::exception & e) {
+            throw std::runtime_error(std::string("incomplete or invalid tool-call arguments; refusing completion: ") + e.what());
+        }
+    }
     switch (res_type) {
         case TASK_RESPONSE_TYPE_NONE:
             return to_json_non_oaicompat();
@@ -418,10 +538,12 @@ json server_task_result_cmpl_final::to_json_oaicompat() {
     if (stop == STOP_TYPE_WORD || stop == STOP_TYPE_EOS) {
         finish_reason = "stop";
     }
+    size_t replaced_text = 0;
+    const std::string safe_text = is_valid_utf8(content.text) ? content.text : sanitize_invalid_utf8(content.text, replaced_text);
     json res = json {
         {"choices",            json::array({
             json{
-                {"text",          content.text},
+                {"text",          safe_text},
                 {"index",         index},
                 {"logprobs",      logprobs},
                 {"finish_reason", finish_reason},
@@ -455,6 +577,7 @@ json server_task_result_cmpl_final::to_json_oaicompat_chat() {
         msg.role = "assistant";
         msg.content = content.text;
     }
+    sanitize_chat_msg_utf8(msg);
     if (stop == STOP_TYPE_WORD || stop == STOP_TYPE_EOS) {
         finish_reason = msg.tool_calls.empty() ? "stop" : "tool_calls";
     }
@@ -576,6 +699,7 @@ json server_task_result_cmpl_final::to_json_oaicompat_resp() {
         msg.role = "assistant";
         msg.content = content.text;
     }
+    sanitize_chat_msg_utf8(msg);
 
     std::vector<json> output;
 
@@ -728,6 +852,15 @@ json server_task_result_cmpl_final::to_json_oaicompat_resp_stream() {
             {"name",      tool_call.name}
         };
         server_sent_events.push_back(json {
+            {"event", "response.function_call_arguments.done"},
+            {"data", json {
+                {"type", "response.function_call_arguments.done"},
+                {"item_id", "fc_" + tool_call.id},
+                {"output_index", item_output_index},
+                {"arguments", tool_call.arguments}
+            }}
+        });
+        server_sent_events.push_back(json {
             {"event", "response.output_item.done"},
             {"data", json {
                 {"type", "response.output_item.done"},
@@ -768,9 +901,11 @@ json server_task_result_cmpl_final::to_json_oaicompat_resp_stream() {
 }
 
 json server_task_result_cmpl_final::to_json_oaicompat_asr() {
+    size_t replaced_asr = 0;
+    const std::string safe_asr_text = is_valid_utf8(oaicompat_msg.content) ? oaicompat_msg.content : sanitize_invalid_utf8(oaicompat_msg.content, replaced_asr);
     json event = json {
         {"type",  "transcript.text.done"},
-        {"text",  oaicompat_msg.content},
+        {"text",  safe_asr_text},
         {"usage", json {
             {"type",         "tokens"},
             {"input_tokens",  n_prompt_tokens},
@@ -1140,10 +1275,12 @@ json server_task_result_cmpl_partial::to_json_oaicompat() {
             {"content", completion_token_output::probs_vector_to_json({prob_output}, post_sampling_probs)},
         };
     }
+    size_t replaced_text = 0;
+    const std::string safe_text = is_valid_utf8(content.text) ? content.text : sanitize_invalid_utf8(content.text, replaced_text);
     json res = json {
         {"choices",            json::array({
             json{
-                {"text",          content.text},
+                {"text",          safe_text},
                 {"index",         index},
                 {"logprobs",      logprobs},
                 {"finish_reason", nullptr},
@@ -1813,6 +1950,11 @@ json server_task_result_slot_erase::to_json() {
         { "id_slot",  id_slot },
         { "n_erased", n_erased },
     };
+}
+
+// server_task_result_cache_flush
+json server_task_result_cache_flush::to_json() {
+    return json {{"success", success}, {"message", message}};
 }
 
 //

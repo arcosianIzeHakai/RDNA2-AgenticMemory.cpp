@@ -10,6 +10,37 @@ function Get-Rdna2CacheValue($Object,[string]$Name,$Default=$null) {
  if($Object -is [Collections.IDictionary]){if($Object.Contains($Name)){return ,$Object[$Name]};return ,$Default}
  $property=$Object.PSObject.Properties[$Name];if($null -ne $property){return ,$property.Value};return ,$Default
 }
+function ConvertTo-Rdna2PolicyLimit($Value,[string]$Name) {
+ if($null -eq $Value -or $Value -is [bool]){throw "Invalid nonnegative integer policy value: $Name"}
+ try{$number=[decimal]$Value}catch{throw "Invalid nonnegative integer policy value: $Name"}
+ if($number -lt 0 -or $number -gt [long]::MaxValue -or $number -ne [decimal]::Truncate($number)){throw "Invalid nonnegative integer policy value: $Name"}
+ return [long]$number
+}
+function Resolve-Rdna2CachePolicyLimits($ExistingPolicy,[string]$ModelId,[long]$MaxFileBytes=-1,[long]$MaxModelBytes=-1,[long]$ReserveDiskBytes=-1) {
+ if($MaxFileBytes -lt -1 -or $MaxModelBytes -lt -1 -or $ReserveDiskBytes -lt -1){throw 'Policy override values must be nonnegative or omitted'}
+ $old=$ExistingPolicy;$isRefresh=$null -ne $old
+ $oldEntries=$null;if($isRefresh){$oldEntries=Get-Rdna2CacheValue $old 'entries' @()}
+ if($isRefresh -and ((Get-Rdna2CacheValue $old 'schema' 0) -notin @(3,4) -or $oldEntries -isnot [Collections.IEnumerable] -or $oldEntries -is [string] -or $oldEntries -is [Collections.IDictionary])){throw 'Existing SSD policy is malformed; preserving it instead of replacing it'}
+ $entry=$null
+ if($isRefresh){foreach($candidate in @($oldEntries)){if([string](Get-Rdna2CacheValue $candidate 'model_id' '') -ceq $ModelId){$entry=$candidate;break}}}
+ $file=if($MaxFileBytes -ge 0){[long]$MaxFileBytes}elseif($isRefresh -and $null -ne (Get-Rdna2CacheValue $old 'max_file_bytes' $null)){ConvertTo-Rdna2PolicyLimit (Get-Rdna2CacheValue $old 'max_file_bytes') 'max_file_bytes'}else{[long]0}
+ $model=if($MaxModelBytes -ge 0){[long]$MaxModelBytes}elseif($isRefresh -and $null -ne (Get-Rdna2CacheValue $old 'max_model_bytes' $null)){ConvertTo-Rdna2PolicyLimit (Get-Rdna2CacheValue $old 'max_model_bytes') 'max_model_bytes'}else{[long]0}
+ $entryModel=if($MaxModelBytes -lt 0 -and $null -ne (Get-Rdna2CacheValue $entry 'max_model_bytes' $null)){ConvertTo-Rdna2PolicyLimit (Get-Rdna2CacheValue $entry 'max_model_bytes') 'entry.max_model_bytes'}else{$model}
+ $legacyCap=$false
+ if($isRefresh){
+  foreach($key in @('max_file_bytes','max_model_bytes')){
+   $saved=Get-Rdna2CacheValue $old $key $null
+   if($null -ne $saved -and (ConvertTo-Rdna2PolicyLimit $saved $key) -gt 0){$legacyCap=$true}
+  }
+  foreach($candidate in @($oldEntries)){
+   $saved=Get-Rdna2CacheValue $candidate 'max_model_bytes' $null
+   if($null -ne $saved -and (ConvertTo-Rdna2PolicyLimit $saved 'entry.max_model_bytes') -gt 0){$legacyCap=$true}
+  }
+ }
+ $disk=if($ReserveDiskBytes -ge 0){[long]$ReserveDiskBytes}elseif($isRefresh -and $null -ne (Get-Rdna2CacheValue $old 'reserve_disk_bytes' $null)){ConvertTo-Rdna2PolicyLimit (Get-Rdna2CacheValue $old 'reserve_disk_bytes') 'reserve_disk_bytes'}elseif($legacyCap){[long]20000000000}else{[long]0}
+ $ram=if($isRefresh -and $null -ne (Get-Rdna2CacheValue $old 'reserve_ram_bytes' $null)){ConvertTo-Rdna2PolicyLimit (Get-Rdna2CacheValue $old 'reserve_ram_bytes') 'reserve_ram_bytes'}else{[long]536870912}
+ return @{max_file_bytes=$file;max_model_bytes=$model;entry_max_model_bytes=$entryModel;reserve_disk_bytes=$disk;reserve_ram_bytes=$ram}
+}
 function ConvertTo-Rdna2CacheString([string]$Text) {
  $b=New-Object Text.StringBuilder;[void]$b.Append('"')
  foreach($ch in $Text.ToCharArray()) {
@@ -252,9 +283,42 @@ function Write-Rdna2CacheAtomic([string]$Path,[string]$Json) {
   if(Test-Path -LiteralPath $Path){[IO.File]::Replace($temp,$Path,[System.Management.Automation.Language.NullString]::Value)}else{[IO.File]::Move($temp,$Path)}
  }finally{if(Test-Path -LiteralPath $temp){[IO.File]::Delete($temp)}}
 }
+function New-Rdna2RouterCachePolicy {
+ [CmdletBinding()]
+ param([Parameter(Mandatory=$true)][string]$Root,[Parameter(Mandatory=$true)][string]$DataDirectory,[Parameter(Mandatory=$true)][string[]]$ModelIds)
+ $locker=$null
+ try {
+  if($ModelIds.Count -lt 1){throw 'The router requires at least one registered model'}
+  $ids=New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+  foreach($id in $ModelIds){if(!(Test-Rdna2CacheModelId $id) -or !$ids.Add($id)){throw 'Router model IDs must be valid and unique'}}
+  $data=Get-Rdna2CacheWritableDirectory $DataDirectory
+  $path=Join-Path $data 'auto-ssd-policy.json'
+  $locker=[IO.File]::Open(($path+'.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+  $previous=$null
+  if(Test-Path -LiteralPath $path){$previous=[Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($path))|ConvertFrom-Json -ErrorAction Stop}
+  $limits=Resolve-Rdna2CachePolicyLimits $previous $ModelIds[0]
+  $cache=if($null -ne $previous){[string](Get-Rdna2CacheValue $previous 'cache_dir' '')}else{''}
+  if(!$cache){$cache=Join-Path $data 'ssd-cache'}
+  $cache=Get-Rdna2CacheWritableDirectory $cache
+  # The model worker derives its exact model/projector/speculative identity.
+  # Preserve pre-existing entries and physical limits while adding router IDs.
+  $previousEntries=Get-Rdna2CacheValue $previous 'entries' @()
+  $entries=@($previousEntries)
+  $allIds=New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+  $previousIds=Get-Rdna2CacheValue $previous 'native_derived_models' @()
+  foreach($id in $previousIds){[void]$allIds.Add([string]$id)}
+  foreach($id in $ModelIds){[void]$allIds.Add($id)}
+  $policy=@{schema=[long]4;prefix_mode='incremental_pre_prompt_v1';cache_dir=$cache;max_file_bytes=[long]$limits.max_file_bytes;max_model_bytes=[long]$limits.max_model_bytes;reserve_disk_bytes=[long]$limits.reserve_disk_bytes;reserve_ram_bytes=[long]$limits.reserve_ram_bytes;entries=@($entries);native_derived_models=@($allIds|Sort-Object)}
+  Write-Rdna2CacheAtomic $path (ConvertTo-Rdna2CacheJson $policy)
+  $onDisk=[Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($path))|ConvertFrom-Json -ErrorAction Stop
+  if($onDisk.schema -ne 4 -or @($onDisk.native_derived_models).Count -ne $allIds.Count){throw 'Router SSD policy did not round trip'}
+  return [pscustomobject]@{Enabled=$true;PolicyPath=$path;CacheDirectory=$cache;Schema=4;Environment=@{MSTY_AUTO_SSD_CACHE_DISABLED='0';MSTY_AUTO_SSD_CACHE_POLICY=$path};Reason='Native per-worker SSD identity enabled for registered router models'}
+ }finally{if($null -ne $locker){$locker.Dispose()}}
+}
+
 function New-Rdna2CachePolicy {
  [CmdletBinding()]
- param([Parameter(Mandatory=$true)][string]$Root,[Parameter(Mandatory=$true)]$Preset,[Parameter(Mandatory=$true)]$Paths,$Settings=$null,[Collections.IDictionary]$Environment=@{},[string]$CacheDirectory='',[string]$PolicyPath='',[string]$DataDirectory='')
+ param([Parameter(Mandatory=$true)][string]$Root,[Parameter(Mandatory=$true)]$Preset,[Parameter(Mandatory=$true)]$Paths,$Settings=$null,[Collections.IDictionary]$Environment=@{},[string]$CacheDirectory='',[string]$PolicyPath='',[string]$DataDirectory='',[long]$MaxFileBytes=-1,[long]$MaxModelBytes=-1,[long]$ReserveDiskBytes=-1)
  $disabled=@{MSTY_AUTO_SSD_CACHE_DISABLED='1';MSTY_AUTO_SSD_CACHE_POLICY=''};$locker=$null
  try {
   $id=[string](Get-Rdna2CacheValue $Preset 'model_id');if(!(Test-Rdna2CacheModelId $id)){throw 'Model ID is not a valid stable namespaced identifier'}
@@ -267,6 +331,11 @@ function New-Rdna2CachePolicy {
   try{$null=Get-Rdna2CacheWritableDirectory (Split-Path -Parent $PolicyPath)}catch{$PolicyPath=Join-Path $DataDirectory 'auto-ssd-policy.json';$null=Get-Rdna2CacheWritableDirectory $DataDirectory}
   $policyParent=Get-Rdna2CachePath (Split-Path -Parent $PolicyPath);$PolicyPath=Join-Path $policyParent ([IO.Path]::GetFileName($PolicyPath))
   $locker=[IO.File]::Open(($PolicyPath+'.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+  $previousPolicy=$null
+  if([IO.File]::Exists($PolicyPath)){
+   try{$previousPolicy=[IO.File]::ReadAllText($PolicyPath,[Text.Encoding]::UTF8)|ConvertFrom-Json -ErrorAction Stop}catch{throw 'Existing SSD policy cannot be parsed; preserving it instead of replacing it.'}
+  }
+  $policyLimits=Resolve-Rdna2CachePolicyLimits $previousPolicy $id $MaxFileBytes $MaxModelBytes $ReserveDiskBytes
   $model=Get-Rdna2CacheFileFacts ([string](Get-Rdna2CacheValue $Paths 'model')) -Gguf
   $projector=[string](Get-Rdna2CacheValue $Paths 'projector' '');$mmproj=$null;if($projector){$mmproj=Get-Rdna2CacheFileFacts $projector -Gguf}
   $modules=@();foreach($name in @('llama-server.exe','llama-server-impl.dll','llama-common.dll','llama.dll','ggml-hip.dll','ggml-base.dll','ggml.dll','mtmd.dll')){$facts=Get-Rdna2CacheFileFacts (Join-Path (Join-Path $Root 'bin') $name);$facts.name=$name;$modules+=,$facts}
@@ -276,14 +345,19 @@ function New-Rdna2CachePolicy {
   $identity=@{model_id=$id;prefix_mode='incremental_pre_prompt_v1';model=$model;mmproj=$mmproj;runtime_files=$modules;config=(Get-Rdna2CacheConfig $Preset);env=$envFacts}
   $soft=@{template_source='embedded GGUF header (bound by complete header hash)';template_sha256=$model.header_sha256}
   $template=[string](Get-Rdna2CacheValue $Paths 'template' '');if($template){$soft.template=Get-Rdna2CacheFileFacts $template;$soft.template_source='selected external template';$soft.template_sha256=$soft.template.sha256}
-  $entry=@{model_id=$id;identity=$identity;fingerprint=(Get-Rdna2CacheTextHash (ConvertTo-Rdna2CacheJson $identity));soft=$soft;max_model_bytes=[int64]80000000000}
+  $entry=@{model_id=$id;identity=$identity;fingerprint=(Get-Rdna2CacheTextHash (ConvertTo-Rdna2CacheJson $identity));soft=$soft;max_model_bytes=[int64]$policyLimits.entry_max_model_bytes}
   $entry.cache_dir=Join-Path (Join-Path $cache 'models') (Get-Rdna2CacheTextHash $id)
   [void][IO.Directory]::CreateDirectory($entry.cache_dir)
   $nativeDerived=[bool](Get-Rdna2CacheValue (Get-Rdna2CacheValue $Preset 'ini') 'ple' '')
+# The native runtime derives auxiliary inputs whenever a second shard
+# (projector, draft) or any speculative identity is present: SSSD presets all
+# carry one, so a static launcher identity would be rejected at restore time.
+$specType=[string](Get-Rdna2CacheValue (Get-Rdna2CacheValue $Preset 'ini') 'spec-type' '')
+if(!$nativeDerived -and (($specType -and $specType -ne 'none') -or [string](Get-Rdna2CacheValue $Paths 'projector' ''))){$nativeDerived=$true}
   $entries=@();if(!$nativeDerived){$entries=@($entry)}
-  # Schema 4 carries only validated stable model identities. Every model gets
-  # its own 80 GB allowance, even though all namespaces share one root folder.
-  $policy=@{schema=[int64]4;prefix_mode='incremental_pre_prompt_v1';cache_dir=$cache;max_file_bytes=[int64]80000000000;max_model_bytes=[int64]80000000000;reserve_ram_bytes=[int64]536870912;entries=$entries}
+  # Zero byte caps defer to physical disk, RAM and storage-format admission.
+  # Existing explicit caps/reserves are retained when refreshing this policy.
+  $policy=@{schema=[int64]4;prefix_mode='incremental_pre_prompt_v1';cache_dir=$cache;max_file_bytes=[int64]$policyLimits.max_file_bytes;max_model_bytes=[int64]$policyLimits.max_model_bytes;reserve_disk_bytes=[int64]$policyLimits.reserve_disk_bytes;reserve_ram_bytes=[int64]$policyLimits.reserve_ram_bytes;entries=$entries}
   if($nativeDerived){$policy.native_derived_models=@($id)}
   Write-Rdna2CacheAtomic $PolicyPath (ConvertTo-Rdna2CacheJson $policy)
   $fingerprint=if($nativeDerived){''}else{$entry.fingerprint}

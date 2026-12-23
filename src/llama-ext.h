@@ -122,6 +122,9 @@ LLAMA_API ggml_backend_dev_t llama_model_get_device(const struct llama_model * m
 LLAMA_API llama_memory_breakdown llama_get_memory_breakdown(const struct llama_context * ctx);
 LLAMA_API llama_kv_memory_stats llama_get_kv_memory_stats(const struct llama_context * ctx);
 
+// Clear a fresh context after its successful single-sequence startup decode.
+LLAMA_API void llama_memory_clear_after_warmup(llama_context * ctx);
+
 LLAMA_API std::vector<ggml_tensor *> llama_memory_get_tensors(const llama_memory_t mem);
 
 // the backend buffers that a state write of this memory would touch - empty caches report none

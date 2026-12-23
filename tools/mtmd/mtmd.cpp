@@ -918,7 +918,8 @@ struct mtmd_context {
     mtmd_context(const char * mmproj_fname,
                    const llama_model * text_model,
                    const mtmd_context_params & ctx_params,
-                   bool no_alloc = false) :
+                   bool no_alloc = false,
+                   bool defer_vision_warmup = false) :
         print_timings   (ctx_params.print_timings),
         n_threads       (ctx_params.n_threads),
         media_marker    (ctx_params.media_marker),
@@ -972,6 +973,9 @@ struct mtmd_context {
         if (!models.v && !models.a && !models.gen_a) {
             throw std::runtime_error(mtmd_format("Failed to load mmproj model from %s\n", mmproj_fname));
         }
+        const auto registry = device ? ggml_backend_dev_backend_reg(device) : nullptr;
+        const bool rocm_vision = models.v && !models.a && !models.gen_a && registry &&
+                std::strcmp(ggml_backend_reg_name(registry), "ROCm") == 0;
 
         int max_nodes = 0;
         for (const auto * m : { models.v.get(), models.a.get(), models.gen_a.get() }) {
@@ -983,12 +987,21 @@ struct mtmd_context {
         // no_alloc only measures memory, nothing is computed
         backends = std::make_unique<mtmd_backends>(device, no_alloc ? 1 : ctx_params.n_threads, max_nodes,
                                                    ctx_params.cb_eval, ctx_params.cb_eval_user_data);
+#if defined(_WIN32)
+        if (no_alloc && rocm_vision) {
+            backends->measured_compute_bytes.resize(backends->ptrs.size());
+        }
+#endif
 
         // like llama_context::sched_reserve(), each warmup reserves its graph on the shared scheduler
         mtmd_subctx_params sctx_params {
             /* flash_attn_type   */ mtmd_to_flash_attn_type(ctx_params.flash_attn_type),
             /* warmup            */ ctx_params.warmup,
         };
+        if (defer_vision_warmup && rocm_vision) {
+            // First media encode runs the existing warmup using the actual input shape.
+            sctx_params.warmup = false;
+        }
         if (models.v) {
             ctx_v = std::make_unique<mtmd_subcontext>(*models.v, *backends, sctx_params);
         }
@@ -1676,15 +1689,28 @@ private:
     }
 };
 
-mtmd_context * mtmd_init_from_file(const char * mmproj_fname,
+static mtmd_context * mtmd_init_from_file_impl(const char * mmproj_fname,
         const struct llama_model * text_model,
-        const struct mtmd_context_params ctx_params) {
+        const struct mtmd_context_params & ctx_params,
+        bool defer_vision_warmup) {
     try {
-        return new mtmd_context(mmproj_fname, text_model, ctx_params);
+        return new mtmd_context(mmproj_fname, text_model, ctx_params, false, defer_vision_warmup);
     } catch (const std::exception & e) {
         LOG_ERR("%s: error: %s\n", __func__, e.what());
         return nullptr;
     }
+}
+
+mtmd_context * mtmd_init_from_file(const char * mmproj_fname,
+        const struct llama_model * text_model,
+        const struct mtmd_context_params ctx_params) {
+    return mtmd_init_from_file_impl(mmproj_fname, text_model, ctx_params, false);
+}
+
+mtmd_context * mtmd_init_from_file_defer_vision_warmup(const char * mmproj_fname,
+        const struct llama_model * text_model,
+        const struct mtmd_context_params ctx_params) {
+    return mtmd_init_from_file_impl(mmproj_fname, text_model, ctx_params, true);
 }
 
 void mtmd_free(mtmd_context * ctx) {
@@ -3718,7 +3744,7 @@ static llama_context_ptr yue2_nar_context(mtmd_context * ctx, const mtmd_gen_inp
         if (llama_state_seq_set_data(lctx.get(), inp->backbone_state, inp->backbone_state_size, 0) == 0) {
             continue;
         }
-        if (llama_memory_seq_pos_max(llama_get_memory(lctx.get()), 0) != inp->backbone_n_past - 1) {
+        if (llama_memory_seq_pos_max_any(llama_get_memory(lctx.get()), 0) != inp->backbone_n_past - 1) {
             LOG_ERR("%s: the backbone state does not hold %d positions\n", __func__, inp->backbone_n_past);
             return nullptr;
         }

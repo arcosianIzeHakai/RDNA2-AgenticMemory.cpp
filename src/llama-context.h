@@ -15,15 +15,17 @@
 #include <array>
 #include <map>
 #include <memory>
+#include <set>
 #include <vector>
 
 struct llama_model;
 class llama_batch_allocr;
 class llama_moe_cache;
+class llama_moe_router;
 
 class llama_io_read_i;
 class llama_io_write_i;
-namespace llama_storage { class stream_reader; }
+namespace llama_storage { class verified_reader; }
 
 // "memory" as in abstract memory for the context
 struct llama_memory_i;
@@ -146,6 +148,11 @@ struct llama_context {
     void set_nextn_layer_offset(int32_t offset);
     void set_causal_attn(bool value);
 
+    // 118 - allowed-token set for the next lm-head slice (grammar bridge).
+    // Bounded by LLAMA_NEXT_ALLOWED_MAX; invalid ids or an empty set clear it.
+    void set_next_allowed_tokens(const llama_token * tokens, size_t n_tokens);
+    void clear_next_allowed_tokens();
+
     void set_adapters_lora(llama_adapter_lora ** adapters, size_t n_adapters, float * scales);
 
     bool adapters_lora_are_same(llama_adapter_lora ** adapters, size_t n_adapters, float * scales);
@@ -198,7 +205,7 @@ struct llama_context {
             llama_seq_id seq_id, const char * filepath, uint64_t offset, uint64_t bytes);
 
     llama_state_seq_restore_plan * state_seq_prepare_stream(
-            const std::shared_ptr<llama_storage::stream_reader> & reader,
+            const std::shared_ptr<llama_storage::verified_reader> & reader,
             const char * source_path, llama_seq_id seq_id,
             llama_token * tokens_out, size_t n_token_capacity,
             size_t * n_token_count_out, size_t * n_bytes_out,
@@ -245,6 +252,9 @@ struct llama_context {
     void perf_reset();
 
     llama_memory_breakdown memory_breakdown() const;
+
+    // MoE cache counters, false when the context has no MoE cache
+    bool moe_cache_stats(llama_moe_cache_stats & stats) const;
 
     //
     // training
@@ -325,7 +335,40 @@ public:
 
     bool set_sampler(llama_seq_id seq_id, llama_sampler * sampler);
 
+    // Activation steering (CAA-style hidden-state addition).
+    //
+    // The vector is applied to the residual stream at `layer` during the
+    // forward pass. Setting or clearing the steering invalidates the cached
+    // graph, so the next decode rebuilds it with the new state.
+    int32_t set_activation_steering(int32_t layer, const float * vector, int32_t n_dims, float strength);
+    // Variant that only steers rows whose position is at or above
+    // min_position. The runtime uses it to steer the generated continuation
+    // while leaving the prompt rows (and therefore the reusable prefix) intact.
+    int32_t set_activation_steering_range(int32_t layer, const float * vector, int32_t n_dims,
+            float strength, int32_t min_position);
+    void    clear_activation_steering();
+    const llama_activation_steering & activation_steering() const { return steering_state; }
+
+    // 1265 - opt-in attention capture (see llama.h). Disabled by default.
+    bool set_attention_capture(int32_t layer, float * buffer, size_t size);
+    const float * get_attention_weights(int32_t layer, int32_t * n_head, int32_t * n_kv) const;
+
+    // 1240 - one K/V row of `layer` at `cell`, written/read through the memory.
+    bool set_kv_row(int32_t layer, uint32_t cell, llama_pos pos,
+            const float * k, size_t n_k, const float * v, size_t n_v);
+    bool get_kv_row(int32_t layer, uint32_t cell, float * k, size_t n_k, float * v, size_t n_v) const;
+    // internal: the pre-softmax scores captured next to the weights
+    LLAMA_API const float * get_attention_scores(int32_t layer, int32_t * n_head, int32_t * n_kv) const;
+
+    // KnapSpec decoupled self-speculative subblock skipping
+    int32_t set_knapspec_skip_mask(const uint8_t * skip_attn, const uint8_t * skip_mlp, int32_t n_layers);
+    void    clear_knapspec_skip_mask();
+    const llama_knapspec_skip & knapspec_skip() const { return knapspec_state; }
+
 private:
+    // 1265 - publish the captured attention tensors of a computed graph
+    void capture_attention(const llm_graph_result * res);
+
     llm_graph_result * get_gf_res_prev();
 
     llm_graph_params graph_params(
@@ -378,6 +421,13 @@ private:
 
     llama_cparams cparams;
 
+    // Activation steering state (CAA-style). Owned by the context and shared
+    // with the graph builder through cparams.activation_steering.
+    llama_activation_steering steering_state;
+
+    // KnapSpec subblock skip state. Owned by the context and shared via cparams.knapspec_skip.
+    llama_knapspec_skip knapspec_state;
+
     llama_adapter_cvec_ptr  cvec;
     llama_adapter_loras_ptr loras;
 
@@ -385,6 +435,7 @@ private:
 
     llama_memory_ptr memory;
     llama_moe_cache_ptr moe_cache;
+    std::unique_ptr<llama_moe_router> moe_router; // 1274 - ReMoE router delta, null when off
 
     // decode output (2-dimensional array: [n_outputs][n_vocab])
     buffer_view<float> logits = {nullptr, 0};
@@ -499,6 +550,20 @@ private:
     std::vector<size_t>                     backend_kvarn_workspace_y_size;
     std::vector<size_t>                     backend_kvarn_workspace_split_k_size;
 
+    // 1265 - opt-in attention capture, one entry per model layer. A capture is
+    // configured by the caller and filled after each computation; nothing runs
+    // when no layer is captured.
+    struct attention_capture {
+        float * buffer = nullptr;   // caller-owned [n_head, n_kv]
+        size_t capacity = 0;         // floats available in buffer
+        std::vector<float> scores;   // pre-softmax reference copy
+        int32_t n_head = 0;
+        int32_t n_kv = 0;
+        bool ready = false;
+    };
+    std::vector<attention_capture> attention_captures;
+    std::set<int32_t> attention_capture_layers;
+
     // Separate arenas give batches with and without outputs distinct CUDA graph cache keys.
     std::array<llm_graph_result_ptr, 2> gf_res_prev;
     llm_graph_result_ptr gf_res_reserve;
@@ -542,6 +607,14 @@ private:
 
     // env: LLAMA_GRAPH_REUSE_DISABLE
     bool graph_reuse_disable = false;
+
+    // 118 - allowed-token set published by the sampler for the next lm-head
+    // slice (grammar bridge). It is consumed by the next graph build and
+    // cleared after the decode. next_allowed_in_ubatch marks the last ubatch
+    // of the current decode, the only one the set applies to.
+    std::vector<llama_token> next_allowed_tokens;
+    bool next_allowed_valid   = false;
+    bool next_allowed_in_ubatch = false;
 
     // true after the prism.hadamard coverage check passes on a reserved graph
     bool hadamard_verified = false;

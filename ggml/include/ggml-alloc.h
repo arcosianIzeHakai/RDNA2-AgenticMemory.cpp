@@ -82,6 +82,11 @@ GGML_API size_t                       ggml_backend_alloc_ctx_tensors_from_buft_s
 GGML_API struct ggml_backend_buffer * ggml_backend_alloc_ctx_tensors_from_buft(struct ggml_context * ctx, ggml_backend_buffer_type_t buft);
 GGML_API struct ggml_backend_buffer * ggml_backend_alloc_ctx_tensors(struct ggml_context * ctx, ggml_backend_t backend);
 
+#ifdef _WIN32
+// Allocate plain CPU tensors in zero-filled committed pages without touching them.
+GGML_API struct ggml_backend_buffer * ggml_backend_alloc_ctx_tensors_cpu_demand_zero(struct ggml_context * ctx);
+#endif
+
 #ifdef  __cplusplus
 }
 #endif

@@ -25,7 +25,6 @@ import type { ReasoningEffortLevel } from '#lib/types/index.ts';
 // into the stores, and going through it here would read a half-built module
 import { TTLCache } from '#lib/utils/cache-ttl.ts';
 import { detectThinkingSupport } from '#lib/utils/chat-template-thinking-detector.ts';
-import { SvelteMap } from 'svelte/reactivity';
 
 /**
  * The slice of modelsStore the manager reads. Kept narrow on purpose so it
@@ -51,8 +50,11 @@ export class ModelPropsManager {
 		maxEntries: MODEL_PROPS_CACHE.MAX_ENTRIES,
 		ttlMs: MODEL_PROPS_CACHE.TTL_MS
 	});
-	/** Props requests in flight, a second caller awaits the same request. */
-	private fetching = new SvelteMap<string, Promise<ApiLlamaCppServerProps | null>>();
+	/** Props requests in flight (non-reactive so getters/$effects never self-trigger). */
+	private fetching = new Map<string, Promise<ApiLlamaCppServerProps | null>>();
+	/** Short negative-cache cooldown so a failing /props?model=<id> does not spin. */
+	private failedAt = new Map<string, number>();
+	private static readonly FAILURE_COOLDOWN_MS = 10_000;
 
 	/**
 	 * Whether the selected model's chat template supports thinking/reasoning.
@@ -171,14 +173,22 @@ export class ModelPropsManager {
 
 		if (inFlight) return inFlight;
 
+		const lastFail = this.failedAt.get(modelId);
+
+		if (lastFail !== undefined && Date.now() - lastFail < ModelPropsManager.FAILURE_COOLDOWN_MS) {
+			return null;
+		}
+
 		const request = PropsService.fetchForModel(modelId)
 			.then((props) => {
+				this.failedAt.delete(modelId);
 				this.cache.set(modelId, props);
 				this.cacheVersion++;
 
 				return props;
 			})
 			.catch((error) => {
+				this.failedAt.set(modelId, Date.now());
 				console.warn(`Failed to fetch props for model ${modelId}:`, error);
 
 				return null;

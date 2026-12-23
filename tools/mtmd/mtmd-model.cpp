@@ -4466,6 +4466,24 @@ struct mtmd_model_loader {
                 GGML_ASSERT(false && "unknown projector type");
         }
 
+        // Preserve the weight placement used by the scheduler without
+        // reserving projector storage during a ROCm size-only vision probe.
+#if defined(_WIN32)
+        if (no_alloc && model.modality == MTMD_MODALITY_VISION && !has_audio && !has_gen_audio) {
+            const auto device = ggml_backend_buft_get_device(buft);
+            const auto registry = device ? ggml_backend_dev_backend_reg(device) : nullptr;
+            if (registry && std::strcmp(ggml_backend_reg_name(registry), "ROCm") == 0) {
+                model.buf.reset(ggml_backend_buft_alloc_buffer(buft, 0));
+                ggml_backend_buffer_set_usage(model.buf.get(), GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
+                for (auto * tensor = ggml_get_first_tensor(model.ctx_data.get()); tensor;
+                        tensor = ggml_get_next_tensor(model.ctx_data.get(), tensor)) {
+                    tensor->buffer = model.buf.get();
+                }
+                return;
+            }
+        }
+#endif
+
         // load data
         {
             std::vector<uint8_t> read_buf;
