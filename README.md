@@ -85,7 +85,7 @@ Benchmark host: **RX 6800 XT · Ryzen 7 7800X3D · 16 GB DDR5-5200 · Windows ·
 | **Argus HUD** | Windows PowerShell 5.1, live `/props` trigger | **127.71 MB** private / **141.93 MB** WS · **96.5 ms** trigger |
 | **RAM pressure guard** | `-cram auto`, 6 GiB external pressure | **448 → 200.6 MiB** (no thrash, regrew on release) |
 | **Model presets** | 36 profiles (`q8_0` K/V, temp `0.4`, 32K max out) | `131K × 3` · `262K × 29` · `500K × 4` (22 vision) |
-| **Test suite** | Pre-recovery dirty tree (`build\phase7-rocm102`, 2026-12-22) | **416/416 passed** ([log](docs/rdna2/windows-release/v0.2.4-pre-recovery-ctest-416.txt); *not yet rerun on recovered HEAD `3a84639` — see [provenance](docs/releases/v0.2.4-windows-hip.md#provenance--tag-status)*) |
+| **Test suite** | Pre-recovery dirty tree (incremental relink, 2026-12-22) | **416/416 passed** ([redacted log](docs/rdna2/windows-release/v0.2.4-pre-recovery-ctest-416.txt); *not yet rerun on recovered HEAD `3a84639` — see [provenance](docs/releases/v0.2.4-windows-hip.md#provenance--tag-status)*) |
 
 <details>
 <summary><b>Charts</b> — all-model sweep, ROCm 7 vs 10, Qwen4, SSD pipeline</summary>

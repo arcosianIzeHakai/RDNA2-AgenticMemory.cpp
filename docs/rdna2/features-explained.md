@@ -84,7 +84,7 @@ Shipped presets use `q8_0` K/V by default. The following modules exist in `main`
 | **PrismKV** | `src/llama-kv-prism.*`, `tools/server/server-prism-kv.*` | `tests/rdna2/test-prism-kv.cpp` |
 | **xKV** | `src/llama-xkv.*`, `tools/server/server-xkv.*` | `tests/rdna2/test-xkv.cpp`, `tests/rdna2/test-kv-xkv-shared.cpp` |
 | **KV Merge** | `src/llama-kv-merge.*`, `tools/server/server-kvmerge.*` | `tests/rdna2/test-kvmerge.cpp` |
-| **BeaconKV** *(~70-line FPS selector + recent window; no attention scoring or eviction in `src/llama-beacon-kv.cpp`)* | `src/llama-beacon-kv.*`, `tools/server/server-beacon-kv.*` | `tests/rdna2/test-beacon-kv.cpp` |
+| **BeaconKV** *(FPS selector + recent window in `src/llama-beacon-kv.cpp`, ~70 lines; attention-mass scoring and `evict_low_mass()` in `tools/server/server-beacon-kv.cpp`, 360 lines, non-FA path only)* | `src/llama-beacon-kv.*`, `tools/server/server-beacon-kv.*` | `tests/rdna2/test-beacon-kv.cpp` |
 | **Paged KV** | `tools/server/server-paged-kv.*` | `tests/rdna2/test-paged-kv.cpp` |
 | **Emergency Eviction** | `src/llama-kv-eviction.*` | `tests/rdna2/test-kv-emergency-evict.cpp`, `tests/rdna2/test-kv-eviction.cpp` |
 | **Agent KV** | `tools/server/server-agent-kv.*` | `tests/rdna2/test-agent-kv.cpp` |
