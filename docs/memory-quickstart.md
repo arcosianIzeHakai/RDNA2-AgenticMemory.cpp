@@ -1,6 +1,6 @@
 # Using SSD cache, memory archive and automatic compaction
 
-## Latest implementation evidence (2026-12-13)
+##THIS DOC IS STALE AS OF (2026-12-13)
 
 The current internal candidate has focused live evidence for appended-tool cache reuse, correct cache invalidation after tool reordering, TTPE, repeated compaction with a stable setup boundary, and exact archive recall after restart. Its B1 Q8/Q8 SSSD check also restored transactionally after restart. These are specific verified behaviors, not a claim that every client/protocol or all master-plan gates are complete. See the [full report, metrics, logs, JSON and charts](../benchmarks/rx6800xt/phase4-live-handoff-2026-12-13/README.md) and the [current phase status](../RDNA2-Integration-Progress.md#current-status--latest-live-handoff-2026-12-13). Older dated checkpoint text below remains historical; do not repeat a scenario whose current-candidate receipt is linked above.
 
