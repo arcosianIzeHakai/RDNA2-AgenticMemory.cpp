@@ -1,8 +1,8 @@
-# BeeLlama Runtime Connector (browser extension)
+# RDNA2 Runtime Connector (browser extension)
 
 A Manifest V3 side-panel extension for Chrome / Chromium / Brave that connects
-to a local BeeLlama (`llama-server`) runtime over its OpenAI-compatible HTTP
-API.
+to a local RDNA2 runtime (`llama-server`, a llama.cpp fork) over its
+OpenAI-compatible HTTP API.
 
 The extension has no build step: it is plain HTML, CSS and JavaScript (ES
 modules) loaded straight from this directory.
@@ -31,8 +31,8 @@ modules) loaded straight from this directory.
 
 1. Open `chrome://extensions` (or `brave://extensions` / `edge://extensions`).
 2. Enable **Developer mode**.
-3. Click **Load unpacked** and select this directory
-   (`tools\browser-extension`).
+3. Click **Load unpacked**. In the extracted package select the `browser-extension` directory
+   beside `README-FIRST.txt`. In a source checkout select `tools/browser-extension`.
 4. Pin the extension and click its icon - the side panel opens. (A click also
    grants `activeTab` for the current tab, which Translate / Screenshot need.)
 

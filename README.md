@@ -11,7 +11,7 @@
 [![Tests](https://img.shields.io/badge/ctest-416%2F416-brightgreen)](docs/releases/v0.2.4-windows-hip.md)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[**Download v0.2.4**](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest) ·
+[**Download v0.2.4**](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/download/v0.2.4-RDNA2-Runtime/RDNA2-16GB-Windows-HIP-gfx1030-v0.2.4-updated.zip) ·
 [**Quick Start**](#quick-start) ·
 [**Features**](#features) ·
 [**Performance**](#measured-performance) ·
@@ -27,8 +27,8 @@ A Windows HIP fork of [`llama.cpp`](https://github.com/ggml-org/llama.cpp) built
 
 ## Quick Start
 
-1. Extract **`RDNA2-16GB-Windows-HIP-gfx1030-v0.2.4.zip`** from [Releases](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest).
-2. Run **`Start-RDNA2.cmd`** (or the **`RDNA2 Runtime`** GUI shortcut) and pick a preset.
+1. Extract **`RDNA2-16GB-Windows-HIP-gfx1030-v0.2.4-updated.zip`** from [Releases](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest).
+2. Run **`Start-RDNA2.cmd`** and pick a preset. For the **`RDNA2 Runtime`** GUI shortcut, first run **`Create-Shortcuts.ps1`**.
 3. Point it at your local GGUF file(s) — models, projectors, and PLE tables are kept locally and not bundled.
 
 | Option | Command |

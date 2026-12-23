@@ -1,26 +1,15 @@
 # Using SSD cache, memory archive and automatic compaction
 
-##THIS DOC IS STALE AS OF (2026-12-13)
+The v0.2.4 Windows runtime automatically archives received conversation material,
+retrieves relevant evidence and compacts the working context when needed.
+Compatible SSD checkpoints can restore matching token prefixes after restart.
+Keep the persistent data directory and send the conversation history on follow-up
+requests. New or changed prompt tokens still require evaluation.
 
-The current internal candidate has focused live evidence for appended-tool cache reuse, correct cache invalidation after tool reordering, TTPE, repeated compaction with a stable setup boundary, and exact archive recall after restart. Its B1 Q8/Q8 SSSD check also restored transactionally after restart. These are specific verified behaviors, not a claim that every client/protocol or all master-plan gates are complete. See the [full report, metrics, logs, JSON and charts](../benchmarks/rx6800xt/phase4-live-handoff-2026-12-13/README.md) and the [current phase status](../RDNA2-Integration-Progress.md#current-status--latest-live-handoff-2026-12-13). Older dated checkpoint text below remains historical; do not repeat a scenario whose current-candidate receipt is linked above.
-
-## Current candidate status
-
-The unreleased Phase 4 candidate has passed isolated B1 Q8/Q8 checks with the full recorded persona, skills, and 134 tool definitions. The checks exercise repeated compaction, frozen-layer persistence, branch isolation, explicit Stop and archive retrieval after restart, and model-generated `archive_search` and `archive_get` calls. The latest strict recall run returned all five values and caveats verbatim and restored 32,497 tokens from SSD after restart. Its receipt records the selected original sources and excerpt hashes, and the model prompt contains those excerpts. Cache hits are subject to available system RAM and disk admission. Phase 4 and the real-preset system tests remain open. [Functional evidence](../benchmarks/rx6800xt/phase4-bounded-state-2026-12-12/README.md)
-
-The dated checkpoint descriptions below retain their original qualification scopes. Their pending-status statements are historical where superseded by this current status or a later linked report. In current source, streamed and buffered native archive-tool responses share per-choice continuation handling; the old choice-zero wrapper and fixed twelve-round limit are superseded. The first full rolling export is queued for model idle time after completion metadata is durable, with durability barriers before state-destructive work.
-
-## Earlier component checkpoints
-
-The current unreleased Phase 4 candidate gives document-processing calls their own runtime-owned cache scope; clients need no worker-specific configuration. Matching setup can be shared, while each worker's rolling/interval state and each user chat remain isolated. Cache-readiness or inspection errors return explicit failures rather than silently switching cache roots or rebuilding a known reusable prefix. These paths have model-free component coverage; exact-build live-model qualification remains open. [Current scope and evidence](../benchmarks/rx6800xt/phase4-worker-cache-2026-12-12.md).
-
-The [native-message follow-up](../benchmarks/rx6800xt/phase4-native-wire-2026-12-12.md) preserves internal tool arguments before client-protocol serialization and fixes buffered Chat SSE dropping additional choices. It is an unreleased, model-free component checkpoint; hidden-tool multi-choice continuation and true live streaming remain unfinished. No new model speed measurements were taken.
-
-The [latest source/component checkpoint](../benchmarks/rx6800xt/phase4-protocol-stop-2026-12-12.md) extends stopped-output journaling to internally collected completions and document-worker envelopes. Engine partial delivery preserves the client's requested JSON/stream mode, raw final content and token metadata. Document attempts must be durable before fallback; note write refusal prevents continuation. Public archive-skip/internal-worker headers cannot impersonate the native worker or disable an ordinary chat's archive/cache metadata. These changes are unreleased, with no model loads or installed-setting changes. Hidden archive-tool rounds still buffer client SSE; live streaming qualification remains open.
-
-The [unreleased CPU chain-storage comparison](../benchmarks/rx6800xt/phase4-chain-performance-2026-12-12.md) records the later synthetic read/write correction, with PNG/SVG and exact samples. Authenticated block caching avoids hashing the same immutable block for every small metadata read; cancellation and checksum validation remain active. Stopped multi-choice output is captured separately per response choice, with its own citations and exact captured tool fragments. Completion metrics form one request receipt. RAM-refusal receipts record the memory available when that exact request was denied, and retries reject changed metrics. These are source/component results; live protocol and inference gates remain unrun under the no-model instruction. Phase 4 is not closed.
-
-These instructions describe the native v0.2.4 runtime. Msty is optional. The examples are documentation, not additional qualification tests.
+Start with the [Windows installation guide](install.md). Extract the complete
+v0.2.4 ZIP, run Start-RDNA2.cmd, choose a preset and select the matching local
+model files. Keep the launcher open. Use its printed API URL and model ID when
+connecting a Chat Completions client.
 
 ## Everyday use
 
@@ -191,9 +180,50 @@ $conversation = [uri]::EscapeDataString('valve-notes-1')
 Invoke-WebRequest -Method Delete -Uri "$base/v1/stream?conv_id=$conversation"
 ```
 
-The native endpoint returns HTTP 204 and cancels that stream. The candidate journals captured partial output; its isolated Stop/restart check retrieved the assistant's partial text from the archive. An ordinary non-resumable request without a conversation ID cancels on disconnect. Archive persistence and live stream resumption are separate: a process restart does not preserve the live HTTP stream.
+The native endpoint returns HTTP 204 and cancels that stream. A historical isolated Stop/restart check retrieved the assistant's partial text from the archive. An ordinary non-resumable request without a conversation ID cancels on disconnect. Archive persistence and live stream resumption are separate: a process restart does not preserve the live HTTP stream.
 
-## Unreleased Phase 4 candidate: model retrieval and citation receipts
+## Storage, backup and diagnosis
+
+The portable launcher normally stores data beside the extracted package in `user-data`; if that location is not writable, it chooses a writable per-user fallback. Its archive is the `memory-archive` subdirectory. `LLAMA_MEMORY_ARCHIVE_DIR` explicitly selects the native archive location for manual server launches; without it, `LLAMA_CACHE/memory-archive` or the platform cache location is used. The launcher's `last-launch-environment.json` records its selected archive path.
+
+For a simple consistent backup, stop the runtime and copy the **whole archive directory**, including the SQLite files and content blobs. Keep that persistent directory when upgrading, and preserve existing chat IDs/history. Copying only a summary or a single database file is not a full archive backup.
+
+The archive defaults to a separate **20 GB quota** and **20 GB free-disk reserve**. These are distinct from optional KV snapshot policy caps: `max_file_bytes` per snapshot and `max_model_bytes` per model. Omitted or zero caps mean there is no policy byte ceiling; `reserve_disk_bytes` optionally controls the KV store's minimum free-space reserve. Physical disk, RAM/workspace and storage-format admission still apply. `LLAMA_MEMORY_ARCHIVE_QUOTA_BYTES` and `LLAMA_MEMORY_ARCHIVE_RESERVE_BYTES` control the separate native archive budgets. At a storage limit, an admission error must be addressed; unlimited archival storage is not implied.
+
+For a missing result, first confirm that the original content actually reached this server, that you are searching the same profile/conversation/branch, and that the persistent archive directory has not changed. Inspect `source_id`/`branch_id` in search responses, archive capture/retrieval errors in server logs, and the response's native `timings.cache_source` / `cache_n` fields when supplied. `live`, `checkpoint` and `ssd` describe different reuse paths; a cached follow-up's prefill rate is not a cold-prefill benchmark.
+
+[Implementation and measured scope](memory-archive-adapter-status.md) · [SSD streaming](ssd-streaming.md) · [Client integration](app-integration.md) · [Current model reports](../benchmarks/rx6800xt/all-model-qualification-2026-12-10.md).
+
+
+## Historical qualification appendix
+
+These records describe earlier candidate and component checks. Their findings
+apply to the recorded builds and workloads. They do not establish qualification
+of every client, protocol or the final packaged binary. Historical references shown as literal paths were not published in this snapshot and are relative to this document.
+
+### Phase 4 status (2026-12-13)
+
+The internal candidate at that checkpoint has focused live evidence for appended-tool cache reuse, correct cache invalidation after tool reordering, TTPE, repeated compaction with a stable setup boundary, and exact archive recall after restart. Its B1 Q8/Q8 SSSD check also restored transactionally after restart. These are specific verified behaviors, not a claim that every client/protocol or all master-plan gates are complete. See the full report, metrics, logs, JSON and charts (`../benchmarks/rx6800xt/phase4-live-handoff-2026-12-13/README.md`) and the current phase status (`../RDNA2-Integration-Progress.md#current-status--latest-live-handoff-2026-12-13`). Older dated checkpoint text below remains historical; do not repeat a scenario whose current-candidate receipt is linked above.
+
+#### Candidate status at that checkpoint
+
+The then-unreleased Phase 4 candidate has passed isolated B1 Q8/Q8 checks with the full recorded persona, skills, and 134 tool definitions. The checks exercise repeated compaction, frozen-layer persistence, branch isolation, explicit Stop and archive retrieval after restart, and model-generated `archive_search` and `archive_get` calls. The latest strict recall run returned all five values and caveats verbatim and restored 32,497 tokens from SSD after restart. Its receipt records the selected original sources and excerpt hashes, and the model prompt contains those excerpts. Cache hits are subject to available system RAM and disk admission. Phase 4 and the real-preset system tests remain open. Functional evidence (`../benchmarks/rx6800xt/phase4-bounded-state-2026-12-12/README.md`)
+
+The dated checkpoint descriptions below retain their original qualification scopes. Their pending-status statements are historical where superseded by this current status or a later linked report. In current source, streamed and buffered native archive-tool responses share per-choice continuation handling; the old choice-zero wrapper and fixed twelve-round limit are superseded. The first full rolling export is queued for model idle time after completion metadata is durable, with durability barriers before state-destructive work.
+
+#### Earlier component checkpoints
+
+The current unreleased Phase 4 candidate gives document-processing calls their own runtime-owned cache scope; clients need no worker-specific configuration. Matching setup can be shared, while each worker's rolling/interval state and each user chat remain isolated. Cache-readiness or inspection errors return explicit failures rather than silently switching cache roots or rebuilding a known reusable prefix. These paths have model-free component coverage; exact-build live-model qualification remains open. Current scope and evidence (`../benchmarks/rx6800xt/phase4-worker-cache-2026-12-12.md`).
+
+The native-message follow-up (`../benchmarks/rx6800xt/phase4-native-wire-2026-12-12.md`) preserves internal tool arguments before client-protocol serialization and fixes buffered Chat SSE dropping additional choices. It is an unreleased, model-free component checkpoint; hidden-tool multi-choice continuation and true live streaming remain unfinished. No new model speed measurements were taken.
+
+The latest source/component checkpoint (`../benchmarks/rx6800xt/phase4-protocol-stop-2026-12-12.md`) extends stopped-output journaling to internally collected completions and document-worker envelopes. Engine partial delivery preserves the client's requested JSON/stream mode, raw final content and token metadata. Document attempts must be durable before fallback; note write refusal prevents continuation. Public archive-skip/internal-worker headers cannot impersonate the native worker or disable an ordinary chat's archive/cache metadata. These changes are unreleased, with no model loads or installed-setting changes. Hidden archive-tool rounds still buffer client SSE; live streaming qualification remains open.
+
+The unreleased CPU chain-storage comparison (`../benchmarks/rx6800xt/phase4-chain-performance-2026-12-12.md`) records the later synthetic read/write correction, with PNG/SVG and exact samples. Authenticated block caching avoids hashing the same immutable block for every small metadata read; cancellation and checksum validation remain active. Stopped multi-choice output is captured separately per response choice, with its own citations and exact captured tool fragments. Completion metrics form one request receipt. RAM-refusal receipts record the memory available when that exact request was denied, and retries reject changed metrics. These are source/component results; live protocol and inference gates remain unrun under the no-model instruction. Phase 4 is not closed.
+
+
+
+#### Unreleased Phase 4 candidate: model retrieval and citation receipts
 
 The current candidate injects `archive_search` and `archive_get` from the first request and executes them within the runtime. A separate client plugin or MCP handler is not required for those two tools. Keep the original transcript/identity as described above; retrieved source text carries its archive ID. The released v0.2.3 API examples above remain separate from this candidate's additional behavior.
 
@@ -220,7 +250,7 @@ $verification.receipt
 
 A streaming response supplies the operation header before completion; the report is available after its output is archived. `found: false` means that this operation/choice has no persisted report yet or does not exist in the requested scope. Preserve the scope and operation ID when polling. Completed native Chat Completions SSE was verified live; other protocol and stopped-partial receipt paths are not yet live-qualified.
 
-### Inspect automatic compaction
+#### Inspect automatic compaction
 
 For a buffered reply, use `X-Llama-Compaction-Id` and `X-Llama-Branch-Id` to look up its receipt. A tool-capable SSE response can announce a receipt after its headers have been sent. Read a raw SSE line beginning with `: llama-compaction ` and parse the JSON that follows. The notice gives the profile, conversation, branch and compaction ID, with zero-based choice and round numbers. Standard SSE decoders ignore comments and continue processing their usual response events.
 
@@ -228,17 +258,17 @@ Send the four ID fields to `POST /v1/memory/compaction/status`. Omit `compaction
 
 The candidate also retains document-worker attempts, including rejected output, reasoning and errors, before using a fallback. A derived chunk note's `worker_attempt_source_id` points to that diagnostic event for exact retrieval. Rejected worker text is evidence of what the worker attempted, not validated document facts; inspect `outcome.accepted` and `outcome.error`.
 
-See [worker journal and citation measurements](../benchmarks/rx6800xt/phase4-worker-journal-citations-2026-12-12.md) for settings, binary hashes, cache reuse and current limits.
+See worker journal and citation measurements (`../benchmarks/rx6800xt/phase4-worker-journal-citations-2026-12-12.md`) for settings, binary hashes, cache reuse and current limits.
 
-### Additional unreleased runtime candidate behavior
+#### Additional unreleased runtime candidate behavior
 
 The current unreleased candidate seals completion metadata before the final response, then schedules the first rolling native export during actual model idle time. A pending export must be flushed before state-destructive mutation, sleep, or managed-worker unload; a following request can wait at that durability barrier. Failed idle exports remain pending for bounded retry. This does not promise zero added latency or preservation of the newest snapshot after a forced process kill. Existing synchronous durability is retained where required by those barriers.
 
 Exact working state v2 stores immutable, source-linked values in chunks and exposes only a bounded prompt preview. Native `archive_get` can retrieve exact paged entry values and head/page JSON. Publication verifies source provenance and any declared verbatim source slice; derived tool-activity records retain their source link. Indexed chunk reads verify requested-page integrity without rereading the complete original on every page. This adds auxiliary archive records without changing the archived message schema. Staged derivations that have not become the current head remain in append-only storage and count against quota if publication later fails. This is current-candidate behavior, not a deployment or full Phase 4 qualification claim.
 
-Native snapshot chains bind frame metadata and block references in atomic nodes, including reuse after snapshot shrinkage. Windows component checks pass for extended paths, scoped sharing, cancellation, active-reader protection and reclamation. Archive drafts are available only for explicitly configured `ngram-cache`, with normal target verification and no default change. Advisory records use completed engine telemetry and cannot change presets; missing KV-byte, offload and volume measurements remain `not_recorded`. See the [component report, exact hashes, PNG and SVG](../benchmarks/rx6800xt/phase4-idle-storage-2026-12-12.md). Cleanup is workspace-admitted and bounded; unknown/unindexed objects remain quota-accounted, and POSIX cleanup is disabled. The later B1 functional runs add native chain/checkpoint reuse evidence; they do not establish draft quality, idle-retry performance or the remaining Phase 4 gates.
+Native snapshot chains bind frame metadata and block references in atomic nodes, including reuse after snapshot shrinkage. Windows component checks pass for extended paths, scoped sharing, cancellation, active-reader protection and reclamation. Archive drafts are available only for explicitly configured `ngram-cache`, with normal target verification and no default change. Advisory records use completed engine telemetry and cannot change presets; missing KV-byte, offload and volume measurements remain `not_recorded`. See the component report, exact hashes, PNG and SVG (`../benchmarks/rx6800xt/phase4-idle-storage-2026-12-12.md`). Cleanup is workspace-admitted and bounded; unknown/unindexed objects remain quota-accounted, and POSIX cleanup is disabled. The later B1 functional runs add native chain/checkpoint reuse evidence; they do not establish draft quality, idle-retry performance or the remaining Phase 4 gates.
 
-## Unreleased candidate: repeat native file reads
+#### Unreleased candidate: repeat native file reads
 
 With the native `read_file` tool enabled (`--tools read_file`), `POST /tools` automatically checks for a previously archived result. Use the same profile, conversation and branch, and pass the project's working directory in `X-Tool-Cwd`:
 
@@ -250,28 +280,17 @@ With the native `read_file` tool enabled (`--tools read_file`), `POST /tools` au
 
 This integration covers the reviewed local native `read_file` implementation inside its effective working directory. Commands, writes, remote/isolate tools and arbitrary client-executed MCP calls do not enter this replay path. The native route fixture verifies result reuse, changed-file invalidation, a new tool-handler instance, scope isolation and repeated failed reads without loading a model.
 
-The candidate's bounded flight recorder also writes metadata-only anomaly receipts to the archive. It excludes prompt text and tool arguments. See [recorder component evidence](../benchmarks/rx6800xt/phase4-flight-recorder-2026-12-12.md); these checks do not qualify the entire runtime lifecycle.
+The candidate's bounded flight recorder also writes metadata-only anomaly receipts to the archive. It excludes prompt text and tool arguments. See recorder component evidence (`../benchmarks/rx6800xt/phase4-flight-recorder-2026-12-12.md`); these checks do not qualify the entire runtime lifecycle.
 
-## Unreleased candidate: native archive response orchestration
+#### Unreleased candidate: native archive response orchestration
 
 Tool-capable buffered requests now use the same independent-choice orchestration as streaming requests, collecting native results without SSE conversion. Progressing retrieval is no longer stopped merely for reaching twelve rounds; repeated unchanged result cycles are guarded. New child branches can read the trusted parent's durable snapshot and publish their own head. A known required compatible prefix that cannot be restored is an explicit error rather than a shorter silent rebuild.
 
-Buffered native diagnostic fields carry `X-Llama-Native-Metadata-Scope: final_engine_turn_per_choice`: logprobs/timings describe each final native turn, while usage aggregates hidden rounds. Single-choice `tool_choice: none` retains the direct native response path. The current B1 functional follow-up verifies actual native dispatch of both archive tools, including durable argument/result receipts. The [earlier component report](../benchmarks/rx6800xt/phase4-unified-archive-2026-12-12.md) retains its original binary identity and scope; it is not an all-client qualification.
+Buffered native diagnostic fields carry `X-Llama-Native-Metadata-Scope: final_engine_turn_per_choice`: logprobs/timings describe each final native turn, while usage aggregates hidden rounds. Single-choice `tool_choice: none` retains the direct native response path. The current B1 functional follow-up verifies actual native dispatch of both archive tools, including durable argument/result receipts. The earlier component report (`../benchmarks/rx6800xt/phase4-unified-archive-2026-12-12.md`) retains its original binary identity and scope; it is not an all-client qualification.
 
-### Earlier streaming checkpoint
+#### Earlier streaming checkpoint
 
 Send an ordinary streaming Chat Completions, Responses or Anthropic request with its normal message history. The native candidate handles its own `archive_search` and `archive_get` calls internally while streaming visible text and reasoning. Each response choice has an isolated archive branch. `X-Llama-Branch-Choices` returns a JSON array of `{index, branch_id}` mappings; `X-Llama-Branch-Id` names choice zero. If explicitly selecting a branch on a later request, use that choice's `X-Llama-Branch-Id` value along with the same conversation/profile scope. Headerless clients continue to send the selected raw transcript for anonymous lineage matching.
 
-Hidden call results and the continuation projection must be durable before the runtime requests another model turn. Stop and failed continuations retain known output; archive admission/read failures are explicit errors. This path has passing model-free component checks and a successful native HIP build, but no live-model qualification of this exact bridge. At that checkpoint, non-streaming hidden tools remained on the earlier buffered path. See the [candidate report and limits](../benchmarks/rx6800xt/phase4-live-archive-stream-2026-12-12.md).
+Hidden call results and the continuation projection must be durable before the runtime requests another model turn. Stop and failed continuations retain known output; archive admission/read failures are explicit errors. This path has passing model-free component checks and a successful native HIP build, but no live-model qualification of this exact bridge. At that checkpoint, non-streaming hidden tools remained on the earlier buffered path. See the candidate report and limits (`../benchmarks/rx6800xt/phase4-live-archive-stream-2026-12-12.md`).
 
-## Storage, backup and diagnosis
-
-The portable launcher normally stores data beside the extracted package in `user-data`; if that location is not writable, it chooses a writable per-user fallback. Its archive is the `memory-archive` subdirectory. `LLAMA_MEMORY_ARCHIVE_DIR` explicitly selects the native archive location for manual server launches; without it, `LLAMA_CACHE/memory-archive` or the platform cache location is used. The launcher's `last-launch-environment.json` records its selected archive path.
-
-For a simple consistent backup, stop the runtime and copy the **whole archive directory**, including the SQLite files and content blobs. Keep that persistent directory when upgrading, and preserve existing chat IDs/history. Copying only a summary or a single database file is not a full archive backup.
-
-The archive defaults to a separate **20 GB quota** and **20 GB free-disk reserve**. These are distinct from optional KV snapshot policy caps: `max_file_bytes` per snapshot and `max_model_bytes` per model. Omitted or zero caps mean there is no policy byte ceiling; `reserve_disk_bytes` optionally controls the KV store's minimum free-space reserve. Physical disk, RAM/workspace and storage-format admission still apply. `LLAMA_MEMORY_ARCHIVE_QUOTA_BYTES` and `LLAMA_MEMORY_ARCHIVE_RESERVE_BYTES` control the separate native archive budgets. At a storage limit, an admission error must be addressed; unlimited archival storage is not implied.
-
-For a missing result, first confirm that the original content actually reached this server, that you are searching the same profile/conversation/branch, and that the persistent archive directory has not changed. Inspect `source_id`/`branch_id` in search responses, archive capture/retrieval errors in server logs, and the response's native `timings.cache_source` / `cache_n` fields when supplied. `live`, `checkpoint` and `ssd` describe different reuse paths; a cached follow-up's prefill rate is not a cold-prefill benchmark.
-
-[Implementation and measured scope](memory-archive-adapter-status.md) · [SSD streaming](ssd-streaming.md) · [Client integration](app-integration.md) · [Current model reports](../benchmarks/rx6800xt/all-model-qualification-2026-12-10.md).

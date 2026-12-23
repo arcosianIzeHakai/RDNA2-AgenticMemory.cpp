@@ -1,6 +1,23 @@
 # Windows HIP build provenance
 
-## v0.2.3: Qwen4 support and RDNA 2 decode optimizations
+## v0.2.4: Windows HIP runtime
+
+The portable v0.2.4 release targets gfx1030 with TheRock ROCm 10.2 and
+Clang 24. Its LLVM OpenMP 22 runtime is a separate dependency from the HIP
+compiler. Keep the matching runtime DLL and its license notices with the
+portable package. The v0.2.3 configure receipt below records OpenMP as
+unavailable in that earlier build and does not describe the effective
+OpenMP dependency of v0.2.4.
+
+The December 22 full rebuild passed the sequential C++ suite (416/416).
+The December 23 final relink was a separate build step. See the
+[v0.2.4 release notes](releases/v0.2.4-windows-hip.md) for verification scope.
+The published source tree does not include a v0.2.4 build provenance receipt.
+The historical configure fields below cannot establish a bit-identical
+rebuild of the released binary. See the [publication review](publication-review-2026-12-23.md)
+for the source and package verification scope.
+
+## Historical v0.2.3: Qwen4 support and RDNA 2 decode optimizations
 
 The final native build pins llama.cpp upstream to [`d521ac526c4ab4e6669b1ef66a8903282e026e21`](https://github.com/ggml-org/llama.cpp/commit/d521ac526c4ab4e6669b1ef66a8903282e026e21), with the fork's cache/archive/compaction code and all 14 Navi 21 patches integrated. Its clean source is `e616aae316cea8143792d0d2f131776cfea2697c`; it identifies itself as llama.cpp `1.1.1`, build `14426`. The final N=5 measured a 2,860.500 MB/s median restore against its own 3,200.421 MB/s raw median (89.379%); all five restores returned READY from SSD. The owner authorized release at approximately 90% based on the prior 90.403% cohort. The final exact result is below the technical 90% and original strict all-size 95% thresholds, neither of which is recorded as passed; small-file overhead remains unqualified. The completed 38-model workload baseline retains its earlier source/binary identity in its report. The packaging commit is recorded separately in the release manifest.
 

@@ -1,5 +1,7 @@
 # RDNA2 Runtime v0.2.4 — application guides
 
+Historical references shown as literal paths below were not published in this snapshot. Paths are relative to this document.
+
 **Target hardware: compatible 16 GB RDNA 2 GPUs. Benchmark hardware: RX 6800 XT.** The current `gfx1030` download targets the RX 6800 / 6800 XT / 6900 XT / 6950 XT architecture. There is no RX 6800 XT model-name gate. Use a matching runtime/kernel/library build for another GPU architecture.
 
 This guide connects a client to **this fork's server**, preserving its selected preset. It does not turn the fork into an LM Studio, Ollama, PyTorch or TRELLIS runtime plugin. Instructions are based on primary project documentation and research recorded on 2026-12-04. The named applications were not all tested end to end with this release. No model or cache tests were rerun for this documentation update.
@@ -38,7 +40,7 @@ For a direct request, the PowerShell example below is sufficient; the server its
 
 **Historical v0.1.8 Q4 note:** Huihui and PINQWEN needed a template sidecar for stable multi-turn reasoning history. That earlier adaptation is separate from the current 36-model Q8 preset catalog. No model template is bundled.
 
-1. Extract the complete [v0.2.3 Windows HIP ZIP](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/tag/v0.2.3-HIP-Runtime) to a folder on any Windows drive; an SSD is recommended. Models and projectors may also be on any Windows drive. Keep `bin`, `webui`, `presets` and the launcher together. The launcher automatically selects writable user data and cache: first beside the installation, then under the per-user operating-system LocalApplicationData directory, then its temporary directory if necessary. No fixed drive or installation folder is required. Temporary storage may be cleaned by the operating system. Install the [Microsoft Visual C++ x64 runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe) if missing. No native build toolchain, Python or separate ROCm SDK is required.
+1. Extract the complete [v0.2.4 Windows HIP ZIP](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/tag/v0.2.4-RDNA2-Runtime) to a folder on any Windows drive; an SSD is recommended. Models and projectors may also be on any Windows drive. Keep `bin`, `webui`, `presets` and the launcher together. The launcher automatically selects writable user data and cache: first beside the installation, then under the per-user operating-system LocalApplicationData directory, then its temporary directory if necessary. No fixed drive or installation folder is required. Temporary storage may be cleaned by the operating system. Install the [Microsoft Visual C++ x64 runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe) if missing. No native build toolchain, Python or separate ROCm SDK is required.
 2. Run `Start-RDNA2.cmd`. Supply the exact GGUF file and matching projector when first using a vision preset. The launcher remembers file locations.
 3. Select one of the 36 configured presets. Wait for the launcher to report readiness. Keep its window open: it supervises the server and applies the CPU/RAM safeguards.
 4. Copy the **actual API URL and model ID printed by the launcher**. The preferred base URL is `http://127.0.0.1:8080/v1`; an occupied port can change it. Use the exact model ID printed by the launcher and returned by discovery; do not infer an alias from a display name or local filename. Do not append `/v1` twice.
@@ -105,7 +107,7 @@ The API route follows the [llama.cpp server interface](https://github.com/ggml-o
 
 This is the Msty-managed local llama.cpp route described in [Msty's model selection guide](https://docs.msty.ai/studio/v3/managing-models), not an external OpenAI-compatible provider. A separately configured external provider does not receive this local identity hook. The shared native server archives and compacts identified chats; the longest exact compatible prefix can be restored, and changed text is re-evaluated. The installer and source tests are not a substitute for live Msty UI qualification after a fresh app/server process.
 
-An isolated check of the installed renderer sent buffered and streamed requests through the packaged SDK and llama.cpp provider. Both loopback requests carried the expected synthetic conversation ID and completed successfully. The receiver recorded header names and that ID. The check used synthetic UI state, with the desktop window lifecycle and manual edit/regenerate outside its scope. [Installed renderer receipt details](../RDNA2-Integration-Progress.md#phase-4--installed-msty-renderer-request-capture-2026-12-12)
+An isolated check of the installed renderer sent buffered and streamed requests through the packaged SDK and llama.cpp provider. Both loopback requests carried the expected synthetic conversation ID and completed successfully. The receiver recorded header names and that ID. The check used synthetic UI state, with the desktop window lifecycle and manual edit/regenerate outside its scope. Installed renderer receipt details (`../RDNA2-Integration-Progress.md#phase-4--installed-msty-renderer-request-capture-2026-12-12`)
 
 ## opencode
 
@@ -115,7 +117,7 @@ The OpenCode desktop/CLI app on this host uses the BeeLlama provider block `prov
 - `settings.baseURL`: the launcher URL, normally `http://127.0.0.1:8080/v1`, with long header/chunk timeouts for local inference.
 - `models`: all **36** preset aliases (the GGUF file names), each with `limit.context` **262,144**, `limit.output` **32,768** and `capabilities.tools: true`.
 
-Select the model alias in opencode; the launcher still owns the server and the preset. The full plan (config discovery, provider options, agent wiring) is in [the opencode integration plan](../evidence/app-integration-2026-12-19/opencode-plan.md).
+Select the model alias in opencode; the launcher still owns the server and the preset. The historical opencode plan recorded configuration discovery, provider options and agent wiring (`../evidence/app-integration-2026-12-19/opencode-plan.md`).
 
 ### Cache-stable Plan/Build agents
 
@@ -232,9 +234,9 @@ The native route handles runtime-owned read-only tools and uses the
 registered `/tools` dispatcher for supported built-in reads and searches.
 Each step retains scope, standing orders, hooks, capability admission and
 the original replay receipt. The chain stops on a failed step. The focused
-[CPU route fixture](../evidence/integration-verification-2026-12-17/1255-native-skill-macro-route.md)
-uses actual skill-resource reads. The [scoped native dispatcher](../evidence/integration-verification-2026-12-17/1255-native-scoped.md)
-passed 165 checks. The later [coherent asynchronous approval fixture](../evidence/integration-verification-2026-12-17/1255-async-native-macro-approval.md)
+CPU route fixture (`../evidence/integration-verification-2026-12-17/1255-native-skill-macro-route.md`)
+uses actual skill-resource reads. The scoped native dispatcher (`../evidence/integration-verification-2026-12-17/1255-native-scoped.md`)
+passed 165 checks. The later coherent asynchronous approval fixture (`../evidence/integration-verification-2026-12-17/1255-async-native-macro-approval.md`)
 executed an approved native read chain through the real RuntimeHub.
 
 After a completed user turn containing verified native executions, the CPU
@@ -247,14 +249,14 @@ archive retrieval. An authenticated reviewer can use `action=approve`,
 `candidate_source_id`, `candidate_sha256`, `name` and `note`. Publication
 checks the original evidence, installed skill revision and active native
 schemas. The resulting macro retains the review digest and validates its
-scope again when run. [Discovery and catalog evidence](../evidence/integration-verification-2026-12-17/1255-cross-conversation-native-discovery.md)
+scope again when run. Discovery and catalog evidence (`../evidence/integration-verification-2026-12-17/1255-cross-conversation-native-discovery.md`)
 records the verified component path. Client-owned external MCP chains
 require a verified dispatcher that supplies equivalent execution receipts.
 
 The skill authoring op (`POST /v1/runtime`, `op=skills.author`) supports a staged
 proposal followed by explicit review. Supply the listed `content_sha256`
 with `action=review` to bind the decision to the exact proposal. The
-[publication receipt](../evidence/integration-verification-2026-12-17/1253-skill-authoring-durability.md)
+publication receipt (`../evidence/integration-verification-2026-12-17/1253-skill-authoring-durability.md`)
 describes durable review and recovery.
 
 The source also exposes `op=skills.shootout` on `POST /v1/runtime` with actions
@@ -267,10 +269,10 @@ Model choice and loading remain explicit caller operations. `finish`
 releases that task's persistent recommendation. Owner-issued capture
 receipts retain the installed skill revision, actual worker association,
 effective settings, request inputs, output and timing evidence. The
-[owner capture adapter](../evidence/integration-verification-2026-12-17/1259-owner-golden-receipts.md)
+owner capture adapter (`../evidence/integration-verification-2026-12-17/1259-owner-golden-receipts.md`)
 describes this procedure, including the ROCm DIO file-identity proof. The
-[1259 component evidence](../evidence/integration-verification-2026-12-17/1259-skill-model-routing.md)
-and [isolated endpoint evidence](../evidence/integration-verification-2026-12-17/1259-skill-rating-http.md)
+1259 component evidence (`../evidence/integration-verification-2026-12-17/1259-skill-model-routing.md`)
+and isolated endpoint evidence (`../evidence/integration-verification-2026-12-17/1259-skill-rating-http.md`)
 document storage, receipt verification and selection using synthetic
 measurement fixtures. Actual owner-selected model shootouts remain a
 separate qualification step.
@@ -282,8 +284,8 @@ reasoning limit, draft width and retrieval depth. An explicit `effort` field
 selects fast, standard or deep operation. Tool-argument sampling follows the
 active grammar outside reasoning. When retrieval needs a one-step effort
 escalation, the resolved level travels with the internal completion task and
-its tool continuations. The focused [effort](../evidence/integration-verification-2026-12-17/1168-preset-effort-preservation.md)
-and [sampler](../evidence/integration-verification-2026-12-17/1131-live-sampler-phase.md)
+its tool continuations. The focused effort (`../evidence/integration-verification-2026-12-17/1168-preset-effort-preservation.md`)
+and sampler (`../evidence/integration-verification-2026-12-17/1131-live-sampler-phase.md`)
 tests cover preservation of the configured maximums and actual grammar/loop
 transitions.
 
@@ -293,7 +295,7 @@ material can be supplied directly or by scoped `source_ids`. The CPU helper
 generates independent candidates sequentially. Strict raw JSON and schema
 verification are required, and an exact expected outcome adds an independent
 value check. The selected result and candidate evidence are recorded in the
-archive. [Component evidence](../evidence/integration-verification-2026-12-17/1135-verified-best-of-n.md)
+archive. Component evidence (`../evidence/integration-verification-2026-12-17/1135-verified-best-of-n.md`)
 covers the selector's refusal, duplicate and cancellation behavior. The new
 runtime route bounds the combined candidate allowance to 32,768 tokens and
 each CPU-helper output to 512 tokens. It checks the prompt and source against
@@ -309,7 +311,7 @@ integrity, retrieves the exact value and caveat, and requests a structured
 answer from the CPU helper. The quiz records unavailable, stale, corrupt
 and verified outcomes separately. Only a verified answer can change the
 fact's quality score. The original fact, exact evidence and outcome remain
-available for recall. [Component evidence](../evidence/integration-verification-2026-12-17/1266-self-quiz.md)
+available for recall. Component evidence (`../evidence/integration-verification-2026-12-17/1266-self-quiz.md`)
 records the tested atomic publication and answer validation behavior.
 
 ## Output source attribution
@@ -332,9 +334,9 @@ known text scalars in verified runtime-native tool results and preserves
 earlier sidecars alongside the versioned selection policy.
 The raw assistant
 output and KV/checkpoint persistence proceed independently of this derived
-metadata. The [1270 component evidence](../evidence/integration-verification-2026-12-17/1270-output-origin-tags.md)
+metadata. The 1270 component evidence (`../evidence/integration-verification-2026-12-17/1270-output-origin-tags.md`)
 records verified archive reads, UTF-8 matching, completed/stopped sidecars
-and bounded asynchronous processing. [Dispatch attribution evidence](../evidence/integration-verification-2026-12-17/1270-output-origin-dispatch-v2.md)
+and bounded asynchronous processing. Dispatch attribution evidence (`../evidence/integration-verification-2026-12-17/1270-output-origin-dispatch-v2.md`)
 records the nested native result coverage.
 
 ## Context packing, replay, and task completion
@@ -357,21 +359,21 @@ the observed outcome. The runtime verifies source integrity and records
 the outcome in the archive before ranking it. Successful historical
 transitions can prefetch evidence after a completed turn on an idle
 boundary. Prefetch reads the scoped archive, verifies the selected source
-and records the warming result. [Replay and habit component evidence](../evidence/experience-habit-2026-12-17.md).
+and records the warming result. Replay and habit component evidence (`../evidence/experience-habit-2026-12-17.md`).
 
 Human-readable memory mirrors publish verified immutable generations under
 the runtime's `mirror/<scope SHA-256>` directory, with `current.json`
 identifying the latest generation. The runtime queues a scoped export
 following durable visible output or a successful core-memory edit and
 starts CPU work at an idle boundary after mandatory checkpoint work.
-[Mirror and cold-tier evidence](../evidence/integration-verification-2026-12-17/1115-1212-archive-mirror.md).
+Mirror and cold-tier evidence (`../evidence/integration-verification-2026-12-17/1115-1212-archive-mirror.md`).
 
 Definition-of-done declarations made with a durable conversation identity
 apply to that conversation and branch. A caller can retain global task
 semantics by declaring without a conversation identity. Authenticated
 reviewer verdicts and criterion evidence survive process restarts; final
 generation and promotion consult the relevant durable task state.
-[Durable gate evidence](../evidence/integration-verification-2026-12-17/1257-durable-dod.md).
+Durable gate evidence (`../evidence/integration-verification-2026-12-17/1257-durable-dod.md`).
 
 ### Guarded native tool evolution (Windows)
 
@@ -417,7 +419,7 @@ its completion was recorded, the runtime reports an uncertain outcome and
 prevents automatic redispatch. A refused operation remains recorded for that
 attempt. After obtaining any required authorization, use a new invocation ID.
 See the [worker protocol](../tools/server/server-tool-worker-protocol.md)
-and [qualification evidence](../evidence/integration-verification-2026-12-17/1273-native-worker/).
+and qualification evidence (`../evidence/integration-verification-2026-12-17/1273-native-worker/`).
 
 ### Skill script confinement (Windows)
 
@@ -440,8 +442,8 @@ manifest remains a confinement failure. PowerShell's ETW registration is
 currently refused by LPAC even after its read-only policy projection is
 installed; no security or logging bypass is enabled. The interpreter
 limitations and actual process receipts are in the
-[Python qualification](../evidence/integration-verification-2026-12-17/1254-python-lpac/report.md) and
-[PowerShell qualification](../evidence/integration-verification-2026-12-17/1254-powershell-projection/report.md).
+Python qualification (`../evidence/integration-verification-2026-12-17/1254-python-lpac/report.md`) and
+PowerShell qualification (`../evidence/integration-verification-2026-12-17/1254-powershell-projection/report.md`).
 The existing network-enabled script route uses the restricted-token broker
 and its current capability policy. OS-level loopback-only enforcement for
 that route remains a separate capability-broker qualification item.
@@ -465,7 +467,7 @@ A stale or differently scoped mutation is refused. Interrupted operations
 reconcile the verified current source hash against their durable intent.
 Independent applications that modify the file outside the journal are
 detected by the source revalidation, subject to the final filesystem
-read/replacement race. See the [durable edit qualification](../evidence/integration-verification-2026-12-17/1172-durable-edits/report.md).
+read/replacement race. See the durable edit qualification (`../evidence/integration-verification-2026-12-17/1172-durable-edits/report.md`).
 
 For `pty_exec`, an active command requires the ordinary exact confirmation.
 The returned action and target bind the workspace, conversation, session and
@@ -531,6 +533,6 @@ profile. Legacy receipts that lack an exact original-generation descriptor
 remain retained. This protocol assumes clients access the archive through the
 current runtime, and does not attest the absence of unmodified older readers.
 
-See [streamed mirror evidence](../evidence/integration-verification-2026-12-17/1212-streamed-mirror/report.md)
-and [cold retirement evidence](../evidence/integration-verification-2026-12-17/1115-cold-retirement/).
-See the [unattended router qualification](../evidence/integration-verification-2026-12-17/1115-autonomous/host/report.md).
+See streamed mirror evidence (`../evidence/integration-verification-2026-12-17/1212-streamed-mirror/report.md`)
+and cold retirement evidence (`../evidence/integration-verification-2026-12-17/1115-cold-retirement/`).
+See the unattended router qualification (`../evidence/integration-verification-2026-12-17/1115-autonomous/host/report.md`).

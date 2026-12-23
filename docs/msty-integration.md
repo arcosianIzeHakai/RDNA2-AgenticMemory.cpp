@@ -1,18 +1,17 @@
 # Msty integration
 
-The portable package connects the qualified Msty Studio 3.0.1 shared-router adapter to the RDNA2 runtime. Setup checks the required application seams before patching and refuses incompatible adapters. Models are not included.
-
 ## Setup
 
-1. Extract the complete package to a writable folder. Place GGUFs in `D:\models` or configure the runtime model directory with `LLAMA_RUNTIME_MODELS_DIR`.
-2. Close Msty Studio completely. Install Python 3.10 or newer for the combined setup flow.
-3. Run `Setup-Msty.cmd` from the package. If automatic discovery cannot find Msty, select its installed executable. Setup patches the existing application and keeps verified backups.
-4. Start the shared router with `Start-RDNA2-Router.cmd` and keep it running while using Msty. Configure the local llama.cpp provider in Msty manually using the API base URL printed by the router. Select an available model alias to load its preset through the router.
+1. Install Msty Studio separately. Close it completely before patching.
+2. Run `Setup-Msty.cmd` from the extracted package. The combined setup requires Python 3.10 or newer. It checks the supported Msty build and retains app backups.
+3. Register local GGUF paths using `Start-RDNA2.cmd` as needed. Stop the single-model launcher before starting the router. Keep model files and matching projectors in their existing locations.
+4. Run `Start-RDNA2-Router.cmd`. The router reports unavailable model dependencies and prints its loopback API URL.
+5. Configure Msty's local llama.cpp provider with that URL, including `/v1`. Restart Msty and select a model. The shared router loads the selected saved preset and keeps one model resident at a time.
 
-The regular `Start-RDNA2.cmd` remains the single-model launcher. The router uses the same package binaries and a persistent data directory for policy, presets and archive identity. It starts the Argus HUD after readiness; pass `-NoHud` to suppress the overlay. The schema 2 Msty locator is stored under `%APPDATA%\MstyStudio\rdna2-runtime.json`. Keep the package at its configured location. If it moves, rerun setup with Msty closed.
+The ordinary `Start-RDNA2.cmd` remains available for a single model. Press S in the router console to stop the router.
 
-## Verification
+## Integration details
 
-After restarting Msty, select a local model and send a message. Check the router console for model load errors. Missing model dependencies are excluded with diagnostics. The model must exist in the configured model directory and have a matching preset. Follow-up requests need the same conversation identity or transcript lineage and persistent storage for cache and archive reuse.
+The setup installs chat identity, managed model selection and the native tool guard. It writes a schema-2 locator at `%APPDATA%\MstyStudio\rdna2-runtime.json` with the router command, policy path and archive path. The policy and archive normally live in the package's `user-data` directory, with a per-user fallback when needed. The router creates `auto-ssd-policy.json` when it starts. Settings and model files remain managed by the runtime.
 
-Setup changes the installed Msty application. If setup reports an unsupported application build, retain the backups and review the reported failure before retrying. Do not copy an arbitrary DLL set into Msty. Older machine-specific deployment instructions and hashes are historical and do not describe this package.
+For a read-only check of installed hooks, run `node scripts/msty/Test-MstyHooks.cjs` from the package root. If Msty is installed elsewhere, use `--asar <path-to-app.asar>`. Add `--endpoint http://127.0.0.1:<port>` after the router is running to check the live router identity and catalog. A passing hook check does not establish that any particular model or tool workload completed.
