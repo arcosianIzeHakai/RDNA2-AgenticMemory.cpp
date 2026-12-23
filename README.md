@@ -8,7 +8,7 @@
 [![Platform](https://img.shields.io/badge/Windows-ROCm%2010.2%20%7C%20gfx1030-0078D6)](docs/hardware-facts.md)
 [![Runtime API](https://img.shields.io/badge/%2Fv1%2Fruntime-84%20ops-3a82f6)](docs/rdna2/features-explained.md)
 [![Presets](https://img.shields.io/badge/presets-36%20models-2e7d32)](docs/presets.md)
-[![Tests](https://img.shields.io/badge/ctest-416%2F416-brightgreen)](docs/releases/v0.2.4-windows-hip.md)
+[![Tests](https://img.shields.io/badge/pre--recovery%20ctest-416%2F416-yellowgreen)](docs/releases/v0.2.4-windows-hip.md#verification-status)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 [**Download v0.2.4**](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/download/v0.2.4-RDNA2-Runtime/RDNA2-16GB-Windows-HIP-gfx1030-v0.2.4-updated.zip) ·
@@ -84,7 +84,7 @@ Benchmark host: **RX 6800 XT · Ryzen 7 7800X3D · 16 GB DDR5-5200 · Windows ·
 | **Argus HUD** | Windows PowerShell 5.1, live `/props` trigger | **127.71 MB** private / **141.93 MB** WS · **96.5 ms** trigger |
 | **RAM pressure guard** | `-cram auto`, 6 GiB external pressure | **448 → 200.6 MiB** (no thrash, regrew on release) |
 | **Model presets** | 36 profiles (`q8_0` K/V, temp `0.4`, 32K max out) | `131K × 3` · `262K × 29` · `500K × 4` (22 vision) |
-| **Test suite** | Full rebuild + sequential `ctest` | **416/416 passed** |
+| **Test suite** | Pre-recovery dirty tree (`build\phase7-rocm102`, 2026-12-22) | **416/416 passed** *(not yet rerun on recovered HEAD `3a84639` — see [provenance](docs/releases/v0.2.4-windows-hip.md#provenance--tag-status))* |
 
 <details>
 <summary><b>Charts</b> — all-model sweep, ROCm 7 vs 10, Qwen4, SSD pipeline</summary>
@@ -122,7 +122,7 @@ Benchmark host: **RX 6800 XT · Ryzen 7 7800X3D · 16 GB DDR5-5200 · Windows ·
 | [Build from Source](docs/build-windows-hip.md) | Windows HIP / ROCm 10.2 build and patch provenance |
 | [Measured Metrics](docs/rdna2/metrics-2026-12-21.md) | Full benchmark table and SVG charts |
 | [SSD Streaming](docs/ssd-streaming.md) · [Cache Limits](docs/auto-ssd-limitations.md) | Storage pipeline and checkpoint-quantized prefix reuse |
-| [v0.2.4 Release Notes](docs/releases/v0.2.4-windows-hip.md) | Full release summary and asset hashes |
+| [v0.2.4 Release Notes](docs/releases/v0.2.4-windows-hip.md) | Release summary, provenance status, and asset hashes |
 
 ---
 
