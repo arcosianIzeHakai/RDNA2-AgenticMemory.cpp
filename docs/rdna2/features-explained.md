@@ -72,7 +72,7 @@ Shared identity fields: `profile_id`, `conversation_id`, and `branch_id`.
 
 ### KV Codecs & Memory Modules (in source tree)
 
-Shipped presets use `q8_0` K/V by default. The following modules exist in `main` source with unit tests in `tests/rdna2/` (opt-in / research status unless noted):
+Shipped presets use `q8_0` K/V by default. The following modules exist in `main` source with unit tests in `tests/rdna2/` (opt-in / research status unless noted). **Source and unit-test presence does not imply full GPU or workload qualification.**
 
 | Module | Core / Server Source | Test |
 | --- | --- | --- |
@@ -84,13 +84,13 @@ Shipped presets use `q8_0` K/V by default. The following modules exist in `main`
 | **PrismKV** | `src/llama-kv-prism.*`, `tools/server/server-prism-kv.*` | `tests/rdna2/test-prism-kv.cpp` |
 | **xKV** | `src/llama-xkv.*`, `tools/server/server-xkv.*` | `tests/rdna2/test-xkv.cpp`, `tests/rdna2/test-kv-xkv-shared.cpp` |
 | **KV Merge** | `src/llama-kv-merge.*`, `tools/server/server-kvmerge.*` | `tests/rdna2/test-kvmerge.cpp` |
-| **BeaconKV** | `src/llama-beacon-kv.*`, `tools/server/server-beacon-kv.*` | `tests/rdna2/test-beacon-kv.cpp` |
+| **BeaconKV** *(~70-line FPS selector + recent window; no attention scoring or eviction in `src/llama-beacon-kv.cpp`)* | `src/llama-beacon-kv.*`, `tools/server/server-beacon-kv.*` | `tests/rdna2/test-beacon-kv.cpp` |
 | **Paged KV** | `tools/server/server-paged-kv.*` | `tests/rdna2/test-paged-kv.cpp` |
 | **Emergency Eviction** | `src/llama-kv-eviction.*` | `tests/rdna2/test-kv-emergency-evict.cpp`, `tests/rdna2/test-kv-eviction.cpp` |
 | **Agent KV** | `tools/server/server-agent-kv.*` | `tests/rdna2/test-agent-kv.cpp` |
 | **HVKV** | `src/llama-kv-hvkv.*`, `tools/server/server-hvkv.*` | `tests/rdna2/test-hvkv.cpp`, `tests/rdna2/test-kv-hvkv.cpp` |
 
-*(Inherited BeeLlama/llama.cpp speculative paths also exist in source — `src/models/eagle3.cpp`, `src/models/dflash.cpp`, `src/models/dflash2.cpp`. **`ActiveKV`** is not present as a standalone module in `main`.)*
+*(Inherited BeeLlama/llama.cpp speculative paths also exist in source — `src/models/eagle3.cpp`, `src/models/dflash.cpp`, `src/models/dflash2.cpp`. Additional unit-test modules present in `tests/rdna2/` include `test-activation-sparsity.cpp`, `test-shape-autotune.cpp`, `test-hidden-probes.cpp`, `test-weight-scrubber.cpp`, `test-jacobi-lookahead.cpp`, `test-goose-adjacency.cpp`, `test-edge-cdp.cpp`, `test-vault-at-rest.cpp`, `test-block-sparse.cpp`, and `test-k-block-sparse-attn.cpp` — unit tests existing is not the same as full workload qualification. **`ActiveKV`** is not present as a standalone module in `main`.)*
 
 ## Speculative Decoding
 

@@ -23,8 +23,9 @@
   A trained delta remains external: measured +0.01%/+5.0% PPL and no headroom on
   the already near-uniform router.
 - Speculation: MTP accepted 62.7% but ran at 0.535x (hardware-bound on a 16 GB
-  card) and stays off; the SSSD acceptance gate was fixed (2.54x agent replay,
-  -4.3% adversarial).
+  card) and stays off; the SSSD acceptance gate suspends below 10% acceptance
+  (2.54x high-acceptance replay, -4.3% adversarial; note the 2026-12-16 five-turn
+  mixed-agent replay at 25-51% acceptance stayed +20.6% wall time slower).
 - Palette at P>=32 is 20-29x slower (measured) and stays default-off.
 - Phase 9 #9 and #12 are qualified: the RAM budget shrinks under pressure, holds
   and regrows; speed/RAM peaks were measured and the cross-process VRAM sampler
@@ -75,8 +76,9 @@ notes remain in `docs/releases` as history.
   suspension with periodic re-probing. On fixed content at 262K the former
   28.7% depth loss is gone (42,984 populated tokens: 44.23 vs 44.37 tok/s
   no-spec) and the repetitive-work gains remain (+109% at 2K, +101% at 8K,
-  +98% at 32K). SSSD stays opt-in: it measured -10% on prose and -20.6% wall
-  time on a five-turn agent replay.
+  +98% at 32K). SSSD stayed opt-in at that checkpoint: it measured -7% on prose
+  (final component run) and +20.6% wall time (slower) on a five-turn agent replay
+  (25-51% acceptance, above the 10% suspension gate).
 
 - Added per-volume SSD calibration, bounded IOCP streaming, parallel CNG chunk
   integrity, transactional restoration, and bounded HIP staging registration.
