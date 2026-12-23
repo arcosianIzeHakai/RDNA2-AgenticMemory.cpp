@@ -519,10 +519,11 @@ bool memory_admit() {
     PERFORMANCE_INFORMATION commit={};commit.cb=sizeof(commit);
     return GlobalMemoryStatusEx(&memory) && GetProcessMemoryInfo(GetCurrentProcess(),&counters,sizeof(counters)) &&
         GetPerformanceInfo(&commit,sizeof(commit)) &&
-        (read_limit_env("LLAMA_RAM_FLOOR_BYTES")==0 || memory.ullAvailPhys>=read_limit_env("LLAMA_RAM_FLOOR_BYTES")+workspace_limit) &&
+        (read_limit_env("LLAMA_RAM_FLOOR_BYTES")==0 || (read_limit_env("LLAMA_RAM_FLOOR_BYTES")<=UINT64_MAX-workspace_limit && memory.ullAvailPhys>=read_limit_env("LLAMA_RAM_FLOOR_BYTES")+workspace_limit)) &&
         (read_limit_env("LLAMA_RAM_CEILING_BYTES")==0 || (read_limit_env("LLAMA_RAM_CEILING_BYTES")>=workspace_limit && counters.WorkingSetSize<=read_limit_env("LLAMA_RAM_CEILING_BYTES")-workspace_limit)) &&
-        commit.CommitLimit>=commit.CommitTotal &&
-        (commit.CommitLimit-commit.CommitTotal)*uint64_t(commit.PageSize)>=workspace_limit;
+        commit.CommitLimit>=commit.CommitTotal && (commit.CommitLimit-commit.CommitTotal)<=UINT64_MAX/(commit.PageSize?uint64_t(commit.PageSize):1ull) &&
+        (commit.CommitLimit-commit.CommitTotal)*uint64_t(commit.PageSize)>=workspace_limit &&
+        ((commit.CommitLimit-commit.CommitTotal)*uint64_t(commit.PageSize))-workspace_limit>=read_limit_env("LLAMA_COMMIT_FLOOR_BYTES");
 }
 
 llama_storage_status calibrate(const std::wstring & folder, llama_storage_profile & p,

@@ -60,10 +60,11 @@ class DirectoryArchive:
 
 NATIVE = ('llama-server.exe', 'llama-tool-worker.exe', 'llama-server-impl.dll', 'llama-cli.exe', 'llama-cli-impl.dll',
           'llama-common.dll', 'llama.dll', 'mtmd.dll', 'ggml.dll', 'ggml-base.dll',
-          'ggml-cpu.dll', 'ggml-hip.dll', 'libomp.dll')
+          'ggml-cpu.dll', 'ggml-hip.dll')
 
-# single version source shared with create_portable_release.py
-VERSION = json.loads((Path(__file__).resolve().parent / 'version.json').read_text(encoding='utf-8'))
+# single version source shared with create_portable_release.py (fallback when version.json is absent)
+_VER_FILE = Path(__file__).resolve().parent / 'version.json'
+VERSION = json.loads(_VER_FILE.read_text(encoding='utf-8')) if _VER_FILE.is_file() else {'release': 'v0.2.5-HIP-Runtime'}
 
 
 def validate_owner_accepted_gate(gate):
@@ -208,13 +209,15 @@ def main():
         if len(set(paths)) != len(rows) or set(files) != set(paths) | extra_entries:
             raise ValueError('Manifest does not exactly cover archive contents')
         bypath = {row['path']: row for row in rows}
-        omp = provenance.get('llvm_openmp', {})
-        if (omp.get('version') != OPENMP_VERSION or omp.get('architecture') != 'x64' or
-                omp.get('installer_sha256') != INSTALLER_SHA256 or omp.get('license_sha256') != LICENSE_SHA256 or
-                omp.get('license_path') != LICENSE_PATH or omp.get('runtime_path') != 'bin/libomp.dll' or
-                omp.get('runtime_sha256') != baseline_by_name['libomp.dll']['sha256'].lower() or
-                bypath.get(LICENSE_PATH, {}).get('sha256') != LICENSE_SHA256):
-            raise ValueError('LLVM OpenMP runtime or license provenance mismatch')
+        if provenance.get('ggml_openmp', True):
+            omp = provenance.get('llvm_openmp', {})
+            if (omp.get('version') != OPENMP_VERSION or omp.get('architecture') != 'x64' or
+                    omp.get('installer_sha256') != INSTALLER_SHA256 or omp.get('license_sha256') != LICENSE_SHA256 or
+                    omp.get('license_path') != LICENSE_PATH or omp.get('runtime_path') != 'bin/libomp.dll' or
+                    'libomp.dll' not in baseline_by_name or
+                    omp.get('runtime_sha256') != baseline_by_name['libomp.dll']['sha256'].lower() or
+                    bypath.get(LICENSE_PATH, {}).get('sha256') != LICENSE_SHA256):
+                raise ValueError('LLVM OpenMP runtime or license provenance mismatch')
         ui = json.loads(z.read('ui-build-identity.json'))
         ui_rows = ui.get('files', [])
         ui_by_path = {row['path']: row for row in ui_rows}

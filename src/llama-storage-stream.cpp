@@ -73,9 +73,11 @@ bool memory_allows(uint64_t reservation) noexcept {
     PERFORMANCE_INFORMATION commit={};commit.cb=sizeof(commit);
     return GlobalMemoryStatusEx(&memory) && GetProcessMemoryInfo(GetCurrentProcess(),&process,sizeof(process)) &&
         GetPerformanceInfo(&commit,sizeof(commit)) && reservation<=workspace_limit_bytes &&
-        (read_limit_env("LLAMA_RAM_FLOOR_BYTES")==0 || memory.ullAvailPhys>=read_limit_env("LLAMA_RAM_FLOOR_BYTES")+reservation) &&
+        (read_limit_env("LLAMA_RAM_FLOOR_BYTES")==0 || (read_limit_env("LLAMA_RAM_FLOOR_BYTES")<=UINT64_MAX-reservation && memory.ullAvailPhys>=read_limit_env("LLAMA_RAM_FLOOR_BYTES")+reservation)) &&
         (read_limit_env("LLAMA_RAM_CEILING_BYTES")==0 || (read_limit_env("LLAMA_RAM_CEILING_BYTES")>=reservation && process.WorkingSetSize<=read_limit_env("LLAMA_RAM_CEILING_BYTES")-reservation)) &&
-        commit.CommitLimit>=commit.CommitTotal && (commit.CommitLimit-commit.CommitTotal)*uint64_t(commit.PageSize)>=reservation;
+        commit.CommitLimit>=commit.CommitTotal && (commit.CommitLimit-commit.CommitTotal)<=UINT64_MAX/(commit.PageSize?uint64_t(commit.PageSize):1ull) &&
+        (commit.CommitLimit-commit.CommitTotal)*uint64_t(commit.PageSize)>=reservation &&
+        ((commit.CommitLimit-commit.CommitTotal)*uint64_t(commit.PageSize))-reservation>=read_limit_env("LLAMA_COMMIT_FLOOR_BYTES");
 #else
     (void)reservation;return true;
 #endif

@@ -1,13 +1,13 @@
 # Using SSD cache, memory archive and automatic compaction
 
-The v0.2.4 Windows runtime automatically archives received conversation material,
+The v0.2.5 Windows runtime automatically archives received conversation material,
 retrieves relevant evidence and compacts the working context when needed.
 Compatible SSD checkpoints can restore matching token prefixes after restart.
 Keep the persistent data directory and send the conversation history on follow-up
 requests. New or changed prompt tokens still require evaluation.
 
 Start with the [Windows installation guide](install.md). Extract the complete
-v0.2.4 ZIP, run Start-RDNA2.cmd, choose a preset and select the matching local
+v0.2.5 ZIP, run Start-RDNA2.cmd, choose a preset and select the matching local
 model files. Keep the launcher open. Use its printed API URL and model ID when
 connecting a Chat Completions client.
 

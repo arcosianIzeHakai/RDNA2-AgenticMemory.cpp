@@ -205,14 +205,14 @@ inline std::string runtime_policy_path(std::string &reason) {
 inline const char * admission_reason(uint64_t bytes,uint64_t free_ram,uint64_t resident=0,
   uint64_t ceiling=effective_ram_ceiling(),uint64_t floor=effective_ram_floor()) {
  if(bytes==0 || bytes>max_file_limit)return "snapshot exceeds the signed file-offset bound or is empty";
- if(floor>0 && free_ram<stream_workspace+floor)return "bounded SSD workspace would violate the available-RAM reserve";
+ if(floor>0 && (floor>UINT64_MAX-stream_workspace || free_ram<stream_workspace+floor))return "bounded SSD workspace would violate the available-RAM reserve";
  if(ceiling>0 && (ceiling<=stream_workspace || resident>ceiling-stream_workspace))return "bounded SSD workspace would exceed the process RAM allowance";
  return nullptr;
 }
 inline std::string admission_detail(uint64_t bytes,uint64_t free_ram,uint64_t resident=0,
   uint64_t ceiling=effective_ram_ceiling(),uint64_t floor=effective_ram_floor()) {
  const auto *reason=admission_reason(bytes,free_ram,resident,ceiling,floor);if(!reason)return {};
- const uint64_t req_free=floor>0?floor+stream_workspace:0;
+ const uint64_t req_free=floor>0?(floor>UINT64_MAX-stream_workspace?UINT64_MAX:floor+stream_workspace):0;
  const uint64_t proc_allow=(ceiling>stream_workspace)?(ceiling-stream_workspace):0;
  return std::string(reason)+" (snapshot_bytes="+std::to_string(bytes)+
   ", available_ram_bytes="+std::to_string(free_ram)+
