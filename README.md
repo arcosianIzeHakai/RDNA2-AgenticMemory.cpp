@@ -23,7 +23,7 @@
 
 ---
 
-A Windows HIP fork of [`llama.cpp`](https://github.com/ggml-org/llama.cpp) built on [`BeeLlama.cpp`](https://github.com/Anbeeld/beellama.cpp) and TheRock ROCm 10.2. It brings persistent SSD KV-cache reuse, a durable memory archive, automatic 85% context compaction, and a unified 84-op agentic runtime to **any** OpenAI-compatible client — no custom headers or adapters required.
+A **Windows-native** HIP fork of [`llama.cpp`](https://github.com/ggml-org/llama.cpp) built on [`BeeLlama.cpp`](https://github.com/Anbeeld/beellama.cpp) and TheRock ROCm 10.2 — focused on **persistent agent memory** for 16 GB RDNA 2 GPUs (`gfx1030`), distinct from Linux-first low-bit MoE engines. Brings SSD KV-cache reuse, a durable memory archive, automatic 85% context compaction, and a unified 84-op runtime to **any** OpenAI Chat Completions client.
 
 ## Quick Start
 
@@ -58,7 +58,7 @@ Full op-by-op reference in [**Features Explained**](docs/rdna2/features-explaine
 
 ## Runtime API
 
-All 84 runtime operations share **one** endpoint (`/v1/runtime`, 109 method combinations). Inference uses standard OpenAI endpoints (`/v1/chat/completions`, `/v1/models`, `/props`, `/health`).
+All 84 runtime operations share **one** endpoint (`/v1/runtime`, 109 method combinations). Inference uses OpenAI Chat Completions (`/v1/chat/completions`, `/v1/models`, `/props`, `/health`) plus `/v1/memory/*` *(no Anthropic Messages / Responses / TTS / image-gen endpoints)*.
 
 ```http
 GET    /v1/runtime                                   # Op index {op, methods, args, summary}
@@ -74,11 +74,12 @@ Benchmark host: **RX 6800 XT · Ryzen 7 7800X3D · 16 GB DDR5-5200 · Windows ·
 
 | Metric | Workload | Result |
 | --- | --- | --- |
-| **Decode** | Qwen3.8-9B `Q8_0`, Q8 KV, FA (`llama-bench`) | **54.05 tok/s** median (52.81 @ 4K) |
+| **Decode (dense)** | Qwen3.8-9B `Q8_0`, Q8 KV, FA (`llama-bench`) | **54.05 tok/s** median (52.81 @ 4K) |
+| **Decode (MoE)** | Qwen4-35B-A3B-REAP25 (`UD-Q4_K_XL`, non-speculative) | **78.15 tok/s** (72.31 w/ LoRA = `0.925×`) |
 | **Prefill** | Ornith-1.0-9B `Q8_0`, 5,796-token prompt | **962.47 tok/s** (TTFT 6,022 ms) |
-| **Effective bandwidth** | Q8_0 `mmvq` (31 VGPRs, 16/16 waves, 0 spills) | **458 GB/s** (89.5% of 512 GB/s peak) |
+| **Effective bandwidth** | Q8_0 `mmvq` (31 VGPRs, 16/16 waves, 0 spills) | **458 GB/s** (89.5% of 512 GB/s nominal; ~5% headroom not ruled out) |
 | **SSD restore** | 769 MB checkpoint (32,044 tokens) | **2.86–3.05 GB/s** (89.4–95.5% of matched raw) |
-| **SSSD speculation** | Qwen3.8-9B, agent replay / adversarial | **2.54×** (107.12 vs 42.11 tok/s) / **−4.3%** |
+| **SSSD (all 36 presets)** | CPU-only suffix-automaton drafter | **2.54×** replay (0.913) · **−4.3%** adversarial · **+20.6%** wall 5-turn (pre-gate) · **−7%** prose |
 | **Media cache** | Repeat image encode vs cold | **276–282 ms** vs 2,068 ms |
 | **LoRA adapter** | Qwen4-35B-A3B-REAP25 | **0.925×** decode (72.31 vs 78.15 tok/s), +697 MiB VRAM |
 | **Argus HUD** | Windows PowerShell 5.1, live `/props` trigger | **127.71 MB** private / **141.93 MB** WS · **96.5 ms** trigger |

@@ -70,6 +70,28 @@ Shared identity fields: `profile_id`, `conversation_id`, and `branch_id`.
 | `whiflash` | `GET` | Reports per-request KV cascade tier routing decisions. |
 | `steer` | `POST` | Stores and validates a residual-stream activation-steering vector applied from the first generated token (prompt KV remains byte-identical). |
 
+### KV Codecs & Memory Modules (in source tree)
+
+Shipped presets use `q8_0` K/V by default. The following modules exist in `main` source with unit tests in `tests/rdna2/` (opt-in / research status unless noted):
+
+| Module | Core / Server Source | Test |
+| --- | --- | --- |
+| **KVarN precision tails** | `src/llama-kv-cache-kvarn.*`, `src/llama-kv-cache-tail.*` | `tests/test-kvarn.cpp`, `tests/test-kv-cache-tail.cpp` |
+| **Palette KV** *(default-off; 20–29× slower at P≥32)* | `ggml/src/ggml-cuda/palette.*`, `src/llama-kv-palette*.h` | `tests/rdna2/test-kv-palette.cpp` |
+| **PalQuant** | `ggml/src/ggml-cuda/palquant-attn.*`, `tools/server/server-palquant*` | `tests/rdna2/test-palquant-format.cpp` |
+| **BitDecoding** | `src/llama-kv-bitdecoding.*`, `tools/server/server-bitdecoding.*` | `tests/rdna2/test-kv-bitdecoding.cpp` |
+| **H1B-KV** | `src/llama-kv-h1b.*`, `tools/server/server-h1b-kv.*` | `tests/rdna2/test-h1b-kv.cpp` |
+| **PrismKV** | `src/llama-kv-prism.*`, `tools/server/server-prism-kv.*` | `tests/rdna2/test-prism-kv.cpp` |
+| **xKV** | `src/llama-xkv.*`, `tools/server/server-xkv.*` | `tests/rdna2/test-xkv.cpp`, `tests/rdna2/test-kv-xkv-shared.cpp` |
+| **KV Merge** | `src/llama-kv-merge.*`, `tools/server/server-kvmerge.*` | `tests/rdna2/test-kvmerge.cpp` |
+| **BeaconKV** | `src/llama-beacon-kv.*`, `tools/server/server-beacon-kv.*` | `tests/rdna2/test-beacon-kv.cpp` |
+| **Paged KV** | `tools/server/server-paged-kv.*` | `tests/rdna2/test-paged-kv.cpp` |
+| **Emergency Eviction** | `src/llama-kv-eviction.*` | `tests/rdna2/test-kv-emergency-evict.cpp`, `tests/rdna2/test-kv-eviction.cpp` |
+| **Agent KV** | `tools/server/server-agent-kv.*` | `tests/rdna2/test-agent-kv.cpp` |
+| **HVKV** | `src/llama-kv-hvkv.*`, `tools/server/server-hvkv.*` | `tests/rdna2/test-hvkv.cpp`, `tests/rdna2/test-kv-hvkv.cpp` |
+
+*(Inherited BeeLlama/llama.cpp speculative paths also exist in source — `src/models/eagle3.cpp`, `src/models/dflash.cpp`, `src/models/dflash2.cpp`. **`ActiveKV`** is not present as a standalone module in `main`.)*
+
 ## Speculative Decoding
 
 | Op | Methods | What it does |

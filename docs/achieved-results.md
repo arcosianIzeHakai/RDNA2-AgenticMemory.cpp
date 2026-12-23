@@ -1,3 +1,5 @@
+> **Historical baseline (`v0.1.2`):** These measurements record the earlier 6-model `v0.1.2` SSD-cache baseline. For current `v0.2.4` benchmarks and provenance, see [`docs/rdna2/metrics-2026-12-21.md`](rdna2/metrics-2026-12-21.md) and [`docs/releases/v0.2.4-windows-hip.md`](releases/v0.2.4-windows-hip.md).
+
 # Achieved results with the custom automatic SSD implementation
 
 **Designed for compatible 16 GB RDNA 2 GPUs; the results here were benchmarked on the RX 6800 XT.** The current `gfx1030` package targets the RX 6800 / 6800 XT / 6900 XT / 6950 XT family. Benchmark coverage identifies where these numbers were measured, rather than restricting the implementation to that card.

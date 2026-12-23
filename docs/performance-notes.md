@@ -1,3 +1,5 @@
+> **Historical baseline (`v0.1.2`):** These measurements record the earlier 6-model `v0.1.2` SSD-cache baseline. For current `v0.2.4` benchmarks and provenance, see [`docs/rdna2/metrics-2026-12-21.md`](rdna2/metrics-2026-12-21.md) and [`docs/releases/v0.2.4-windows-hip.md`](releases/v0.2.4-windows-hip.md).
+
 # Corrected performance notes — RDNA2 v0.1.2
 
 **Project target: compatible 16 GB RDNA 2 GPUs. Benchmark host: RX 6800 XT.** Other compatible GPUs can use the runtime without having their own benchmark published first; this document attributes the recorded measurements to the hardware that produced them.
