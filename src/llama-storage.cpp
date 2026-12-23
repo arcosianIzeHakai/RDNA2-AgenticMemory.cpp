@@ -2,6 +2,7 @@
 #include "llama-storage-calibration-policy.h"
 #include "llama-storage-workspace.h"
 
+#include <cstdlib>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -32,8 +33,18 @@ constexpr uint64_t workspace_limit = 32 * mib;
 constexpr uint64_t sample_bytes = 8 * mib;
 constexpr uint64_t write_sample_bytes = 64 * mib;
 constexpr uint64_t read_sample_bytes = 32 * mib;
-constexpr uint64_t physical_floor = 512 * mib;
-constexpr uint64_t resident_ceiling = 14000000000ull;
+uint64_t read_limit_env(const char * name, uint64_t fallback = 0ull) noexcept {
+    const char * raw = std::getenv(name);
+    if (!raw || !*raw) return fallback;
+    uint64_t val = 0;
+    for (const unsigned char * p = reinterpret_cast<const unsigned char *>(raw); *p; ++p) {
+        if (*p < '0' || *p > '9') return fallback;
+        const uint64_t digit = uint64_t(*p - '0');
+        if (val > (UINT64_MAX - digit) / 10ull) return fallback;
+        val = val * 10ull + digit;
+    }
+    return val;
+}
 constexpr uint64_t disk_floor = 20000000000ull;
 constexpr uint64_t ttl_seconds = 7 * 24 * 3600;
 constexpr uint64_t cooldown_seconds = 300;
@@ -507,8 +518,10 @@ bool memory_admit() {
     PROCESS_MEMORY_COUNTERS counters={};counters.cb=sizeof(counters);
     PERFORMANCE_INFORMATION commit={};commit.cb=sizeof(commit);
     return GlobalMemoryStatusEx(&memory) && GetProcessMemoryInfo(GetCurrentProcess(),&counters,sizeof(counters)) &&
-        GetPerformanceInfo(&commit,sizeof(commit)) && memory.ullAvailPhys>=physical_floor+workspace_limit &&
-        counters.WorkingSetSize<=resident_ceiling-workspace_limit && commit.CommitLimit>=commit.CommitTotal &&
+        GetPerformanceInfo(&commit,sizeof(commit)) &&
+        (read_limit_env("LLAMA_RAM_FLOOR_BYTES")==0 || memory.ullAvailPhys>=read_limit_env("LLAMA_RAM_FLOOR_BYTES")+workspace_limit) &&
+        (read_limit_env("LLAMA_RAM_CEILING_BYTES")==0 || (read_limit_env("LLAMA_RAM_CEILING_BYTES")>=workspace_limit && counters.WorkingSetSize<=read_limit_env("LLAMA_RAM_CEILING_BYTES")-workspace_limit)) &&
+        commit.CommitLimit>=commit.CommitTotal &&
         (commit.CommitLimit-commit.CommitTotal)*uint64_t(commit.PageSize)>=workspace_limit;
 }
 
@@ -516,7 +529,7 @@ llama_storage_status calibrate(const std::wstring & folder, llama_storage_profil
         llama_storage_abort_callback cb, void * data) {
     const auto start=clock_type::now(),deadline=start+std::chrono::seconds(8);
     if(cb && cb(data)){copy_text(p.reason,"calibration cancelled before allocation");return LLAMA_STORAGE_CANCELLED;}
-    if(!memory_admit()){copy_text(p.reason,"calibration admission refused: 512MiB physical floor,14GB resident ceiling or32MiB commit reservation");return LLAMA_STORAGE_FALLBACK;}
+    if(!memory_admit()){copy_text(p.reason,"calibration admission refused: configured RAM limit or 32MiB commit reservation");return LLAMA_STORAGE_FALLBACK;}
     if(p.free_bytes<disk_floor+2*write_sample_bytes+2*read_sample_bytes){copy_text(p.reason,"calibration admission refused: disk reserve");return LLAMA_STORAGE_FALLBACK;}
     handle owned_lock(CreateFileW((folder+L".llama-storage-calibration.lock").c_str(),GENERIC_READ|GENERIC_WRITE|DELETE,
                 0,nullptr,CREATE_NEW,FILE_FLAG_DELETE_ON_CLOSE|FILE_FLAG_OPEN_REPARSE_POINT,nullptr));

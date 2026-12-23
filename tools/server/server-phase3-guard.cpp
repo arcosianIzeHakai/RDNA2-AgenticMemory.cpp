@@ -1,5 +1,6 @@
 #include "server-phase3-guard.h"
 
+#include <cstdlib>
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -230,6 +231,33 @@ uint64_t compute_ssd_io_workspace_bytes(const SsdIoWorkspaceParams & params) {
     return align_up_u64(raw_total, std::max<uint64_t>(params.alignment_bytes, 1ULL));
 }
 
+namespace {
+uint64_t read_u64_env(const char * name, uint64_t fallback) noexcept {
+    const char * raw = std::getenv(name);
+    if (!raw || !*raw) return fallback;
+    uint64_t val = 0;
+    for (const unsigned char * p = reinterpret_cast<const unsigned char *>(raw); *p; ++p) {
+        if (*p < '0' || *p > '9') return fallback;
+        const uint64_t digit = uint64_t(*p - '0');
+        if (val > (UINT64_MAX - digit) / 10ULL) return fallback;
+        val = val * 10ULL + digit;
+    }
+    return val;
+}
+} // namespace
+
+GuardConfig guard_config_from_env() {
+    GuardConfig cfg;
+    cfg.configured_ceiling_bytes = read_u64_env("LLAMA_RAM_CEILING_BYTES", kDefaultConfiguredCeilingBytes);
+    cfg.windows_floor_bytes      = read_u64_env("LLAMA_RAM_FLOOR_BYTES", kDefaultWindowsFloorBytes);
+    cfg.commit_floor_bytes       = read_u64_env("LLAMA_COMMIT_FLOOR_BYTES", kDefaultCommitFloorBytes);
+    cfg.hysteresis_bytes         = read_u64_env("LLAMA_RAM_HYSTERESIS_BYTES", kDefaultHysteresisBytes);
+    return cfg;
+}
+
+DynamicRamGuard::DynamicRamGuard()
+    : DynamicRamGuard(guard_config_from_env()) {}
+
 DynamicRamGuard::DynamicRamGuard(GuardConfig cfg)
     : config_(cfg) {
     if (config_.decision_ring_capacity == 0) {
@@ -251,7 +279,9 @@ uint64_t DynamicRamGuard::compute_runtime_budget(uint64_t available_now_bytes) c
     const uint64_t headroom = (available_now_bytes > config_.windows_floor_bytes)
             ? (available_now_bytes - config_.windows_floor_bytes)
             : 0ULL;
-    return std::min(config_.configured_ceiling_bytes, headroom);
+    return config_.configured_ceiling_bytes > 0
+            ? std::min(config_.configured_ceiling_bytes, headroom)
+            : headroom;
 }
 
 void DynamicRamGuard::push_decision_locked(const AdmissionDecision & decision) {
@@ -285,7 +315,8 @@ AdmissionDecision DynamicRamGuard::evaluate(const AdmissionRequest & req, const 
         d.effective_floor_bytes         = config_.windows_floor_bytes;
         d.runtime_budget_bytes          = 0;
         d.non_runtime_total_ws_bytes    = snap.non_runtime_total_ws_bytes;
-        d.non_runtime_advisory_exceeded = snap.non_runtime_total_ws_bytes > config_.non_runtime_advisory_quota_bytes;
+        d.non_runtime_advisory_exceeded = config_.non_runtime_advisory_quota_bytes > 0 &&
+                snap.non_runtime_total_ws_bytes > config_.non_runtime_advisory_quota_bytes;
         d.hysteresis_active             = hysteresis_active_;
         d.admitted                      = false;
         d.reason                        = "memory_telemetry_unavailable";
@@ -296,14 +327,18 @@ AdmissionDecision DynamicRamGuard::evaluate(const AdmissionRequest & req, const 
     const uint64_t effective_floor = config_.windows_floor_bytes;
     const uint64_t recovery_threshold = saturating_add(effective_floor, config_.hysteresis_bytes);
 
-    if (!hysteresis_active_) {
-        if (snap.available_phys_bytes <= effective_floor) {
-            hysteresis_active_ = true;
+    if (effective_floor > 0) {
+        if (!hysteresis_active_) {
+            if (snap.available_phys_bytes <= effective_floor) {
+                hysteresis_active_ = true;
+            }
+        } else {
+            if (snap.available_phys_bytes >= recovery_threshold) {
+                hysteresis_active_ = false;
+            }
         }
     } else {
-        if (snap.available_phys_bytes >= recovery_threshold) {
-            hysteresis_active_ = false;
-        }
+        hysteresis_active_ = false;
     }
 
     // Resident-memory deduplication: bytes already in WorkingSetSize for this
@@ -338,13 +373,15 @@ AdmissionDecision DynamicRamGuard::evaluate(const AdmissionRequest & req, const 
     d.effective_floor_bytes         = effective_floor;
     d.runtime_budget_bytes          = runtime_budget;
     d.non_runtime_total_ws_bytes    = snap.non_runtime_total_ws_bytes;
-    d.non_runtime_advisory_exceeded = (snap.non_runtime_total_ws_bytes > config_.non_runtime_advisory_quota_bytes);
+    d.non_runtime_advisory_exceeded = config_.non_runtime_advisory_quota_bytes > 0 &&
+            (snap.non_runtime_total_ws_bytes > config_.non_runtime_advisory_quota_bytes);
     d.hysteresis_active             = hysteresis_active_;
 
     if (hysteresis_active_) {
         d.admitted = false;
         d.reason   = "hysteresis_paused";
-    } else if (net_requested > runtime_budget) {
+    } else if ((config_.windows_floor_bytes > 0 || config_.configured_ceiling_bytes > 0) &&
+               net_requested > runtime_budget) {
         d.admitted = false;
         d.reason   = "exceeds_runtime_budget";
     } else if (config_.configured_ceiling_bytes > 0 &&

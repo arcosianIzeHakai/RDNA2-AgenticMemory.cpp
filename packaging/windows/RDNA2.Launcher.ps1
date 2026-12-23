@@ -119,7 +119,7 @@ function Get-Rdna2DisplayName($PresetOrId) {
  if($Id -like 'DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED*'){return 'DeepSeek Uncensored Heretic 9B Q8_0'}
  return [IO.Path]::GetFileNameWithoutExtension($Id)
 }
-function New-Rdna2Settings {return @{schema=2;lastPreset='';models=@{};limits=@{MaxSystemRamBytes=14000000000;MinFreeRamMiB=2048};GpuIndex='0';Port=8080}}
+function New-Rdna2Settings {return @{schema=2;lastPreset='';models=@{};limits=@{MaxSystemRamBytes=0;MinFreeRamMiB=0};GpuIndex='0';Port=8080}}
 function Read-Rdna2Settings([string]$File) {
  if(!(Test-Path -LiteralPath $File)){return New-Rdna2Settings}
  $settings=ConvertTo-Rdna2Hashtable (Get-Content -LiteralPath $File -Raw|ConvertFrom-Json)
@@ -144,15 +144,15 @@ function Write-Rdna2Settings([string]$File,$Settings) {
 }
 function Test-Rdna2Limits($Limits) {
  $max=[double]$Limits.MaxSystemRamBytes;$min=[double]$Limits.MinFreeRamMiB
- if([double]::IsNaN($max) -or [double]::IsNaN($min) -or $max -lt (512*1MB) -or $max -gt 14000000000 -or $min -lt 2048 -or $min -gt 1048576){throw 'Limits must keep system RAM usage at or below 14,000,000,000 bytes and at least 2048 MiB free.'}
+ if([double]::IsNaN($max) -or [double]::IsNaN($min) -or [double]::IsInfinity($max) -or [double]::IsInfinity($min) -or $max -lt 0 -or $min -lt 0){throw 'RAM limits must be finite and >= 0 (0 = unlocked/disabled).'}
  return $true
 }
 function Test-Rdna2Budget([double]$FreeMiB,[double]$AggregateMiB,$Limits,[double]$CommitHeadroomMiB=[double]::PositiveInfinity) {
  Test-Rdna2Limits $Limits|Out-Null
  if([double]::IsNaN($FreeMiB) -or [double]::IsNaN($AggregateMiB) -or [double]::IsInfinity($FreeMiB) -or [double]::IsInfinity($AggregateMiB) -or $FreeMiB -lt 0 -or $AggregateMiB -lt 0){return 'Resource telemetry unavailable'}
  if([double]::IsNaN($CommitHeadroomMiB) -or $CommitHeadroomMiB -lt 192){return 'System commit headroom below 192 MiB'}
- if($FreeMiB -lt [double]$Limits.MinFreeRamMiB){return 'Free system RAM reserve reached'}
- if(($AggregateMiB*1MB) -gt [double]$Limits.MaxSystemRamBytes){return 'System RAM usage limit reached'}
+ if([double]$Limits.MinFreeRamMiB -gt 0 -and $FreeMiB -lt [double]$Limits.MinFreeRamMiB){return 'Free system RAM reserve reached'}
+ if([double]$Limits.MaxSystemRamBytes -gt 0 -and ($AggregateMiB*1MB) -gt [double]$Limits.MaxSystemRamBytes){return 'System RAM usage limit reached'}
  return ''
 }
 function Test-Rdna2File([string]$File,[string]$Expected,[switch]$Template) {
@@ -277,7 +277,7 @@ function Test-Rdna2CustomPreset($Preset) {
  $id=[string](Get-Rdna2CacheValue $Preset 'model_id' '')
  if(!(Test-Rdna2CacheModelId $id) -or $id -notmatch '(?i)\.gguf$'){throw "Custom model preset has an invalid model ID: $id"}
  $check={param($name,$expected) $value=Get-Rdna2CacheValue $ini $name $null;if([string]$value -ne $expected){throw "Custom model preset has an unsupported $name value: $value"}}
- & $check 'cache-type-k' 'q8_0';& $check 'cache-type-v' 'q8_0';& $check 'temp' '0.4';& $check 'threads' '8';& $check 'threads-batch' '8';& $check 'b' '512';& $check 'ub' '512';& $check 'load-mode' 'dio';& $check 'ctx-checkpoints' '32';& $check 'checkpoint-min-step' '8192';& $check 'n-predict' '32768';& $check 'spec-type' 'sssd';& $check 'flash-attn' 'on';& $check 'kv-unified' 'false'
+ & $check 'cache-type-k' 'q8_0';& $check 'cache-type-v' 'q8_0';& $check 'temp' '0.4';& $check 'threads' '8';& $check 'threads-batch' '8';& $check 'b' '512';& $check 'ub' '512';& $check 'load-mode' 'dio';& $check 'ctx-checkpoints' '32';& $check 'checkpoint-min-step' '8192';& $check 'n-predict' '32768';$specVal=[string](Get-Rdna2CacheValue $ini 'spec-type' 'none');if($specVal -notin @('none','sssd')){throw "Custom model preset has an unsupported spec-type value: $specVal"};& $check 'flash-attn' 'on';& $check 'kv-unified' 'false'
  if([double](Get-Rdna2CacheValue $request 'temperature' -1) -ne 0.4 -or [long](Get-Rdna2CacheValue $request 'max_tokens' 0) -ne 32768 -or [bool](Get-Rdna2CacheValue $request 'parallel_tool_calls' $true)){throw 'Custom model preset has unsupported request settings.'}
  $context=[long](Get-Rdna2CacheValue $ini 'c' 0);if($context -lt 1 -or $context -gt 750000){throw "Custom model context is outside the supported range: $context"}
  if(!(Test-Rdna2PresetValue $ini 'model')){throw 'Custom model preset has no model placeholder.'}
@@ -301,7 +301,7 @@ function New-Rdna2CustomPreset([string]$ModelPath,$Metadata,[string]$ProjectorPa
  # 262144 is the largest context the 16 GB profile ships and 99 offloads every
  # layer; the native VRAM preflight refuses a load that does not fit instead of
  # silently lowering these values.
- $ini=[ordered]@{'spec-type'='sssd';model='@MODEL_ROOT@/'+$fileName;c=[string]$context;b='512';ub='512';'cache-type-k'='q8_0';'cache-type-v'='q8_0';'ctx-checkpoints'='32';'flash-attn'='on';'load-mode'='dio';'n-gpu-layers'='99';np='1';temp='0.4';threads='8';'threads-batch'='8';'checkpoint-min-step'='8192';jinja='true';'kv-unified'='false';'n-predict'='32768'}
+ $ini=[ordered]@{'spec-type'='none';model='@MODEL_ROOT@/'+$fileName;c=[string]$context;b='512';ub='512';'cache-type-k'='q8_0';'cache-type-v'='q8_0';'ctx-checkpoints'='32';'flash-attn'='on';'load-mode'='dio';'n-gpu-layers'='99';np='1';temp='0.4';threads='8';'threads-batch'='8';'checkpoint-min-step'='8192';jinja='true';'kv-unified'='false';'n-predict'='32768'}
  $vision=[bool](Get-Rdna2CacheValue $Metadata 'vision' $false)
  if($ProjectorPath){$ini.mmproj='@PROJECTOR_ROOT@/'+[IO.Path]::GetFileName($ProjectorPath);$vision=$true}
  $request=[ordered]@{max_tokens=32768;temperature=0.4;top_p=0.95;top_k=20;min_p=0;repeat_penalty=1;presence_penalty=0;frequency_penalty=0;parallel_tool_calls=$false;tool_choice='auto'}
@@ -467,6 +467,8 @@ function Start-Rdna2Runtime([string]$Root,$Preset,$Paths,$Settings,[switch]$NoBr
  $changes.HIP_VISIBLE_DEVICES=[string]$Settings.GpuIndex;$changes.HSA_OVERRIDE_GFX_VERSION=$null;$changes.PATH=(Join-Path $Root 'bin')+';'+$env:PATH
  if(![string]::IsNullOrWhiteSpace($ApiKey)){$changes.LLAMA_API_KEY=$ApiKey}
  $changes.LLAMA_MEMORY_ARCHIVE_DIR=$memoryArchive
+ if([double]$Settings.limits.MaxSystemRamBytes -gt 0){$changes.LLAMA_RAM_CEILING_BYTES=[string][int64]$Settings.limits.MaxSystemRamBytes}else{$changes.LLAMA_RAM_CEILING_BYTES=$null}
+ if([double]$Settings.limits.MinFreeRamMiB -gt 0){$changes.LLAMA_RAM_FLOOR_BYTES=[string][int64]([double]$Settings.limits.MinFreeRamMiB*1MB)}else{$changes.LLAMA_RAM_FLOOR_BYTES=$null}
  $workspace=Get-Rdna2WorkspaceDirectory $data
  $changes.LLAMA_RUNTIME_WORKSPACE=$workspace
  # Keep the workspace index current: a bounded watcher re-indexes changed files
@@ -485,7 +487,7 @@ function Start-Rdna2Runtime([string]$Root,$Preset,$Paths,$Settings,[switch]$NoBr
   $job=New-Object RDNA2Portable.OwnedJob([uint64]255)
   try{$process=Start-Process -FilePath $exe -ArgumentList (($argumentsList|ForEach-Object{ConvertTo-Rdna2Argument $_}) -join ' ') -WorkingDirectory (Join-Path $Root 'bin') -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $logs "$stamp-server.stdout.log") -RedirectStandardError (Join-Path $logs "$stamp-server.stderr.log");$null=$process.Handle;$process.ProcessorAffinity=[IntPtr]255;$process.PriorityClass='BelowNormal';$job.Assign($process.Handle)}catch{if($process -and !$process.HasExited){$process.Kill()};throw}
   foreach($key in $saved.Keys){[Environment]::SetEnvironmentVariable($key,$saved[$key],'Process')};$saved.Clear()
-  Write-Host "Loading $(Get-Rdna2DisplayName $Preset)...";Write-Host 'Automatic SSD cache is ENABLED for eligible prefixes. Models remain local.';Write-Host "SSD cache directory: $($cache.CacheDirectory)";Write-Host ('Limits: 8 logical CPUs; system RAM cap {0:N2} GB; free minimum {1:N2} GB.' -f ([double]$Settings.limits.MaxSystemRamBytes/1e9),([double]$Settings.limits.MinFreeRamMiB*1MB/1e9));Write-Host 'Press S to stop the model and return to the preset menu.'
+  Write-Host "Loading $(Get-Rdna2DisplayName $Preset)...";Write-Host 'Automatic SSD cache is ENABLED for eligible prefixes. Models remain local.';Write-Host "SSD cache directory: $($cache.CacheDirectory)";$capTxt=if([double]$Settings.limits.MaxSystemRamBytes -gt 0){'{0:N2} GB' -f ([double]$Settings.limits.MaxSystemRamBytes/1e9)}else{'unlocked'};$floorTxt=if([double]$Settings.limits.MinFreeRamMiB -gt 0){'{0:N2} GB' -f ([double]$Settings.limits.MinFreeRamMiB*1MB/1e9)}else{'unlocked'};Write-Host "Limits: 8 logical CPUs; system RAM cap $capTxt; free minimum $floorTxt.";Write-Host 'Press S to stop the model and return to the preset menu.'
   $watch=[Diagnostics.Stopwatch]::StartNew();$lastSample=0L;$previousCpu=0.0;$previousTime=0.0;$ready=$false;$gpu=0.0
   while(!$process.HasExited){
    $free=[double]$freeCounter.NextValue();$commitHeadroom=([double]$commitLimitCounter.NextValue()-[double]$commitCounter.NextValue())/1MB;$ids=@($job.ProcessIds());$resident=0.0;$cpu=0.0

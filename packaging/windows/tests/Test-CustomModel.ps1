@@ -90,7 +90,7 @@ if($qwenMetadata){
  Check ($preset.ini.c -eq '32768' -and $preset.ini.b -eq '512' -and $preset.ini.ub -eq '512') 'custom context and batch settings'
  Check ($preset.ini.'cache-type-k' -eq 'q8_0' -and $preset.ini.'cache-type-v' -eq 'q8_0') 'custom KV cache types'
  Check ($preset.ini.'n-gpu-layers' -eq '99' -and $preset.ini.threads -eq '8' -and $preset.ini.'threads-batch' -eq '8') 'custom placement and CPU threads'
- Check ($preset.ini.'spec-type' -eq 'sssd' -and $preset.ini.'ctx-checkpoints' -eq '32' -and $preset.ini.'checkpoint-min-step' -eq '8192') 'custom speculative and checkpoint settings'
+ Check ($preset.ini.'spec-type' -eq 'none' -and $preset.ini.'ctx-checkpoints' -eq '32' -and $preset.ini.'checkpoint-min-step' -eq '8192') 'custom speculative and checkpoint settings'
  Check ($preset.ini.'n-predict' -eq '32768' -and $preset.ini.'kv-unified' -eq 'false' -and $preset.ini.'load-mode' -eq 'dio' -and $preset.ini.jinja -eq 'true' -and $preset.ini.temp -eq '0.4') 'custom output, KV, load and Jinja settings'
  Check ($preset.ini.'flash-attn' -eq 'on') 'custom flash attention setting'
  Check ($preset.request.max_tokens -eq 32768 -and $preset.request.temperature -eq 0.4 -and $preset.request.top_p -eq 0.95 -and $preset.request.top_k -eq 20) 'custom request sampling settings'
@@ -103,7 +103,9 @@ if($qwenMetadata){
  Check (Test-Rdna2Limits (New-Rdna2Settings).limits) 'default RAM limits validate for a custom model'
  $argumentsList=New-Rdna2Arguments $preset $paths 8080 $work (Join-Path $work 'ui.json')
  Check (@($argumentsList|Where-Object{$_ -eq '--spec-type'}).Count -eq 1) 'exactly one speculative type argument'
- $specAt=[array]::IndexOf($argumentsList,'--spec-type');Check ($argumentsList[$specAt+1] -eq 'sssd') 'SSSD speculative type argument'
+ $specAt=[array]::IndexOf($argumentsList,'--spec-type');Check ($argumentsList[$specAt+1] -eq 'none') 'default none speculative type argument'
+ $sssdPreset=$preset|ConvertTo-Json -Depth 16|ConvertFrom-Json;$sssdPreset.ini.'spec-type'='sssd';Check (Test-Rdna2CustomPreset $sssdPreset) 'opt-in sssd custom preset accepted'
+ $badSpec=$preset|ConvertTo-Json -Depth 16|ConvertFrom-Json;$badSpec.ini.'spec-type'='bogus';Reject {Test-Rdna2CustomPreset $badSpec} 'unsupported spec-type rejected'
  Check ($argumentsList -contains '--jinja' -and $argumentsList -contains '--no-kv-unified') 'Jinja and non-unified KV arguments'
  $aliasAt=[array]::IndexOf($argumentsList,'--alias');Check ($argumentsList[$aliasAt+1] -eq $preset.alias) 'custom alias argument'
  [IO.File]::WriteAllText((Join-Path $work 'bad-model.gguf'),'not a gguf')

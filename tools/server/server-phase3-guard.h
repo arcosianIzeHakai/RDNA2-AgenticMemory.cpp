@@ -11,11 +11,11 @@
 
 namespace server_phase3_guard {
 
-inline constexpr uint64_t kDefaultConfiguredCeilingBytes      = 14000000000ULL; // 14 GB decimal
-inline constexpr uint64_t kDefaultWindowsFloorBytes           = 2147483648ULL;  // 2 GiB baseline
-inline constexpr uint64_t kDefaultHysteresisBytes             = 256ULL * 1024ULL * 1024ULL;
-inline constexpr uint64_t kDefaultCommitFloorBytes            = 512ULL * 1024ULL * 1024ULL;
-inline constexpr uint64_t kDefaultNonRuntimeAdvisoryQuotaBytes = 2147483648ULL;  // 2 GiB telemetry target
+inline constexpr uint64_t kDefaultConfiguredCeilingBytes       = 0ULL; // 0 = uncapped (opt-in via LLAMA_RAM_CEILING_BYTES)
+inline constexpr uint64_t kDefaultWindowsFloorBytes            = 0ULL; // 0 = disabled (opt-in via LLAMA_RAM_FLOOR_BYTES)
+inline constexpr uint64_t kDefaultHysteresisBytes              = 256ULL * 1024ULL * 1024ULL;
+inline constexpr uint64_t kDefaultCommitFloorBytes             = 0ULL; // 0 = disabled (opt-in via LLAMA_COMMIT_FLOOR_BYTES)
+inline constexpr uint64_t kDefaultNonRuntimeAdvisoryQuotaBytes = 0ULL; // 0 = disabled (telemetry target only)
 inline constexpr size_t   kDefaultDecisionRingCapacity        = 64;
 
 struct MemorySnapshot {
@@ -42,6 +42,9 @@ struct MemorySnapshot {
 // Toolhelp process working-set summation).
 MemorySnapshot query_system_memory_snapshot();
 
+// Reads optional LLAMA_RAM_CEILING_BYTES / LLAMA_RAM_FLOOR_BYTES /
+// LLAMA_COMMIT_FLOOR_BYTES / LLAMA_RAM_HYSTERESIS_BYTES env overrides.
+// Unset or 0 keeps limits unlocked for non-16GB hosts.
 struct GuardConfig {
     uint64_t configured_ceiling_bytes       = kDefaultConfiguredCeilingBytes;
     uint64_t windows_floor_bytes            = kDefaultWindowsFloorBytes;
@@ -107,9 +110,12 @@ struct SsdIoWorkspacePlan {
 // parallel_hash_chunks) without a tiny hardcoded cap.
 uint64_t compute_ssd_io_workspace_bytes(const SsdIoWorkspaceParams & params);
 
+GuardConfig guard_config_from_env();
+
 class DynamicRamGuard {
 public:
-    explicit DynamicRamGuard(GuardConfig cfg = {});
+    DynamicRamGuard();
+    explicit DynamicRamGuard(GuardConfig cfg);
 
     uint64_t compute_runtime_budget(uint64_t available_now_bytes) const noexcept;
 
