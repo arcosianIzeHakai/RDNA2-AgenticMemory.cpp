@@ -1,6 +1,6 @@
 # Reddit posts and demo recording scripts
 
-**Ready for owner review.** Copy the desired title and body into Reddit. Add your own recorded clips after checking them for private information. Nothing has been posted.
+**Ready for owner review.** Copy the desired title and body into Reddit. Nothing has been posted to Reddit.
 
 ## r/LocalLLaMA
 
@@ -10,7 +10,7 @@ I built a Windows llama.cpp runtime for the RX 6800 XT with persistent SSD cachi
 
 ### Body
 
-I’ve been working on BeeLlama.cpp, a Windows HIP runtime tuned for 16 GB RDNA2 cards, especially the RX 6800 XT (gfx1030).
+I’ve been working on RDNA2 AgenticMemory.cpp, a Windows HIP runtime tuned for 16 GB RDNA2 cards, especially the RX 6800 XT (gfx1030).
 
 The v0.2.4 portable package includes a launcher, a browser chat UI and an OpenAI-compatible API. Bring your own GGUFs. The 36 presets use Q8 KV and temperature 0.4, with 29 at 262,144 context, four at 500,000 and three at 131,072. Configured context is a limit, and actual memory use and speed depend on the model and prompt.
 
@@ -31,6 +31,8 @@ These are historical measurements on specific binaries and workloads. Their bina
 
 The runtime also has a gated CPU training loop for a small runtime MLP head. It does not fine-tune the base LLM, and a loaded head alone does not establish a serving-quality gain.
 
+Source: https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp
+
 If you try it on a 6800 XT or another 16 GB RDNA2 card, I’d be interested in your model, driver, prompt length and results, especially after restarting a long conversation.
 
 ## r/AMD
@@ -41,7 +43,7 @@ Windows HIP llama.cpp runtime for the RX 6800 XT with SSD prefix caching
 
 ### Body
 
-I’ve been building BeeLlama.cpp for 16 GB RDNA2 cards on Windows, with the RX 6800 XT (gfx1030) as the main target.
+I’ve been building RDNA2 AgenticMemory.cpp for 16 GB RDNA2 cards on Windows, with the RX 6800 XT (gfx1030) as the main target.
 
 The portable v0.2.4 package includes a launcher, browser chat and an OpenAI-compatible API. Models are separate GGUF downloads. It has persistent SSD prefix checkpoints and a conversation archive for retrieving older sources after compaction.
 

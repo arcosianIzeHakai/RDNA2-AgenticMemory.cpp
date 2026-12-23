@@ -1,0 +1,10 @@
+[
+  {
+    "Source": "superseded local package 1",
+    "Destination": "local holding folder"
+  },
+  {
+    "Source": "superseded local package 2",
+    "Destination": "local holding folder"
+  }
+]

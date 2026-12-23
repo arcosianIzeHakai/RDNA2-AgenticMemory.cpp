@@ -1,0 +1,4 @@
+{"pass": true, "mode": "directory", "sha256": "e3eecddcc30bd8c7851b3970ac838ef808e066767856ca540ec8a35facbf22f6", "files": 1453, "release_gate": "owner_accepted", "strict_storage_gate_passed": false, "runtime_or_model_executed": false}
+{"pass": true, "mode": "directory", "sha256": "3dbbf27f71c8ab3c1c31175c886bef434e3eb1033d155060691b59dac58a23b0", "files": 1464, "release_gate": "pending", "strict_storage_gate_passed": false, "runtime_or_model_executed": false}
+{"pass": true, "mode": "zip", "sha256": "fc795af425a5e4874b383afe3a81b7dfc52dadd95702c273e1aa95b881503677", "files": 1464, "release_gate": "pending", "strict_storage_gate_passed": false, "runtime_or_model_executed": false}
+{"directory": "local clean package", "archive": "local clean ZIP", "sha256": "fc795af425a5e4874b383afe3a81b7dfc52dadd95702c273e1aa95b881503677", "files": 1464, "published": false}

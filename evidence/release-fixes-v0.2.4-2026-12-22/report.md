@@ -1,13 +1,13 @@
 # v0.2.4 release corrections
 
 The corrected portable directory and ZIP are prepared locally under
-`D:\Codex\releases\v0.2.4`. Publication remains pending owner approval.
+`local staging path`. Publication remains pending owner approval.
 
 ## Deliverables
 
-- Directory: `D:\Codex\releases\v0.2.4\RDNA2-16GB-Windows-HIP-gfx1030-v0.2.4`
-- ZIP: `D:\Codex\releases\v0.2.4\RDNA2-16GB-Windows-HIP-gfx1030-v0.2.4.zip`
-- ZIP SHA-256: `c8a4ccfcf098a77636035289e088fc7f37d5234b238ced2bf88305a237001372`
+- Directory: `local staging path`
+- ZIP: `local staging path`
+- ZIP SHA-256: `fc795af425a5e4874b383afe3a81b7dfc52dadd95702c273e1aa95b881503677`
 - Checksum sidecar: the ZIP name followed by `.sha256`.
 
 ## Review findings addressed
@@ -38,7 +38,12 @@ The corrected portable directory and ZIP are prepared locally under
 - Router cache-policy checks prove fresh creation, three-ID refresh union, existing entry retention and per-model/global limit preservation using raw UTF-8 JSON and atomic replacement.
 - Link helper passes **four tests**, including pinned-commit availability and preservation of code examples. The final package scan reports **zero missing local Markdown links**.
 
-Actual model inference and Msty GUI interaction were not repeated in this round.
+Msty GUI interaction was not repeated in this round. A later isolated browser demo
+used the unchanged Ornith Q8 preset at 262,144 configured context with Q8 KV and
+flash attention. Native generation rates were 47.67, 45.67 and 46.86 tokens/s;
+later requests retained reusable prefix state and evaluated 1,661 / 1,563 new
+tokens. This short demonstration does not constitute a full-context or fresh
+compaction/restart qualification. Interface recordings will be added separately.
 The Msty qualification covers the real patched application code against a controlled
 HTTP endpoint and the real native router's production catalog/parser. Reasoning
 template extraction was stubbed in the synthetic router catalog fixture. These
@@ -47,17 +52,24 @@ checks are recorded at their actual scope.
 ## Preservation and cleanup
 
 The existing installation at
-`D:\Codex\RDNA2-16GB-Windows-HIP-gfx1030-v0.2.4` remains in place. Its installed
+`local staging path` remains in place. Its installed
 `user-data/` still has **492 files / 4,038,970,056 bytes**, matching the review
 inventory. No installed app patch, cache deletion, archive migration, desktop
-shortcut change, model load, commit, push, tag or publication was performed.
+shortcut change or modification of installed data was performed. The isolated
+demo worker used a separate data directory and was stopped afterward.
+
+Source was subsequently committed and pushed to
+[review/v0.2.4-source-20261223](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/tree/review/v0.2.4-source-20261223).
+The branch starts from current remote main and preserves its branding, LICENSE
+and deliberate removal of the older progress ledger. No release or tag was
+published. The Reddit drafts remain unposted.
 
 All source/script fixes and documentation are in the current main source tree.
 The README/Reddit draft keeps its pending-review marker, and the main repository
 README has not been replaced by that draft.
 
 Superseded review candidates and disposable fixtures are staged under
-`D:\RDNA2-Delete-Pending\release-fixes-v0.2.4-20261222`. The separate Msty fixture
+`local staging path`. The separate Msty fixture
 holding paths are recorded in [msty/cleanup.json](msty/cleanup.json). Required
 receipts remain beside this report.
 
@@ -65,8 +77,10 @@ receipts remain beside this report.
 
 - [Final packaging and ZIP validation](prepare-package-final.log)
 - [Clean directory identity and parser checks](clean-directory-checks.json)
+- [Final refreshed-package and extension checks](final-directory-checks.json)
 - [Ordinary launcher receipt](launcher-tests.json)
 - [Router cache-policy receipt](router-policy-receipt.json)
-- [Msty qualification](msty/report.md), [raw results](msty/test-results.json), [version preflight](msty/preflight-result.json), [schema-2 validation](msty/validator-result.json)
-- [Link-helper tests](links/unit-tests.log)
-- [Cleanup mappings](cleanup.json)
+- [Msty qualification](msty/report.md), [results](msty/test-results.json), [schema-2 validation](msty/validator-result.json)
+- [Final package cleanup mappings](final-package-cleanup.json)
+- [Loadable extension validation](browser-extension/validation.json)
+- [Reddit posts](reddit-posts.md)
