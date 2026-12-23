@@ -1,8 +1,0 @@
-{
-	"mcpServers": {
-		"workspace-server": {
-			"command": "node",
-			"args": ["workspace-server.js"]
-		}
-	}
-}

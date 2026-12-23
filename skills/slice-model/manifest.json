@@ -1,8 +1,0 @@
-{
-  "allowed_paths": [
-    "slice_model.py"
-  ],
-  "allow_network": false,
-  "allow_script_exec": false,
-  "required_tools": []
-}
