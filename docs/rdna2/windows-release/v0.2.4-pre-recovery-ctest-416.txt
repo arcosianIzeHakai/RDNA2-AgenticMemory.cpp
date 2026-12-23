@@ -4,12 +4,12 @@ Command exited with code 0.
 Command output:
 === FULL CMAKE BUILD ===
 [1/68] Provisioning UI assets
--- UI: using pre-built assets from D:/Codex/work/RDNA2-16GB-Runtime/source/main/ui/apps/chat/dist
+-- UI: using pre-built assets from <build-root>/source/main/ui/apps/chat/dist
 -- UI: assets unchanged, skipping embedding
 [2/63] Linking CXX executable bin\test-output-origin-tags.exe
 [3/63] Building CXX object app/CMakeFiles/llama-app.dir/__/license.cpp.obj
-clang++: warning: argument unused during compilation: '--rocm-path=D:/Codex/work/RDNA2-16GB-Runtime/toolchain/rocm-10.2.0-gfx103x' [-Wunused-command-line-argument]
-clang++: warning: argument unused during compilation: '--rocm-device-lib-path=D:/Codex/work/RDNA2-16GB-Runtime/toolchain/rocm-10.2.0-gfx103x/lib/llvm/amdgcn/bitcode' [-Wunused-command-line-argument]
+clang++: warning: argument unused during compilation: '--rocm-path=<build-root>/toolchain/rocm-10.2.0-gfx103x' [-Wunused-command-line-argument]
+clang++: warning: argument unused during compilation: '--rocm-device-lib-path=<build-root>/toolchain/rocm-10.2.0-gfx103x/lib/llvm/amdgcn/bitcode' [-Wunused-command-line-argument]
 [4/63] Linking CXX executable bin\test-skill-macro-authoring.exe
 [5/63] Linking CXX executable bin\test-external-macro-receipts.exe
 [6/63] Linking CXX executable bin\test-skill-macro-authoring-http.exe
@@ -72,8 +72,8 @@ clang++: warning: argument unused during compilation: '--rocm-device-lib-path=D:
 [63/63] Linking CXX executable bin\test-mcp-safety-dispatch.exe
 BUILD_EXIT=0
 === FULL CTEST SUITE ===
-Internal ctest changing into directory: D:/Codex/work/RDNA2-16GB-Runtime/build/phase7-rocm102
-Test project D:/Codex/work/RDNA2-16GB-Runtime/build/phase7-rocm102
+Internal ctest changing into directory: <build-root>/build/phase7-rocm102
+Test project <build-root>/build/phase7-rocm102
         Start   1: test-storage-chain
   1/416 Test   #1: test-storage-chain .............................   Passed   22.04 sec
         Start   2: test-storage-integrity
@@ -953,4 +953,4 @@ python behavior cpu                       =  11.76 sec*proc (2 tests)
 
 Total Test time (real) = 1143.42 sec
 CTEST_EXIT=0
-CTEST_LOG=D:\Codex\work\RDNA2-16GB-Runtime\tmp\full-ctest-2026-12-22.log
+CTEST_LOG=<build-root>\tmp\full-ctest-2026-12-22.log
