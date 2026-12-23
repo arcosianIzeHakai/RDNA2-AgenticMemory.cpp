@@ -1,5 +1,23 @@
 # Changelog
 
+## RDNA2 Windows HIP runtime v0.2.5 - unlocked RAM limits, SSSD default off, clean tag
+
+- **Unlocked RAM limits by default:** Removed hardcoded 14 GB decimal ceiling and
+  2 GiB / 512 MiB free-RAM floors from all 5 C++ admission sites
+  (`server-phase3-guard.h/.cpp`, `server-auto-ssd.h`, `server-checkpoint-storage.h`,
+  `src/llama-storage-stream.cpp`, `src/llama-storage.cpp`), `server-runtime-hub.cpp`
+  media cache wiring, and `RDNA2.Launcher.ps1`. Default is `0` (uncapped/disabled);
+  opt-in guards remain available via `LLAMA_RAM_CEILING_BYTES`,
+  `LLAMA_RAM_FLOOR_BYTES`, `LLAMA_COMMIT_FLOOR_BYTES`, and `settings.json`.
+  8 CPU threads remain unchanged.
+- **SSSD default off:** All 36 shipped presets in `presets/models.json` now default
+  to `"spec-type": "none"` (avoiding `+20.6%` wall time on mixed-agent replay and
+  `-7%` on prose); `Test-Rdna2CustomPreset` now accepts both `"none"` and `"sssd"`
+  (default `"none"`).
+- **Clean build & tag alignment:** Built cleanly from `2405e9c` (non-dirty,
+  TheRock ROCm `10.2.0`, `Clang 24.0.0`, `gfx1030`), fixing the `v0.2.4` tag drift.
+  See [`docs/releases/v0.2.5-windows-hip.md`](docs/releases/v0.2.5-windows-hip.md).
+
 ## RDNA2 Windows HIP runtime v0.2.4 - one runtime surface, logs, vision/video, adapters, MoE router delta
 
 - Runtime HTTP surface: every runtime feature is one endpoint, `/v1/runtime`
