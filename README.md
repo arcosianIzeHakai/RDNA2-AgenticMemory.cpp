@@ -1,158 +1,188 @@
+<div align="center">
+
 # RDNA2-AgenticMemory.cpp
 
-Run local AI on Windows with compatible 16 GB AMD RDNA 2 GPUs. Reuse compatible KV cache across restarts, retrieve original sources from a durable memory archive, and let the runtime compact long conversations automatically.
+**Local AI inference for Windows & 16 GB AMD RDNA 2 GPUs (`gfx1030`)**  
+Persistent SSD KV-cache reuse · Durable memory archive · Automatic context compaction · Client-agnostic runtime
 
-[Project website](https://arcosianizehakai.github.io/RDNA2-AgenticMemory.cpp/) · [Download for Windows](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest) · [Installation](docs/install.md) · [Memory guide](docs/memory-quickstart.md) · [Benchmarks](#current-build-and-measured-results)
+[![Release](https://img.shields.io/github/v/release/arcosianIzeHakai/RDNA2-AgenticMemory.cpp?label=release&color=e8501a)](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest)
+[![Platform](https://img.shields.io/badge/Windows-ROCm%2010.2%20%7C%20gfx1030-0078D6)](#hardware-target)
+[![Runtime Ops](https://img.shields.io/badge/%2Fv1%2Fruntime-84%20ops-3a82f6)](docs/rdna2/features-explained.md)
+[![Presets](https://img.shields.io/badge/presets-36%20models-2e7d32)](docs/presets.md)
+[![Tests](https://img.shields.io/badge/ctest-416%2F416%20passing-brightgreen)](docs/releases/v0.2.4-windows-hip.md)
+[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-## Get started
+[**Download v0.2.4**](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest) ·
+[**Quick Start**](#quick-start) ·
+[**Features**](#features) ·
+[**Runtime API**](#runtime-api) ·
+[**Benchmarks**](#measured-performance) ·
+[**Docs**](#documentation) ·
+[**Website**](https://arcosianizehakai.github.io/RDNA2-AgenticMemory.cpp/)
 
-Download the [latest published Windows HIP release](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest), extract the complete ZIP and run **Start-RDNA2.cmd**. It contains the runtime, required dependencies, launchers, presets and notices. Models, private app state, benchmarks and the SDK compiler are excluded. The package records its native build and dependency hashes.
+</div>
 
-Use the browser chat or connect an OpenAI-compatible Chat Completions client to the server. Native cache/archive/compaction behavior does not require Msty or an app adapter. Optional **Setup-Msty.cmd** adds Msty chat identity, model-selection auto-load and the MCP tool guard; Python 3.10+ is required only for the tool guard. [Installation](docs/install.md) · [Application guides](docs/app-integration.md) · [Build from source](docs/build-windows-hip.md).
+---
 
-**v0.2.4 is released** as [v0.2.4 RDNA2 Runtime](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/tag/v0.2.4-RDNA2-Runtime): the consolidated `/v1/runtime` dispatcher (84 ops), the in-app Logs panel, end-to-end vision and video, real GGUF LoRA adapters with adapter-aware SSD identity, the ReMoE router delta, the Argus HUD overlay, and the browser chat with optional Msty integration. The [v0.2.4 notes](docs/releases/v0.2.4-windows-hip.md) carry the full changelog and qualification scope.
+A Windows HIP fork of [`llama.cpp`](https://github.com/ggml-org/llama.cpp) built on [`BeeLlama.cpp`](https://github.com/Anbeeld/beellama.cpp) and ROCm 10.2 (`gfx1030`). It turns any OpenAI-compatible chat client into a persistent, restart-safe local workspace without requiring custom headers or client adapters.
 
-**Use it from your phone (or another device):** start the launcher with `-Lan -ApiKey <key>`, then open `http://<PC-IP>:<port>/` on the device and type the key in **Settings -> General -> API Key**. The desktop itself needs no key. The chat is a PWA, so it can be added to the home screen, and the same server serves it over the LAN - keep both devices on the same network and allow the port through the firewall if Windows asks.
+- **Persistent SSD KV cache** — Save and restore compatible prefix checkpoints across turns and full restarts with SHA-256 verification and atomic replacement.
+- **Durable memory archive** — Archive original messages, tool results, and documents before compaction so exact evidence stays retrievable with source IDs.
+- **Automatic context compaction** — Trigger compaction at **85%** of effective context (or earlier to preserve output headroom) while keeping system/tool prefixes stable.
+- **One runtime surface + Argus HUD** — 84 runtime operations consolidated on `/v1/runtime`, paired with a lightweight always-on-top WPF overlay that reacts to activity from any client.
 
-## Current build and measured results
+---
 
-The Windows qualification system used an AMD Radeon RX 6800 XT, a Ryzen 7 7800X3D, and 16 GB of DDR5 RAM.
+## Quick Start
 
-**v0.2.3 adds Qwen4 support and RDNA 2 decode optimizations**, using the TheRock ROCm 10.2.0 toolchain for `gfx1030`. Its llama.cpp upstream pin is [`d521ac526c4ab4e6669b1ef66a8903282e026e21`](https://github.com/ggml-org/llama.cpp/commit/d521ac526c4ab4e6669b1ef66a8903282e026e21). The owner authorized release at approximately 90% based on the prior verified 90.403% cohort. Final native build `e616aae316cea8143792d0d2f131776cfea2697c` (llama.cpp 1.1.1, build 14426) completed N=5 with a 2,860.500 MB/s median restore, 89.379% of its own raw median. The exact result is below the technical 90% and original all-size 95% thresholds; neither is recorded as passed. The owner-authorized v0.2.3 release has no hardware/PCIe ceiling claim. [Release notes](docs/releases/v0.2.3-windows-hip.md) · [Integration plan](RDNA2-Integration-Plan.md).
+1. Download **`RDNA2-16GB-Windows-HIP-gfx1030-v0.2.4.zip`** from [Releases](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest) and extract the full folder.
+2. Run **`Start-RDNA2.cmd`** (console launcher) or **`RDNA2 Runtime`** (GUI launcher, after running `Create-Shortcuts.ps1`).
+3. Pick one of the **36 pre-configured presets**, point it at your local GGUF file(s), and wait for `Ready:`.
 
-The current sweep covers **38 downloaded main models**, using their configured context/offload settings, Q8 K/V, temperature 0.4 and maximum output 32,768. Workload accuracy, model tool-use errors and infrastructure failures are reported separately. Previously completed cache/archive/compaction checks are retained as separate evidence and are not repeated in this workload sweep.
+> **Note:** Model weights, vision projectors, and optional PLE tables are **not** bundled — keep your GGUFs where they are.
 
-**Completed: 38/38.** Ornith Uncensored and ZoomGain passed both stages, including computed reports, CSV edits and readbacks. The remaining outcomes were 10 report-accuracy failures, 18 missing-report failures, three incomplete tool workflows, one readback failure and four resource-limited runs left unscored. The report separates recovered tool mistakes, observed aggregate mismatches, ranking/selection errors and incomplete work.
-
-![Current per-model complex-workload and throughput results](benchmarks/rx6800xt/all-model-qualification-2026-12-10.png)
-
-[All-model report](benchmarks/rx6800xt/all-model-qualification-2026-12-10.md) · [SVG](benchmarks/rx6800xt/all-model-qualification-2026-12-10.svg) · [Every response: TTFT, tokens and timings](benchmarks/rx6800xt/all-model-qualification-2026-12-10.json).
-
-### ROCm 7.x and 10.x comparison
-
-![Published ROCm 7.x and current ROCm 10.x prefill measurements](benchmarks/rx6800xt/rocm7-vs-rocm10-prefill-2026-12-10.png)
-
-[Prefill SVG](benchmarks/rx6800xt/rocm7-vs-rocm10-prefill-2026-12-10.svg) · [Comparison methods and data](benchmarks/rx6800xt/rocm7-vs-rocm10-prefill-2026-12-10.md).
-
-![Published ROCm 7.x and current ROCm 10.x decode measurements](benchmarks/rx6800xt/rocm7-vs-rocm10-decode-2026-12-10.png)
-
-[Decode SVG](benchmarks/rx6800xt/rocm7-vs-rocm10-decode-2026-12-10.svg) · [Measured comparison data](benchmarks/rx6800xt/rocm7-vs-rocm10-prefill-2026-12-10.json).
-
-**RDNA 2 patches applied:** all **14 Navi 21 patches** are integrated, with current-upstream compatibility and kernel safety fixes. The build targets `gfx1030` and retains HIP graphs, Q8 Flash Attention and KVarN support. The charts compare published ROCm 7.x measurements with the current TheRock 10.x build; the compiler, runtime and source also changed, so differences cannot be attributed to an individual patch. Exact model filenames are paired, missing values remain unmeasured, and cold prefill is distinguished from cached or historically unconfirmed-cold samples. [Patch/build provenance](docs/build-windows-hip.md) · [Published historical data](benchmarks/rx6800xt/historical-metrics-index.json).
-
-### Qwen4
-
-![Qwen4 compatibility, throughput, first-token timing and memory](benchmarks/rx6800xt/qwen4-compatibility-2026-12-10.png)
-
-The compatibility measurement used **500,000 configured context** (500,224 allocated), Q8 K/V, batch 512, micro-batch 64 and eight threads. Existing mixed-Q4 main weights and an external IQ4_NL PLE table were used under the owner's downloaded-weight exception; this is not a Q8-weight result. The CPU file-mapped PLE table used explicit lazy loading. Optional LoRA and MTP were not selected. [Report](benchmarks/rx6800xt/qwen4-compatibility-2026-12-10.md) · [SVG](benchmarks/rx6800xt/qwen4-compatibility-2026-12-10.svg) · [JSON](benchmarks/rx6800xt/qwen4-compatibility-2026-12-10.json).
-
-Separate speculative trials verified SSD restart for ngram-mod and an official Q8 MTP head at that saved 500K target preset. Longer output samples failed adoption gates; speculation remains off by default. The hipBLASLt trial also established no qualifying dispatch gain, so its default remains unchanged. [Speculative findings and chart](benchmarks/rx6800xt/qwen4-spec-components-2026-12-10.md) · [hipBLASLt outcome](docs/rdna2/windows-release/v0.2.3-hipblaslt-qualification.json).
-
-## SSD streaming results
-
-![Previously published SSD pipeline and integrated restore cohort](benchmarks/rx6800xt/phase2-storage-throughput-summary-2026-12-11.png)
-
-The chart and linked report retain earlier cohorts: build 14420 measured **2.887 GB/s** against **3.200 GB/s** raw (**90.224%**); build 14426 measured **2.860 GB/s** against its own **3.200 GB/s** raw (**89.379%**) across five READY SSD restores of 769,056,768 physical bytes. The final cohort ranged from **2.778 to 2.867 GB/s**, with a **268.854 ms** median operation time and 32,044 cached tokens per restore. The prior calibrated build-8a cohort measured **2.879 / 3.185 GB/s** (**90.403%**). Its raw summary was reconstructed from saved XML and lacks pre-run file identity and proof that the file stayed unchanged during the run; no disk-cold claim is made. The owner authorized release at approximately 90% based on that prior cohort. The final exact result is **below the technical 90% and original all-size 95% thresholds**; neither is recorded as passed. Small-file overhead remains unqualified. Automatic snapshots use 2 MiB authentication leaves and a 48 MiB transfer ring. The earlier CPU-only 3.2 GB component measured 2.765 GB/s save and 3.053 GB/s restore. **Part 2 remains open for strict all-size qualification; no hardware or PCIe ceiling is inferred.** [Earlier report and stages](benchmarks/rx6800xt/phase2-storage-throughput-summary-2026-12-11.md) · [SVG](benchmarks/rx6800xt/phase2-storage-throughput-summary-2026-12-11.svg) · [Data](benchmarks/rx6800xt/phase2-storage-throughput-summary-2026-12-11.json).
-
-## Runtime features
-
-**How to use them:** chat normally in the same conversation; send document text or let tools read it into the chat. The runtime archives received originals, retrieves relevant evidence and compacts the working prompt automatically. Ask a specific follow-up about earlier content, or use `/v1/memory/search` and `/v1/memory/get` to inspect exact saved sources. Keep the persistent data directory across restarts/upgrades. [Practical guide with copyable archive examples](docs/memory-quickstart.md).
-
-| Feature | Behavior |
+| Usage | Command / Option |
 | --- | --- |
-| Persistent SSD cache | Independent per-model setup, turn, rolling-history and interval checkpoints reuse compatible causal prefixes across requests and restarts. Snapshots use atomic replacement, identity checks, SHA-256 verification and bounded streaming I/O. |
-| Durable memory archive | Original messages, tool results and document content are archived before prompt compaction. Exact evidence remains retrievable with source identity rather than relying only on a summary. |
-| Automatic context compaction | Triggers at 85% of effective context, or earlier when the output allowance will not fit. It works at request/tool-result boundaries within long user turns. Oversized documents and tool outputs use bounded processing while retaining archived originals. |
-| Prefix continuity | System/persona/skills/tool definitions remain the static prefix. Compaction restores a compatible checkpoint and evaluates the changed suffix; new or rewritten tokens still require evaluation. |
-| Client integration | Native memory behavior accepts ordinary supported Chat Completions requests, including transcript-derived identity without custom headers. Clients provide conversation history and execute their advertised tools. Optional app patches add UI conveniences. |
+| Console launcher | `Start-RDNA2.cmd` |
+| GUI launcher | `RDNA2 Runtime` shortcut (or `RDNA2.Gui.ps1`) |
+| Phone / LAN access | `Start-RDNA2.cmd -Lan -ApiKey <your-key>` (PWA installs to home screen) |
+| Disable floating HUD | `Start-RDNA2.cmd -NoHud` (or uncheck **Show Argus HUD** in GUI) |
+| Standalone HUD | `Argus HUD` desktop shortcut (for headless `llama-server` runs) |
+| Optional Msty hooks | `Setup-Msty.cmd` (adds chat identity, auto-load on select, and tool guard) |
 
-[Memory implementation status](docs/memory-archive-adapter-status.md) · [SSD streaming and long prompts](docs/ssd-streaming.md) · [Cache identity and limits](docs/auto-ssd-limitations.md) · [Integration plan](RDNA2-Integration-Plan.md).
+---
 
-Each model has an independent **80 GB** snapshot allowance; this is a ceiling, not reserved disk space. Snapshot admission retains **20 GB** free SSD space and uses up to **192 MiB** I/O workspace with a **512 MiB** physical-RAM reserve. Archive originals and KV snapshots are separate stores. The current qualification guard limits runtime resident memory to **14 GB decimal**, retaining **2 GiB** Windows available memory and separate commit headroom. Model-specific context, NGL and projector requirements are recorded in the [preset catalog](packaging/windows/presets/models.json) and [qualification report](benchmarks/rx6800xt/all-model-qualification-2026-12-10.md).
+## Features
 
-**Mandatory follow-up:** model training with Unsloth Studio will follow the completed tests, including tool use and the failures recorded here, when requested by the owner. It is not included in this runtime release. The remaining master-plan phases remain separately tracked; this release does not claim they are complete.
+All runtime features are grouped by category below and documented op-by-op in [**Features explained**](docs/rdna2/features-explained.md).
 
-## What the runtime includes
-
-Grouped by what you would use it for. Every runtime feature is one op on `/v1/runtime` (84 ops); `GET /v1/runtime` lists them all with their arguments and summaries. The full per-op specification is in [features explained](docs/rdna2/features-explained.md).
-
-| Area | What is there |
+| Category | What's included |
 | --- | --- |
-| Chat and UI | Browser chat (PWA) with the models manager, MCP/Skills import, Glass box runtime panels, Library search and Settings; voice input and transcription; Markdown, PDFs as images, image and video inputs. |
-| Memory and archive | Durable archive of originals with exact source IDs and hash-verified citations; automatic retrieval; 85% compaction with frozen summaries; working state; branch isolation and restart continuity; `POST /v1/memory/search` and `/v1/memory/get` for exact manual recall. |
-| SSD and checkpoints | Automatic SSD prefix cache, the KV checkpoint registry, rewind, durable game mode (real unload/reload) and the preemptive scheduler. |
-| KV and attention | KVarN compression presets, standard low-bit KV types, precision tails, activation steering, cascade advisory and Whiflash routing state. |
-| Speculation | SSSD suffix-automaton decoding (opt-in), MTP trials, DFlash adaptive draft-max, best-of-n and the Spork planner. |
-| MoE | MoE expert cache, the fingerprinted placement planner, the ReMoE router delta and routing statistics. |
-| Computer use | Screen capture, UIA glance, element search, HID input and browser control over CDP, with the on-screen border and agent cursor. |
-| Tools and skills | Native tools, the MCP host, workspace skills with progressive disclosure, personas/adapters, capability packs, hooks, triggers and guarded tool evolution. |
-| Agents | Argus missions with bounded sub-missions, Round Table multi-role review, the Definition of Done gate and the model board. |
-| Safety | The two-key rule for destructive actions, taint tracking, standing orders, Springdrift normative checks, the approval queue and hidden probes. |
-| Observability | The bounded per-feature/per-level log ring, the activity counter and SSE events, telemetry, the dashboard, receipts, the agent ledger and OpenTelemetry export. |
-| Training | Trajectory recording, output-origin tagging, PIVOT refinement and the idle self-training loop (the shipped trainer is a stub - no weights are produced). |
-| CPU helpers | Embedding (bge-small), reranking (jina) and small reasoning - all CPU-only beside the GPU model, with each slot configurable in Settings -> CPU models. |
-| Clients | Any OpenAI-compatible Chat Completions client; an opencode provider; Msty hooks; the browser extension; VS Code and other editors through a custom base URL. |
+| **Chat & UI** | Built-in PWA chat with model manager, Library search, Glass Box panels, Settings (General, Logs, Runtime, CPU models), Markdown, voice input, image/video inputs, and PDF-as-images. |
+| **Memory & Archive** | Append-only archive of original messages/tools/documents, hash-verified citations, automatic retrieval, 85% compaction with frozen summaries, branch/restart continuity, plus `POST /v1/memory/search` & `/v1/memory/get`. |
+| **SSD & Checkpoints** | Per-model SSD prefix cache (**80 GB** ceiling, 20 GB free-disk guard), KV checkpoint registry (`checkpoints`, `restore`, `delete`), `rewind`, durable `game-mode` (unload/reload), and preemptive `scheduler`. |
+| **KV & Attention** | `q8_0` default presets, KVarN precision tails (`--kv-tail-tokens`), activation steering (`steer`), cascade `advisory`, and `whiflash` routing state. *(Palette stays default-off — see [Limits](#known-limitations).)* |
+| **Speculation** | SSSD suffix-automaton decoding (2.54× agent replay), `spork` planner, `best-of-n`, and `speculative/plan`. *(MTP stays off on 16 GB cards.)* |
+| **MoE** | Per-model expert cache (`--moe-cache-mib`), placement planner (`--fit-plan`), routing stats, and identity-bound router deltas (`--moe-router-delta`). |
+| **Computer Use & Media** | Screen capture, UIA glance/find, HID input, Edge CDP automation with on-screen overlay, plus multimodal `media-cache` for images and ffmpeg-decoded video (`input_video`). |
+| **Tools, Indexing & Skills** | Native tool dispatch, multi-step `tool/program`, MCP host, workspace indexing (search, embed, rerank, scan, HIE, coverage), `rlm/exec`, capability packs, hooks, triggers, personas, skill authoring/macros/shootouts, and guarded `tools/evolve`. |
+| **Agents** | **Argus** missions (bounded sub-missions, governments, sweeps), **Round Table** multi-role review, **Model Board**, **Definition of Done** completion gate, and **Argus HUD** floating overlay. |
+| **Safety** | Two-key destructive confirmation (`confirm-key` + `confirm-owner`), taint tracking, standing orders, **Springdrift** normative checks, approval queue, and hidden probes. |
+| **Observability** | Bounded per-feature/per-level log ring (`logs`), client-agnostic activity counter & SSE stream (`activity`, `events`), `telemetry`, `status`, `guard`, `dashboard`, `receipts`, hash-chained `ledger`, `flight-recorder`, and `otel` export. |
+| **CPU Helpers** | Side-by-side CPU-only workers (`embed`: bge-small, `rank`: jina, `reason`: user-configured) selectable in **Settings → CPU models** — keeps the full GPU free for the primary model. |
+| **Training** | Trajectory recording, copy-vs-generated `output-origin` tagging, `pivot` refinement, and the idle `self-training` scaffold *(trainer stub — no weights produced)*. |
+| **Clients** | Works with **any** OpenAI-compatible client, plus built-in support for `opencode`, optional **Msty Studio** hooks, and the **RDNA2 Runtime Connector** browser extension. |
 
-The Argus HUD (`RDNA2.Hud.ps1`, started by the launchers or the `Argus HUD` shortcut) is a native always-on-top overlay with two bubbles - missions/DoD/board and the Library - that works over any client, since it reads the runtime's own activity stream. The browser extension and the HUD's Library search connect to the same `/v1/runtime` surface.
+---
 
-## Project goals and to-do
+## Runtime API
 
-A condensed roadmap from the master instruction set. Existing features must keep working; the goals below include further work, not a claim that every capability ships today. See the [integration plan](RDNA2-Integration-Plan.md) for the remaining work and verification gates.
+Every runtime operation lives behind **one** HTTP endpoint, `/v1/runtime` (**84 ops**, **109 method combinations**):
 
-| Category | Goal and remaining work |
-| --- | --- |
-| Baseline and compatibility | Maintain pinned llama.cpp/ROCm builds, reviewed RDNA 2 patches, reproducible provenance, saved model presets and selection auto-load, with no feature or quality regressions. |
-| Storage and resources | Calibrate SSD throughput; improve bounded streaming, snapshot layout and compression; measure Windows RAM/commit/VRAM pressure and scheduling while preserving usable OS and tool resources. |
-| Durable memory | Never miss compatible reusable cache state. Harden append-only archives, exact facts/caveats/source IDs, temporal and working memory, branch/restart/stop recovery, and layered mid-turn/document compaction with a frozen prefix. |
-| Decode and prefill speed | Profile dense Q8 kernels, Wave32 attention, GEMV/GEMM and dispatch; qualify n-gram/retrieval speculation, MTP and draft methods by measured end-to-end gains and exact verification. |
-| Knowledge and awareness | Add incremental repository/document indexing, automatic relevant-evidence retrieval, recursive corpus processing and memory hierarchies; support context-aware visual, browser, desktop, audio/video and physical interaction. |
-| Agent execution and reasoning | Build client-independent native tools, MCP/skills/routing, persistent workers/PTY/IPC and replay; improve planning, deterministic calculations, neuro-symbolic verification, structured results, repair and progress-aware loop control. |
-| Training and adaptation | Make Unsloth Studio/LoRA training a required follow-up; use recorded trajectories, verified outcomes, self-play and replay to improve tool use, reasoning, skills, routing and measured adaptive control. |
-| MoE placement | Investigate expert placement/reuse last, through M0–M3 only after Phases 1–7 pass and the owner approves. |
-| Qualification and delivery | Keep phase gates, security/correctness checks, realistic preset workloads, repeated recall/compaction/lifecycle tests and measured charts; deliver clean installers, current launchers and clear releases, with obsolete work removed safely. |
+```http
+GET    /v1/runtime                                    # Full op index {op, methods, args, summary}
+GET    /v1/runtime?op=<name>&<args>                   # Read/query an op (e.g. ?op=status, ?op=logs, ?op=events)
+POST   /v1/runtime  {"op":"<name>","params":{...}}    # Invoke an op (bare name or runtime. prefix)
+DELETE /v1/runtime?op=logs                            # Clear the bounded log ring
+```
 
-## Earlier visual reports
+Legacy per-path routes (`/v1/runtime/status`, etc.) return `404`. Standard inference uses OpenAI-compatible endpoints (`/v1/chat/completions`, `/v1/models`, `/props`, `/health`).
 
-These charts retain their original model, preset and workload scope. Full historical token/TTFT tables and detailed failure descriptions are in the [historical metrics](docs/history/runtime-metrics-through-v0.2.2.md), keeping them separate from current results.
+---
+
+## Model Presets
+
+The launcher ships **36 ready-to-use profiles** in [`packaging/windows/presets/models.json`](packaging/windows/presets/models.json) — all using `q8_0` K/V cache, temperature `0.4`, 8 threads, and `32,768` max output tokens:
+
+| Context | Presets | Notes |
+| ---: | ---: | --- |
+| `131,072` | 3 | 131K configured profiles |
+| `262,144` | 29 | Primary long-context profiles |
+| `500,000` | 4 | 1M-class models verified at 500K |
+
+Includes **22 vision presets** (with matching mmproj requirements) spanning `qwen35`, `qwen4exp` (lazy PLE), `bailingmoe3`, `mellum`, and `llama`. Run `Start-RDNA2.cmd -ListPresets` to inspect without loading a model.
+
+---
+
+## Measured Performance
+
+Qualified on **AMD Radeon RX 6800 XT (16 GB GDDR6, `gfx1030`) · Ryzen 7 7800X3D · 16 GB DDR5-5200 · Windows · ROCm 10.2.0** (upstream pin `d521ac526c4a`, 14 Navi 21 patches integrated). Full data in [`docs/rdna2/metrics-2026-12-21.md`](docs/rdna2/metrics-2026-12-21.md).
+
+| Metric | Workload | Measured |
+| --- | --- | --- |
+| **Decode** | Qwen3.8-9B `Q8_0`, Q8 KV, FA (`llama-bench`) | **54.05 tok/s** median (52.81 @ 4K) |
+| **Prefill** | Ornith-1.0-9B `Q8_0`, 5,796-token prompt | **962.47 tok/s** (TTFT 6,022 ms) |
+| **Effective bandwidth** | Q8_0 `mmvq` (31 VGPRs, 16/16 waves, 0 spills) | **458 GB/s** (**89.5%** of 512 GB/s peak) |
+| **SSD restore** | 769 MB checkpoint (32,044 tokens) | **2.86–3.05 GB/s** (89.4–95.5% of matched raw) |
+| **SSSD speculation** | Qwen3.8-9B, agent replay vs adversarial | **2.54×** (107.12 vs 42.11 tok/s) / **−4.3%** adversarial |
+| **Media cache** | Repeat image encode vs cold encode | **276–282 ms** vs 2,068 ms |
+| **LoRA adapter** | Qwen4-35B-A3B-REAP25 | **0.925×** decode (72.31 vs 78.15 tok/s), +697 MiB VRAM |
+| **Argus HUD** | Windows PowerShell 5.1, live `/props` trigger | **127.71 MB** private / **141.93 MB** WS · **96.5 ms** show · **101.1 ms** exit |
+| **RAM pressure guard** | `-cram auto` under 6 GiB external pressure | **448 → 200.6 MiB**, no thrash, regrew on release |
 
 <details>
-<summary>View the earlier performance, cache and memory charts</summary>
+<summary><b>View benchmark charts</b> (all-model sweep, ROCm 7 vs 10, Qwen4, SSD pipeline & history)</summary>
 
+<br>
 
-![Memory archive and 262,144-context compaction](benchmarks/rx6800xt/memory-archive-compaction.png)
+![All-model complex-workload and throughput results](benchmarks/rx6800xt/all-model-qualification-2026-12-10.png)
 
-[Report](benchmarks/rx6800xt/memory-archive-compaction.md) · [SVG](benchmarks/rx6800xt/memory-archive-compaction.svg) · [Data](benchmarks/rx6800xt/memory-archive-compaction.json).
+[All-model report](benchmarks/rx6800xt/all-model-qualification-2026-12-10.md) · [JSON](benchmarks/rx6800xt/all-model-qualification-2026-12-10.json)
 
-![Multiple documents larger than the context window](benchmarks/rx6800xt/oversized-multidoc-2026-12-07.png)
+![ROCm 7.x vs 10.x prefill comparison](benchmarks/rx6800xt/rocm7-vs-rocm10-prefill-2026-12-10.png)
+![ROCm 7.x vs 10.x decode comparison](benchmarks/rx6800xt/rocm7-vs-rocm10-decode-2026-12-10.png)
 
-[SVG](benchmarks/rx6800xt/oversized-multidoc-2026-12-07.svg) · [Document data](benchmarks/rx6800xt/oversized-multidoc-2026-12-07.json) · [Tool-result data](benchmarks/rx6800xt/oversized-tool-result-2026-12-07.json).
+[Prefill report](benchmarks/rx6800xt/rocm7-vs-rocm10-prefill-2026-12-10.md) · [Data](benchmarks/rx6800xt/rocm7-vs-rocm10-prefill-2026-12-10.json)
 
-![Fresh-reboot rolling-cache and compaction](benchmarks/rx6800xt/rolling-cache-reboot-2026-12-07.png)
+![Qwen4 compatibility](benchmarks/rx6800xt/qwen4-compatibility-2026-12-10.png)
 
-[Report](benchmarks/rx6800xt/rolling-cache-reboot-2026-12-07.md) · [SVG](benchmarks/rx6800xt/rolling-cache-reboot-2026-12-07.svg) · [Data](benchmarks/rx6800xt/rolling-cache-reboot-2026-12-07.json).
+[Qwen4 report](benchmarks/rx6800xt/qwen4-compatibility-2026-12-10.md) · [Spec trials](benchmarks/rx6800xt/qwen4-spec-components-2026-12-10.md)
 
-![Headerless OpenAI-compatible client restoring history after restart](benchmarks/rx6800xt/client-agnostic-cache-restart-2026-12-07.png)
+![SSD pipeline throughput](benchmarks/rx6800xt/phase2-storage-throughput-summary-2026-12-11.png)
 
-[Report](benchmarks/rx6800xt/client-agnostic-cache-restart-2026-12-07.md) · [SVG](benchmarks/rx6800xt/client-agnostic-cache-restart-2026-12-07.svg) · [Data](benchmarks/rx6800xt/client-agnostic-cache-restart-2026-12-07.json).
-
-![Historical runtime performance](benchmarks/rx6800xt/runtime-performance-report.png)
-
-[SVG](benchmarks/rx6800xt/runtime-performance-report.svg) · [Response timing data](benchmarks/rx6800xt/rolling-response-ttft.json).
-
-![All 30 historical measured response tables](benchmarks/rx6800xt/rolling-response-ttft.png)
-
-[SVG](benchmarks/rx6800xt/rolling-response-ttft.svg) · [Historical tables](docs/history/runtime-metrics-through-v0.2.2.md).
-
-![Historical Q8 long-context qualification](benchmarks/rx6800xt/q8-qualification.png)
-
-[Report](benchmarks/rx6800xt/q8-qualification.md) · [SVG](benchmarks/rx6800xt/q8-qualification.svg) · [Data](benchmarks/rx6800xt/q8-qualification.json).
-
-![Exploratory higher-KV and maximum-context qualification](benchmarks/rx6800xt/model-qualification-update.png)
-
-[Report](benchmarks/rx6800xt/model-qualification-update.md) · [SVG](benchmarks/rx6800xt/model-qualification-update.svg) · [Data](benchmarks/rx6800xt/model-qualification-update.json).
+[SSD report](benchmarks/rx6800xt/phase2-storage-throughput-summary-2026-12-11.md) · [Earlier v0.2.2 metrics](docs/history/runtime-metrics-through-v0.2.2.md)
 
 </details>
 
-## Project foundations
+---
 
-RDNA2-AgenticMemory.cpp builds on [BeeLlama.cpp by Anbeeld](https://github.com/Anbeeld/beellama.cpp) and [llama.cpp by the ggml authors and contributors](https://github.com/ggml-org/llama.cpp). See the [MIT license](LICENSE) for copyright and license terms.
+## Hardware Target
+
+Targets **compatible 16 GB AMD RDNA 2 GPUs (`gfx1030`)**: RX 6800, RX 6800 XT, RX 6900 XT, and RX 6950 XT.  
+Default launcher limits: **14 GB decimal** runtime RAM ceiling, **2,048 MiB** free-RAM floor, **8 logical CPUs** (`affinity 255`), full **16 GB VRAM** available to the model + KV cache. See [`docs/hardware-facts.md`](docs/hardware-facts.md).
+
+---
+
+## Documentation
+
+| Guide | Purpose |
+| --- | --- |
+| [**v0.2.4 Release Notes**](docs/releases/v0.2.4-windows-hip.md) | What changed, test status, and upgrade notes |
+| [**Features Explained**](docs/rdna2/features-explained.md) | Concise reference for all **84** `/v1/runtime` ops + client integrations |
+| [**Installation**](docs/install.md) | Requirements, launch modes, LAN/phone PWA, shortcuts, and verification |
+| [**Memory Quickstart**](docs/memory-quickstart.md) | Practical examples for archive search/get and automatic compaction |
+| [**App Integration**](docs/app-integration.md) | Msty Studio, `opencode`, RDNA2 Runtime Connector, VS Code, and generic clients |
+| [**Model Presets**](docs/presets.md) | Summary of the 36 pre-configured profiles |
+| [**Build from Source**](docs/build-windows-hip.md) | Windows HIP / ROCm 10.2 build instructions and patch provenance |
+| [**Measured Metrics**](docs/rdna2/metrics-2026-12-21.md) | Current charts and exact benchmark table |
+| [**SSD Streaming**](docs/ssd-streaming.md) · [**Cache Limits**](docs/auto-ssd-limitations.md) | Storage pipeline, identity rules, and design boundaries |
+| [**Hardware Facts**](docs/hardware-facts.md) | Benchmark host specs and launcher memory policy |
+| [**Integration Plan**](RDNA2-Integration-Plan.md) | Roadmap, remaining phases, and qualification gates |
+
+---
+
+## Known Limitations
+
+- **Checkpoint-quantized prefix reuse:** Restores the longest compatible checkpoint rather than exact token-level LCP trim; editing mid-prompt re-evaluates from the prior checkpoint.
+- **MTP stays off:** Companion head achieved 62.7% acceptance, but ran at `0.535×` decode speed because it cannot stay fully resident alongside the main model on 16 GB VRAM.
+- **Palette KV stays off:** `P≥32` measured `2.58` / `1.80` tok/s vs `52.08` off (20–29× slower) and remains experimental.
+- **`prefill_embedding_index` is opt-in:** Off by default because capture lowers cold prefill (`538` vs `1,672` tok/s on Ornith-1.5-9B at 262K).
+- **Self-training loop is a scaffold:** Trajectory capture and gating exist, but the shipped trainer is a stub (no weights are trained yet).
+- **Strict SSD all-size gate:** Final cohort measured `89.379%` of matched raw (`2.860 GB/s` vs `3.200 GB/s`), below the original 90%/95% targets; released under documented owner acceptance.
+
+---
+
+## Credits & License
+
+Built on [**BeeLlama.cpp**](https://github.com/Anbeeld/beellama.cpp) by Anbeeld and [**llama.cpp**](https://github.com/ggml-org/llama.cpp) by the ggml authors and contributors. Packaged with TheRock **ROCm 10.2.0**.  
+Licensed under the [**MIT License**](LICENSE). See [`README.upstream.md`](README.upstream.md) for the original upstream `llama.cpp` README.

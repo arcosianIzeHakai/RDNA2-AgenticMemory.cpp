@@ -1,88 +1,55 @@
-# This fork's Windows RDNA2 portable runtime
+# Installation — Windows RDNA 2 Portable Runtime
 
-**The v0.2.3 portable bundle is owner-authorized at approximately 90%, based on the prior 90.403% cohort.** The final build-14426 N=5 measured 89.37885% of its matched raw median; the exact result is below the technical 90% and original strict all-size 95% thresholds, neither of which is recorded as passed. Use the release listing below for the portable bundle.
+## Requirements
 
-Use the Windows HIP bundle from [RDNA2-AgenticMemory.cpp releases](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases). Version 0.2.3 uses the tested gfx1030/ROCm 10.2 runtime, Qwen4 support and 14 integrated Navi21 patches; publication and model-specific pass/fail claims follow the owner qualification report. Extract the entire ZIP, install a compatible AMD driver and Microsoft Visual C++ 2015–2022 x64 Redistributable, then run Start-RDNA2.cmd. Setup-Msty.cmd is optional; close Msty before patching. Models, matching projectors and PLE shards are separate. Existing preset quality settings are preserved; additional downloaded-model profiles retain explicit qualification status. No SDK compiler installation is required to use the packaged runtime.
+- **GPU:** Compatible 16 GB AMD RDNA 2 (`gfx1030`: RX 6800, RX 6800 XT, RX 6900 XT, RX 6950 XT)
+- **OS:** Windows 10/11 x64
+- **Drivers / runtime:** Compatible AMD driver + [Microsoft Visual C++ 2015–2022 x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe)
+- **Models:** Your own local GGUF files (plus matching mmproj projectors for vision presets, and PLE shards for Qwen4). Models are not included.
 
-The package includes its complete selected dependency/kernel-data layout and license/hash manifests. Do not mix DLLs from older 7.x packages. The final native CLI source is `e616aae316cea8143792d0d2f131776cfea2697c`, version 1.1.1/build 14426; its N=5 check completed with all five restores READY from SSD. The exact median was 89.379% of matched raw, below the technical 90% threshold; release authorization is the owner's acceptance, not a measured gate pass. This native version is distinct from portable release version 0.2.3. Other package-manager commands below install upstream distributions and do not install this fork's portable bundle.
+## Portable Release (Recommended)
 
-# Install pre-built binaries
+1. Download **`RDNA2-16GB-Windows-HIP-gfx1030-v0.2.4.zip`** from [Releases](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest).
+2. Extract the **entire archive** into a writable folder (do not mix DLLs from older ROCm 7.x releases).
+3. Run **`Start-RDNA2.cmd`**, select a preset, and point it at your local GGUF file(s).
+4. Wait for `Ready:` — the local web chat opens automatically and the API URL is printed.
 
-BeeLlama release binaries are published on the project's [releases page](https://github.com/Anbeeld/beellama.cpp/releases). The package-manager commands below install upstream `llama.cpp`, not BeeLlama, so they are not guaranteed to include Bee-specific features such as KVarN or adaptive DFlash control.
+### Launch options
 
-| Install via | Windows | Mac  | Linux |
-|-------------|---------|------|-------|
-| conda-forge | ✅      | ✅   | ✅   |
-| Winget      | ✅      |      |      |
-| Homebrew    |         | ✅   | ✅   |
-| MacPorts    |         | ✅   |      |
-| Nix         |         | ✅   | ✅   |
+| Option | Purpose |
+| --- | --- |
+| `Start-RDNA2.cmd` | Interactive console launcher |
+| `Start-RDNA2.cmd -ListPresets` | Print all 36 preset names without loading a model |
+| `Start-RDNA2.cmd -Lan -ApiKey <key>` | Bind beyond loopback for phone / LAN PWA access |
+| `Start-RDNA2.cmd -NoHud` | Start without the floating Argus HUD overlay |
+| `Create-Shortcuts.ps1` | Add desktop shortcuts (`RDNA2 Runtime`, `RDNA2 - Msty setup`, `Argus HUD`) |
+| `Setup-Msty.cmd` | Optional Msty Studio integration (close Msty first; Python 3.10+ only for tool guard) |
 
-## conda-forge (Windows, Mac and Linux)
+No ROCm SDK or compiler installation is needed to run the portable package. See [`docs/app-integration.md`](app-integration.md) for Msty, `opencode`, VS Code, and phone PWA setup.
 
-conda-forge provides builds for:
- - CUDA (Windows and Linux)
- - Vulkan (Windows and Linux)
- - Apple Metal (macOS)
+### Verify checksum
 
-```sh
-conda install -c conda-forge llama.cpp
+```powershell
+Get-FileHash .\RDNA2-16GB-Windows-HIP-gfx1030-v0.2.4.zip -Algorithm SHA256
 ```
 
-```sh
-mamba install -c conda-forge llama.cpp
-```
+Compare against the `.sha256` asset published alongside the release ZIP.
 
-```sh
-# Project-local installation
-pixi add llama.cpp
+## Build from Source
 
-# Global installation
-pixi global install llama.cpp
-```
+To compile locally with TheRock ROCm 10.2.0 (`gfx1030`), see [`docs/build-windows-hip.md`](build-windows-hip.md).
 
-This distribution is managed on [`conda-forge/llama.cpp-feedstock`](https://github.com/conda-forge/llama.cpp-feedstock/).
+---
 
-Shall you have any problems, please open an issue on [its issue tracker](https://github.com/conda-forge/llama.cpp-feedstock/issues).
+<details>
+<summary>Upstream <code>llama.cpp</code> package managers (do not include RDNA2-AgenticMemory features)</summary>
 
-## Winget (Windows)
+These install **upstream `llama.cpp`**, not this fork's Windows HIP runtime, SSD cache, memory archive, or Argus HUD:
 
-```sh
-winget install llama.cpp
-```
+- **conda-forge:** `conda install -c conda-forge llama.cpp`
+- **Winget (Windows):** `winget install llama.cpp`
+- **Homebrew (macOS/Linux):** `brew install llama.cpp`
+- **MacPorts (macOS):** `sudo port install llama.cpp`
+- **Nix:** `nix profile install nixpkgs#llama-cpp`
 
-The package is automatically updated with new `llama.cpp` releases. More info: https://github.com/ggml-org/llama.cpp/issues/8188
-
-## Homebrew (Mac and Linux)
-
-```sh
-brew install llama.cpp
-```
-
-The formula is automatically updated with new `llama.cpp` releases. More info: https://github.com/ggml-org/llama.cpp/discussions/7668
-
-## MacPorts (Mac)
-
-```sh
-sudo port install llama.cpp
-```
-
-See also: https://ports.macports.org/port/llama.cpp/details/
-
-## Nix (Mac and Linux)
-
-```sh
-nix profile install nixpkgs#llama-cpp
-```
-
-For flake enabled installs.
-
-Or
-
-```sh
-nix-env --file '<nixpkgs>' --install --attr llama-cpp
-```
-
-For non-flake enabled installs.
-
-This expression is automatically updated within the [nixpkgs repo](https://github.com/NixOS/nixpkgs/blob/nixos-24.05/pkgs/by-name/ll/llama-cpp/package.nix#L164).
+</details>
