@@ -46,7 +46,7 @@ Full op-by-op reference in [**Features Explained**](docs/rdna2/features-explaine
 | Category | Capabilities |
 | --- | --- |
 | **Memory & Compaction** | Append-only archive of original messages, tool outputs, and documents with hash-verified source IDs; automatic evidence retrieval; 85% context compaction with frozen summaries; `POST /v1/memory/search` & `/v1/memory/get`. |
-| **SSD Cache & Checkpoints** | Per-model prefix cache (**80 GB** ceiling, 20 GB free-disk guard) with atomic writes and SHA-256 verification; KV checkpoint registry, `rewind`, durable `game-mode` (unload/reload), and preemptive `scheduler`. |
+| **SSD Cache & Checkpoints** | Per-model prefix cache with atomic writes and SHA-256 verification; KV checkpoint registry, `rewind`, durable `game-mode` (unload/reload), and preemptive `scheduler`. |
 | **KV, Attention & MoE** | `q8_0` K/V presets, KVarN precision tails (`--kv-tail-tokens`), activation steering (`steer`), cascade `advisory`/`whiflash`, per-model MoE expert cache (`--moe-cache-mib`), placement planner (`--fit-plan`), and `--moe-router-delta`. |
 | **Speculation & Sampling** | SSSD suffix-automaton decoding, `spork` planner, `speculative/plan`, and `best-of-n`. *(MTP & Palette KV remain default-off.)* |
 | **Vision, Video & LoRA** | Local `mmproj` image input, ffmpeg-backed `input_video` decoding, multimodal `media-cache`, and `--lora` adapters with adapter- and scale-bound SSD cache identity. |
