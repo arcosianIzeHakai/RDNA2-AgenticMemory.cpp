@@ -38,8 +38,9 @@ function Resolve-Rdna2CachePolicyLimits($ExistingPolicy,[string]$ModelId,[long]$
   }
  }
  $disk=if($ReserveDiskBytes -ge 0){[long]$ReserveDiskBytes}elseif($isRefresh -and $null -ne (Get-Rdna2CacheValue $old 'reserve_disk_bytes' $null)){ConvertTo-Rdna2PolicyLimit (Get-Rdna2CacheValue $old 'reserve_disk_bytes') 'reserve_disk_bytes'}else{[long]0}
+ $media=if($isRefresh -and $null -ne (Get-Rdna2CacheValue $old 'media_max_bytes' $null)){ConvertTo-Rdna2PolicyLimit (Get-Rdna2CacheValue $old 'media_max_bytes') 'media_max_bytes'}else{[long]0}
  $ram=if($isRefresh -and $null -ne (Get-Rdna2CacheValue $old 'reserve_ram_bytes' $null)){ConvertTo-Rdna2PolicyLimit (Get-Rdna2CacheValue $old 'reserve_ram_bytes') 'reserve_ram_bytes'}else{[long]536870912}
- return @{max_file_bytes=$file;max_model_bytes=$model;entry_max_model_bytes=$entryModel;reserve_disk_bytes=$disk;reserve_ram_bytes=$ram}
+ return @{max_file_bytes=$file;max_model_bytes=$model;entry_max_model_bytes=$entryModel;reserve_disk_bytes=$disk;media_max_bytes=$media;reserve_ram_bytes=$ram}
 }
 function ConvertTo-Rdna2CacheString([string]$Text) {
  $b=New-Object Text.StringBuilder;[void]$b.Append('"')
@@ -308,7 +309,7 @@ function New-Rdna2RouterCachePolicy {
   $previousIds=Get-Rdna2CacheValue $previous 'native_derived_models' @()
   foreach($id in $previousIds){[void]$allIds.Add([string]$id)}
   foreach($id in $ModelIds){[void]$allIds.Add($id)}
-  $policy=@{schema=[long]4;prefix_mode='incremental_pre_prompt_v1';cache_dir=$cache;max_file_bytes=[long]$limits.max_file_bytes;max_model_bytes=[long]$limits.max_model_bytes;reserve_disk_bytes=[long]$limits.reserve_disk_bytes;reserve_ram_bytes=[long]$limits.reserve_ram_bytes;entries=@($entries);native_derived_models=@($allIds|Sort-Object)}
+  $policy=@{schema=[long]4;prefix_mode='incremental_pre_prompt_v1';cache_dir=$cache;max_file_bytes=[long]$limits.max_file_bytes;max_model_bytes=[long]$limits.max_model_bytes;reserve_disk_bytes=[long]$limits.reserve_disk_bytes;media_max_bytes=[long]$limits.media_max_bytes;reserve_ram_bytes=[long]$limits.reserve_ram_bytes;entries=@($entries);native_derived_models=@($allIds|Sort-Object)}
   Write-Rdna2CacheAtomic $path (ConvertTo-Rdna2CacheJson $policy)
   $onDisk=[Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($path))|ConvertFrom-Json -ErrorAction Stop
   if($onDisk.schema -ne 4 -or @($onDisk.native_derived_models).Count -ne $allIds.Count){throw 'Router SSD policy did not round trip'}
@@ -357,7 +358,7 @@ if(!$nativeDerived -and (($specType -and $specType -ne 'none') -or [string](Get-
   $entries=@();if(!$nativeDerived){$entries=@($entry)}
   # Zero byte caps defer to physical disk, RAM and storage-format admission.
   # Existing explicit caps/reserves are retained when refreshing this policy.
-  $policy=@{schema=[int64]4;prefix_mode='incremental_pre_prompt_v1';cache_dir=$cache;max_file_bytes=[int64]$policyLimits.max_file_bytes;max_model_bytes=[int64]$policyLimits.max_model_bytes;reserve_disk_bytes=[int64]$policyLimits.reserve_disk_bytes;reserve_ram_bytes=[int64]$policyLimits.reserve_ram_bytes;entries=$entries}
+  $policy=@{schema=[int64]4;prefix_mode='incremental_pre_prompt_v1';cache_dir=$cache;max_file_bytes=[int64]$policyLimits.max_file_bytes;max_model_bytes=[int64]$policyLimits.max_model_bytes;reserve_disk_bytes=[int64]$policyLimits.reserve_disk_bytes;media_max_bytes=[int64]$policyLimits.media_max_bytes;reserve_ram_bytes=[int64]$policyLimits.reserve_ram_bytes;entries=$entries}
   if($nativeDerived){$policy.native_derived_models=@($id)}
   Write-Rdna2CacheAtomic $PolicyPath (ConvertTo-Rdna2CacheJson $policy)
   $fingerprint=if($nativeDerived){''}else{$entry.fingerprint}
