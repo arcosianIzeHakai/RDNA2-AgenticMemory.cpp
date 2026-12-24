@@ -751,7 +751,7 @@ std::string archive_evidence_retrieval(const server_memory_archive::identity & i
             const double alpha = cfg.value("blend_alpha", 0.6);
             const std::string backfill_mode = cfg.value("backfill_mode", std::string("fts_only"));
             const bool backfill = backfill_mode == "fallback_cpu" || backfill_mode == "cpu_embed";
-            const int64_t cap_bytes = (int64_t) std::max(0, cfg.value("storage_cap_mb", 512)) * 1024 * 1024;
+            const int64_t cap_bytes = (int64_t) std::max(0, cfg.value("storage_cap_mb", 0)) * 1024 * 1024;
             server_memory_archive::archive::hybrid_backfill backfill_cfg;
             if (backfill_mode == "cpu_embed") {
                 backfill_cfg.space_id = "cpu-embed:" + retrieval_hub.cpu_embedding_model_id();
@@ -789,7 +789,7 @@ std::string archive_evidence_retrieval(const server_memory_archive::identity & i
                 opts.rerank_stage = cfg.value("rerank", true);
                 opts.rerank_top_n = static_cast<size_t>(std::max(0, cfg.value("rerank_top_n", 4)));
                 opts.doc_max_bytes = static_cast<size_t>(std::max(64, cfg.value("doc_max_bytes", 2000)));
-                opts.cap_bytes = static_cast<int64_t>(std::max(0, cfg.value("storage_cap_mb", 64))) * 1024 * 1024;
+                opts.cap_bytes = static_cast<int64_t>(std::max(0, cfg.value("storage_cap_mb", 0))) * 1024 * 1024;
             }
             server_embedding_retrieval::receipt receipt;
             hits = server_embedding_retrieval::search(archive, id, branch, query, excluded, 8,
@@ -13665,7 +13665,7 @@ private:
         const std::string dtype = cfg.value("dtype", std::string("f16"));
         const std::string space_id = prefill_embedding_space_id(layer, dtype, cfg);
         const size_t min_tokens = (size_t) std::max(0, cfg.value("min_source_tokens", 8));
-        const int64_t cap_bytes = (int64_t) std::max(0, cfg.value("storage_cap_mb", 512)) * 1024 * 1024;
+        const int64_t cap_bytes = (int64_t) std::max(0, cfg.value("storage_cap_mb", 0)) * 1024 * 1024;
 
         int32_t best_query_i = -1;
         llama_pos best_query_pos = -1;
@@ -18478,7 +18478,7 @@ json execute_runtime_archive_tool(const server_memory_archive::identity & id, co
             const double alpha = cfg.value("blend_alpha", 0.6);
             const std::string backfill_mode = cfg.value("backfill_mode", std::string("fts_only"));
             const bool backfill = backfill_mode == "fallback_cpu" || backfill_mode == "cpu_embed";
-            const int64_t cap_bytes = (int64_t) std::max(0, cfg.value("storage_cap_mb", 512)) * 1024 * 1024;
+            const int64_t cap_bytes = (int64_t) std::max(0, cfg.value("storage_cap_mb", 0)) * 1024 * 1024;
             server_memory_archive::archive::hybrid_backfill backfill_cfg;
             if (backfill_mode == "cpu_embed") {
                 backfill_cfg.space_id = "cpu-embed:" + search_hub.cpu_embedding_model_id();
@@ -18522,7 +18522,7 @@ json execute_runtime_archive_tool(const server_memory_archive::identity & id, co
                 opts.rerank_stage = cfg.value("rerank", true);
                 opts.rerank_top_n = static_cast<size_t>(std::max(0, cfg.value("rerank_top_n", 4)));
                 opts.doc_max_bytes = static_cast<size_t>(std::max(64, cfg.value("doc_max_bytes", 2000)));
-                opts.cap_bytes = static_cast<int64_t>(std::max(0, cfg.value("storage_cap_mb", 64))) * 1024 * 1024;
+                opts.cap_bytes = static_cast<int64_t>(std::max(0, cfg.value("storage_cap_mb", 0))) * 1024 * 1024;
             }
             server_embedding_retrieval::receipt receipt;
             hits = server_embedding_retrieval::search(archive, id, branch, query, excluded, 8,

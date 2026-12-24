@@ -85,7 +85,7 @@ function Start-Rdna2Router([string]$Root,[switch]$NoHud) {
  foreach($p in $envConfig.environment.PSObject.Properties){$changes[$p.Name]=[string]$p.Value}
  $changes.HIP_VISIBLE_DEVICES=[string]$settings.GpuIndex;$changes.HSA_OVERRIDE_GFX_VERSION=$null
  $changes.PATH=(Join-Path $Root 'bin')+';'+$env:PATH
- $changes.TEMP=$tmp;$changes.TMP=$tmp;$changes.LLAMA_MEMORY_ARCHIVE_DIR=$archive;$changes.LLAMA_RUNTIME_WORKSPACE=$workspace
+ $changes.TEMP=$tmp;$changes.TMP=$tmp;$changes.LLAMA_MEMORY_ARCHIVE_DIR=$archive;$changes.LLAMA_MEMORY_ARCHIVE_QUOTA_BYTES='0';$changes.LLAMA_MEMORY_ARCHIVE_RESERVE_BYTES='0';$changes.LLAMA_MEDIA_CACHE_LIMIT_BYTES='0';$changes.LLAMA_STORAGE_DISK_FLOOR_BYTES='0';$changes.LLAMA_RUNTIME_WORKSPACE=$workspace
  $changes.LLAMA_CACHE=Join-Path $data 'router-hf-cache'
  $changes.MSTY_AUTO_SSD_CACHE_POLICY=$cache.PolicyPath;$changes.MSTY_AUTO_SSD_CACHE_DISABLED=$null
  if(!('RDNA2Portable.OwnedJob' -as [type])){Add-Type -Path (Join-Path $Root 'RDNA2.Job.cs')}
@@ -101,8 +101,12 @@ function Start-Rdna2Router([string]$Root,[switch]$NoHud) {
   $job=New-Object RDNA2Portable.OwnedJob([uint64]255)
   $webRoot=Join-Path $Root 'webui'
   if(!(Test-Path -LiteralPath (Join-Path $webRoot 'index.html') -PathType Leaf)){throw 'Packaged web UI is missing.'}
-  $argsList=@('--host','127.0.0.1','--port',[string]$port,'--models-preset',$ini,'--models-max','1','--no-models-autoload','--jinja','--webui','--path',$webRoot,'--tools','all','--runtime-extended-tools')
-  $process=Start-Process -FilePath $exe -ArgumentList (($argsList|ForEach-Object{ConvertTo-Rdna2Argument $_}) -join ' ') -WorkingDirectory (Join-Path $Root 'bin') -WindowStyle Hidden -PassThru
+  $logs=Join-Path $data 'logs';[void][IO.Directory]::CreateDirectory($logs)
+  $stamp=[DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ')
+  $routerOut=Join-Path $logs "$stamp-router.stdout.log"
+  $routerErr=Join-Path $logs "$stamp-router.stderr.log"
+  $argsList=@('--host','127.0.0.1','--port',[string]$port,'--models-preset',$ini,'--models-max','1','--models-autoload','--jinja','--webui','--path',$webRoot,'--tools','all','--runtime-extended-tools')
+  $process=Start-Process -FilePath $exe -ArgumentList (($argsList|ForEach-Object{ConvertTo-Rdna2Argument $_}) -join ' ') -WorkingDirectory (Join-Path $Root 'bin') -WindowStyle Hidden -PassThru -RedirectStandardOutput $routerOut -RedirectStandardError $routerErr
   try{$null=$process.Handle;$process.ProcessorAffinity=[IntPtr]255;$process.PriorityClass='BelowNormal';$job.Assign($process.Handle)}catch{if(!$process.HasExited){$process.Kill()};throw}
   $ready=$false
   $startup=[Diagnostics.Stopwatch]::StartNew()
@@ -113,9 +117,10 @@ function Start-Rdna2Router([string]$Root,[switch]$NoHud) {
    }catch{}
    Start-Sleep -Milliseconds 250;$process.Refresh()
   }
-  if(!$ready){throw 'The managed router did not become ready. Check the native runtime and available port.'}
+  if(!$ready){throw "The managed router did not become ready. Check router logs: $routerErr"}
   if(!$NoHud){$hudProcess=Start-Rdna2Hud -Root $Root -ServerUrl "http://127.0.0.1:$port/" -DataDirectory $data -ParentProcessId $PID}
   Write-Host "Shared router: http://127.0.0.1:$port/v1"
+  Write-Host "Router logs: $routerOut | $routerErr"
   Write-Host 'Configure this URL in the Msty local llama.cpp provider. Press S to stop this router.'
   while(!$process.HasExited){
    $ids=@($job.ProcessIds());$resident=0.0

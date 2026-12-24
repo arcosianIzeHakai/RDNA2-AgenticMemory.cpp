@@ -58,12 +58,14 @@ inline uint64_t disk_admitted_limit(uint64_t configured,uint64_t fallback) {
 inline bool bounded_add_fits(uint64_t current,uint64_t addition,uint64_t limit) {
  return current<=limit && addition<=limit-current;
 }
-inline bool disk_admit(uint64_t bytes,uint64_t available,uint64_t reserve=disk_reserve) {
- return bytes>0 && bytes<=available && reserve<=UINT64_MAX-disk_commit_margin &&
-  available-bytes>=reserve+disk_commit_margin;
+inline bool disk_admit(uint64_t bytes,uint64_t available,uint64_t reserve=0ull) {
+ const uint64_t margin=reserve>0?disk_commit_margin:0ull;
+ return bytes>0 && bytes<=available && reserve<=UINT64_MAX-margin &&
+  available-bytes>=reserve+margin;
 }
 inline bool has_disk_floor(uint64_t available,uint64_t reserve) {
- return reserve<=UINT64_MAX-disk_commit_margin && available>=reserve+disk_commit_margin;
+ const uint64_t margin=reserve>0?disk_commit_margin:0ull;
+ return reserve<=UINT64_MAX-margin && available>=reserve+margin;
 }
 // Keep a 512 MiB emergency free-RAM floor. The bounded transfer workspace is
 // accounted separately so an otherwise eligible snapshot is not refused by
@@ -596,7 +598,7 @@ inline void copy_range(std::istream &in,std::ostream &out,uint64_t bytes) {
 constexpr uint32_t draft_magic=0x54464453,draft_stream_version=2;
 constexpr uint64_t max_spec_state=16ull*1024*1024;
 inline size_t append_draft_file(const fs::path &file,const fs::path &draft,const std::vector<uint8_t> &spec,
-        uint64_t reserve=disk_reserve,uint64_t per_file_limit=max_file_limit) {
+        uint64_t reserve=0ull,uint64_t per_file_limit=max_file_limit) {
  const uint64_t bytes=draft.empty()?0:fs::file_size(draft);if(spec.size()>max_spec_state)throw std::runtime_error("speculative appendix exceeds bounded workspace");
  if(per_file_limit>max_file_limit || per_file_limit<24 || spec.size()>per_file_limit-24 ||
     bytes>per_file_limit-24-spec.size() || fs::file_size(file)>per_file_limit-24-bytes-spec.size())
@@ -609,7 +611,7 @@ inline size_t append_draft_file(const fs::path &file,const fs::path &draft,const
  out.write(reinterpret_cast<const char*>(&n_spec),8);if(n_spec)out.write(reinterpret_cast<const char*>(spec.data()),std::streamsize(n_spec));out.flush();if(!out)throw std::runtime_error("incomplete speculative appendix");return size_t(24+bytes+n_spec);
 }
 struct draft_appendix {std::unique_ptr<draft_file> native;std::vector<uint8_t> spec;size_t bytes=0;};
-inline draft_appendix read_draft_file(const fs::path &file,size_t offset,uint64_t reserve=disk_reserve,uint64_t per_file_limit=max_file_limit) {
+inline draft_appendix read_draft_file(const fs::path &file,size_t offset,uint64_t reserve=0ull,uint64_t per_file_limit=max_file_limit) {
  draft_appendix result;if(per_file_limit>max_file_limit || per_file_limit<24)throw std::runtime_error("invalid draft file limit");
  const uint64_t size=fs::file_size(file);if(size>per_file_limit || offset>size)throw std::runtime_error("draft appendix offset/file exceeds limit");if(offset==size)return result;
  std::ifstream in(file,std::ios::binary);in.seekg(std::streamoff(offset));uint32_t magic=0,version=0;uint64_t bytes=0,n_spec=0;
@@ -1036,7 +1038,7 @@ struct policy {
  std::string environment_media_schema;
  // Absent policy field preserves the historic 20 GB reserve. New generic
  // policies write zero, retaining only the commit margin.
- uint64_t reserve_disk_bytes=disk_reserve;
+ uint64_t reserve_disk_bytes=0ull;
  // 1263 - optional compressed setup prefix. Off by default: the on-disk node
  // format only changes when an operator enables it, and every reader accepts
  // both the legacy and the compressed format.
@@ -1066,16 +1068,14 @@ struct policy {
    const uint64_t configured_file=root.contains("max_file_bytes")?storage_integer(root,"max_file_bytes"):0;
    const uint64_t configured_model=root.contains("max_model_bytes")?storage_integer(root,"max_model_bytes"):0;
    max_file=disk_admitted_limit(configured_file,max_file_limit);
-   bool legacy_positive_cap=configured_file>0 || configured_model>0;
-   if(root.contains("entries") && root.at("entries").is_array())for(const auto &candidate:root.at("entries"))
-    if(candidate.is_object() && candidate.contains("max_model_bytes") && storage_integer(candidate,"max_model_bytes")>0)legacy_positive_cap=true;
    reserve_disk_bytes=root.contains("reserve_disk_bytes")
-     ? storage_integer(root,"reserve_disk_bytes") : (legacy_positive_cap?disk_reserve:0);
+     ? storage_integer(root,"reserve_disk_bytes") : 0ull;
    if(root.contains("compress_prefix_chain") && !root.at("compress_prefix_chain").is_boolean())
     throw std::runtime_error("compress_prefix_chain must be a boolean");
    compress_chain_prefix=root.contains("compress_prefix_chain") && root.at("compress_prefix_chain").get<bool>();
+   const uint64_t reserve_margin=reserve_disk_bytes>0?disk_commit_margin:0ull;
     if(!valid_policy_entries(root) || root.at("prefix_mode")!=prefix_mode || max_file>max_file_limit ||
-       reserve_disk_bytes>UINT64_MAX-disk_commit_margin || !valid_policy_ram_reserve(root.at("reserve_ram_bytes").get<uint64_t>()))throw std::runtime_error("policy schema/limits/count");
+       reserve_disk_bytes>UINT64_MAX-reserve_margin || !valid_policy_ram_reserve(root.at("reserve_ram_bytes").get<uint64_t>()))throw std::runtime_error("policy schema/limits/count");
    const uint64_t root_model_limit=disk_admitted_limit(configured_model,UINT64_MAX);
    dir=fs::u8path(canonical(cache_io_path(fs::u8path(root.at("cache_dir").get<std::string>())).u8string()));if(!fs::is_directory(dir))throw std::runtime_error("cache directory unavailable");storage_profile_root=dir;
    std::set<std::string> ids;const json *entry=nullptr;

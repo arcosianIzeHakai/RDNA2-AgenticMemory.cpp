@@ -109,7 +109,17 @@ int main() {
         CHECK(journal.discard(turn3, &error));
         CHECK(!journal.rewind(turn3).ok);
 
-        // Retention is bounded: the oldest turn is evicted with its shadows.
+        // Defaults are unlimited (0, 0, 0): multiple turns and larger files are retained.
+        server_workspace_timetravel::journal::limits unlimited;
+        CHECK(unlimited.max_turns == 0 && unlimited.max_file_bytes == 0 && unlimited.max_shadow_bytes == 0);
+        journal.set_limits(unlimited);
+        const std::string turn_u1 = journal.begin("conv", "main", "", &error);
+        write(file_a, "unlimited-default-turn-1\n");
+        CHECK(journal.record(turn_u1, file_a.string(), &error));
+        CHECK(journal.commit(turn_u1, &error));
+        CHECK(journal.discard(turn_u1, &error));
+
+        // Retention is bounded when explicitly configured: the oldest turn is evicted with its shadows.
         server_workspace_timetravel::journal::limits one_turn;
         one_turn.max_turns = 1;
         journal.set_limits(one_turn);

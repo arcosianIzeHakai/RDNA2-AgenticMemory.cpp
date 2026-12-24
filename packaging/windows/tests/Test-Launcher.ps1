@@ -26,7 +26,7 @@ foreach($file in @('Start-RDNA2.ps1','RDNA2.Launcher.ps1','tests\Test-Launcher.p
 $newPolicyLimits=Resolve-Rdna2CachePolicyLimits $null 'model-a';Check ($newPolicyLimits.max_file_bytes -eq 0 -and $newPolicyLimits.max_model_bytes -eq 0 -and $newPolicyLimits.reserve_disk_bytes -eq 0) 'new generic policy has no universal file/model/free-space limits'
 $priorPolicy=@{schema=4;entries=@(@{model_id='model-a';max_model_bytes=[long]1234});max_file_bytes=[long]2345;max_model_bytes=[long]3456;reserve_ram_bytes=[long]536870912}
 $savedPolicyLimits=Resolve-Rdna2CachePolicyLimits $priorPolicy 'model-a';Check ($savedPolicyLimits.max_file_bytes -eq 2345 -and $savedPolicyLimits.entry_max_model_bytes -eq 1234 -and $savedPolicyLimits.max_model_bytes -eq 3456) 'refresh preserves explicit per-snapshot and per-model caps'
-Check ($savedPolicyLimits.reserve_disk_bytes -eq 20000000000) 'legacy policy refresh preserves prior free-disk reserve behavior'
+Check ($savedPolicyLimits.reserve_disk_bytes -eq 0) 'legacy policy refresh defaults missing free-disk reserve to zero (unlimited)'
 $emptyPolicyLimits=Resolve-Rdna2CachePolicyLimits @{schema=4;entries=@()} 'model-a';Check ($emptyPolicyLimits.max_file_bytes -eq 0 -and $emptyPolicyLimits.max_model_bytes -eq 0 -and $emptyPolicyLimits.reserve_disk_bytes -eq 0) 'generic policy without caps refreshes without a disk reserve'
 $zeroPolicyLimits=Resolve-Rdna2CachePolicyLimits $priorPolicy 'model-a' 0 0 0;Check ($zeroPolicyLimits.max_file_bytes -eq 0 -and $zeroPolicyLimits.max_model_bytes -eq 0 -and $zeroPolicyLimits.entry_max_model_bytes -eq 0 -and $zeroPolicyLimits.reserve_disk_bytes -eq 0) 'explicit zero policy overrides are accepted'
 Reject {Resolve-Rdna2CachePolicyLimits $null 'model-a' -2} 'negative policy cap rejected'

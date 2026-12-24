@@ -467,6 +467,10 @@ function Start-Rdna2Runtime([string]$Root,$Preset,$Paths,$Settings,[switch]$NoBr
  $changes.HIP_VISIBLE_DEVICES=[string]$Settings.GpuIndex;$changes.HSA_OVERRIDE_GFX_VERSION=$null;$changes.PATH=(Join-Path $Root 'bin')+';'+$env:PATH
  if(![string]::IsNullOrWhiteSpace($ApiKey)){$changes.LLAMA_API_KEY=$ApiKey}
  $changes.LLAMA_MEMORY_ARCHIVE_DIR=$memoryArchive
+ $changes.LLAMA_MEMORY_ARCHIVE_QUOTA_BYTES='0'
+ $changes.LLAMA_MEMORY_ARCHIVE_RESERVE_BYTES='0'
+ $changes.LLAMA_MEDIA_CACHE_LIMIT_BYTES='0'
+ $changes.LLAMA_STORAGE_DISK_FLOOR_BYTES='0'
  if([double]$Settings.limits.MaxSystemRamBytes -gt 0){$changes.LLAMA_RAM_CEILING_BYTES=[string][int64]$Settings.limits.MaxSystemRamBytes}else{$changes.LLAMA_RAM_CEILING_BYTES=$null}
  if([double]$Settings.limits.MinFreeRamMiB -gt 0){$changes.LLAMA_RAM_FLOOR_BYTES=[string][int64]([double]$Settings.limits.MinFreeRamMiB*1MB)}else{$changes.LLAMA_RAM_FLOOR_BYTES=$null}
  $workspace=Get-Rdna2WorkspaceDirectory $data
@@ -480,7 +484,7 @@ function Start-Rdna2Runtime([string]$Root,$Preset,$Paths,$Settings,[switch]$NoBr
  if(!$cache.Enabled){$freeCounter.Dispose();$commitCounter.Dispose();$commitLimitCounter.Dispose();throw ('Automatic SSD policy setup failed: '+$cache.Reason)}
  $public|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $webRoot 'launcher-config.json') -Encoding UTF8
  $changes.MSTY_AUTO_SSD_CACHE_POLICY=$cache.PolicyPath;$changes.MSTY_AUTO_SSD_CACHE_DISABLED=$null
- $publicEnvironment=@{};foreach($property in $environment.environment.PSObject.Properties){$publicEnvironment[$property.Name]=$changes[$property.Name]};$publicEnvironment.HIP_VISIBLE_DEVICES=[string]$Settings.GpuIndex;$publicEnvironment.LLAMA_MEMORY_ARCHIVE_DIR=$memoryArchive;$publicEnvironment.LLAMA_RUNTIME_WORKSPACE=$workspace;$publicEnvironment.LLAMA_RUNTIME_WATCH_WORKSPACE='1';$publicEnvironment.MSTY_AUTO_SSD_CACHE_POLICY=$cache.PolicyPath;$publicEnvironment.MSTY_AUTO_SSD_CACHE_DISABLED='UNSET';$publicEnvironment.HSA_OVERRIDE_GFX_VERSION='UNSET';$publicEnvironment|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $data 'last-launch-environment.json') -Encoding UTF8
+ $publicEnvironment=@{};foreach($property in $environment.environment.PSObject.Properties){$publicEnvironment[$property.Name]=$changes[$property.Name]};$publicEnvironment.HIP_VISIBLE_DEVICES=[string]$Settings.GpuIndex;$publicEnvironment.LLAMA_MEMORY_ARCHIVE_DIR=$memoryArchive;$publicEnvironment.LLAMA_MEMORY_ARCHIVE_QUOTA_BYTES='0';$publicEnvironment.LLAMA_MEMORY_ARCHIVE_RESERVE_BYTES='0';$publicEnvironment.LLAMA_MEDIA_CACHE_LIMIT_BYTES='0';$publicEnvironment.LLAMA_STORAGE_DISK_FLOOR_BYTES='0';$publicEnvironment.LLAMA_RUNTIME_WORKSPACE=$workspace;$publicEnvironment.LLAMA_RUNTIME_WATCH_WORKSPACE='1';$publicEnvironment.MSTY_AUTO_SSD_CACHE_POLICY=$cache.PolicyPath;$publicEnvironment.MSTY_AUTO_SSD_CACHE_DISABLED='UNSET';$publicEnvironment.HSA_OVERRIDE_GFX_VERSION='UNSET';$publicEnvironment|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $data 'last-launch-environment.json') -Encoding UTF8
  $job=$null;$process=$null;$hudProcess=$null
  try{
   foreach($key in $changes.Keys){$saved[$key]=[Environment]::GetEnvironmentVariable($key,'Process');[Environment]::SetEnvironmentVariable($key,$changes[$key],'Process')}

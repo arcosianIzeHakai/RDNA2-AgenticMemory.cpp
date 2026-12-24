@@ -900,18 +900,12 @@ def apply_policy_limits(policy, args, existing=None):
     old = existing if isinstance(existing, dict) else {}
     old_entries = {entry.get("model_id"): entry for entry in old.get("entries", [])
                    if isinstance(entry, dict) and isinstance(entry.get("model_id"), str)}
-    legacy_cap = any(_policy_limit(old.get(key, 0), key) > 0 for key in ("max_file_bytes", "max_model_bytes"))
-    legacy_cap = legacy_cap or any(_policy_limit(entry.get("max_model_bytes", 0), "entry.max_model_bytes") > 0
-                                   for entry in old_entries.values())
     for key in ("max_file_bytes", "max_model_bytes", "reserve_disk_bytes"):
         override = getattr(args, key, None)
         if override is not None:
             value = _policy_limit(override, key)
         elif key in old:
             value = _policy_limit(old[key], key)
-        elif key == "reserve_disk_bytes" and legacy_cap:
-            # Older policies relied on the native 20 GB free-disk reserve.
-            value = LEGACY_DISK_RESERVE_BYTES
         else:
             value = 0
         policy[key] = value

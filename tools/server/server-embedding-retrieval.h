@@ -45,7 +45,7 @@ struct options {
     size_t rerank_top_n = 4;     // candidates sent to the reranker
     size_t doc_max_bytes = 2000; // bounded document text for embedding/rerank
     size_t index_branch_sources = 128; // bounded incremental branch indexing
-    int64_t cap_bytes = 64ll * 1024ll * 1024ll; // source-embedding LRU cap
+    int64_t cap_bytes = 0; // 0 = unlimited (no LRU eviction)
     bool   rerank_stage = true;
 };
 

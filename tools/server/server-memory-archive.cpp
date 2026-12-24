@@ -47,10 +47,24 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr uint64_t default_quota_bytes                    = 20'000'000'000ull;
-constexpr uint64_t default_reserve_bytes                  = 20'000'000'000ull;
-constexpr uint64_t max_payload_bytes                      = 256ull * 1024 * 1024;
+constexpr uint64_t default_quota_bytes                    = 0ull; // 0 = unlimited
+constexpr uint64_t default_reserve_bytes                  = 0ull; // 0 = disabled
+constexpr uint64_t max_payload_bytes                      = 0ull; // 0 = unlimited (SQLite still uses INT_MAX)
 constexpr char     temporary_storage_unavailable_prefix[] = "memory archive storage temporarily unavailable:";
+
+// Overflow-safe 64-bit equivalent of mz_deflateBound(NULL, source_len).
+// On Windows, mz_ulong is 32-bit and (source_len * 110) / 100 wraps above ~39 MiB.
+uint64_t compress_bound_u64(uint64_t source_len) noexcept {
+    constexpr uint64_t k_max = std::numeric_limits<uint64_t>::max();
+    const uint64_t extra_a = source_len / 10 + (source_len % 10 != 0 ? 1 : 0);
+    const uint64_t a = (source_len > k_max - 128 || source_len + 128 > k_max - extra_a)
+            ? k_max : 128 + source_len + extra_a;
+    const uint64_t blocks = source_len / (31 * 1024) + 1;
+    const uint64_t extra_b = blocks > k_max / 5 ? k_max : blocks * 5;
+    const uint64_t b = (source_len > k_max - 128 || source_len + 128 > k_max - extra_b)
+            ? k_max : 128 + source_len + extra_b;
+    return std::max(a, b);
+}
 
 bool has_prefix(const char * value, const char * prefix) noexcept {
     return value && std::strncmp(value, prefix, std::strlen(prefix)) == 0;
@@ -296,7 +310,7 @@ struct sqlite_db {
         execute("PRAGMA synchronous=FULL");
         execute("PRAGMA foreign_keys=ON");
         execute("PRAGMA trusted_schema=OFF");
-        sqlite3_limit(handle, SQLITE_LIMIT_LENGTH, static_cast<int>(max_payload_bytes));
+        sqlite3_limit(handle, SQLITE_LIMIT_LENGTH, max_payload_bytes > 0 ? static_cast<int>(max_payload_bytes) : std::numeric_limits<int>::max());
         execute(
             "CREATE TABLE IF NOT EXISTS branches ("
             "conversation_id TEXT NOT NULL, branch_id TEXT NOT NULL, parent_branch_id TEXT, fork_seq INTEGER NOT NULL "
@@ -851,7 +865,7 @@ struct sqlite_read_db {
             throw std::runtime_error("memory archive read-only database open failed: " + detail);
         }
         sqlite3_busy_timeout(handle, 5000);
-        sqlite3_limit(handle, SQLITE_LIMIT_LENGTH, static_cast<int>(max_payload_bytes));
+        sqlite3_limit(handle, SQLITE_LIMIT_LENGTH, max_payload_bytes > 0 ? static_cast<int>(max_payload_bytes) : std::numeric_limits<int>::max());
         char * message = nullptr;
         if (sqlite3_exec(handle, "PRAGMA trusted_schema=OFF", nullptr, nullptr, &message) != SQLITE_OK) {
             const std::string detail = message ? message : sqlite3_errmsg(handle);
@@ -1173,7 +1187,7 @@ source_metadata archive_source_metadata(sqlite3_stmt * row) {
         throw std::runtime_error("memory archive source metadata or payload hash is invalid");
     }
     const sqlite3_int64 raw_bytes = sqlite3_column_int64(row, 6);
-    if (raw_bytes < 0 || static_cast<uint64_t>(raw_bytes) > max_payload_bytes) {
+    if (raw_bytes < 0 || (max_payload_bytes > 0 && static_cast<uint64_t>(raw_bytes) > max_payload_bytes)) {
         throw std::runtime_error("memory archive source metadata blob length exceeds the archive bound");
     }
     item.raw_bytes = static_cast<uint64_t>(raw_bytes);
@@ -1398,7 +1412,7 @@ llama_storage::stream_result parse_storage_metadata(const std::string & text, ui
     r.leaf_count          = j.at("leaf_count").get<uint64_t>();
     r.alignment_bytes     = j.at("alignment_bytes").get<uint64_t>();
     const auto     root   = j.at("root").get<std::string>();
-    const uint64_t bound  = static_cast<uint64_t>(mz_compressBound(static_cast<mz_ulong>(expected_raw)));
+    const uint64_t bound  = compress_bound_u64(expected_raw);
     if (r.format_version != 1 || r.integrity_algorithm != 1 || !hex64(root) || !r.logical_bytes ||
         r.logical_bytes > bound || r.chunk_bytes < 64 * 1024 || r.chunk_bytes > 64 * 1024 * 1024 ||
         (r.chunk_bytes & (r.chunk_bytes - 1)) ||
@@ -1523,14 +1537,14 @@ std::string read_blob(const fs::path &                                   path,
                       bool                                               retain_payload = true,
                       std::function<void(const unsigned char *, size_t)> consumer       = {},
                       bool                                               rethrow_workspace_busy = false) {
-    if (expected_raw > max_payload_bytes || !hex64(expected_hash)) {
+    if ((max_payload_bytes > 0 && expected_raw > max_payload_bytes) || !hex64(expected_hash)) {
         throw std::runtime_error("memory archive record exceeds the read limit or has invalid identity");
     }
     try {
         payload_inflater inflater(expected_raw, retain_payload, std::move(consumer));
         if (format == 0) {
             const auto compressed_size = fs::file_size(path);
-            if (!descriptor.empty() || !compressed_size || compressed_size > max_payload_bytes + 1024 * 1024) {
+            if (!descriptor.empty() || !compressed_size || (max_payload_bytes > 0 && compressed_size > max_payload_bytes + 1024 * 1024)) {
                 throw std::runtime_error("memory archive legacy blob size/descriptor is invalid");
             }
             auto scratch = llama_storage::shared_workspace().try_acquire(archive_io_chunk + 8192);
@@ -1667,7 +1681,7 @@ stored_blob write_blob_streamed(const fs::path &    profile,
     llama_storage::stream_options               options;
     options.cache_root            = cache_root.u8string();
     options.reserve_disk_bytes    = disk_reserve_bytes;
-    options.maximum_logical_bytes = static_cast<uint64_t>(mz_compressBound(static_cast<mz_ulong>(payload.size())));
+    options.maximum_logical_bytes = compress_bound_u64(payload.size());
     auto   writer                 = llama_storage::stream_writer::create(temporary.u8string(), options);
     size_t offset                 = 0;
     bool   finished               = false;
@@ -1937,7 +1951,7 @@ std::string auxiliary_index_text(const std::string & kind, const json & payload)
     if (kind == "working_state_v2_head" || kind == "working_state_v2_page" || kind == "working_state_v2_entry") {
         return {};
     }
-    return extract_text(payload, max_payload_bytes);
+    return extract_text(payload, max_payload_bytes > 0 ? max_payload_bytes : std::numeric_limits<size_t>::max());
 }
 
 void repair_event_text_index(sqlite_db & db, const std::string & source_id, const std::string & text) {
@@ -2240,7 +2254,7 @@ bool insert_event(sqlite_db &         db,
         }
     }
 
-    if (payload.size() > max_payload_bytes) {
+    if (max_payload_bytes > 0 && payload.size() > max_payload_bytes) {
         throw std::runtime_error("memory archive source exceeds the per-record size limit");
     }
     stored_blob blob;
@@ -2285,7 +2299,7 @@ bool insert_event(sqlite_db &         db,
     if (!blob_known && !legacy_orphan) {
         llama_storage::stream_options options;
         options.cache_root            = profile_root.u8string();
-        options.maximum_logical_bytes = static_cast<uint64_t>(mz_compressBound(static_cast<mz_ulong>(payload.size())));
+        options.maximum_logical_bytes = compress_bound_u64(payload.size());
         blob_estimate = llama_storage::stream_physical_size_bound(options.maximum_logical_bytes, options);
     }
     // Charge physical frames, including table/footer/padding; orphan files are
@@ -2295,23 +2309,28 @@ bool insert_event(sqlite_db &         db,
     uint64_t       used           = owns_used_row
             ? get_effective_used_bytes(db, profile, force_reconcile)
             : *running_used_io;
-    if (used > quota_bytes || index_estimate > quota_bytes - used ||
-        blob_estimate > quota_bytes - used - index_estimate) {
+    if (quota_bytes > 0 && (used > quota_bytes || index_estimate > quota_bytes - used ||
+        blob_estimate > quota_bytes - used - index_estimate)) {
         throw std::runtime_error(
             "memory archive profile quota reached; existing archive and prompt projection were preserved");
     }
-    std::error_code ec;
-    const auto      free = fs::space(profile_root, ec).available;
-    if (ec || free < reserve_bytes || index_estimate > free - reserve_bytes ||
-        blob_estimate > free - reserve_bytes - index_estimate) {
-        throw std::runtime_error(
-            "memory archive free-space reserve would be crossed; existing archive and prompt projection were "
-            "preserved");
+    if (reserve_bytes > 0) {
+        std::error_code ec;
+        const auto      free = fs::space(profile_root, ec).available;
+        if (ec || free < reserve_bytes || index_estimate > free - reserve_bytes ||
+            blob_estimate > free - reserve_bytes - index_estimate) {
+            throw std::runtime_error(
+                "memory archive free-space reserve would be crossed; existing archive and prompt projection were "
+                "preserved");
+        }
     }
     if (!blob_known) {
         if (!legacy_orphan) {
-            blob = write_blob_streamed(profile, profile_root, payload_hash, payload, blob_estimate,
-                                       reserve_bytes + index_estimate);
+            const uint64_t blob_reserve = reserve_bytes > 0
+                ? (reserve_bytes > std::numeric_limits<uint64_t>::max() - index_estimate
+                    ? std::numeric_limits<uint64_t>::max() : reserve_bytes + index_estimate)
+                : 0ull;
+            blob = write_blob_streamed(profile, profile_root, payload_hash, payload, blob_estimate, blob_reserve);
         }
         if (blob.bytes <= std::numeric_limits<uint64_t>::max() - used) {
             used += blob.bytes;
@@ -2955,13 +2974,15 @@ bool archive::publish_source_index_manifest(source_scan &       scan,
             }
             const auto profile = profile_dir(scan_identity);
             const uint64_t used = get_effective_used_bytes(db, profile, ensure_quota_reconciled(profile));
-            if (used > quota_bytes_) {
+            if (quota_bytes_ > 0 && used > quota_bytes_) {
                 throw std::runtime_error("source index publication exceeds the archive profile quota");
             }
-            std::error_code space_error;
-            const auto free_bytes = fs::space(profile, space_error).available;
-            if (space_error || free_bytes < reserve_bytes_) {
-                throw std::runtime_error("source index publication would cross the archive free-space reserve");
+            if (reserve_bytes_ > 0) {
+                std::error_code space_error;
+                const auto free_bytes = fs::space(profile, space_error).available;
+                if (space_error || free_bytes < reserve_bytes_) {
+                    throw std::runtime_error("source index publication would cross the archive free-space reserve");
+                }
             }
             commit(db);
             generation_id = new_generation;
@@ -3450,13 +3471,17 @@ bool archive::source_index_admission_remaining(const identity & id, uint64_t & r
         begin(db);
         try {
             const uint64_t used = get_effective_used_bytes(db, profile, ensure_quota_reconciled(profile));
-            const uint64_t quota_remaining = used < quota_bytes_ ? quota_bytes_ - used : 0;
+            const uint64_t quota_remaining = quota_bytes_ == 0
+                ? std::numeric_limits<uint64_t>::max()
+                : (used < quota_bytes_ ? quota_bytes_ - used : 0);
             std::error_code space_error;
             const auto free_bytes = fs::space(profile, space_error).available;
             if (space_error) {
                 throw std::runtime_error("source index admission could not inspect archive profile free space");
             }
-            const uint64_t free_remaining = free_bytes > reserve_bytes_ ? free_bytes - reserve_bytes_ : 0;
+            const uint64_t free_remaining = reserve_bytes_ == 0
+                ? free_bytes
+                : (free_bytes > reserve_bytes_ ? free_bytes - reserve_bytes_ : 0);
             remaining_bytes = std::min(quota_remaining, free_remaining);
             commit(db);
             return true;
@@ -3515,7 +3540,7 @@ bool archive::visit_source_text_staged(source_scan &             scan,
             throw std::invalid_argument("memory archive source text sink requires stage, commit and abort callbacks");
         }
         if (!exact_archive_source_id(expected.source_id) || !hex64(expected.payload_sha256) || expected.role.empty() ||
-            expected.kind.empty() || expected.status.empty() || expected.raw_bytes > max_payload_bytes) {
+            expected.kind.empty() || expected.status.empty() || (max_payload_bytes > 0 && expected.raw_bytes > max_payload_bytes)) {
             throw std::invalid_argument("memory archive expected source metadata is invalid");
         }
         const identity scan_identity{ scan.pimpl->profile_id, scan.pimpl->conversation_id, scan.pimpl->branch_id };
@@ -3588,7 +3613,7 @@ bool archive::visit_source_text_staged(source_scan &             scan,
                 throw std::runtime_error("memory archive source text visit raw length is missing");
             }
             const sqlite3_int64 raw_bytes = sqlite3_column_int64(query.value, 8);
-            if (raw_bytes < 0 || static_cast<uint64_t>(raw_bytes) > max_payload_bytes) {
+            if (raw_bytes < 0 || (max_payload_bytes > 0 && static_cast<uint64_t>(raw_bytes) > max_payload_bytes)) {
                 throw std::runtime_error("memory archive source text visit raw length exceeds the archive bound");
             }
             blob.metadata.raw_bytes = static_cast<uint64_t>(raw_bytes);
@@ -4893,7 +4918,7 @@ capture_result archive::capture_messages(const identity & id, const json & messa
             incoming.push_back(message);
             hashes.push_back(digest(raw));
             roles.push_back(message.is_object() ? json_string(message, "role") : "unknown");
-            texts.push_back(extract_text(message, max_payload_bytes));
+            texts.push_back(extract_text(message, max_payload_bytes > 0 ? max_payload_bytes : std::numeric_limits<size_t>::max()));
             kinds.push_back(texts.back().find("This conversation was compacted.") != std::string::npos ?
                                 "compaction_summary" :
                                 "message");
@@ -5347,16 +5372,18 @@ bool archive::fork_branch_view(const identity &    id,
             }
             const uint64_t index_estimate = fixed_index_estimate + inherited_links * per_link_estimate;
             const uint64_t used           = get_effective_used_bytes(db, profile, ensure_quota_reconciled(profile));
-            if (used > quota_bytes_ || index_estimate > quota_bytes_ - used) {
+            if (quota_bytes_ > 0 && (used > quota_bytes_ || index_estimate > quota_bytes_ - used)) {
                 throw std::runtime_error(
                     "memory archive profile quota reached; existing archive and prompt projection were preserved");
             }
-            std::error_code space_error;
-            const auto      free_bytes = fs::space(root_, space_error).available;
-            if (space_error || free_bytes < reserve_bytes_ || index_estimate > free_bytes - reserve_bytes_) {
-                throw std::runtime_error(
-                    "memory archive free-space reserve would be crossed; existing archive and prompt projection were "
-                    "preserved");
+            if (reserve_bytes_ > 0) {
+                std::error_code space_error;
+                const auto      free_bytes = fs::space(root_, space_error).available;
+                if (space_error || free_bytes < reserve_bytes_ || index_estimate > free_bytes - reserve_bytes_) {
+                    throw std::runtime_error(
+                        "memory archive free-space reserve would be crossed; existing archive and prompt projection were "
+                        "preserved");
+                }
             }
 
             statement insert_branch(
@@ -5731,7 +5758,7 @@ capture_result archive::capture_messages_on_branch(const identity &    id,
         hashes.reserve(messages.size());
         for (const auto & message : messages) {
             const std::string raw = message.dump();
-            if (raw.size() > max_payload_bytes) {
+            if (max_payload_bytes > 0 && raw.size() > max_payload_bytes) {
                 throw std::runtime_error("strict branch capture record exceeds the archive size limit");
             }
             hashes.push_back(digest(raw));
@@ -5803,7 +5830,7 @@ capture_result archive::capture_messages_on_isolated_branch(const identity &    
         hashes.reserve(messages.size());
         for (const auto & message : messages) {
             const std::string raw = message.dump();
-            if (raw.size() > max_payload_bytes) {
+            if (max_payload_bytes > 0 && raw.size() > max_payload_bytes) {
                 throw std::runtime_error("isolated branch capture record exceeds the archive size limit");
             }
             hashes.push_back(digest(raw));
@@ -6478,7 +6505,7 @@ bool archive::get_auxiliary_event(const identity &    id,
                                   json &              payload,
                                   std::string &       source_id,
                                   std::string &       error) {
-    return get_auxiliary_event_bounded(id, branch_id, kind, dedupe_key, max_payload_bytes, payload, source_id, error);
+    return get_auxiliary_event_bounded(id, branch_id, kind, dedupe_key, max_payload_bytes > 0 ? max_payload_bytes : std::numeric_limits<size_t>::max(), payload, source_id, error);
 }
 
 bool archive::get_auxiliary_event_bounded(const identity &    id,
@@ -6549,7 +6576,7 @@ bool archive::get_latest_auxiliary_event(const identity &    id,
                                          json &              payload,
                                          std::string &       source_id,
                                          std::string &       error) {
-    return get_latest_auxiliary_event_bounded(id, branch_id, kind, max_payload_bytes, payload, source_id, error);
+    return get_latest_auxiliary_event_bounded(id, branch_id, kind, max_payload_bytes > 0 ? max_payload_bytes : std::numeric_limits<size_t>::max(), payload, source_id, error);
 }
 
 bool archive::get_latest_auxiliary_event_bounded(const identity &    id,
@@ -7388,7 +7415,7 @@ bool archive::get_json(const identity &    id,
                        const std::string & source_id,
                        json &              payload,
                        std::string &       error) {
-    return get_json_bounded(id, branch_id, source_id, max_payload_bytes, payload, error);
+    return get_json_bounded(id, branch_id, source_id, max_payload_bytes > 0 ? max_payload_bytes : std::numeric_limits<size_t>::max(), payload, error);
 }
 
 json archive::diff_branch_tail(const identity &    id,
@@ -7570,7 +7597,9 @@ bool archive::get_json_bounded(const identity &           id,
         return false;
     }
     try {
-        const uint64_t bounded_raw_bytes = std::min<uint64_t>(max_raw_bytes, max_payload_bytes);
+        const uint64_t bounded_raw_bytes = max_payload_bytes > 0
+            ? std::min<uint64_t>(max_raw_bytes, max_payload_bytes)
+            : max_raw_bytes;
         if (bounded_raw_bytes == 0) {
             if (read_status) {
                 *read_status = archive_json_read_status::size_limit;
@@ -7615,9 +7644,8 @@ bool archive::get_json_bounded(const identity &           id,
         const int         format     = blob_storage_format(stmt.value, 3);
         const std::string descriptor = blob_text(stmt.value, 4, 4096);
         const auto        path       = checked_blob_path(profile, relative, hash, format);
-        if (bounded_raw_bytes < max_payload_bytes) {
-            const uint64_t compressed_bound =
-                static_cast<uint64_t>(mz_compressBound(static_cast<mz_ulong>(bounded_raw_bytes)));
+        if (max_payload_bytes == 0 || bounded_raw_bytes < max_payload_bytes) {
+            const uint64_t compressed_bound = compress_bound_u64(bounded_raw_bytes);
             constexpr uint64_t legacy_storage_slack   = 1024 * 1024;
             constexpr uint64_t framed_alignment_slack = 16 * 1024 * 1024;
             const uint64_t     physical_slack         = format == 1 ? framed_alignment_slack : legacy_storage_slack;
@@ -7644,8 +7672,7 @@ bool archive::get_json_bounded(const identity &           id,
                 // descriptor parser bounds compressed bytes by compressBound
                 // of that raw length and validates the physical frame cap.
                 const auto     expected = parse_storage_metadata(descriptor, raw_bytes);
-                const uint64_t compressed_bound =
-                    static_cast<uint64_t>(mz_compressBound(static_cast<mz_ulong>(raw_bytes)));
+                const uint64_t compressed_bound = compress_bound_u64(raw_bytes);
                 if (!expected.logical_bytes || expected.logical_bytes > compressed_bound ||
                     expected.physical_bytes != physical_bytes) {
                     error = "memory archive compressed storage header is inconsistent";
@@ -7809,7 +7836,7 @@ bool archive::get_text_range(const identity &    id,
             throw std::runtime_error("memory archive raw length is not an integer");
         }
         const auto raw_signed = sqlite3_column_int64(stmt.value, 3);
-        if (raw_signed < 0 || static_cast<uint64_t>(raw_signed) > max_payload_bytes) {
+        if (raw_signed < 0 || (max_payload_bytes > 0 && static_cast<uint64_t>(raw_signed) > max_payload_bytes)) {
             throw std::runtime_error("memory archive source exceeds the read limit");
         }
         const auto                               raw_bytes  = static_cast<uint64_t>(raw_signed);

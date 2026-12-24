@@ -25,10 +25,10 @@ int main(int argc,char **argv) {
   CHECK(!admit(0,UINT64_MAX));CHECK(!admit(max_file_limit+1,UINT64_MAX));CHECK(admit(64,0,UINT64_MAX));CHECK(admit(64,stream_workspace+ram_reserve,0,opt_in_ceiling,ram_reserve));CHECK(!admit(64,stream_workspace+ram_reserve-1,0,opt_in_ceiling,ram_reserve));
   CHECK(max_file_limit==llama_storage::maximum_file_offset);CHECK(disk_admitted_limit(0,UINT64_MAX)==UINT64_MAX);
   CHECK(bounded_add_fits(UINT64_MAX-4,4,UINT64_MAX));CHECK(!bounded_add_fits(UINT64_MAX-4,5,UINT64_MAX));
-  CHECK(!disk_admit(1,disk_commit_margin+1-1,0));CHECK(disk_admit(1,disk_commit_margin+1,0));
+  CHECK(disk_admit(1,1,0));CHECK(!disk_admit(1,0,0));
   CHECK(!disk_admit(1,disk_commit_margin+disk_reserve, disk_reserve));
   CHECK(disk_admit(1,disk_commit_margin+disk_reserve+1,disk_reserve));
-  CHECK(has_disk_floor(disk_commit_margin,0));CHECK(!has_disk_floor(disk_commit_margin-1,0));
+  CHECK(has_disk_floor(0,0));CHECK(has_disk_floor(disk_commit_margin,0));
   CHECK(!has_disk_floor(UINT64_MAX,UINT64_MAX));
   CHECK(admit(64,2304ull*1024*1024)); // Observed 2.25 GiB free-RAM case must remain cache-eligible.
   CHECK(admit(max_file_limit,stream_workspace+ram_reserve,opt_in_ceiling-stream_workspace,opt_in_ceiling,ram_reserve));CHECK(!admit(max_file_limit,stream_workspace+ram_reserve,opt_in_ceiling-stream_workspace+1,opt_in_ceiling,ram_reserve));
@@ -83,7 +83,7 @@ int main(int argc,char **argv) {
    policy good;const bool configured=good.configure(policy_path.u8string(),model,mm,id.at("config"),id.value("templates",json::object()),reason,resolver,{},projector);if(!configured)std::cerr<<"CONFIG_REASON="<<reason<<" MODEL="<<model<<"\n";CHECK(configured);CHECK(good.enabled);
    CHECK(good.max_file==disk_admitted_limit(policy_json.value("max_file_bytes",uint64_t(0)),max_file_limit));
    CHECK(good.max_model==legacy_model_cap_fixture);
-   CHECK(good.reserve_disk_bytes==disk_reserve); // Legacy policy with no field keeps 20 GB.
+   CHECK(good.reserve_disk_bytes==0); // Missing reserve_disk_bytes defaults to 0 (unlimited), even with legacy caps.
    if(!generic_policy_checked) {
     auto generic_json=policy_json;generic_json["max_file_bytes"]=0;generic_json["max_model_bytes"]=0;generic_json["reserve_disk_bytes"]=0;
     for(auto &candidate:generic_json["entries"])candidate.erase("max_model_bytes");

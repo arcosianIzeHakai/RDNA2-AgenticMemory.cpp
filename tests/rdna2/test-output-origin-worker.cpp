@@ -216,6 +216,17 @@ int main(int argc,char ** argv) {
         CHECK(&tags::runtime_worker()==&tags::runtime_worker());
         CHECK(archive.get_json(id,id.branch_id,output_source,unchanged,error) && unchanged==message);
 
+        // Zero archive quota means unlimited under the default policy and must be accepted.
+        auto unlimited_job = original_job;
+        unlimited_job.quota_bytes = 0;
+        unlimited_job.operation_id = "operation-unlimited-quota";
+        CHECK(worker.enqueue_output_tags(unlimited_job, &error));
+        CHECK(worker.wait_idle_for_tests(std::chrono::seconds(30)));
+        json unlimited_sidecar;
+        std::string unlimited_source;
+        fetch(unlimited_job, unlimited_sidecar, unlimited_source);
+        CHECK(unlimited_sidecar.at("operation_id") == unlimited_job.operation_id);
+
         tags::queue_limits tiny;tiny.max_pending_bytes=1;
         tags::worker bounded(tiny);CHECK(!bounded.enqueue_output_tags(original_job,&error));CHECK(bounded.snapshot().refused==1);
         auto over_limits=original_job;over_limits.tag_limits.max_source_json_bytes=4*1024*1024+1;

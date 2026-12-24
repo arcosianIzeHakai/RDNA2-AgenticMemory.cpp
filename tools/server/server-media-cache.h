@@ -38,10 +38,10 @@ constexpr const char * directory_name = "media";
 constexpr const char * schema_marker_name = "cache.json";
 // Launcher-overridable defaults, not device limits: the release build reads
 // the real values from the policy file or the environment.
-constexpr uint64_t default_ssd_limit_bytes = 2ull * 1024 * 1024 * 1024;
+constexpr uint64_t default_ssd_limit_bytes = 0ull; // 0 = unlimited
 constexpr uint64_t default_memory_limit_bytes = 128ull * 1024 * 1024;
 constexpr uint64_t memory_grow_step_bytes = 4ull * 1024 * 1024;
-constexpr uint64_t max_entry_bytes = 512ull * 1024 * 1024;
+constexpr uint64_t max_entry_bytes = 0ull; // 0 = unlimited
 constexpr size_t max_scan_entries = 4096;
 
 // Version identifier for an encoder file: changes whenever the file changes.

@@ -1,5 +1,30 @@
 # Changelog
 
+## RDNA2 Windows HIP runtime v0.2.5.2 - unlimited SSD/cache defaults, 64-bit/chunked zlib, router logs
+
+- **Unlimited SSD and cache defaults (`0` = unlimited everywhere):** Removed
+  default quotas, reserves, and per-record/per-file ceilings from memory archive
+  (`20 GB`/`20 GB`/`256 MiB` → `0`), media cache (`2 GiB`/`512 MiB` → `0`, no
+  zero-to-default fallback), storage calibration (`20 GB` floor → `0`), KV
+  snapshots (`20 GB` legacy reserve reinstatement and `1 MiB` margin when
+  reserve is `0` removed), embedding indexes (`512`/`64 MiB` → `0`), workspace
+  time-travel (`32`/`64 MiB`/`256 MiB` → `0`), and draft append/read helpers
+  (`reserve=0`).
+- **Output-provenance & 64-bit correctness:** Removed `!job.quota_bytes` refusal
+  in `server-output-origin-worker.cpp`; added overflow-safe 64-bit
+  `compress_bound_u64()` in `server-memory-archive.cpp` / cold tier; replaced
+  `mz_compress2`/`mz_uncompress` in `server-media-cache.cpp` with chunked
+  64-bit `mz_stream` zlib helpers (same `codec_deflate` format, safe above 4 GiB).
+- **Launchers & router:** `RDNA2.Cache.ps1` emits `"media_max_bytes": 0`;
+  `RDNA2.Launcher.ps1` and `RDNA2.Router.ps1` explicitly export `0` for archive,
+  media, and storage-calibration env vars. `RDNA2.Router.ps1` now redirects
+  router stdout/stderr to `user-data\logs\` and passes `--models-autoload`.
+- **Verification:** Clean ROCm `10.2.0` (`Clang 24.0.0`, `gfx1030`) build
+  `[1616/1616]` from `861aadc` (non-dirty); `ctest` `406/420` initial +
+  `test-memory-archive-storage` and `test-archive-index-store` passing after
+  updating legacy default assertions (`408/420` effectively). See
+  [`docs/releases/v0.2.5.2-windows-hip.md`](docs/releases/v0.2.5.2-windows-hip.md).
+
 ## RDNA2 Windows HIP runtime v0.2.5.1 - Argus pause fix, commit-floor & overflow guards, fresh metadata
 
 - **Argus Pause overwrite fix:** `runtime::commit_round_table()` preserves
