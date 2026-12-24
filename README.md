@@ -8,7 +8,7 @@
 [![Platform](https://img.shields.io/badge/Windows-ROCm%2010.2%20%7C%20gfx1030-0078D6)](docs/hardware-facts.md)
 [![Runtime API](https://img.shields.io/badge/%2Fv1%2Fruntime-84%20ops-3a82f6)](docs/rdna2/features-explained.md)
 [![Presets](https://img.shields.io/badge/presets-36%20models-2e7d32)](docs/presets.md)
-[![Tests](https://img.shields.io/badge/pre--recovery%20ctest-416%2F416-yellowgreen)](docs/releases/v0.2.4-windows-hip.md#verification-status)
+[![Tests](https://img.shields.io/badge/ctest%20(v0.2.5.2)-406%2F420%20(%2B2%20rerun)-yellowgreen)](docs/releases/v0.2.5.2-windows-hip.md#test-results-ctest-hip_visible_devices0-python315-w-torch-2150cpu)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 [**Download v0.2.5.2**](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/download/v0.2.5.2-RDNA2-Runtime/RDNA2-16GB-Windows-HIP-gfx1030-v0.2.5.2.zip) ·
@@ -70,7 +70,7 @@ DELETE /v1/runtime?op=logs                           # Clear the in-process log 
 ## Measured Performance
 
 Target: **16 GB AMD RDNA 2 (`gfx1030`)** — RX 6800 / 6800 XT / 6900 XT / 6950 XT.  
-Benchmark host: **RX 6800 XT · Ryzen 7 7800X3D · 16 GB DDR5-5200 · Windows · ROCm 10.2.0** (14 Navi 21 patches, upstream pin `d521ac526c4a`). Default launcher & runtime limits (`v0.2.5.2+`): RAM cap, free-RAM floor, and all software SSD/cache quotas and reserves **unlocked** (`0` = unlimited/disabled; opt-in via env vars or policy files), 8 CPU threads.
+Benchmark host: **RX 6800 XT · Ryzen 7 7800X3D · 16 GB DDR5-5200 · Windows · ROCm 10.2.0** (14 Navi 21 patches, upstream pin `d521ac526c4a`). Default launcher & runtime limits (`v0.2.5.2+`): RAM cap, free-RAM floor, and all software SSD/cache quotas and reserves **unlocked** (`0` = unlimited/disabled; opt-in via env vars or policy files), 8 CPU threads. *(Note: throughput, SSD-restore, SSSD, media-cache, and LoRA rows below were measured on **`v0.2.4`** binaries and have not yet been re-measured on `v0.2.5.2` with `GGML_OPENMP=OFF`.)*
 
 | Metric | Workload | Result |
 | --- | --- | --- |
@@ -79,13 +79,13 @@ Benchmark host: **RX 6800 XT · Ryzen 7 7800X3D · 16 GB DDR5-5200 · Windows ·
 | **Prefill** | Ornith-1.0-9B `Q8_0`, 5,796-token prompt | **962.47 tok/s** (TTFT 6,022 ms) |
 | **Effective bandwidth** | Q8_0 `mmvq` (31 VGPRs, 16/16 waves, 0 spills) | **458 GB/s** (89.5% of 512 GB/s nominal; ~5% headroom not ruled out) |
 | **SSD restore** | 769 MB checkpoint (32,044 tokens, N=5) | **2.860 GB/s** median (89.38% of 3.200 GB/s matched raw; separate CPU 3.2 GB component: 3.053 GB/s) |
-| **SSSD (all 36 presets)** | CPU-only suffix-automaton drafter | **2.54×** replay (0.913) · **−4.3%** adversarial · **+20.6%** wall 5-turn (25–51% acc., above 10% gate) · **−7%** prose |
+| **SSSD (default off; opt-in per preset)** | CPU-only suffix-automaton drafter (`v0.2.4` run) | **2.54×** replay (0.913) · **−4.3%** adversarial · **+20.6%** wall 5-turn (25–51% acc., above 10% gate) · **−7%** prose |
 | **Media cache** | Repeat image encode vs cold | **276–282 ms** vs 2,068 ms |
 | **LoRA adapter** | Qwen4-35B-A3B-REAP25 | **0.925×** decode (72.31 vs 78.15 tok/s), +697 MiB VRAM |
 | **Argus HUD** | Windows PowerShell 5.1, live `/props` trigger | **127.71 MB** private / **141.93 MB** WS · **96.5 ms** trigger |
 | **RAM pressure guard** | `-cram auto`, 6 GiB external pressure | **448 → 200.6 MiB** (no thrash, regrew on release) |
 | **Model presets** | 36 profiles (`q8_0` K/V, temp `0.4`, 32K max out) | `131K × 3` · `262K × 29` · `500K × 4` (22 vision) |
-| **Test suite** | Pre-recovery dirty tree (incremental relink, 2026-12-22) | **416/416 passed** ([redacted log](docs/rdna2/windows-release/v0.2.4-pre-recovery-ctest-416.txt); *not yet rerun on recovered HEAD `3a84639` — see [provenance](docs/releases/v0.2.4-windows-hip.md#provenance--tag-status)*) |
+| **Test suite** | `v0.2.5.2` (`861aadc` full run + 2 targeted reruns `4710011`) | **406/420** initial + **2/2** targeted rerun ([redacted log](docs/rdna2/windows-release/v0.2.5.2-ctest.txt); *not a single full rerun; 12 env/repo failures remain*) |
 
 <details>
 <summary><b>Charts</b> — all-model sweep, ROCm 7 vs 10, Qwen4, SSD pipeline</summary>
@@ -123,7 +123,7 @@ Benchmark host: **RX 6800 XT · Ryzen 7 7800X3D · 16 GB DDR5-5200 · Windows ·
 | [Build from Source](docs/build-windows-hip.md) | Windows HIP / ROCm 10.2 build and patch provenance |
 | [Measured Metrics](docs/rdna2/metrics-2026-12-21.md) | Full benchmark table and SVG charts |
 | [SSD Streaming](docs/ssd-streaming.md) · [Cache Limits](docs/auto-ssd-limitations.md) | Storage pipeline and checkpoint-quantized prefix reuse |
-| [v0.2.5.1 Release Notes](docs/releases/v0.2.5.1-windows-hip.md) · [v0.2.4](docs/releases/v0.2.4-windows-hip.md) | Release summary, provenance status, and asset hashes |
+| [v0.2.5.2 Release Notes](docs/releases/v0.2.5.2-windows-hip.md) · [v0.2.5.1](docs/releases/v0.2.5.1-windows-hip.md) · [v0.2.4](docs/releases/v0.2.4-windows-hip.md) | Release summary, provenance status, and asset hashes |
 
 ---
 
