@@ -58,9 +58,9 @@ struct rewind_result {
 
 // Bounds of the shadow journal (also used as the feature config shape).
 struct limits {
-    size_t   max_turns        = 32;
-    uint64_t max_file_bytes   = 64ull * 1024 * 1024;
-    uint64_t max_shadow_bytes = 256ull * 1024 * 1024;
+    size_t   max_turns        = 0; // 0 = unlimited
+    uint64_t max_file_bytes   = 0; // 0 = unlimited
+    uint64_t max_shadow_bytes = 0; // 0 = unlimited
 };
 
 class journal {

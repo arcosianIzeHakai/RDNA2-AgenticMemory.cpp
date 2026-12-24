@@ -45,7 +45,7 @@ uint64_t read_limit_env(const char * name, uint64_t fallback = 0ull) noexcept {
     }
     return val;
 }
-constexpr uint64_t disk_floor = 20000000000ull;
+constexpr uint64_t disk_floor = 0ull; // 0 = disabled (opt-in via LLAMA_STORAGE_DISK_FLOOR_BYTES)
 constexpr uint64_t ttl_seconds = 7 * 24 * 3600;
 constexpr uint64_t cooldown_seconds = 300;
 using clock_type = std::chrono::steady_clock;
@@ -531,7 +531,9 @@ llama_storage_status calibrate(const std::wstring & folder, llama_storage_profil
     const auto start=clock_type::now(),deadline=start+std::chrono::seconds(8);
     if(cb && cb(data)){copy_text(p.reason,"calibration cancelled before allocation");return LLAMA_STORAGE_CANCELLED;}
     if(!memory_admit()){copy_text(p.reason,"calibration admission refused: configured RAM limit or 32MiB commit reservation");return LLAMA_STORAGE_FALLBACK;}
-    if(p.free_bytes<disk_floor+2*write_sample_bytes+2*read_sample_bytes){copy_text(p.reason,"calibration admission refused: disk reserve");return LLAMA_STORAGE_FALLBACK;}
+    const uint64_t eff_disk_floor = read_limit_env("LLAMA_STORAGE_DISK_FLOOR_BYTES", disk_floor);
+    const uint64_t sample_need = 2*write_sample_bytes+2*read_sample_bytes;
+    if(eff_disk_floor>UINT64_MAX-sample_need || p.free_bytes<eff_disk_floor+sample_need){copy_text(p.reason,"calibration admission refused: disk reserve");return LLAMA_STORAGE_FALLBACK;}
     handle owned_lock(CreateFileW((folder+L".llama-storage-calibration.lock").c_str(),GENERIC_READ|GENERIC_WRITE|DELETE,
                 0,nullptr,CREATE_NEW,FILE_FLAG_DELETE_ON_CLOSE|FILE_FLAG_OPEN_REPARSE_POINT,nullptr));
     if(owned_lock.value==INVALID_HANDLE_VALUE || !owned_location(owned_lock.value,folder)){

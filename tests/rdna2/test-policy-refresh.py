@@ -133,7 +133,7 @@ class PolicyRefreshTests(unittest.TestCase):
         self.assertEqual(policy["max_file_bytes"], 2345)
         self.assertEqual(policy["max_model_bytes"], 3456)
         self.assertEqual(policy["entries"][0]["max_model_bytes"], 1234)
-        self.assertEqual(policy["reserve_disk_bytes"], POLICY.LEGACY_DISK_RESERVE_BYTES)
+        self.assertEqual(policy["reserve_disk_bytes"], 0)
 
     def test_policy_refresh_explicit_override_including_zero(self):
         policy = POLICY.policy_base(Path("D:/Codex/rdna2-policy-test"))

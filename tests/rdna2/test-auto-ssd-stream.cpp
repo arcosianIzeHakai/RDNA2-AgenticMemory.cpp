@@ -132,7 +132,7 @@ int main() {
    check_policy(llama_storage::maximum_file_offset,UINT64_MAX,0);
    settings["max_file_bytes"]=80'000'000'000ull;
    settings["max_model_bytes"]=80'000'000'000ull;
-   check_policy(80'000'000'000ull,80'000'000'000ull,disk_reserve);
+   check_policy(80'000'000'000ull,80'000'000'000ull,0);
    settings["max_file_bytes"]=120'000'000'000ull;
    settings["max_model_bytes"]=180'000'000'000ull;
    settings["reserve_disk_bytes"]=7'000'000'000ull;

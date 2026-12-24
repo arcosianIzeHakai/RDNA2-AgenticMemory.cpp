@@ -37,7 +37,7 @@ function Resolve-Rdna2CachePolicyLimits($ExistingPolicy,[string]$ModelId,[long]$
    if($null -ne $saved -and (ConvertTo-Rdna2PolicyLimit $saved 'entry.max_model_bytes') -gt 0){$legacyCap=$true}
   }
  }
- $disk=if($ReserveDiskBytes -ge 0){[long]$ReserveDiskBytes}elseif($isRefresh -and $null -ne (Get-Rdna2CacheValue $old 'reserve_disk_bytes' $null)){ConvertTo-Rdna2PolicyLimit (Get-Rdna2CacheValue $old 'reserve_disk_bytes') 'reserve_disk_bytes'}elseif($legacyCap){[long]20000000000}else{[long]0}
+ $disk=if($ReserveDiskBytes -ge 0){[long]$ReserveDiskBytes}elseif($isRefresh -and $null -ne (Get-Rdna2CacheValue $old 'reserve_disk_bytes' $null)){ConvertTo-Rdna2PolicyLimit (Get-Rdna2CacheValue $old 'reserve_disk_bytes') 'reserve_disk_bytes'}else{[long]0}
  $ram=if($isRefresh -and $null -ne (Get-Rdna2CacheValue $old 'reserve_ram_bytes' $null)){ConvertTo-Rdna2PolicyLimit (Get-Rdna2CacheValue $old 'reserve_ram_bytes') 'reserve_ram_bytes'}else{[long]536870912}
  return @{max_file_bytes=$file;max_model_bytes=$model;entry_max_model_bytes=$entryModel;reserve_disk_bytes=$disk;reserve_ram_bytes=$ram}
 }

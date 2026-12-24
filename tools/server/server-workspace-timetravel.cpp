@@ -89,6 +89,7 @@ bool journal::within_workspace_locked(const std::string & path) const {
 }
 
 void journal::evict_locked() {
+    if (bounds_.max_turns == 0) return;
     while (order_.size() > bounds_.max_turns) {
         const std::string oldest = order_.front();
         if (oldest == active_) break;
@@ -180,12 +181,12 @@ bool journal::record(const std::string & turn_id, const std::string & path, std:
     // times in one turn must rewind to its state before the turn.
     if (existing && !replace) return true;
     const uint64_t released = existing && existing->existed ? existing->before_bytes : 0;
-    if (existed && size > bounds_.max_file_bytes) {
+    if (bounds_.max_file_bytes > 0 && existed && size > bounds_.max_file_bytes) {
         if (error) *error = "file exceeds the per-file shadow bound";
         return false;
     }
     const uint64_t held = shadow_bytes_ >= released ? shadow_bytes_ - released : 0;
-    if (size > bounds_.max_shadow_bytes - std::min<uint64_t>(held, bounds_.max_shadow_bytes)) {
+    if (bounds_.max_shadow_bytes > 0 && size > bounds_.max_shadow_bytes - std::min<uint64_t>(held, bounds_.max_shadow_bytes)) {
         if (error) *error = "the turn exceeds the shadow byte budget";
         return false;
     }

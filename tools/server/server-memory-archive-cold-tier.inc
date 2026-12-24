@@ -58,7 +58,7 @@ bool archive::recompress_cold_source_at_profile(const fs::path & profile, const 
             const auto size_signed = sqlite3_column_int64(row.value, 3);
             const int format = blob_storage_format(row.value, 4);
             const auto descriptor = blob_text(row.value, 5, 4096);
-            if (raw_signed < 0 || uint64_t(raw_signed) > max_payload_bytes || size_signed <= 0)
+            if (raw_signed < 0 || (max_payload_bytes > 0 && uint64_t(raw_signed) > max_payload_bytes) || size_signed <= 0)
                 throw std::runtime_error("cold source sizes are invalid");
             const uint64_t raw = uint64_t(raw_signed);
             const auto source = checked_blob_path(profile, relative, hash, format);
@@ -74,11 +74,11 @@ bool archive::recompress_cold_source_at_profile(const fs::path & profile, const 
             const uint64_t bound = llama_storage::stream_physical_size_bound(options.maximum_logical_bytes, options);
             const uint64_t used = archive_used_bytes(db, profile);
             // Retained originals and crash-orphan generations are counted.
-            if (used > quota_bytes_ || bound > quota_bytes_ - used)
+            if (quota_bytes_ > 0 && (used > quota_bytes_ || bound > quota_bytes_ - used))
                 throw std::runtime_error("cold archive transcode quota unavailable; original preserved");
             std::error_code ec;
             const auto free = fs::space(root_, ec).available;
-            if (ec || free < reserve_bytes_ || bound > free - reserve_bytes_)
+            if (reserve_bytes_ > 0 && (ec || free < reserve_bytes_ || bound > free - reserve_bytes_))
                 throw std::runtime_error("cold archive transcode disk reserve unavailable; original preserved");
             auto scratch = llama_storage::shared_workspace().try_acquire(archive_io_chunk + 8192);
             if (!scratch) throw llama_storage::workspace_busy_error("cold archive scratch unavailable");
@@ -322,7 +322,7 @@ bool archive::retire_cold_source_at_profile(const fs::path & profile, const iden
             const auto old_metadata = blob_text(row.value, 11, 4096);
             const auto state = blob_text(row.value, 12, 64);
             const auto persisted_sha = blob_text(row.value, 13, 64);
-            if (raw_signed < 0 || uint64_t(raw_signed) > max_payload_bytes || old_raw != raw_signed ||
+            if (raw_signed < 0 || (max_payload_bytes > 0 && uint64_t(raw_signed) > max_payload_bytes) || old_raw != raw_signed ||
                 current_bytes <= 0 || old_bytes <= current_bytes || old_relative == current_relative || replacement != current_relative ||
                 (state != "retained" && state != "retire_intent" && state != "retired"))
                 throw std::runtime_error("cold retirement journal/current identity mismatch");

@@ -376,7 +376,6 @@ server_media_cache::config make_media_cache_config() {
             policy.at("media_max_bytes").is_number_unsigned()) {
         cfg.ssd_limit_bytes = policy.at("media_max_bytes").get<uint64_t>();
     }
-    if (cfg.ssd_limit_bytes == 0) cfg.ssd_limit_bytes = server_media_cache::default_ssd_limit_bytes;
     if (policy.is_object() && policy.contains("reserve_disk_bytes") &&
             policy.at("reserve_disk_bytes").is_number_unsigned()) {
         cfg.disk_reserve_bytes = policy.at("reserve_disk_bytes").get<uint64_t>();
@@ -1001,7 +1000,7 @@ void register_runtime_features(server_feature_registry::registry & features) {
         {"pooling", "mean"},
         {"dtype", "f16"},
         {"min_source_tokens", 8},
-        {"storage_cap_mb", 512},
+        {"storage_cap_mb", 0},
         {"blend_alpha", 0.6},
         {"space_id_override", ""},
         {"backfill_mode", "fts_only"},
@@ -1069,7 +1068,7 @@ void register_runtime_features(server_feature_registry::registry & features) {
         {"rerank", true},
         {"rerank_top_n", 4},
         {"doc_max_bytes", 2000},
-        {"storage_cap_mb", 64},
+        {"storage_cap_mb", 0},
     };
     cpu_embedding_retrieval.validate = [](const nlohmann::json & config) -> std::string {
         if (!config.is_object()) return "config must be an object";
@@ -1829,9 +1828,9 @@ void register_runtime_features(server_feature_registry::registry & features) {
     time_travel.description = "Pair a shadow copy of edited workspace files with the KV checkpoint so a rewind restores both";
     time_travel.enabled = true;
     time_travel.config = {
-        {"max_turns", 32},
-        {"max_file_bytes", 67108864},
-        {"max_shadow_bytes", 268435456},
+        {"max_turns", 0},
+        {"max_file_bytes", 0},
+        {"max_shadow_bytes", 0},
     };
     time_travel.validate = [](const nlohmann::json & config) -> std::string {
         if (!config.is_object()) return "config must be an object";
@@ -1840,9 +1839,9 @@ void register_runtime_features(server_feature_registry::registry & features) {
             if (!allowed.count(it.key())) return "unknown config field: " + it.key();
         }
         for (const auto & r : {
-                std::pair<const char *, std::pair<int64_t, int64_t>>{"max_turns", {1, 4096}},
-                {"max_file_bytes", {1024, 1LL << 40}},
-                {"max_shadow_bytes", {1024, 1LL << 40}}}) {
+                std::pair<const char *, std::pair<int64_t, int64_t>>{"max_turns", {0, 4096}},
+                {"max_file_bytes", {0, 1LL << 40}},
+                {"max_shadow_bytes", {0, 1LL << 40}}}) {
             if (!config.contains(r.first)) continue;
             if (!config.at(r.first).is_number_integer()) return std::string(r.first) + " must be an integer";
             const int64_t value = config.at(r.first).get<int64_t>();
@@ -3934,9 +3933,9 @@ void RuntimeHub::apply_feature_runtime_config() {
         // 1171 - the shadow journal's retention and byte bounds.
         const auto config = features_.config("workspace_time_travel");
         server_workspace_timetravel::journal::limits limits;
-        limits.max_turns = static_cast<size_t>(std::max<int64_t>(1, config.value("max_turns", int64_t(32))));
-        limits.max_file_bytes = static_cast<uint64_t>(std::max<int64_t>(1024, config.value("max_file_bytes", int64_t(67108864))));
-        limits.max_shadow_bytes = static_cast<uint64_t>(std::max<int64_t>(1024, config.value("max_shadow_bytes", int64_t(268435456))));
+        limits.max_turns = static_cast<size_t>(std::max<int64_t>(0, config.value("max_turns", int64_t(0))));
+        limits.max_file_bytes = static_cast<uint64_t>(std::max<int64_t>(0, config.value("max_file_bytes", int64_t(0))));
+        limits.max_shadow_bytes = static_cast<uint64_t>(std::max<int64_t>(0, config.value("max_shadow_bytes", int64_t(0))));
         timetravel_->set_limits(limits);
     }
     {

@@ -135,7 +135,7 @@ bool chunk_key::valid() const {
     if (n_tokens == 0 || n_embd == 0) return false;
     if (n_tokens > (std::numeric_limits<uint64_t>::max)() / n_embd) return false;
     const uint64_t floats = n_tokens * n_embd;
-    return floats <= max_entry_bytes / sizeof(float);
+    return max_entry_bytes == 0 || floats <= max_entry_bytes / sizeof(float);
 }
 
 std::string chunk_key::hex() const {
@@ -349,7 +349,7 @@ void cache::scan_ssd_locked() {
 void cache::evict_ssd_locked(uint64_t incoming, const std::string & keep_name) {
     if (!enabled_) return;
     if (!ssd_scanned_) scan_ssd_locked();
-    if (ssd_bytes_ + incoming <= cfg_.ssd_limit_bytes) return;
+    if (cfg_.ssd_limit_bytes == 0 || ssd_bytes_ + incoming <= cfg_.ssd_limit_bytes) return;
 
     struct candidate {
         fs::path path;
@@ -429,7 +429,7 @@ bool cache::read_entry_locked(const std::string & key_hex, const chunk_key & key
         return false;
     }
     const uint64_t expected_payload = stored.n_tokens * stored.n_embd * sizeof(float);
-    if (payload_bytes != expected_payload || payload_bytes > max_entry_bytes) return false;
+    if (payload_bytes != expected_payload || (max_entry_bytes > 0 && payload_bytes > max_entry_bytes)) return false;
     if (stored_bytes == 0 || stored_bytes > payload_bytes) return false;
     if (codec != codec_stored && codec != codec_deflate) return false;
     if (codec == codec_stored && stored_bytes != payload_bytes) return false;
@@ -465,7 +465,7 @@ void cache::write_entry_locked(const std::string & key_hex, const chunk_key & ke
         const float * rows, size_t n_floats) {
     if (!enabled_) return;
     const uint64_t payload_bytes = n_floats * sizeof(float);
-    if (payload_bytes == 0 || payload_bytes > max_entry_bytes) return;
+    if (payload_bytes == 0 || (max_entry_bytes > 0 && payload_bytes > max_entry_bytes)) return;
 
     // Compress into a bounded buffer; store raw when deflate does not help.
     mz_ulong bound = mz_compressBound(mz_ulong(payload_bytes));
@@ -483,14 +483,18 @@ void cache::write_entry_locked(const std::string & key_hex, const chunk_key & ke
     }
     const uint64_t stored_bytes = compressed_len;
 
-    if (stored_bytes > cfg_.ssd_limit_bytes) return;
-    const uint64_t available = available_disk_locked();
-    if (available <= stored_bytes || available - stored_bytes < cfg_.disk_reserve_bytes) {
-        return; // never eat the snapshot reserve
+    if (cfg_.ssd_limit_bytes > 0 && stored_bytes > cfg_.ssd_limit_bytes) return;
+    if (cfg_.disk_reserve_bytes > 0) {
+        const uint64_t available = available_disk_locked();
+        if (available <= stored_bytes || available - stored_bytes < cfg_.disk_reserve_bytes) {
+            return; // never eat the snapshot reserve
+        }
     }
 
-    evict_ssd_locked(stored_bytes, key_hex + ".bin");
-    if (ssd_bytes_ + stored_bytes > cfg_.ssd_limit_bytes) return;
+    if (cfg_.ssd_limit_bytes > 0) {
+        evict_ssd_locked(stored_bytes, key_hex + ".bin");
+        if (ssd_bytes_ + stored_bytes > cfg_.ssd_limit_bytes) return;
+    }
 
     const fs::path dir = fs::u8path(cfg_.ssd_dir);
     const fs::path final_path = dir / (key_hex + ".bin");
