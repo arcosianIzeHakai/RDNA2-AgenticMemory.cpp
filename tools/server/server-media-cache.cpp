@@ -38,6 +38,95 @@ constexpr uint32_t entry_magic = 0x314d444d; // "MDM1"
 constexpr uint32_t entry_schema = 1;
 constexpr uint32_t codec_stored = 0;
 constexpr uint32_t codec_deflate = 1;
+constexpr size_t   k_zlib_chunk_bytes = 64u * 1024u * 1024u;
+
+// Chunked zlib deflate using mz_stream so entries above 4 GiB never truncate
+// Windows' 32-bit mz_ulong. Returns false if compression fails or cannot beat
+// the raw payload size strictly.
+bool deflate_bytes_chunked(const unsigned char * src, uint64_t src_len,
+        std::vector<unsigned char> & out) {
+    out.clear();
+    if (src_len <= 1) return false;
+    mz_stream s{};
+    if (mz_deflateInit(&s, 6) != MZ_OK) return false;
+    std::array<unsigned char, 256u * 1024u> scratch{};
+    uint64_t in_pos = 0;
+    int rc = MZ_OK;
+    while (rc != MZ_STREAM_END) {
+        if (s.avail_in == 0 && in_pos < src_len) {
+            const uint64_t rem = src_len - in_pos;
+            const unsigned chunk = static_cast<unsigned>(std::min<uint64_t>(rem, k_zlib_chunk_bytes));
+            s.next_in = src + in_pos;
+            s.avail_in = chunk;
+            in_pos += chunk;
+        }
+        s.next_out = scratch.data();
+        s.avail_out = static_cast<unsigned>(scratch.size());
+        const int flush = (in_pos == src_len && s.avail_in == 0) ? MZ_FINISH : MZ_NO_FLUSH;
+        rc = mz_deflate(&s, flush);
+        if (rc != MZ_OK && rc != MZ_STREAM_END) {
+            mz_deflateEnd(&s);
+            out.clear();
+            return false;
+        }
+        const size_t produced = scratch.size() - static_cast<size_t>(s.avail_out);
+        if (produced > 0) {
+            if (out.size() >= src_len || produced > src_len - out.size() - 1) {
+                mz_deflateEnd(&s);
+                out.clear();
+                return false;
+            }
+            out.insert(out.end(), scratch.data(), scratch.data() + produced);
+        }
+    }
+    const int end_rc = mz_deflateEnd(&s);
+    if (end_rc != MZ_OK || in_pos != src_len || s.avail_in != 0 || out.size() >= src_len) {
+        out.clear();
+        return false;
+    }
+    return true;
+}
+
+// Chunked zlib inflate using mz_stream so entries above 4 GiB never truncate
+// Windows' 32-bit mz_ulong.
+bool inflate_bytes_chunked(const unsigned char * src, uint64_t src_len,
+        unsigned char * dst, uint64_t dst_len) {
+    mz_stream s{};
+    if (mz_inflateInit(&s) != MZ_OK) return false;
+    uint64_t in_pos = 0;
+    uint64_t out_pos = 0;
+    int rc = MZ_OK;
+    while (rc != MZ_STREAM_END) {
+        if (s.avail_in == 0 && in_pos < src_len) {
+            const uint64_t rem = src_len - in_pos;
+            const unsigned chunk = static_cast<unsigned>(std::min<uint64_t>(rem, k_zlib_chunk_bytes));
+            s.next_in = src + in_pos;
+            s.avail_in = chunk;
+            in_pos += chunk;
+        }
+        if (s.avail_out == 0 && out_pos < dst_len) {
+            const uint64_t rem = dst_len - out_pos;
+            const unsigned chunk = static_cast<unsigned>(std::min<uint64_t>(rem, k_zlib_chunk_bytes));
+            s.next_out = dst + out_pos;
+            s.avail_out = chunk;
+            out_pos += chunk;
+        }
+        const uint64_t prev_in = s.avail_in;
+        const uint64_t prev_out = s.avail_out;
+        rc = mz_inflate(&s, MZ_NO_FLUSH);
+        if (rc != MZ_OK && rc != MZ_STREAM_END) {
+            mz_inflateEnd(&s);
+            return false;
+        }
+        if (rc == MZ_OK && s.avail_in == prev_in && s.avail_out == prev_out) {
+            mz_inflateEnd(&s);
+            return false;
+        }
+    }
+    const uint64_t final_out = out_pos - static_cast<uint64_t>(s.avail_out);
+    const int end_rc = mz_inflateEnd(&s);
+    return end_rc == MZ_OK && in_pos == src_len && s.avail_in == 0 && final_out == dst_len;
+}
 constexpr size_t id_hex_bytes = 64;
 constexpr size_t entry_header_bytes = 4 + 4 + id_hex_bytes + id_hex_bytes + 4 + 4 +
         8 + 8 + 8 + 8 + 4 + 4 + 32;
@@ -428,6 +517,10 @@ bool cache::read_entry_locked(const std::string & key_hex, const chunk_key & key
             stored.ordinal != key.ordinal || stored.n_tokens != key.n_tokens || stored.n_embd != key.n_embd) {
         return false;
     }
+    if (stored.n_tokens == 0 || stored.n_embd == 0 ||
+            stored.n_tokens > std::numeric_limits<uint64_t>::max() / sizeof(float) / stored.n_embd) {
+        return false;
+    }
     const uint64_t expected_payload = stored.n_tokens * stored.n_embd * sizeof(float);
     if (payload_bytes != expected_payload || (max_entry_bytes > 0 && payload_bytes > max_entry_bytes)) return false;
     if (stored_bytes == 0 || stored_bytes > payload_bytes) return false;
@@ -441,9 +534,9 @@ bool cache::read_entry_locked(const std::string & key_hex, const chunk_key & key
     std::vector<unsigned char> payload;
     if (codec == codec_deflate) {
         payload.resize(size_t(payload_bytes));
-        mz_ulong out_len = mz_ulong(payload_bytes);
-        const int rc = mz_uncompress(payload.data(), &out_len, compressed.data(), mz_ulong(stored_bytes));
-        if (rc != MZ_OK || out_len != payload_bytes) return false;
+        if (!inflate_bytes_chunked(compressed.data(), stored_bytes, payload.data(), payload_bytes)) {
+            return false;
+        }
     } else {
         payload = std::move(compressed);
     }
@@ -464,24 +557,21 @@ bool cache::read_entry_locked(const std::string & key_hex, const chunk_key & key
 void cache::write_entry_locked(const std::string & key_hex, const chunk_key & key,
         const float * rows, size_t n_floats) {
     if (!enabled_) return;
-    const uint64_t payload_bytes = n_floats * sizeof(float);
+    if (n_floats > std::numeric_limits<uint64_t>::max() / sizeof(float)) return;
+    const uint64_t payload_bytes = uint64_t(n_floats) * sizeof(float);
     if (payload_bytes == 0 || (max_entry_bytes > 0 && payload_bytes > max_entry_bytes)) return;
 
-    // Compress into a bounded buffer; store raw when deflate does not help.
-    mz_ulong bound = mz_compressBound(mz_ulong(payload_bytes));
-    std::vector<unsigned char> compressed(static_cast<size_t>(bound));
-    mz_ulong compressed_len = bound;
+    // Stream-compress via mz_stream so entries above 4 GiB never truncate
+    // Windows' 32-bit mz_ulong; store raw when deflate does not shrink.
+    std::vector<unsigned char> compressed;
     uint32_t codec = codec_stored;
-    if (mz_compress2(compressed.data(), &compressed_len,
-                reinterpret_cast<const unsigned char *>(rows), mz_ulong(payload_bytes), 6) == MZ_OK &&
-            compressed_len < payload_bytes) {
+    if (deflate_bytes_chunked(reinterpret_cast<const unsigned char *>(rows), payload_bytes, compressed)) {
         codec = codec_deflate;
     } else {
         compressed.resize(size_t(payload_bytes));
         std::memcpy(compressed.data(), rows, size_t(payload_bytes));
-        compressed_len = mz_ulong(payload_bytes);
     }
-    const uint64_t stored_bytes = compressed_len;
+    const uint64_t stored_bytes = uint64_t(compressed.size());
 
     if (cfg_.ssd_limit_bytes > 0 && stored_bytes > cfg_.ssd_limit_bytes) return;
     if (cfg_.disk_reserve_bytes > 0) {

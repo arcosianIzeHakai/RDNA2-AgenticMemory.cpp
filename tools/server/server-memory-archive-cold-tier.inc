@@ -70,7 +70,7 @@ bool archive::recompress_cold_source_at_profile(const fs::path & profile, const 
             llama_storage::stream_options options;
             options.cache_root = root_.u8string();
             options.reserve_disk_bytes = reserve_bytes_;
-            options.maximum_logical_bytes = uint64_t(mz_compressBound(static_cast<mz_ulong>(raw)));
+            options.maximum_logical_bytes = compress_bound_u64(raw);
             const uint64_t bound = llama_storage::stream_physical_size_bound(options.maximum_logical_bytes, options);
             const uint64_t used = archive_used_bytes(db, profile);
             // Retained originals and crash-orphan generations are counted.

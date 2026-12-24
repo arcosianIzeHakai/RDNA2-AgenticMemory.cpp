@@ -52,6 +52,20 @@ constexpr uint64_t default_reserve_bytes                  = 0ull; // 0 = disable
 constexpr uint64_t max_payload_bytes                      = 0ull; // 0 = unlimited (SQLite still uses INT_MAX)
 constexpr char     temporary_storage_unavailable_prefix[] = "memory archive storage temporarily unavailable:";
 
+// Overflow-safe 64-bit equivalent of mz_deflateBound(NULL, source_len).
+// On Windows, mz_ulong is 32-bit and (source_len * 110) / 100 wraps above ~39 MiB.
+uint64_t compress_bound_u64(uint64_t source_len) noexcept {
+    constexpr uint64_t k_max = std::numeric_limits<uint64_t>::max();
+    const uint64_t extra_a = source_len / 10 + (source_len % 10 != 0 ? 1 : 0);
+    const uint64_t a = (source_len > k_max - 128 || source_len + 128 > k_max - extra_a)
+            ? k_max : 128 + source_len + extra_a;
+    const uint64_t blocks = source_len / (31 * 1024) + 1;
+    const uint64_t extra_b = blocks > k_max / 5 ? k_max : blocks * 5;
+    const uint64_t b = (source_len > k_max - 128 || source_len + 128 > k_max - extra_b)
+            ? k_max : 128 + source_len + extra_b;
+    return std::max(a, b);
+}
+
 bool has_prefix(const char * value, const char * prefix) noexcept {
     return value && std::strncmp(value, prefix, std::strlen(prefix)) == 0;
 }
@@ -1398,7 +1412,7 @@ llama_storage::stream_result parse_storage_metadata(const std::string & text, ui
     r.leaf_count          = j.at("leaf_count").get<uint64_t>();
     r.alignment_bytes     = j.at("alignment_bytes").get<uint64_t>();
     const auto     root   = j.at("root").get<std::string>();
-    const uint64_t bound  = static_cast<uint64_t>(mz_compressBound(static_cast<mz_ulong>(expected_raw)));
+    const uint64_t bound  = compress_bound_u64(expected_raw);
     if (r.format_version != 1 || r.integrity_algorithm != 1 || !hex64(root) || !r.logical_bytes ||
         r.logical_bytes > bound || r.chunk_bytes < 64 * 1024 || r.chunk_bytes > 64 * 1024 * 1024 ||
         (r.chunk_bytes & (r.chunk_bytes - 1)) ||
@@ -1667,7 +1681,7 @@ stored_blob write_blob_streamed(const fs::path &    profile,
     llama_storage::stream_options               options;
     options.cache_root            = cache_root.u8string();
     options.reserve_disk_bytes    = disk_reserve_bytes;
-    options.maximum_logical_bytes = static_cast<uint64_t>(mz_compressBound(static_cast<mz_ulong>(payload.size())));
+    options.maximum_logical_bytes = compress_bound_u64(payload.size());
     auto   writer                 = llama_storage::stream_writer::create(temporary.u8string(), options);
     size_t offset                 = 0;
     bool   finished               = false;
@@ -2285,7 +2299,7 @@ bool insert_event(sqlite_db &         db,
     if (!blob_known && !legacy_orphan) {
         llama_storage::stream_options options;
         options.cache_root            = profile_root.u8string();
-        options.maximum_logical_bytes = static_cast<uint64_t>(mz_compressBound(static_cast<mz_ulong>(payload.size())));
+        options.maximum_logical_bytes = compress_bound_u64(payload.size());
         blob_estimate = llama_storage::stream_physical_size_bound(options.maximum_logical_bytes, options);
     }
     // Charge physical frames, including table/footer/padding; orphan files are
@@ -7631,8 +7645,7 @@ bool archive::get_json_bounded(const identity &           id,
         const std::string descriptor = blob_text(stmt.value, 4, 4096);
         const auto        path       = checked_blob_path(profile, relative, hash, format);
         if (max_payload_bytes == 0 || bounded_raw_bytes < max_payload_bytes) {
-            const uint64_t compressed_bound =
-                static_cast<uint64_t>(mz_compressBound(static_cast<mz_ulong>(bounded_raw_bytes)));
+            const uint64_t compressed_bound = compress_bound_u64(bounded_raw_bytes);
             constexpr uint64_t legacy_storage_slack   = 1024 * 1024;
             constexpr uint64_t framed_alignment_slack = 16 * 1024 * 1024;
             const uint64_t     physical_slack         = format == 1 ? framed_alignment_slack : legacy_storage_slack;
@@ -7659,8 +7672,7 @@ bool archive::get_json_bounded(const identity &           id,
                 // descriptor parser bounds compressed bytes by compressBound
                 // of that raw length and validates the physical frame cap.
                 const auto     expected = parse_storage_metadata(descriptor, raw_bytes);
-                const uint64_t compressed_bound =
-                    static_cast<uint64_t>(mz_compressBound(static_cast<mz_ulong>(raw_bytes)));
+                const uint64_t compressed_bound = compress_bound_u64(raw_bytes);
                 if (!expected.logical_bytes || expected.logical_bytes > compressed_bound ||
                     expected.physical_bytes != physical_bytes) {
                     error = "memory archive compressed storage header is inconsistent";

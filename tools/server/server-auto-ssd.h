@@ -598,7 +598,7 @@ inline void copy_range(std::istream &in,std::ostream &out,uint64_t bytes) {
 constexpr uint32_t draft_magic=0x54464453,draft_stream_version=2;
 constexpr uint64_t max_spec_state=16ull*1024*1024;
 inline size_t append_draft_file(const fs::path &file,const fs::path &draft,const std::vector<uint8_t> &spec,
-        uint64_t reserve=disk_reserve,uint64_t per_file_limit=max_file_limit) {
+        uint64_t reserve=0ull,uint64_t per_file_limit=max_file_limit) {
  const uint64_t bytes=draft.empty()?0:fs::file_size(draft);if(spec.size()>max_spec_state)throw std::runtime_error("speculative appendix exceeds bounded workspace");
  if(per_file_limit>max_file_limit || per_file_limit<24 || spec.size()>per_file_limit-24 ||
     bytes>per_file_limit-24-spec.size() || fs::file_size(file)>per_file_limit-24-bytes-spec.size())
@@ -611,7 +611,7 @@ inline size_t append_draft_file(const fs::path &file,const fs::path &draft,const
  out.write(reinterpret_cast<const char*>(&n_spec),8);if(n_spec)out.write(reinterpret_cast<const char*>(spec.data()),std::streamsize(n_spec));out.flush();if(!out)throw std::runtime_error("incomplete speculative appendix");return size_t(24+bytes+n_spec);
 }
 struct draft_appendix {std::unique_ptr<draft_file> native;std::vector<uint8_t> spec;size_t bytes=0;};
-inline draft_appendix read_draft_file(const fs::path &file,size_t offset,uint64_t reserve=disk_reserve,uint64_t per_file_limit=max_file_limit) {
+inline draft_appendix read_draft_file(const fs::path &file,size_t offset,uint64_t reserve=0ull,uint64_t per_file_limit=max_file_limit) {
  draft_appendix result;if(per_file_limit>max_file_limit || per_file_limit<24)throw std::runtime_error("invalid draft file limit");
  const uint64_t size=fs::file_size(file);if(size>per_file_limit || offset>size)throw std::runtime_error("draft appendix offset/file exceeds limit");if(offset==size)return result;
  std::ifstream in(file,std::ios::binary);in.seekg(std::streamoff(offset));uint32_t magic=0,version=0;uint64_t bytes=0,n_spec=0;
