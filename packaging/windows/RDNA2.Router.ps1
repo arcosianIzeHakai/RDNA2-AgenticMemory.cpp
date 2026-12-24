@@ -101,8 +101,12 @@ function Start-Rdna2Router([string]$Root,[switch]$NoHud) {
   $job=New-Object RDNA2Portable.OwnedJob([uint64]255)
   $webRoot=Join-Path $Root 'webui'
   if(!(Test-Path -LiteralPath (Join-Path $webRoot 'index.html') -PathType Leaf)){throw 'Packaged web UI is missing.'}
-  $argsList=@('--host','127.0.0.1','--port',[string]$port,'--models-preset',$ini,'--models-max','1','--no-models-autoload','--jinja','--webui','--path',$webRoot,'--tools','all','--runtime-extended-tools')
-  $process=Start-Process -FilePath $exe -ArgumentList (($argsList|ForEach-Object{ConvertTo-Rdna2Argument $_}) -join ' ') -WorkingDirectory (Join-Path $Root 'bin') -WindowStyle Hidden -PassThru
+  $logs=Join-Path $data 'logs';[void][IO.Directory]::CreateDirectory($logs)
+  $stamp=[DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ')
+  $routerOut=Join-Path $logs "$stamp-router.stdout.log"
+  $routerErr=Join-Path $logs "$stamp-router.stderr.log"
+  $argsList=@('--host','127.0.0.1','--port',[string]$port,'--models-preset',$ini,'--models-max','1','--models-autoload','--jinja','--webui','--path',$webRoot,'--tools','all','--runtime-extended-tools')
+  $process=Start-Process -FilePath $exe -ArgumentList (($argsList|ForEach-Object{ConvertTo-Rdna2Argument $_}) -join ' ') -WorkingDirectory (Join-Path $Root 'bin') -WindowStyle Hidden -PassThru -RedirectStandardOutput $routerOut -RedirectStandardError $routerErr
   try{$null=$process.Handle;$process.ProcessorAffinity=[IntPtr]255;$process.PriorityClass='BelowNormal';$job.Assign($process.Handle)}catch{if(!$process.HasExited){$process.Kill()};throw}
   $ready=$false
   $startup=[Diagnostics.Stopwatch]::StartNew()
@@ -113,9 +117,10 @@ function Start-Rdna2Router([string]$Root,[switch]$NoHud) {
    }catch{}
    Start-Sleep -Milliseconds 250;$process.Refresh()
   }
-  if(!$ready){throw 'The managed router did not become ready. Check the native runtime and available port.'}
+  if(!$ready){throw "The managed router did not become ready. Check router logs: $routerErr"}
   if(!$NoHud){$hudProcess=Start-Rdna2Hud -Root $Root -ServerUrl "http://127.0.0.1:$port/" -DataDirectory $data -ParentProcessId $PID}
   Write-Host "Shared router: http://127.0.0.1:$port/v1"
+  Write-Host "Router logs: $routerOut | $routerErr"
   Write-Host 'Configure this URL in the Msty local llama.cpp provider. Press S to stop this router.'
   while(!$process.HasExited){
    $ids=@($job.ProcessIds());$resident=0.0
