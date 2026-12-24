@@ -1,13 +1,13 @@
 # Using SSD cache, memory archive and automatic compaction
 
-The v0.2.5.1 Windows runtime automatically archives received conversation material,
+The v0.2.5.2 Windows runtime automatically archives received conversation material,
 retrieves relevant evidence and compacts the working context when needed.
 Compatible SSD checkpoints can restore matching token prefixes after restart.
 Keep the persistent data directory and send the conversation history on follow-up
 requests. New or changed prompt tokens still require evaluation.
 
 Start with the [Windows installation guide](install.md). Extract the complete
-v0.2.5.1 ZIP, run Start-RDNA2.cmd, choose a preset and select the matching local
+v0.2.5.2 ZIP, run Start-RDNA2.cmd, choose a preset and select the matching local
 model files. Keep the launcher open. Use its printed API URL and model ID when
 connecting a Chat Completions client.
 
@@ -188,7 +188,7 @@ The portable launcher normally stores data beside the extracted package in `user
 
 For a simple consistent backup, stop the runtime and copy the **whole archive directory**, including the SQLite files and content blobs. Keep that persistent directory when upgrading, and preserve existing chat IDs/history. Copying only a summary or a single database file is not a full archive backup.
 
-The archive defaults to a separate **20 GB quota** and **20 GB free-disk reserve**. These are distinct from optional KV snapshot policy caps: `max_file_bytes` per snapshot and `max_model_bytes` per model. Omitted or zero caps mean there is no policy byte ceiling; `reserve_disk_bytes` optionally controls the KV store's minimum free-space reserve. Physical disk, RAM/workspace and storage-format admission still apply. `LLAMA_MEMORY_ARCHIVE_QUOTA_BYTES` and `LLAMA_MEMORY_ARCHIVE_RESERVE_BYTES` control the separate native archive budgets. At a storage limit, an admission error must be addressed; unlimited archival storage is not implied.
+The archive, media cache, KV snapshot store, storage calibration, embedding indexes, and workspace time-travel history all default to **`0` (unlimited / disabled)** in `v0.2.5.2+`. Optional positive caps can still be configured via `max_file_bytes`, `max_model_bytes`, `reserve_disk_bytes`, `media_max_bytes`, `LLAMA_MEMORY_ARCHIVE_QUOTA_BYTES`, `LLAMA_MEMORY_ARCHIVE_RESERVE_BYTES`, `LLAMA_MEDIA_CACHE_LIMIT_BYTES`, `LLAMA_STORAGE_DISK_FLOOR_BYTES`, `storage_cap_mb`, `max_turns`, and `max_shadow_bytes`. The portable launcher explicitly exports `0` for the archive, media, and storage-calibration environment variables on launch. Physical disk space and storage-format integrity checks still apply.
 
 For a missing result, first confirm that the original content actually reached this server, that you are searching the same profile/conversation/branch, and that the persistent archive directory has not changed. Inspect `source_id`/`branch_id` in search responses, archive capture/retrieval errors in server logs, and the response's native `timings.cache_source` / `cache_n` fields when supplied. `live`, `checkpoint` and `ssd` describe different reuse paths; a cached follow-up's prefill rate is not a cold-prefill benchmark.
 

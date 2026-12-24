@@ -1,0 +1,1537 @@
+﻿Internal ctest changing into directory: <BUILD_ROOT>/build
+   Site: <BENCH_HOST>
+   Build name: Win32-ninja
+Create new tag: 20261224-1124 - Experimental
+Test project <BUILD_ROOT>/build
+        Start   1: test-storage-chain
+  1/420 Test   #1: test-storage-chain .............................***Failed    0.04 sec
+FAIL: create_directory: The system cannot find the path specified.: "<LEGACY_WORK_ROOT>\work\storage-chain-fixture-147446748191000"
+
+        Start   2: test-storage-integrity
+  2/420 Test   #2: test-storage-integrity .........................   Passed    0.63 sec
+        Start   3: test-storage-standalone
+  3/420 Test   #3: test-storage-standalone ........................   Passed    0.04 sec
+        Start   4: test-storage-calibration-policy
+  4/420 Test   #4: test-storage-calibration-policy ................   Passed    0.03 sec
+        Start   5: test-storage-file
+  5/420 Test   #5: test-storage-file ..............................   Passed    2.47 sec
+        Start   6: test-storage-stream
+  6/420 Test   #6: test-storage-stream ............................   Passed    4.43 sec
+        Start   7: test-storage-profile
+  7/420 Test   #7: test-storage-profile ...........................   Passed    2.70 sec
+        Start   8: test-auto-ssd-auxiliary
+  8/420 Test   #8: test-auto-ssd-auxiliary ........................   Passed    0.25 sec
+        Start   9: test-tool-worker-package
+  9/420 Test   #9: test-tool-worker-package .......................   Passed    0.20 sec
+        Start  10: test-save-load-state-result-static
+ 10/420 Test  #10: test-save-load-state-result-static .............   Passed    0.04 sec
+        Start  11: test-release-workflow-static
+ 11/420 Test  #11: test-release-workflow-static ...................***Failed    0.10 sec
+Traceback (most recent call last):
+  File "<BUILD_ROOT>\src\tests\test-release-workflow-static.py", line 356, in <module>
+    main()
+    ~~~~^^
+  File "<BUILD_ROOT>\src\tests\test-release-workflow-static.py", line 59, in main
+    require(changelog.startswith(f"# Changelog\n\n## RDNA2 Windows HIP runtime {version}"),
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            "the current runtime release entry must lead the changelog")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<BUILD_ROOT>\src\tests\test-release-workflow-static.py", line 14, in require
+    raise AssertionError(message)
+AssertionError: the current runtime release entry must lead the changelog
+
+        Start  12: test-release-ui-output
+ 12/420 Test  #12: test-release-ui-output .........................   Passed    0.21 sec
+        Start  13: test-ui-assets
+ 13/420 Test  #13: test-ui-assets .................................   Passed    0.39 sec
+        Start  14: test-cache-build-deadline
+ 14/420 Test  #14: test-cache-build-deadline ......................   Passed    4.45 sec
+        Start  15: test-verify-windows-package
+ 15/420 Test  #15: test-verify-windows-package ....................   Passed    0.09 sec
+        Start  16: test-backend-ops-seed-static
+ 16/420 Test  #16: test-backend-ops-seed-static ...................   Passed    0.04 sec
+        Start  17: test-metal-low-bit-static
+ 17/420 Test  #17: test-metal-low-bit-static ......................   Passed    0.19 sec
+        Start  18: test-arm-cpu-feats-static
+ 18/420 Test  #18: test-arm-cpu-feats-static ......................   Passed    0.04 sec
+        Start  19: test-cuda-graph-source-properties-static
+ 19/420 Test  #19: test-cuda-graph-source-properties-static .......   Passed    0.03 sec
+        Start  20: test-std-kv-tail-static
+ 20/420 Test  #20: test-std-kv-tail-static ........................   Passed    0.13 sec
+        Start  21: test-removed-cache-types-static
+ 21/420 Test  #21: test-removed-cache-types-static ................   Passed    0.05 sec
+        Start  22: test-cache-type-redirects-static
+ 22/420 Test  #22: test-cache-type-redirects-static ...............   Passed    0.03 sec
+        Start  23: test-issue41-regressions-static
+ 23/420 Test  #23: test-issue41-regressions-static ................   Passed    0.04 sec
+        Start  24: test-cuda-mmq-low-bit-static
+ 24/420 Test  #24: test-cuda-mmq-low-bit-static ...................   Passed    0.03 sec
+        Start  25: test-hip-shuffle-compat-static
+ 25/420 Test  #25: test-hip-shuffle-compat-static .................   Passed    0.04 sec
+        Start  26: test-upstream-dflash-only-static
+ 26/420 Test  #26: test-upstream-dflash-only-static ...............   Passed    4.16 sec
+        Start  27: test-server-loop-guard-checkpoint-static
+ 27/420 Test  #27: test-server-loop-guard-checkpoint-static .......   Passed    0.04 sec
+        Start  28: test-spec-cession-static
+ 28/420 Test  #28: test-spec-cession-static .......................   Passed    0.03 sec
+        Start  29: test-upstream-merge-keepers-static
+ 29/420 Test  #29: test-upstream-merge-keepers-static .............***Failed    0.14 sec
+Traceback (most recent call last):
+  File "<BUILD_ROOT>\src\tests\test-upstream-merge-keepers-static.py", line 374, in <module>
+    main()
+    ~~~~^^
+  File "<BUILD_ROOT>\src\tests\test-upstream-merge-keepers-static.py", line 366, in main
+    require(
+    ~~~~~~~^
+        security,
+        ^^^^^^^^^
+        "https://github.com/Anbeeld/beellama.cpp/security/advisories/new",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        "fork security reports must not be directed to the upstream repository",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "<BUILD_ROOT>\src\tests\test-upstream-merge-keepers-static.py", line 11, in require
+    raise AssertionError(message)
+AssertionError: fork security reports must not be directed to the upstream repository
+
+        Start  30: test-meta-context-headroom-static
+ 30/420 Test  #30: test-meta-context-headroom-static ..............   Passed    0.04 sec
+        Start  31: test-meta-gqa-split-static
+ 31/420 Test  #31: test-meta-gqa-split-static .....................   Passed    0.03 sec
+        Start  32: test-meta-softmax-split-static
+ 32/420 Test  #32: test-meta-softmax-split-static .................   Passed    0.04 sec
+        Start  33: test-meta-host-boundary-static
+ 33/420 Test  #33: test-meta-host-boundary-static .................   Passed    0.03 sec
+        Start  34: test-dflash2-selector-placement-static
+ 34/420 Test  #34: test-dflash2-selector-placement-static .........   Passed    0.03 sec
+        Start  35: test-windows-meta-stack-static
+ 35/420 Test  #35: test-windows-meta-stack-static .................   Passed    0.03 sec
+        Start  36: test-kvarn-eager-workspace-static
+ 36/420 Test  #36: test-kvarn-eager-workspace-static ..............   Passed    0.04 sec
+        Start  37: test-kvarn-d64-parallel-static
+ 37/420 Test  #37: test-kvarn-d64-parallel-static .................   Passed    0.05 sec
+        Start  38: test-kvarn-rollback-static
+ 38/420 Test  #38: test-kvarn-rollback-static .....................   Passed    0.03 sec
+        Start  39: test-kvarn-mtp-sharing-static
+ 39/420 Test  #39: test-kvarn-mtp-sharing-static ..................   Passed    0.04 sec
+        Start  40: test-kvarn-fit-fail-closed-static
+ 40/420 Test  #40: test-kvarn-fit-fail-closed-static ..............   Passed    0.03 sec
+        Start  41: test-kvarn-port-safety-static
+ 41/420 Test  #41: test-kvarn-port-safety-static ..................   Passed    0.05 sec
+        Start  42: test-qwen4exp-qsa-kvarn-static
+ 42/420 Test  #42: test-qwen4exp-qsa-kvarn-static .................   Passed    0.04 sec
+        Start  43: test-kvarn-hip-tail-capability-static
+ 43/420 Test  #43: test-kvarn-hip-tail-capability-static ..........   Passed    0.03 sec
+        Start  44: test-cuda-binary-equivalence
+ 44/420 Test  #44: test-cuda-binary-equivalence ...................   Passed    1.78 sec
+        Start  45: test-kvarn-hip-runtime-validation
+ 45/420 Test  #45: test-kvarn-hip-runtime-validation ..............   Passed    0.05 sec
+        Start  46: test-io-write-host
+ 46/420 Test  #46: test-io-write-host .............................   Passed    0.03 sec
+        Start  47: test-tokenizer-0-bert-bge
+ 47/420 Test  #47: test-tokenizer-0-bert-bge ......................   Passed    0.46 sec
+        Start  48: test-tokenizer-0-command-r
+ 48/420 Test  #48: test-tokenizer-0-command-r .....................   Passed    0.51 sec
+        Start  49: test-tokenizer-0-deepseek-coder
+ 49/420 Test  #49: test-tokenizer-0-deepseek-coder ................   Passed    0.30 sec
+        Start  50: test-tokenizer-0-deepseek-llm
+ 50/420 Test  #50: test-tokenizer-0-deepseek-llm ..................   Passed    0.33 sec
+        Start  51: test-tokenizer-0-falcon
+ 51/420 Test  #51: test-tokenizer-0-falcon ........................   Passed    0.29 sec
+        Start  52: test-tokenizer-0-gemma-4
+ 52/420 Test  #52: test-tokenizer-0-gemma-4 .......................   Passed    0.54 sec
+        Start  53: test-tokenizer-0-gpt-2
+ 53/420 Test  #53: test-tokenizer-0-gpt-2 .........................   Passed    0.28 sec
+        Start  54: test-tokenizer-0-llama-bpe
+ 54/420 Test  #54: test-tokenizer-0-llama-bpe .....................   Passed    0.39 sec
+        Start  55: test-tokenizer-0-llama-spm
+ 55/420 Test  #55: test-tokenizer-0-llama-spm .....................   Passed    0.26 sec
+        Start  56: test-tokenizer-0-mpt
+ 56/420 Test  #56: test-tokenizer-0-mpt ...........................   Passed    0.28 sec
+        Start  57: test-tokenizer-0-phi-3
+ 57/420 Test  #57: test-tokenizer-0-phi-3 .........................   Passed    0.26 sec
+        Start  58: test-tokenizer-0-qwen2
+ 58/420 Test  #58: test-tokenizer-0-qwen2 .........................   Passed    0.35 sec
+        Start  59: test-tokenizer-0-qwen35
+ 59/420 Test  #59: test-tokenizer-0-qwen35 ........................   Passed    0.37 sec
+        Start  60: test-tokenizer-0-refact
+ 60/420 Test  #60: test-tokenizer-0-refact ........................   Passed    0.28 sec
+        Start  61: test-tokenizer-0-starcoder
+ 61/420 Test  #61: test-tokenizer-0-starcoder .....................   Passed    0.37 sec
+        Start  62: test-generate-models
+ 62/420 Test  #62: test-generate-models ...........................   Passed    1.14 sec
+        Start  63: test-generate-speculative-target
+ 63/420 Test  #63: test-generate-speculative-target ...............   Passed    0.27 sec
+        Start  64: test-speculative-rejection-sampling
+ 64/420 Test  #64: test-speculative-rejection-sampling ............   Passed    0.54 sec
+        Start  65: test-shared-kv-tree-rows
+ 65/420 Test  #65: test-shared-kv-tree-rows .......................   Passed    0.41 sec
+        Start  66: test-lm-head-slice-graph
+ 66/420 Test  #66: test-lm-head-slice-graph .......................   Passed    0.33 sec
+        Start  67: test-kv-tier
+ 67/420 Test  #67: test-kv-tier ...................................   Passed    0.34 sec
+        Start  68: test-shadow-reference
+ 68/420 Test  #68: test-shadow-reference ..........................   Passed    0.09 sec
+        Start  69: test-draft-width-trial
+ 69/420 Test  #69: test-draft-width-trial .........................   Passed    0.04 sec
+        Start  70: test-tree-suffix-proposal
+ 70/420 Test  #70: test-tree-suffix-proposal ......................   Passed    0.03 sec
+        Start  71: test-tree-sampler-transaction
+ 71/420 Test  #71: test-tree-sampler-transaction ..................   Passed    0.37 sec
+        Start  72: test-skill-macro-discovery
+ 72/420 Test  #72: test-skill-macro-discovery .....................   Passed    8.80 sec
+        Start  73: test-external-macro-receipts
+ 73/420 Test  #73: test-external-macro-receipts ...................   Passed    4.69 sec
+        Start  74: test-skill-macro-authoring
+ 74/420 Test  #74: test-skill-macro-authoring .....................   Passed    7.19 sec
+        Start  75: test-skill-macro-authoring-http
+ 75/420 Test  #75: test-skill-macro-authoring-http ................   Passed    5.37 sec
+        Start  76: test-output-origin-tags
+ 76/420 Test  #76: test-output-origin-tags ........................   Passed    3.41 sec
+        Start  77: test-output-origin-worker
+ 77/420 Test  #77: test-output-origin-worker ......................   Passed    3.70 sec
+        Start  78: test-output-origin-scope
+ 78/420 Test  #78: test-output-origin-scope .......................   Passed    2.75 sec
+        Start  79: test-context-knapsack
+ 79/420 Test  #79: test-context-knapsack ..........................   Passed    0.20 sec
+        Start  80: test-mirror-cold-tier
+ 80/420 Test  #80: test-mirror-cold-tier ..........................   Passed    3.48 sec
+        Start  81: test-mirror-read-snapshot
+ 81/420 Test  #81: test-mirror-read-snapshot ......................   Passed    3.96 sec
+        Start  82: test-archive-blob-readers
+ 82/420 Test  #82: test-archive-blob-readers ......................   Passed    3.13 sec
+        Start  83: test-archive-cold-retirement
+ 83/420 Test  #83: test-archive-cold-retirement ...................   Passed    4.11 sec
+        Start  84: test-archive-cold-autonomous
+ 84/420 Test  #84: test-archive-cold-autonomous ...................   Passed    4.16 sec
+        Start  85: test-self-quiz
+ 85/420 Test  #85: test-self-quiz .................................   Passed    0.08 sec
+        Start  86: test-grammar-forced-prefix
+ 86/420 Test  #86: test-grammar-forced-prefix .....................   Passed    0.27 sec
+        Start  87: test-speculative-grammar
+ 87/420 Test  #87: test-speculative-grammar .......................   Passed    0.26 sec
+        Start  88: test-grammar-prefix-utf8
+ 88/420 Test  #88: test-grammar-prefix-utf8 .......................   Passed    0.58 sec
+        Start  89: test-suffix-automaton
+ 89/420 Test  #89: test-suffix-automaton ..........................   Passed    0.12 sec
+        Start  90: test-speculative-archive-suffix
+ 90/420 Test  #90: test-speculative-archive-suffix ................   Passed    0.07 sec
+        Start  91: test-speculative-replay
+ 91/420 Test  #91: test-speculative-replay ........................   Passed    0.07 sec
+        Start  92: test-speculative-replay-provider
+ 92/420 Test  #92: test-speculative-replay-provider ...............   Passed    0.07 sec
+        Start  93: test-c-environment-lock
+ 93/420 Test  #93: test-c-environment-lock ........................   Passed    0.07 sec
+        Start  94: test-c-semantic-cache
+ 94/420 Test  #94: test-c-semantic-cache ..........................   Passed    0.07 sec
+        Start  95: test-c-prompt-token-cache
+ 95/420 Test  #95: test-c-prompt-token-cache ......................   Passed    0.77 sec
+        Start  96: test-llama-context
+ 96/420 Test  #96: test-llama-context .............................   Passed   19.22 sec
+        Start  97: test-chat-peg-parser
+ 97/420 Test  #97: test-chat-peg-parser ...........................   Passed    0.12 sec
+        Start  98: test-jinja
+ 98/420 Test  #98: test-jinja .....................................   Passed    0.24 sec
+        Start  99: test-jinja-py
+ 99/420 Test  #99: test-jinja-py ..................................   Passed   51.39 sec
+        Start 100: test-conversion-fp8
+100/420 Test #100: test-conversion-fp8 ............................   Passed   19.01 sec
+        Start 101: test-kv-cache-scales
+101/420 Test #101: test-kv-cache-scales ...........................   Passed    2.62 sec
+        Start 102: test-json-schema
+102/420 Test #102: test-json-schema ...............................   Passed    0.07 sec
+        Start 103: test-chat-auto-parser
+103/420 Test #103: test-chat-auto-parser ..........................   Passed    0.66 sec
+        Start 104: test-chat-template
+104/420 Test #104: test-chat-template .............................   Passed    0.13 sec
+        Start 105: test-log
+105/420 Test #105: test-log .......................................   Passed    0.08 sec
+        Start 106: test-peg-parser
+106/420 Test #106: test-peg-parser ................................   Passed    0.07 sec
+        Start 107: test-download-model
+107/420 Test #107: test-download-model ............................   Passed    0.83 sec
+        Start 108: test-llama-context-model
+108/420 Test #108: test-llama-context-model .......................   Passed    1.47 sec
+        Start 109: test-thread-safety
+109/420 Test #109: test-thread-safety .............................   Passed    0.88 sec
+        Start 110: test-arg-parser
+110/420 Test #110: test-arg-parser ................................   Passed    0.51 sec
+        Start 111: test-quantize-target
+111/420 Test #111: test-quantize-target ...........................   Passed   62.49 sec
+        Start 112: test-kv-history
+112/420 Test #112: test-kv-history ................................   Passed    0.37 sec
+        Start 113: test-kv-cache-tail
+113/420 Test #113: test-kv-cache-tail .............................   Passed    0.04 sec
+        Start 114: test-kv-tail-request
+114/420 Test #114: test-kv-tail-request ...........................   Passed    0.03 sec
+        Start 115: test-fit-kvarn-tail
+115/420 Test #115: test-fit-kvarn-tail ............................   Passed    0.03 sec
+        Start 116: test-meta-graph-reuse
+116/420 Test #116: test-meta-graph-reuse ..........................   Passed    0.11 sec
+        Start 117: test-meta-kvarn-graph-reuse
+117/420 Test #117: test-meta-kvarn-graph-reuse ....................   Passed    0.08 sec
+        Start 118: test-meta-cuda-graph-reuse
+118/420 Test #118: test-meta-cuda-graph-reuse .....................   Passed    0.06 sec
+        Start 119: test-meta-kvarn-cuda-graph-reuse
+119/420 Test #119: test-meta-kvarn-cuda-graph-reuse ...............   Passed    0.06 sec
+        Start 120: test-kv-cache-placement
+120/420 Test #120: test-kv-cache-placement ........................   Passed    0.08 sec
+        Start 121: test-std-kv-tail-graph
+121/420 Test #121: test-std-kv-tail-graph .........................   Passed    0.98 sec
+        Start 122: test-kvarn
+122/420 Test #122: test-kvarn .....................................   Passed   39.26 sec
+        Start 123: test-adaptive-dm
+123/420 Test #123: test-adaptive-dm ...............................   Passed    0.07 sec
+        Start 124: test-perplexity-plumbing
+124/420 Test #124: test-perplexity-plumbing .......................   Passed    0.03 sec
+        Start 125: test-kvarn-geometry-policy
+125/420 Test #125: test-kvarn-geometry-policy .....................   Passed    0.03 sec
+        Start 126: test-vulkan-kvarn-policy
+126/420 Test #126: test-vulkan-kvarn-policy .......................   Passed    0.03 sec
+        Start 127: test-cuda-fattn-route-policy
+127/420 Test #127: test-cuda-fattn-route-policy ...................   Passed    0.03 sec
+        Start 128: test-cuda-fattn-vec-policy
+128/420 Test #128: test-cuda-fattn-vec-policy .....................   Passed    0.03 sec
+        Start 129: test-cuda-zero-dim-gemm
+129/420 Test #129: test-cuda-zero-dim-gemm ........................   Passed    0.27 sec
+        Start 130: test-cpu-out-prod
+130/420 Test #130: test-cpu-out-prod ..............................   Passed    0.09 sec
+        Start 131: test-cpu-fattn-support
+131/420 Test #131: test-cpu-fattn-support .........................   Passed    0.08 sec
+        Start 132: test-server-component
+132/420 Test #132: test-server-component ..........................   Passed    0.19 sec
+        Start 133: test-auto-ssd-stream
+133/420 Test #133: test-auto-ssd-stream ...........................   Passed    3.57 sec
+        Start 134: test-server-loop-guard
+134/420 Test #134: test-server-loop-guard .........................   Passed    0.51 sec
+        Start 135: test-server-loop-guard-response
+135/420 Test #135: test-server-loop-guard-response ................   Passed    0.09 sec
+        Start 136: test-server-prompt-checkpoint
+136/420 Test #136: test-server-prompt-checkpoint ..................   Passed    0.10 sec
+        Start 137: test-prompt-ram-budget
+137/420 Test #137: test-prompt-ram-budget .........................   Passed    0.07 sec
+        Start 138: test-prompt-ram-policy
+138/420 Test #138: test-prompt-ram-policy .........................   Passed    0.04 sec
+        Start 139: test-prompt-ram-budget-live
+139/420 Test #139: test-prompt-ram-budget-live ....................   Passed    0.75 sec
+        Start 140: test-prompt-parts
+140/420 Test #140: test-prompt-parts ..............................   Passed    0.42 sec
+        Start 141: test-rampart
+141/420 Test #141: test-rampart ...................................   Passed    0.07 sec
+        Start 142: test-draft-source
+142/420 Test #142: test-draft-source ..............................   Passed    0.03 sec
+        Start 143: test-suffix-drafter
+143/420 Test #143: test-suffix-drafter ............................   Passed    0.05 sec
+        Start 144: test-self-trainer
+144/420 Test #144: test-self-trainer ..............................   Passed    0.05 sec
+        Start 145: test-model-resolution
+145/420 Test #145: test-model-resolution ..........................   Passed   18.16 sec
+        Start 146: test-opt
+146/420 Test #146: test-opt .......................................   Passed    1.38 sec
+        Start 147: test-kv-tail-copy-transaction
+147/420 Test #147: test-kv-tail-copy-transaction ..................   Passed    0.03 sec
+        Start 148: test-moe-cache-ops
+148/420 Test #148: test-moe-cache-ops .............................   Passed    0.08 sec
+        Start 149: test-backend-tensor
+149/420 Test #149: test-backend-tensor ............................   Passed    0.29 sec
+        Start 150: test-sleep
+150/420 Test #150: test-sleep .....................................   Passed    0.17 sec
+        Start 151: test-backend-sched
+151/420 Test #151: test-backend-sched .............................   Passed    2.51 sec
+        Start 152: test-llama-mmap
+152/420 Test #152: test-llama-mmap ................................   Passed    1.15 sec
+        Start 153: test-tiled-mulmat
+153/420 Test #153: test-tiled-mulmat ..............................   Passed   19.62 sec
+        Start 154: test-model-load-cancel
+154/420 Test #154: test-model-load-cancel .........................   Passed    0.07 sec
+        Start 155: test-autorelease
+155/420 Test #155: test-autorelease ...............................   Passed    0.07 sec
+        Start 156: test-backend-sampler
+156/420 Test #156: test-backend-sampler ...........................   Passed    0.07 sec
+        Start 157: test-state-restore-fragmented
+157/420 Test #157: test-state-restore-fragmented ..................   Passed    1.00 sec
+        Start 158: test-save-load-state
+158/420 Test #158: test-save-load-state ...........................   Passed    1.40 sec
+        Start 159: test-download-tail-model
+159/420 Test #159: test-download-tail-model .......................   Passed    2.86 sec
+        Start 160: test-save-load-state-tail
+160/420 Test #160: test-save-load-state-tail ......................   Passed   11.22 sec
+        Start 161: test-barrier
+161/420 Test #161: test-barrier ...................................   Passed    0.23 sec
+        Start 162: test-quantize-fns
+162/420 Test #162: test-quantize-fns ..............................   Passed   19.44 sec
+        Start 163: test-quantize-perf
+163/420 Test #163: test-quantize-perf .............................   Passed    0.09 sec
+        Start 164: test-rope
+164/420 Test #164: test-rope ......................................   Passed    0.06 sec
+        Start 165: test-col2im-1d
+165/420 Test #165: test-col2im-1d .................................   Passed    0.03 sec
+        Start 166: test-conv-1d
+166/420 Test #166: test-conv-1d ...................................   Passed    0.03 sec
+        Start 167: test-gelu-quick
+167/420 Test #167: test-gelu-quick ................................   Passed    0.21 sec
+        Start 168: test-mtmd-c-api
+168/420 Test #168: test-mtmd-c-api ................................   Passed    0.07 sec
+        Start 169: test-mtmd-impl
+169/420 Test #169: test-mtmd-impl .................................   Passed    0.73 sec
+        Start 170: test-mtmd-model
+170/420 Test #170: test-mtmd-model ................................   Passed   54.25 sec
+        Start 171: test-prism-quants
+171/420 Test #171: test-prism-quants ..............................   Passed    0.03 sec
+        Start 172: test-gguf
+172/420 Test #172: test-gguf ......................................   Passed    0.41 sec
+        Start 173: test-alloc
+173/420 Test #173: test-alloc .....................................   Passed    0.03 sec
+        Start 174: test-ggml-op-coverage
+174/420 Test #174: test-ggml-op-coverage ..........................   Passed    0.03 sec
+        Start 175: test-perplexity-full
+175/420 Test #175: test-perplexity-full ...........................   Passed    0.09 sec
+        Start 176: test-qk-sinq-numeric
+176/420 Test #176: test-qk-sinq-numeric ...........................   Passed    4.71 sec
+        Start 177: test-sinq-activation
+177/420 Test #177: test-sinq-activation ...........................   Passed    0.40 sec
+        Start 178: test-sinq-activation-parity
+178/420 Test #178: test-sinq-activation-parity ....................   Passed   36.90 sec
+        Start 179: test-sinq-parameters
+179/420 Test #179: test-sinq-parameters ...........................   Passed    0.04 sec
+        Start 180: test-sinq-encoding
+180/420 Test #180: test-sinq-encoding .............................   Passed    7.53 sec
+        Start 181: test-qk-sinq-model
+181/420 Test #181: test-qk-sinq-model .............................   Passed   35.76 sec
+        Start 182: test-qk-sinq-cpu
+182/420 Test #182: test-qk-sinq-cpu ...............................   Passed   25.39 sec
+        Start 183: test-qk-sinq-hip
+183/420 Test #183: test-qk-sinq-hip ...............................   Passed   26.55 sec
+        Start 184: test-qk-sinq-model-hip
+184/420 Test #184: test-qk-sinq-model-hip .........................   Passed    0.67 sec
+        Start 185: test-skill-shootout-receipts
+185/420 Test #185: test-skill-shootout-receipts ...................   Passed    0.92 sec
+        Start 186: test-skill-rocm-dio-proof
+186/420 Test #186: test-skill-rocm-dio-proof ......................   Passed    0.29 sec
+        Start 187: test_capture_golden_trace
+187/420 Test #187: test_capture_golden_trace ......................   Passed    0.15 sec
+        Start 188: test_golden_trace_gate
+188/420 Test #188: test_golden_trace_gate .........................***Failed    0.33 sec
+.....E.
+======================================================================
+ERROR: test_phase9_scores_visible_text_and_exact_source_on_requested_branch (__main__.GoldenTraceTest.test_phase9_scores_visible_text_and_exact_source_on_requested_branch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<BUILD_ROOT>\src\tests\rdna2\test_golden_trace_gate.py", line 118, in test_phase9_scores_visible_text_and_exact_source_on_requested_branch
+    spec.loader.exec_module(module)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "<frozen importlib._bootstrap_external>", line 747, in exec_module
+  File "<frozen importlib._bootstrap_external>", line 880, in get_code
+  File "<frozen importlib._bootstrap_external>", line 926, in get_data
+FileNotFoundError: [Errno 2] No such file or directory: 'D:\\Codex\\work\\rdna2-v0252\\src\\evidence\\rdna2-phase9-final-2026-12-16\\phase9_critical.py'
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.209s
+
+FAILED (errors=1)
+
+        Start 189: test_golden_source_identity
+189/420 Test #189: test_golden_source_identity ....................   Passed    0.26 sec
+        Start 190: test_qualify_golden_corpus
+190/420 Test #190: test_qualify_golden_corpus .....................   Passed    0.19 sec
+        Start 191: test-sinq-reference-identity
+191/420 Test #191: test-sinq-reference-identity ...................   Passed    4.60 sec
+        Start 192: test-sinq-direct-config-e2e
+192/420 Test #192: test-sinq-direct-config-e2e ....................   Passed    0.53 sec
+        Start 193: test-sinq-exporter
+193/420 Test #193: test-sinq-exporter .............................   Passed    1.56 sec
+        Start 194: test-qk-sinq-python-storage
+194/420 Test #194: test-qk-sinq-python-storage ....................   Passed   10.68 sec
+        Start 195: test-sinq-awq-methods
+195/420 Test #195: test-sinq-awq-methods ..........................   Passed    0.03 sec
+        Start 196: test-sinq-candidates
+196/420 Test #196: test-sinq-candidates ...........................   Passed    0.07 sec
+        Start 197: test-sinq-threading
+197/420 Test #197: test-sinq-threading ............................   Passed    0.12 sec
+        Start 198: test-sinq-bridge-config
+198/420 Test #198: test-sinq-bridge-config ........................   Passed    0.04 sec
+        Start 199: test-sinq-optimizer-blockwise
+199/420 Test #199: test-sinq-optimizer-blockwise ..................***Failed    6.26 sec
+<frozen importlib._bootstrap>:491: DeprecationWarning: type builtins.Backend has multiple Py_tp_repr (66) slots. This is deprecated.
+<frozen importlib._bootstrap>:491: DeprecationWarning: type builtins.BuildLayout has multiple Py_tp_repr (66) slots. This is deprecated.
+<frozen importlib._bootstrap>:491: DeprecationWarning: type builtins.DigestAlgorithm has multiple Py_tp_repr (66) slots. This is deprecated.
+
+Writing model shards:   0%|          | 0/1 [00:00<?, ?it/s]
+Writing model shards: 100%|██████████| 1/1 [00:00<00:00, 74.98it/s]
+Unknown RoPE type: default
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is either not installed or doesn't support the device or the arguments of the inputs. This is correct but much slower.
+[transformers] `chunk_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is either not installed or doesn't support the device or the arguments of the inputs. This is correct but much slower.
+fixture tmp05t6emqw: 15 sites, 12 roles, 7 rows/site, CPU F32 execution, f32-rounded bulk weights, exact FP32 norm fixture=False, K/V heads=2/4
+
+Loading weights:   0%|          | 0/27 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 27/27 [00:00<00:00, 7225.10it/s]
+E
+======================================================================
+ERROR: setUpClass (__main__.BlockwiseTests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<BUILD_ROOT>\src\tests\test-sinq-blockwise.py", line 46, in setUpClass
+    cls.adapter = tiny_adapter(Path(cls.temp.name))
+                  ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "<BUILD_ROOT>\src\tests\test-sinq-blockwise.py", line 39, in tiny_adapter
+    return Qwen35Adapter(model, directory / 'model.gguf')
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\qwen35_adapter.py", line 97, in __init__
+    self.identity['implementation'] = implementation_fingerprint()
+                                      ~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Python315\Lib\contextlib.py", line 116, in inner
+    return func(*args, **kwds)
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 127, in implementation_fingerprint
+    result = {'schema_version': 2, 'files': files, 'versions': _versions()}
+                                                               ~~~~~~~~~^^
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 64, in _versions
+    raise ValueError('conflicting installed distribution versions for ' + name)
+ValueError: conflicting installed distribution versions for pip
+
+----------------------------------------------------------------------
+Ran 0 tests in 4.528s
+
+FAILED (errors=1)
+
+        Start 200: test-sinq-optimizer-fisher
+200/420 Test #200: test-sinq-optimizer-fisher .....................***Failed    5.05 sec
+.<frozen importlib._bootstrap>:491: DeprecationWarning: type builtins.Backend has multiple Py_tp_repr (66) slots. This is deprecated.
+<frozen importlib._bootstrap>:491: DeprecationWarning: type builtins.BuildLayout has multiple Py_tp_repr (66) slots. This is deprecated.
+<frozen importlib._bootstrap>:491: DeprecationWarning: type builtins.DigestAlgorithm has multiple Py_tp_repr (66) slots. This is deprecated.
+
+Writing model shards:   0%|          | 0/1 [00:00<?, ?it/s]
+Writing model shards: 100%|██████████| 1/1 [00:00<00:00, 348.51it/s]
+Unknown RoPE type: default
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is either not installed or doesn't support the device or the arguments of the inputs. This is correct but much slower.
+[transformers] `chunk_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is either not installed or doesn't support the device or the arguments of the inputs. This is correct but much slower.
+fixture tmpjlxdmg9i: 15 sites, 12 roles, 7 rows/site, CPU F32 execution, f32-rounded bulk weights, exact FP32 norm fixture=False, K/V heads=2/4
+
+Loading weights:   0%|          | 0/27 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 27/27 [00:00<00:00, 8979.95it/s]
+E
+Writing model shards:   0%|          | 0/1 [00:00<?, ?it/s]
+Writing model shards: 100%|██████████| 1/1 [00:00<00:00, 311.01it/s]
+Unknown RoPE type: default
+fixture tmpwjvk109w: 15 sites, 12 roles, 7 rows/site, CPU F32 execution, f32-rounded bulk weights, exact FP32 norm fixture=False, K/V heads=2/4
+
+Loading weights:   0%|          | 0/27 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 27/27 [00:00<00:00, 12301.35it/s]
+E...
+======================================================================
+ERROR: test_genuine_qwen_downstream_site (__main__.FisherTests.test_genuine_qwen_downstream_site)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<BUILD_ROOT>\src\tests\test-sinq-fisher.py", line 168, in test_genuine_qwen_downstream_site
+    adapter = module.tiny_adapter(Path(temp))
+  File "<BUILD_ROOT>\src\tests\test-sinq-blockwise.py", line 39, in tiny_adapter
+    return Qwen35Adapter(model, directory / 'model.gguf')
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\qwen35_adapter.py", line 97, in __init__
+    self.identity['implementation'] = implementation_fingerprint()
+                                      ~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Python315\Lib\contextlib.py", line 116, in inner
+    return func(*args, **kwds)
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 127, in implementation_fingerprint
+    result = {'schema_version': 2, 'files': files, 'versions': _versions()}
+                                                               ~~~~~~~~~^^
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 64, in _versions
+    raise ValueError('conflicting installed distribution versions for ' + name)
+ValueError: conflicting installed distribution versions for pip
+
+======================================================================
+ERROR: test_genuine_qwen_masked_outputs (__main__.FisherTests.test_genuine_qwen_masked_outputs)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<BUILD_ROOT>\src\tests\test-sinq-fisher.py", line 144, in test_genuine_qwen_masked_outputs
+    adapter = module.tiny_adapter(Path(temp))
+  File "<BUILD_ROOT>\src\tests\test-sinq-blockwise.py", line 39, in tiny_adapter
+    return Qwen35Adapter(model, directory / 'model.gguf')
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\qwen35_adapter.py", line 97, in __init__
+    self.identity['implementation'] = implementation_fingerprint()
+                                      ~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Python315\Lib\contextlib.py", line 116, in inner
+    return func(*args, **kwds)
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 127, in implementation_fingerprint
+    result = {'schema_version': 2, 'files': files, 'versions': _versions()}
+                                                               ~~~~~~~~~^^
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 64, in _versions
+    raise ValueError('conflicting installed distribution versions for ' + name)
+ValueError: conflicting installed distribution versions for pip
+
+----------------------------------------------------------------------
+Ran 6 tests in 3.322s
+
+FAILED (errors=2)
+
+        Start 201: test-sinq-optimizer-optimizer-config
+201/420 Test #201: test-sinq-optimizer-optimizer-config ...........   Passed    0.35 sec
+        Start 202: test-sinq-optimizer-optimizer-contract
+202/420 Test #202: test-sinq-optimizer-optimizer-contract .........   Passed    0.13 sec
+        Start 203: test-sinq-optimizer-optimizer-selection
+203/420 Test #203: test-sinq-optimizer-optimizer-selection ........   Passed    0.25 sec
+        Start 204: test-sinq-optimizer-candidate-cache
+204/420 Test #204: test-sinq-optimizer-candidate-cache ............   Passed    0.96 sec
+        Start 205: test-sinq-optimizer-assembly
+205/420 Test #205: test-sinq-optimizer-assembly ...................   Passed    1.95 sec
+        Start 206: test-sinq-optimizer-groupwise-kl
+206/420 Test #206: test-sinq-optimizer-groupwise-kl ...............   Passed    0.46 sec
+        Start 207: test-sinq-optimizer-kl-execution
+207/420 Test #207: test-sinq-optimizer-kl-execution ...............   Passed    0.39 sec
+        Start 208: test-sinq-optimizer-kl-provenance
+208/420 Test #208: test-sinq-optimizer-kl-provenance ..............   Passed    0.71 sec
+        Start 209: test-sinq-optimizer-stock-baseline
+209/420 Test #209: test-sinq-optimizer-stock-baseline .............   Passed    0.26 sec
+        Start 210: test-sinq-optimizer-optimizer-integrity
+210/420 Test #210: test-sinq-optimizer-optimizer-integrity ........***Failed    3.81 sec
+SINQ execution policy: {"deterministic":{"algorithms":true,"cpu_mkldnn_enabled":true,"cublas_workspace_config":null,"cudnn_benchmark":false,"cudnn_deterministic":true,"tf32":false,"warn_only":false},"device_identifiers":{},"devices":["cpu"],"execution_dtype":"torch.float32","memory_policy":{"cuda_limit_bytes":{},"host_limit_bytes":6775619584,"host_limit_source":"psutil available physical memory + measured process RSS - reserve","reserve_bytes":268435456},"parameter_storage_policy":"uniform-fp32-v1","reference_dtype":"fp32","versions":{"cuda":null,"cudnn":null,"torch":"2.15.0+cpu","transformers":"5.27.1"}}
+....E..E.SINQ execution policy: {"deterministic":{"algorithms":true,"cpu_mkldnn_enabled":true,"cublas_workspace_config":null,"cudnn_benchmark":false,"cudnn_deterministic":true,"tf32":false,"warn_only":false},"device_identifiers":{},"devices":["cpu"],"execution_dtype":"torch.float32","memory_policy":{"cuda_limit_bytes":{},"host_limit_bytes":6791397376,"host_limit_source":"psutil available physical memory + measured process RSS - reserve","reserve_bytes":268435456},"parameter_storage_policy":"uniform-fp32-v1","reference_dtype":"fp32","versions":{"cuda":null,"cudnn":null,"torch":"2.15.0+cpu","transformers":"5.27.1"}}
+..
+======================================================================
+ERROR: test_cli_resume_failure_recovery_and_identity (__main__.RepairTests.test_cli_resume_failure_recovery_and_identity)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<BUILD_ROOT>\src\tests\test-sinq-optimizer-integrity.py", line 192, in test_cli_resume_failure_recovery_and_identity
+    with self.assertRaises(TimeoutError):invoke([str(path)])
+                                         ~~~~~~^^^^^^^^^^^^^
+  File "<BUILD_ROOT>\src\tests\test-sinq-optimizer-integrity.py", line 190, in invoke
+    def invoke(arguments):return cli.main(['select','--config',*arguments])
+                                 ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\cli.py", line 119, in main
+    result=dispatch[args.stage](config,**({'resume':args.resume} if args.stage=='select' else {}))
+  File "C:\Python315\Lib\contextlib.py", line 116, in inner
+    return func(*args, **kwds)
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\stages.py", line 498, in select_config
+    with _run(config) as inputs:return _select(config,*inputs,resume=resume)
+                                       ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\stages.py", line 669, in _select
+    if config['policy'] in ('groupwise_kl','pipeline'):return _select_kl(config,run,store,source,resume=resume,prepared=prepared,verified_inputs=verified_inputs)
+                                                              ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\stages.py", line 546, in _select_kl
+    identity=selection_identity(config,e,adapter.policy if adapter else evaluator.policy,stock,verified_inputs=verified_inputs)
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\run_state.py", line 19, in selection_identity
+    implementation=implementation_fingerprint()
+  File "C:\Python315\Lib\contextlib.py", line 116, in inner
+    return func(*args, **kwds)
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 127, in implementation_fingerprint
+    result = {'schema_version': 2, 'files': files, 'versions': _versions()}
+                                                               ~~~~~~~~~^^
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 64, in _versions
+    raise ValueError('conflicting installed distribution versions for ' + name)
+ValueError: conflicting installed distribution versions for pip
+
+======================================================================
+ERROR: test_score_artifact_uses_configured_artifact_byte_budget (__main__.RepairTests.test_score_artifact_uses_configured_artifact_byte_budget)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<BUILD_ROOT>\src\tests\test-sinq-optimizer-integrity.py", line 79, in test_score_artifact_uses_configured_artifact_byte_budget
+    context=stages._scorer_context(score_config,self.run,None,stages._score_input_hashes(score_config))
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\stages.py", line 196, in _scorer_context
+    backend_identity=dict(implementation_sha256=implementation_fingerprint()['checksum'],
+                                                ~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Python315\Lib\contextlib.py", line 116, in inner
+    return func(*args, **kwds)
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 127, in implementation_fingerprint
+    result = {'schema_version': 2, 'files': files, 'versions': _versions()}
+                                                               ~~~~~~~~~^^
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 64, in _versions
+    raise ValueError('conflicting installed distribution versions for ' + name)
+ValueError: conflicting installed distribution versions for pip
+
+----------------------------------------------------------------------
+Ran 11 tests in 3.259s
+
+FAILED (errors=2)
+
+        Start 211: test-sinq-optimizer-score-context
+211/420 Test #211: test-sinq-optimizer-score-context ..............***Failed    2.09 sec
+EE.EEEEE
+======================================================================
+ERROR: test_advanced_reference_precision_device_and_controls_bind_identity (__main__.ScoreContextTests.test_advanced_reference_precision_device_and_controls_bind_identity)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<BUILD_ROOT>\src\tests\test-sinq-score-context.py", line 120, in test_advanced_reference_precision_device_and_controls_bind_identity
+    context=make_context();baseline=digest(context)
+  File "<BUILD_ROOT>\src\tests\test-sinq-score-context.py", line 119, in make_context
+    return stages._scorer_context(config,self.run,None,stages._score_input_hashes(config),reference=reference,execution_policy=policy,execution_identity=identity)
+           ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\stages.py", line 196, in _scorer_context
+    backend_identity=dict(implementation_sha256=implementation_fingerprint()['checksum'],
+                                                ~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Python315\Lib\contextlib.py", line 116, in inner
+    return func(*args, **kwds)
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 127, in implementation_fingerprint
+    result = {'schema_version': 2, 'files': files, 'versions': _versions()}
+                                                               ~~~~~~~~~^^
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 64, in _versions
+    raise ValueError('conflicting installed distribution versions for ' + name)
+ValueError: conflicting installed distribution versions for pip
+
+======================================================================
+ERROR: test_every_local_context_input_changes_identity (__main__.ScoreContextTests.test_every_local_context_input_changes_identity)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<BUILD_ROOT>\src\tests\test-sinq-score-context.py", line 64, in test_every_local_context_input_changes_identity
+    baseline=self.score(config,partition={'calibration':'a','validation':'b'})
+  File "<BUILD_ROOT>\src\tests\test-sinq-score-context.py", line 33, in score
+    return stages._score(config,self.run,self.store,self.source)
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\stages.py", line 424, in _score
+    scorer_context=_scorer_context(config,run,partition_identity,input_hashes,
+        reference=adapter.identity if method!='local' else None,
+        execution_policy=policy.identity() if method!='local' else None,
+        execution_identity=adapter.source_id if method!='local' else None)
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\stages.py", line 196, in _scorer_context
+    backend_identity=dict(implementation_sha256=implementation_fingerprint()['checksum'],
+                                                ~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Python315\Lib\contextlib.py", line 116, in inner
+    return func(*args, **kwds)
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 127, in implementation_fingerprint
+    result = {'schema_version': 2, 'files': files, 'versions': _versions()}
+                                                               ~~~~~~~~~^^
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 64, in _versions
+    raise ValueError('conflicting installed distribution versions for ' + name)
+ValueError: conflicting installed distribution versions for pip
+
+======================================================================
+ERROR: test_nested_assignment_records_are_bound (__main__.ScoreContextTests.test_nested_assignment_records_are_bound)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<BUILD_ROOT>\src\tests\test-sinq-score-context.py", line 183, in test_nested_assignment_records_are_bound
+    result=self.score(config)
+  File "<BUILD_ROOT>\src\tests\test-sinq-score-context.py", line 33, in score
+    return stages._score(config,self.run,self.store,self.source)
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\stages.py", line 424, in _score
+    scorer_context=_scorer_context(config,run,partition_identity,input_hashes,
+        reference=adapter.identity if method!='local' else None,
+        execution_policy=policy.identity() if method!='local' else None,
+        execution_identity=adapter.source_id if method!='local' else None)
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\stages.py", line 196, in _scorer_context
+    backend_identity=dict(implementation_sha256=implementation_fingerprint()['checksum'],
+                                                ~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Python315\Lib\contextlib.py", line 116, in inner
+    return func(*args, **kwds)
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 127, in implementation_fingerprint
+    result = {'schema_version': 2, 'files': files, 'versions': _versions()}
+                                                               ~~~~~~~~~^^
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 64, in _versions
+    raise ValueError('conflicting installed distribution versions for ' + name)
+ValueError: conflicting installed distribution versions for pip
+
+======================================================================
+ERROR: test_pipeline_selection_identity_binds_score_artifact (__main__.ScoreContextTests.test_pipeline_selection_identity_binds_score_artifact)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<BUILD_ROOT>\src\tests\test-sinq-score-context.py", line 172, in test_pipeline_selection_identity_binds_score_artifact
+    score_config=self.config();result=self.score(score_config)
+                                      ~~~~~~~~~~^^^^^^^^^^^^^^
+  File "<BUILD_ROOT>\src\tests\test-sinq-score-context.py", line 33, in score
+    return stages._score(config,self.run,self.store,self.source)
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\stages.py", line 424, in _score
+    scorer_context=_scorer_context(config,run,partition_identity,input_hashes,
+        reference=adapter.identity if method!='local' else None,
+        execution_policy=policy.identity() if method!='local' else None,
+        execution_identity=adapter.source_id if method!='local' else None)
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\stages.py", line 196, in _scorer_context
+    backend_identity=dict(implementation_sha256=implementation_fingerprint()['checksum'],
+                                                ~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Python315\Lib\contextlib.py", line 116, in inner
+    return func(*args, **kwds)
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 127, in implementation_fingerprint
+    result = {'schema_version': 2, 'files': files, 'versions': _versions()}
+                                                               ~~~~~~~~~^^
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 64, in _versions
+    raise ValueError('conflicting installed distribution versions for ' + name)
+ValueError: conflicting installed distribution versions for pip
+
+======================================================================
+ERROR: test_reader_rejects_resigned_internal_inconsistency (__main__.ScoreContextTests.test_reader_rejects_resigned_internal_inconsistency)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<BUILD_ROOT>\src\tests\test-sinq-score-context.py", line 93, in test_reader_rejects_resigned_internal_inconsistency
+    baseline=self.score(self.config())
+  File "<BUILD_ROOT>\src\tests\test-sinq-score-context.py", line 33, in score
+    return stages._score(config,self.run,self.store,self.source)
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\stages.py", line 424, in _score
+    scorer_context=_scorer_context(config,run,partition_identity,input_hashes,
+        reference=adapter.identity if method!='local' else None,
+        execution_policy=policy.identity() if method!='local' else None,
+        execution_identity=adapter.source_id if method!='local' else None)
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\stages.py", line 196, in _scorer_context
+    backend_identity=dict(implementation_sha256=implementation_fingerprint()['checksum'],
+                                                ~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Python315\Lib\contextlib.py", line 116, in inner
+    return func(*args, **kwds)
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 127, in implementation_fingerprint
+    result = {'schema_version': 2, 'files': files, 'versions': _versions()}
+                                                               ~~~~~~~~~^^
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 64, in _versions
+    raise ValueError('conflicting installed distribution versions for ' + name)
+ValueError: conflicting installed distribution versions for pip
+
+======================================================================
+ERROR: test_selection_resume_is_bound_to_score_artifact_hash (__main__.ScoreContextTests.test_selection_resume_is_bound_to_score_artifact_hash)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<BUILD_ROOT>\src\tests\test-sinq-score-context.py", line 151, in test_selection_resume_is_bound_to_score_artifact_hash
+    result=self.score(self.config());scores=self.d/'selection-scores.json';scores.write_bytes(canonical_json(result))
+  File "<BUILD_ROOT>\src\tests\test-sinq-score-context.py", line 33, in score
+    return stages._score(config,self.run,self.store,self.source)
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\stages.py", line 424, in _score
+    scorer_context=_scorer_context(config,run,partition_identity,input_hashes,
+        reference=adapter.identity if method!='local' else None,
+        execution_policy=policy.identity() if method!='local' else None,
+        execution_identity=adapter.source_id if method!='local' else None)
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\stages.py", line 196, in _scorer_context
+    backend_identity=dict(implementation_sha256=implementation_fingerprint()['checksum'],
+                                                ~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Python315\Lib\contextlib.py", line 116, in inner
+    return func(*args, **kwds)
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 127, in implementation_fingerprint
+    result = {'schema_version': 2, 'files': files, 'versions': _versions()}
+                                                               ~~~~~~~~~^^
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 64, in _versions
+    raise ValueError('conflicting installed distribution versions for ' + name)
+ValueError: conflicting installed distribution versions for pip
+
+======================================================================
+ERROR: test_serialized_context_replays_and_has_explicit_absent_values (__main__.ScoreContextTests.test_serialized_context_replays_and_has_explicit_absent_values)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<BUILD_ROOT>\src\tests\test-sinq-score-context.py", line 44, in test_serialized_context_replays_and_has_explicit_absent_values
+    result=self.score(self.config())
+  File "<BUILD_ROOT>\src\tests\test-sinq-score-context.py", line 33, in score
+    return stages._score(config,self.run,self.store,self.source)
+           ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\stages.py", line 424, in _score
+    scorer_context=_scorer_context(config,run,partition_identity,input_hashes,
+        reference=adapter.identity if method!='local' else None,
+        execution_policy=policy.identity() if method!='local' else None,
+        execution_identity=adapter.source_id if method!='local' else None)
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\stages.py", line 196, in _scorer_context
+    backend_identity=dict(implementation_sha256=implementation_fingerprint()['checksum'],
+                                                ~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Python315\Lib\contextlib.py", line 116, in inner
+    return func(*args, **kwds)
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 127, in implementation_fingerprint
+    result = {'schema_version': 2, 'files': files, 'versions': _versions()}
+                                                               ~~~~~~~~~^^
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 64, in _versions
+    raise ValueError('conflicting installed distribution versions for ' + name)
+ValueError: conflicting installed distribution versions for pip
+
+----------------------------------------------------------------------
+Ran 8 tests in 1.753s
+
+FAILED (errors=7)
+
+        Start 212: test-sinq-optimizer-observation
+212/420 Test #212: test-sinq-optimizer-observation ................   Passed    0.50 sec
+        Start 213: test-sinq-optimizer-implementation
+213/420 Test #213: test-sinq-optimizer-implementation .............   Passed    0.85 sec
+        Start 214: test-sinq-optimizer-corpora
+214/420 Test #214: test-sinq-optimizer-corpora ....................   Passed    0.42 sec
+        Start 215: test-sinq-optimizer-generation-resume
+215/420 Test #215: test-sinq-optimizer-generation-resume ..........   Passed    0.33 sec
+        Start 216: test-sinq-optimizer-threading
+216/420 Test #216: test-sinq-optimizer-threading ..................***Failed    0.58 sec
+.E...........
+======================================================================
+ERROR: test_cli_local_scoring_forwards_threads (__main__.ThreadingTests.test_cli_local_scoring_forwards_threads)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<BUILD_ROOT>\src\tests\test-sinq-threading.py", line 110, in test_cli_local_scoring_forwards_threads
+    cli._score(config, {'source_sha256':'a'*64,'tensors': {'weight': {'stock': 'id', 'candidates': []}}}, None, 'source')
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\stages.py", line 424, in _score
+    scorer_context=_scorer_context(config,run,partition_identity,input_hashes,
+        reference=adapter.identity if method!='local' else None,
+        execution_policy=policy.identity() if method!='local' else None,
+        execution_identity=adapter.source_id if method!='local' else None)
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\stages.py", line 196, in _scorer_context
+    backend_identity=dict(implementation_sha256=implementation_fingerprint()['checksum'],
+                                                ~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Python315\Lib\contextlib.py", line 116, in inner
+    return func(*args, **kwds)
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 127, in implementation_fingerprint
+    result = {'schema_version': 2, 'files': files, 'versions': _versions()}
+                                                               ~~~~~~~~~^^
+  File "<BUILD_ROOT>\src\tools\sinq\optimizer\implementation.py", line 64, in _versions
+    raise ValueError('conflicting installed distribution versions for ' + name)
+ValueError: conflicting installed distribution versions for pip
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.255s
+
+FAILED (errors=1)
+
+        Start 217: test-sinq-optimizer-backend-scoring
+217/420 Test #217: test-sinq-optimizer-backend-scoring ............   Passed    2.06 sec
+        Start 218: test-sinq-optimizer-reference-loader
+218/420 Test #218: test-sinq-optimizer-reference-loader ...........   Passed    4.78 sec
+        Start 219: test-sinq-optimizer-execution-policy
+219/420 Test #219: test-sinq-optimizer-execution-policy ...........   Passed    2.80 sec
+        Start 220: test-sinq-optimizer-final-stock-control
+220/420 Test #220: test-sinq-optimizer-final-stock-control ........   Passed    0.28 sec
+        Start 221: test-sinq-optimizer-trusted-reference
+221/420 Test #221: test-sinq-optimizer-trusted-reference ..........   Passed    1.67 sec
+        Start 222: test-sinq-optimizer-prepared-assembly
+222/420 Test #222: test-sinq-optimizer-prepared-assembly ..........   Passed    0.47 sec
+        Start 223: test-sinq-optimizer-prepared-kl
+223/420 Test #223: test-sinq-optimizer-prepared-kl ................   Passed    0.28 sec
+        Start 224: test-sinq-optimizer-groupwise-progress
+224/420 Test #224: test-sinq-optimizer-groupwise-progress .........   Passed    2.72 sec
+        Start 225: test-sinq-optimizer-summary-inventory
+225/420 Test #225: test-sinq-optimizer-summary-inventory ..........   Passed    2.29 sec
+        Start 226: test-sinq-optimizer-generation-input-session
+226/420 Test #226: test-sinq-optimizer-generation-input-session ...   Passed    0.41 sec
+        Start 227: test-working-state-v2
+227/420 Test #227: test-working-state-v2 ..........................   Passed   17.28 sec
+        Start 228: test-prefill-embedding
+228/420 Test #228: test-prefill-embedding .........................   Passed    2.86 sec
+        Start 229: test-response-reader
+229/420 Test #229: test-response-reader ...........................   Passed    0.10 sec
+        Start 230: test-response-tool-events
+230/420 Test #230: test-response-tool-events ......................   Passed    0.09 sec
+        Start 231: test-document-note
+231/420 Test #231: test-document-note .............................   Passed    3.06 sec
+        Start 232: test-native-finals
+232/420 Test #232: test-native-finals .............................   Passed    0.07 sec
+        Start 233: test-buffered-chat-sse
+233/420 Test #233: test-buffered-chat-sse .........................   Passed    0.10 sec
+        Start 234: test-archive-stream-format
+234/420 Test #234: test-archive-stream-format .....................   Passed    0.12 sec
+        Start 235: test-archive-stream-state
+235/420 Test #235: test-archive-stream-state ......................   Passed    0.09 sec
+        Start 236: test-archive-stream-branches
+236/420 Test #236: test-archive-stream-branches ...................   Passed    2.85 sec
+        Start 237: test-archive-stream-flow
+237/420 Test #237: test-archive-stream-flow .......................   Passed    0.35 sec
+        Start 238: test-archive-response
+238/420 Test #238: test-archive-response ..........................   Passed    0.08 sec
+        Start 239: test-archive-evidence
+239/420 Test #239: test-archive-evidence ..........................   Passed    0.09 sec
+        Start 240: test-prompt-projection
+240/420 Test #240: test-prompt-projection .........................   Passed    0.07 sec
+        Start 241: test-queue-awake-lease
+241/420 Test #241: test-queue-awake-lease .........................   Passed    2.83 sec
+        Start 242: test-frozen-state
+242/420 Test #242: test-frozen-state ..............................   Passed    0.09 sec
+        Start 243: test-frozen-checkpoint-policy
+243/420 Test #243: test-frozen-checkpoint-policy ..................   Passed    0.03 sec
+        Start 244: test-working-state-route
+244/420 Test #244: test-working-state-route .......................   Passed    3.23 sec
+        Start 245: test-queue-idle-lifecycle
+245/420 Test #245: test-queue-idle-lifecycle ......................   Passed    0.57 sec
+        Start 246: test-router-cache-flush
+246/420 Test #246: test-router-cache-flush ........................   Passed    0.04 sec
+        Start 247: test-rolling-capture
+247/420 Test #247: test-rolling-capture ...........................   Passed    0.04 sec
+        Start 248: test-idle-work
+248/420 Test #248: test-idle-work .................................   Passed    0.20 sec
+        Start 249: test-media-cache
+249/420 Test #249: test-media-cache ...............................   Passed    0.10 sec
+        Start 250: test-mcp-native-host
+250/420 Test #250: test-mcp-native-host ...........................   Passed    3.54 sec
+        Start 251: test-triggered-agents
+251/420 Test #251: test-triggered-agents ..........................   Passed    0.87 sec
+        Start 252: test-trigger-worker
+252/420 Test #252: test-trigger-worker ............................   Passed    0.28 sec
+        Start 253: test-definition-of-done
+253/420 Test #253: test-definition-of-done ........................   Passed    0.46 sec
+        Start 254: test-preemptive-scheduler
+254/420 Test #254: test-preemptive-scheduler ......................   Passed    0.03 sec
+        Start 255: test-standing-orders
+255/420 Test #255: test-standing-orders ...........................   Passed    0.03 sec
+        Start 256: test-final-response-guard
+256/420 Test #256: test-final-response-guard ......................   Passed    0.04 sec
+        Start 257: test-step-guard
+257/420 Test #257: test-step-guard ................................   Passed    0.07 sec
+        Start 258: test-feature-registry
+258/420 Test #258: test-feature-registry ..........................   Passed    0.03 sec
+        Start 259: test-checkpoint-registry
+259/420 Test #259: test-checkpoint-registry .......................   Passed    0.06 sec
+        Start 260: test-uncertainty-retrieval
+260/420 Test #260: test-uncertainty-retrieval .....................   Passed    0.04 sec
+        Start 261: test-argument-domain
+261/420 Test #261: test-argument-domain ...........................   Passed    0.04 sec
+        Start 262: test-sampler-programs
+262/420 Test #262: test-sampler-programs ..........................   Passed    0.40 sec
+        Start 263: test-latent-samplers
+263/420 Test #263: test-latent-samplers ...........................   Passed    0.37 sec
+        Start 264: test-reasoning-ramp
+264/420 Test #264: test-reasoning-ramp ............................   Passed    0.07 sec
+        Start 265: test-streaming-tool
+265/420 Test #265: test-streaming-tool ............................   Passed    0.38 sec
+        Start 266: test-hook-bus
+266/420 Test #266: test-hook-bus ..................................   Passed    1.73 sec
+        Start 267: test-capability-pack
+267/420 Test #267: test-capability-pack ...........................   Passed    0.10 sec
+        Start 268: test-k-block-sparse-attn
+268/420 Test #268: test-k-block-sparse-attn .......................   Passed    0.34 sec
+        Start 269: test-dma-scheduler
+269/420 Test #269: test-dma-scheduler .............................   Passed    0.05 sec
+        Start 270: test-identity-profile
+270/420 Test #270: test-identity-profile ..........................   Passed    0.06 sec
+        Start 271: test-tensor-view
+271/420 Test #271: test-tensor-view ...............................   Passed    0.27 sec
+        Start 272: test-speculative-registration
+272/420 Test #272: test-speculative-registration ..................   Passed    0.07 sec
+        Start 273: test-prism-kv
+273/420 Test #273: test-prism-kv ..................................   Passed    0.03 sec
+        Start 274: test-kvmerge
+274/420 Test #274: test-kvmerge ...................................   Passed    0.03 sec
+        Start 275: test-palquant-format
+275/420 Test #275: test-palquant-format ...........................   Passed    0.03 sec
+        Start 276: test-kv-palette
+276/420 Test #276: test-kv-palette ................................   Passed    0.39 sec
+        Start 277: test-vram-preflight-kv
+277/420 Test #277: test-vram-preflight-kv .........................   Passed    0.27 sec
+        Start 278: test-xkv
+278/420 Test #278: test-xkv .......................................   Passed    0.04 sec
+        Start 279: test-beacon-kv
+279/420 Test #279: test-beacon-kv .................................   Passed    0.07 sec
+        Start 280: test-agent-kv
+280/420 Test #280: test-agent-kv ..................................   Passed    0.05 sec
+        Start 281: test-log-service
+281/420 Test #281: test-log-service ...............................   Passed    0.03 sec
+        Start 282: test-kv-eviction
+282/420 Test #282: test-kv-eviction ...............................   Passed    0.03 sec
+        Start 283: test-attention-capture
+283/420 Test #283: test-attention-capture .........................   Passed    0.06 sec
+        Start 284: test-bitdecoding
+284/420 Test #284: test-bitdecoding ...............................   Passed    0.03 sec
+        Start 285: test-h1b-kv
+285/420 Test #285: test-h1b-kv ....................................   Passed    0.03 sec
+        Start 286: test-paged-kv
+286/420 Test #286: test-paged-kv ..................................   Passed    0.06 sec
+        Start 287: test-pipeline
+287/420 Test #287: test-pipeline ..................................   Passed    0.31 sec
+        Start 288: test-pipeline-overlap
+288/420 Test #288: test-pipeline-overlap ..........................   Passed    0.07 sec
+        Start 289: test-placement
+289/420 Test #289: test-placement .................................   Passed    0.25 sec
+        Start 290: test-token-loop
+290/420 Test #290: test-token-loop ................................   Passed    0.32 sec
+        Start 291: test-single-kernel
+291/420 Test #291: test-single-kernel .............................   Passed    0.36 sec
+        Start 292: test-persistent
+292/420 Test #292: test-persistent ................................   Passed    0.33 sec
+        Start 293: test-retrieval-heads
+293/420 Test #293: test-retrieval-heads ...........................   Passed    0.03 sec
+        Start 294: test-hvkv
+294/420 Test #294: test-hvkv ......................................   Passed    0.04 sec
+        Start 295: test-skill-authoring-generative
+295/420 Test #295: test-skill-authoring-generative ................   Passed    0.07 sec
+        Start 296: test-warm-ssd-restore
+296/420 Test #296: test-warm-ssd-restore ..........................   Passed    0.03 sec
+        Start 297: test-policy-count
+297/420 Test #297: test-policy-count ..............................   Passed    0.57 sec
+        Start 298: test-skill-authoring-trajectory
+298/420 Test #298: test-skill-authoring-trajectory ................   Passed    0.29 sec
+        Start 299: test-rolling-common-json
+299/420 Test #299: test-rolling-common-json .......................   Passed    0.07 sec
+        Start 300: test-lora-path
+300/420 Test #300: test-lora-path .................................   Passed    0.07 sec
+        Start 301: test-episodic-anchors
+301/420 Test #301: test-episodic-anchors ..........................   Passed    0.08 sec
+        Start 302: test-bitplane-draft
+302/420 Test #302: test-bitplane-draft ............................   Passed    0.09 sec
+        Start 303: test-shape-autotune
+303/420 Test #303: test-shape-autotune ............................   Passed    1.67 sec
+        Start 304: test-activation-sparsity
+304/420 Test #304: test-activation-sparsity .......................   Passed    0.36 sec
+        Start 305: test-quant-planner
+305/420 Test #305: test-quant-planner .............................   Passed    0.04 sec
+        Start 306: test-distill-ring
+306/420 Test #306: test-distill-ring ..............................   Passed    0.03 sec
+        Start 307: test-distill-memory
+307/420 Test #307: test-distill-memory ............................   Passed    0.43 sec
+        Start 308: test-hypernet-adapter
+308/420 Test #308: test-hypernet-adapter ..........................   Passed    2.22 sec
+        Start 309: test-reservoir-readout
+309/420 Test #309: test-reservoir-readout .........................   Passed    0.05 sec
+        Start 310: test-hdc-memory
+310/420 Test #310: test-hdc-memory ................................   Passed    0.05 sec
+        Start 311: test-feature-module
+311/420 Test #311: test-feature-module ............................   Passed    0.06 sec
+        Start 312: test-durable-edit-transaction
+312/420 Test #312: test-durable-edit-transaction ..................   Passed    0.93 sec
+        Start 313: test-edit-transaction
+313/420 Test #313: test-edit-transaction ..........................   Passed    0.07 sec
+        Start 314: test-workspace-timetravel
+314/420 Test #314: test-workspace-timetravel ......................   Passed    0.07 sec
+        Start 315: test-skills-runtime
+315/420 Test #315: test-skills-runtime ............................   Passed    0.20 sec
+        Start 316: test-skill-model-routing
+316/420 Test #316: test-skill-model-routing .......................   Passed    0.19 sec
+        Start 317: test-skill-measurement-receipts
+317/420 Test #317: test-skill-measurement-receipts ................   Passed    0.99 sec
+        Start 318: test-skill-authoring-durability
+318/420 Test #318: test-skill-authoring-durability ................   Passed    0.35 sec
+        Start 319: test-experience-replay
+319/420 Test #319: test-experience-replay .........................   Passed    0.43 sec
+        Start 320: test-habit-prefetch
+320/420 Test #320: test-habit-prefetch ............................   Passed    0.11 sec
+        Start 321: test-subagent-roles
+321/420 Test #321: test-subagent-roles ............................   Passed    0.03 sec
+        Start 322: test-tool-evolution
+322/420 Test #322: test-tool-evolution ............................   Passed    0.17 sec
+        Start 323: test-async-copy-plan
+323/420 Test #323: test-async-copy-plan ...........................   Passed    0.03 sec
+        Start 324: test-tool-call-recovery
+324/420 Test #324: test-tool-call-recovery ........................   Passed    0.04 sec
+        Start 325: test-precompaction
+325/420 Test #325: test-precompaction .............................   Passed    2.73 sec
+        Start 326: test-archive-drafts
+326/420 Test #326: test-archive-drafts ............................   Passed    2.83 sec
+        Start 327: test-advisory-plan
+327/420 Test #327: test-advisory-plan .............................   Passed    3.39 sec
+        Start 328: test-partial-archive
+328/420 Test #328: test-partial-archive ...........................   Passed    0.10 sec
+        Start 329: test-completion-archive
+329/420 Test #329: test-completion-archive ........................   Passed    0.07 sec
+        Start 330: test-compaction-admission
+330/420 Test #330: test-compaction-admission ......................   Passed    2.75 sec
+        Start 331: test-flight-recorder
+331/420 Test #331: test-flight-recorder ...........................   Passed    0.03 sec
+        Start 332: test-prefix-diagnostics
+332/420 Test #332: test-prefix-diagnostics ........................   Passed    0.04 sec
+        Start 333: test-memory-archive-storage
+333/420 Test #333: test-memory-archive-storage ....................***Failed    3.28 sec
+llama_storage_candidate: mode=1 block=1048576 qd=1 read=2305195933 completed_write=2250713996 durable_write=2195467792 B/s sample_bytes=67108864 flush_ms=0.629
+llama_storage_candidate: mode=0 block=1048576 qd=1 read=1717094579 completed_write=5814721519 durable_write=1752390980 B/s sample_bytes=67108864 flush_ms=26.626
+llama_storage_candidate: mode=1 block=1048576 qd=4 read=3170717215 completed_write=2781749162 durable_write=2709608108 B/s sample_bytes=67108864 flush_ms=0.512
+llama_storage_candidate: mode=0 block=1048576 qd=4 read=3124685198 completed_write=6434400222 durable_write=1816266401 B/s sample_bytes=67108864 flush_ms=26.371
+llama_storage_candidate: mode=1 block=1048576 qd=8 read=3166229335 completed_write=2778892482 durable_write=2699645351 B/s sample_bytes=67108864 flush_ms=0.580
+llama_storage_candidate: mode=0 block=1048576 qd=8 read=3083055267 completed_write=6529306389 durable_write=1600417437 B/s sample_bytes=67108864 flush_ms=31.509
+llama_storage_candidate: write_only=1 mode=1 block=2097152 qd=1 sample_bytes=67108864 completed_write=2946097661 durable_write=2863470358 B/s flush_ms=0.529
+llama_storage_candidate: write_only=1 mode=0 block=2097152 qd=1 sample_bytes=67108864 completed_write=6848122781 durable_write=1780014588 B/s flush_ms=27.761
+llama_storage_candidate: write_only=1 mode=1 block=2097152 qd=4 sample_bytes=67108864 completed_write=2898370217 durable_write=2797356576 B/s flush_ms=0.697
+llama_storage_candidate: write_only=1 mode=0 block=2097152 qd=4 sample_bytes=67108864 completed_write=6515423689 durable_write=1814052155 B/s flush_ms=26.569
+llama_storage_candidate: write_only=1 mode=1 block=2097152 qd=8 sample_bytes=67108864 completed_write=1463642003 durable_write=1434992601 B/s flush_ms=0.786
+llama_storage_candidate: write_only=1 mode=0 block=2097152 qd=8 sample_bytes=67108864 completed_write=6625156870 durable_write=1853293345 B/s flush_ms=25.934
+llama_storage_candidate: write_only=1 mode=1 block=4194304 qd=1 sample_bytes=67108864 completed_write=2387094461 durable_write=2321094056 B/s flush_ms=0.673
+llama_storage_candidate: write_only=1 mode=0 block=4194304 qd=1 sample_bytes=67108864 completed_write=6862057527 durable_write=1884773380 B/s flush_ms=25.668
+llama_storage_candidate: write_only=1 mode=1 block=4194304 qd=4 sample_bytes=67108864 completed_write=3029458336 durable_write=2908797365 B/s flush_ms=0.791
+llama_storage_candidate: write_only=1 mode=0 block=4194304 qd=4 sample_bytes=67108864 completed_write=6339996599 durable_write=159647081 B/s flush_ms=409.603
+llama_storage_candidate: mode=1 block=262144 qd=1 read=1382923745 completed_write=2320965616 durable_write=2252640511 B/s sample_bytes=67108864 flush_ms=0.683
+llama_storage_candidate: mode=0 block=262144 qd=1 read=1065636169 completed_write=5898643228 durable_write=1762372770 B/s sample_bytes=67108864 flush_ms=26.575
+llama_storage_candidate: mode=1 block=262144 qd=4 read=3076920368 completed_write=2290162611 durable_write=2221191672 B/s sample_bytes=67108864 flush_ms=0.777
+llama_storage_candidate: mode=0 block=262144 qd=4 read=3065871625 completed_write=6066337989 durable_write=1548652988 B/s sample_bytes=67108864 flush_ms=32.120
+llama_storage_candidate: mode=1 block=262144 qd=8 read=3171646297 completed_write=2229448891 durable_write=2163531862 B/s sample_bytes=67108864 flush_ms=0.786
+llama_storage_candidate: mode=0 block=262144 qd=8 read=3157380708 completed_write=6015225564 durable_write=1784345144 B/s sample_bytes=67108864 flush_ms=26.325
+llama_storage_candidate: mode=1 block=65536 qd=1 read=736466219 completed_write=1303717610 durable_write=1283206253 B/s sample_bytes=67108864 flush_ms=0.690
+llama_storage_candidate: mode=0 block=65536 qd=1 read=617001090 completed_write=4699105397 durable_write=1627647039 B/s sample_bytes=67108864 flush_ms=26.817
+llama_storage_candidate: mode=1 block=65536 qd=4 read=1954668857 completed_write=891895113 durable_write=881767612 B/s sample_bytes=67108864 flush_ms=0.709
+llama_storage_candidate: mode=0 block=65536 qd=4 read=1668976165 completed_write=4667793281 durable_write=1614567781 B/s sample_bytes=67108864 flush_ms=27.042
+llama_storage_candidate: mode=1 block=65536 qd=8 read=2951293120 completed_write=1224268026 durable_write=1205019545 B/s sample_bytes=67108864 flush_ms=0.734
+llama_storage_candidate: mode=0 block=65536 qd=8 read=2501747040 completed_write=4729273508 durable_write=1624164767 B/s sample_bytes=67108864 flush_ms=27.000
+llama_storage_finalist: direction=write mode=1 block=4194304 qd=4 trials=3 median_Bps=2900186434
+llama_storage_finalist: direction=write mode=1 block=2097152 qd=1 trials=3 median_Bps=2827898698
+llama_storage_finalist: direction=write mode=1 block=2097152 qd=4 trials=3 median_Bps=2830200450
+llama_storage_finalist: direction=read mode=1 block=262144 qd=8 trials=3 median_Bps=3016074498
+llama_storage_finalist: direction=read mode=1 block=1048576 qd=4 trials=3 median_Bps=3104448536
+llama_storage_finalist: direction=read mode=1 block=1048576 qd=8 trials=3 median_Bps=3101980383
+llama_storage_finalist: direction=read mode=0 block=262144 qd=8 trials=3 median_Bps=2854384538
+llama_storage_finalist: direction=read mode=0 block=1048576 qd=8 trials=3 median_Bps=3065479495
+llama_storage: status=0 volume=\\?\Volume{8f8b378f-e7f7-42c4-9394-7696b77fd2ef}\:2865003273 candidates=52 read=3101980383 write=2900186434 B/s: 64MiB fresh writes/32MiB reads;3-trial median finalists;read 3% ties prefer unbuffered; buffered cache outliers excluded
+llama_storage_stream: save logical=69 physical=12288 mode=1 block=4194304 qd=4 elapsed_ms=3.098 flush_ms=0.605 MBps=3.967
+llama_storage_stream: save logical=1777838 physical=1789952 mode=1 block=4194304 qd=4 elapsed_ms=41.605 flush_ms=0.394 MBps=43.022
+line112: error.find("read limit")!=std::string::npos
+check failed
+
+        Start 334: test-tool-replay
+334/420 Test #334: test-tool-replay ...............................   Passed    3.73 sec
+        Start 335: test-memory-archive
+335/420 Test #335: test-memory-archive ............................   Passed    4.06 sec
+        Start 336: test-archive-source-scan
+336/420 Test #336: test-archive-source-scan .......................   Passed    5.66 sec
+        Start 337: test-archive-source-stream
+337/420 Test #337: test-archive-source-stream .....................   Passed    3.14 sec
+        Start 338: test-archive-text-range
+338/420 Test #338: test-archive-text-range ........................   Passed    4.68 sec
+        Start 339: test-archive-index-manifest
+339/420 Test #339: test-archive-index-manifest ....................   Passed    2.98 sec
+        Start 340: test-archive-index-lifecycle
+340/420 Test #340: test-archive-index-lifecycle ...................   Passed    8.68 sec
+        Start 341: test-archive-replay-memo
+341/420 Test #341: test-archive-replay-memo .......................   Passed    8.95 sec
+        Start 342: test-archive-text-stream
+342/420 Test #342: test-archive-text-stream .......................   Passed    0.10 sec
+        Start 343: test-disk-suffix-index
+343/420 Test #343: test-disk-suffix-index .........................   Passed   13.15 sec
+        Start 344: test-archive-corpus-index
+344/420 Test #344: test-archive-corpus-index ......................   Passed    5.53 sec
+        Start 345: test-archive-index-store
+345/420 Test #345: test-archive-index-store .......................***Failed    3.66 sec
+llama_storage_candidate: mode=1 block=1048576 qd=1 read=2254441570 completed_write=2252496853 durable_write=2193078630 B/s sample_bytes=67108864 flush_ms=0.704
+llama_storage_candidate: mode=0 block=1048576 qd=1 read=1660650117 completed_write=5972771320 durable_write=1756656981 B/s sample_bytes=67108864 flush_ms=26.854
+llama_storage_candidate: mode=1 block=1048576 qd=4 read=3165064566 completed_write=2616982951 durable_write=2534274806 B/s sample_bytes=67108864 flush_ms=0.701
+llama_storage_candidate: mode=0 block=1048576 qd=4 read=3130749321 completed_write=6214531749 durable_write=1807719208 B/s sample_bytes=67108864 flush_ms=26.219
+llama_storage_candidate: mode=1 block=1048576 qd=8 read=3167394961 completed_write=2750757855 durable_write=2654087348 B/s sample_bytes=67108864 flush_ms=0.770
+llama_storage_candidate: mode=0 block=1048576 qd=8 read=3131684353 completed_write=6488838352 durable_write=1568400186 B/s sample_bytes=67108864 flush_ms=32.341
+llama_storage_candidate: write_only=1 mode=1 block=2097152 qd=1 sample_bytes=67108864 completed_write=2922350810 durable_write=2815937697 B/s flush_ms=0.749
+llama_storage_candidate: write_only=1 mode=0 block=2097152 qd=1 sample_bytes=67108864 completed_write=6703713427 durable_write=1845729090 B/s flush_ms=26.242
+llama_storage_candidate: write_only=1 mode=1 block=2097152 qd=4 sample_bytes=67108864 completed_write=2914558010 durable_write=2796493968 B/s flush_ms=0.840
+llama_storage_candidate: write_only=1 mode=0 block=2097152 qd=4 sample_bytes=67108864 completed_write=6470569451 durable_write=1052245707 B/s flush_ms=53.272
+llama_storage_candidate: write_only=1 mode=1 block=2097152 qd=8 sample_bytes=67108864 completed_write=2901979832 durable_write=2801163060 B/s flush_ms=0.689
+llama_storage_candidate: write_only=1 mode=0 block=2097152 qd=8 sample_bytes=67108864 completed_write=6512578388 durable_write=1845109977 B/s flush_ms=25.959
+llama_storage_candidate: write_only=1 mode=1 block=4194304 qd=1 sample_bytes=67108864 completed_write=3011080929 durable_write=2886291025 B/s flush_ms=0.843
+llama_storage_candidate: write_only=1 mode=0 block=4194304 qd=1 sample_bytes=67108864 completed_write=7039268265 durable_write=1625573211 B/s flush_ms=31.648
+llama_storage_candidate: write_only=1 mode=1 block=4194304 qd=4 sample_bytes=67108864 completed_write=3013298250 durable_write=2889559519 B/s flush_ms=0.849
+llama_storage_candidate: write_only=1 mode=0 block=4194304 qd=4 sample_bytes=67108864 completed_write=7110496292 durable_write=1882489383 B/s flush_ms=26.079
+llama_storage_candidate: mode=1 block=262144 qd=1 read=1356737790 completed_write=2190887764 durable_write=2128237570 B/s sample_bytes=67108864 flush_ms=0.784
+llama_storage_candidate: mode=0 block=262144 qd=1 read=1065125386 completed_write=6071716775 durable_write=1794282689 B/s sample_bytes=67108864 flush_ms=26.220
+llama_storage_candidate: mode=1 block=262144 qd=4 read=3073622732 completed_write=1389043611 durable_write=1362586095 B/s sample_bytes=67108864 flush_ms=0.821
+llama_storage_candidate: mode=0 block=262144 qd=4 read=3060670066 completed_write=6137350953 durable_write=1541672827 B/s sample_bytes=67108864 flush_ms=32.480
+llama_storage_candidate: mode=1 block=262144 qd=8 read=3171136733 completed_write=2239305940 durable_write=2174756839 B/s sample_bytes=67108864 flush_ms=0.778
+llama_storage_candidate: mode=0 block=262144 qd=8 read=3147104858 completed_write=6022405054 durable_write=1784335655 B/s sample_bytes=67108864 flush_ms=26.346
+llama_storage_candidate: mode=1 block=65536 qd=1 read=732983208 completed_write=329931038 durable_write=328033020 B/s sample_bytes=67108864 flush_ms=1.069
+llama_storage_candidate: mode=0 block=65536 qd=1 read=596833058 completed_write=4705134580 durable_write=1624483224 B/s sample_bytes=67108864 flush_ms=26.916
+llama_storage_candidate: mode=1 block=65536 qd=4 read=2026123701 completed_write=1199443503 durable_write=1182053895 B/s sample_bytes=67108864 flush_ms=0.710
+llama_storage_candidate: mode=0 block=65536 qd=4 read=1668644176 completed_write=4942252073 durable_write=1656857620 B/s sample_bytes=67108864 flush_ms=26.799
+llama_storage_candidate: mode=1 block=65536 qd=8 read=2929366799 completed_write=1323591409 durable_write=1302755887 B/s sample_bytes=67108864 flush_ms=0.698
+llama_storage_candidate: mode=0 block=65536 qd=8 read=2716232262 completed_write=4875007373 durable_write=1648412820 B/s sample_bytes=67108864 flush_ms=26.845
+llama_storage_finalist: direction=write mode=1 block=4194304 qd=4 trials=3 median_Bps=2293943695
+llama_storage_finalist: direction=write mode=1 block=4194304 qd=1 trials=3 median_Bps=2889708828
+llama_storage_finalist: direction=write mode=1 block=2097152 qd=1 trials=3 median_Bps=2797426541
+llama_storage_finalist: direction=read mode=1 block=262144 qd=8 trials=3 median_Bps=3088987167
+llama_storage_finalist: direction=read mode=1 block=1048576 qd=8 trials=3 median_Bps=3091890457
+llama_storage_finalist: direction=read mode=1 block=1048576 qd=4 trials=3 median_Bps=3094142837
+llama_storage_finalist: direction=read mode=0 block=262144 qd=8 trials=3 median_Bps=3006642593
+llama_storage_finalist: direction=read mode=0 block=1048576 qd=8 trials=3 median_Bps=3064583573
+llama_storage: status=0 volume=\\?\Volume{8f8b378f-e7f7-42c4-9394-7696b77fd2ef}\:2865003273 candidates=52 read=3091890457 write=2889708828 B/s: 64MiB fresh writes/32MiB reads;3-trial median finalists;read 3% ties prefer unbuffered; buffered cache outliers excluded
+llama_storage_stream: save logical=75 physical=12288 mode=1 block=4194304 qd=1 elapsed_ms=2.699 flush_ms=0.758 MBps=4.554
+llama_storage_stream: save logical=57 physical=12288 mode=1 block=4194304 qd=1 elapsed_ms=2.450 flush_ms=0.885 MBps=5.015
+llama_storage_stream: save logical=65 physical=12288 mode=1 block=4194304 qd=1 elapsed_ms=2.324 flush_ms=0.770 MBps=5.289
+llama_storage_stream: save logical=13056 physical=24576 mode=1 block=4194304 qd=1 elapsed_ms=23.798 flush_ms=0.621 MBps=1.033
+llama_storage_stream: save logical=51 physical=12288 mode=1 block=4194304 qd=1 elapsed_ms=2.292 flush_ms=0.825 MBps=5.361
+retained: <LEGACY_WORK_ROOT>/.archive-index-store\success-148212923482000
+llama_storage_stream: save logical=64 physical=12288 mode=1 block=4194304 qd=1 elapsed_ms=2.409 flush_ms=0.958 MBps=5.101
+llama_storage_stream: save logical=4656 physical=16384 mode=1 block=4194304 qd=1 elapsed_ms=12.455 flush_ms=0.568 MBps=1.315
+retained: <LEGACY_WORK_ROOT>/.archive-index-store\metadata-148215805030600
+llama_storage_stream: save logical=63 physical=12288 mode=1 block=4194304 qd=1 elapsed_ms=2.280 flush_ms=0.793 MBps=5.390
+llama_storage_stream: save logical=4412 physical=16384 mode=1 block=4194304 qd=1 elapsed_ms=11.810 flush_ms=0.585 MBps=1.387
+llama_storage_stream: save logical=65 physical=12288 mode=1 block=4194304 qd=1 elapsed_ms=2.242 flush_ms=0.765 MBps=5.480
+llama_storage_stream: save logical=4660 physical=16384 mode=1 block=4194304 qd=1 elapsed_ms=11.965 flush_ms=0.547 MBps=1.369
+retained: <LEGACY_WORK_ROOT>/.archive-index-store\merkle-148216061976700
+retained: <LEGACY_WORK_ROOT>/.archive-index-store\blob-148215940411900
+llama_storage_stream: save logical=67 physical=12288 mode=1 block=4194304 qd=1 elapsed_ms=2.338 flush_ms=0.811 MBps=5.255
+llama_storage_stream: save logical=4796 physical=16384 mode=1 block=4194304 qd=1 elapsed_ms=11.675 flush_ms=0.561 MBps=1.403
+retained: <LEGACY_WORK_ROOT>/.archive-index-store\manifest-148216170240900
+llama_storage_stream: save logical=63 physical=12288 mode=1 block=4194304 qd=1 elapsed_ms=2.333 flush_ms=0.825 MBps=5.268
+line 124: zero.source_index_admission_remaining(id,left,e)&&left==0
+retained: <LEGACY_WORK_ROOT>/.archive-index-store\quota-148216453891900
+archive index store failed: archive index store check failed
+
+        Start 346: test-archive-index-request
+346/420 Test #346: test-archive-index-request .....................   Passed    2.98 sec
+        Start 347: test-archive-corpus-projection
+347/420 Test #347: test-archive-corpus-projection .................   Passed    3.67 sec
+        Start 348: test-archive-index-worker
+348/420 Test #348: test-archive-index-worker ......................   Passed    0.13 sec
+        Start 349: test-native-tool-scoped
+349/420 Test #349: test-native-tool-scoped ........................   Passed    3.35 sec
+        Start 350: test-native-tool-replay
+350/420 Test #350: test-native-tool-replay ........................***Failed    0.09 sec
+FAIL: create_directory: The system cannot find the path specified.: "<LEGACY_WORK_ROOT>\work\native-tool-replay-148226735600100"
+
+        Start 351: test-phase3-phase6-ext
+351/420 Test #351: test-phase3-phase6-ext .........................   Passed    0.46 sec
+        Start 352: test-moe-fit
+352/420 Test #352: test-moe-fit ...................................   Passed    0.08 sec
+        Start 353: test-moe-routing
+353/420 Test #353: test-moe-routing ...............................   Passed    0.07 sec
+        Start 354: test-moe-router-delta
+354/420 Test #354: test-moe-router-delta ..........................   Passed    0.12 sec
+        Start 355: test-memory-safety-intelligence
+355/420 Test #355: test-memory-safety-intelligence ................   Passed    1.20 sec
+        Start 356: test-crepair-dispatch
+356/420 Test #356: test-crepair-dispatch ..........................   Passed    0.77 sec
+        Start 357: test-agent-ledger-persistence
+357/420 Test #357: test-agent-ledger-persistence ..................   Passed    0.15 sec
+        Start 358: test-workspace-os-ipc
+358/420 Test #358: test-workspace-os-ipc ..........................   Passed    3.92 sec
+        Start 359: test-edge-cdp
+359/420 Test #359: test-edge-cdp ..................................   Passed    1.01 sec
+        Start 360: test-glance
+360/420 Test #360: test-glance ....................................   Passed    0.47 sec
+        Start 361: test-confined-process
+361/420 Test #361: test-confined-process ..........................   Passed    0.67 sec
+        Start 362: test-lm-head-slice
+362/420 Test #362: test-lm-head-slice .............................   Passed    3.66 sec
+        Start 363: test-sssd-gate
+363/420 Test #363: test-sssd-gate .................................   Passed    0.07 sec
+        Start 364: test-default-path-audit
+364/420 Test #364: test-default-path-audit ........................   Passed    0.72 sec
+        Start 365: test-runtime-safety-http
+365/420 Test #365: test-runtime-safety-http .......................   Passed   14.81 sec
+        Start 366: test-runtime-op-dispatch
+366/420 Test #366: test-runtime-op-dispatch .......................   Passed    0.28 sec
+        Start 367: test-weight-scrubber
+367/420 Test #367: test-weight-scrubber ...........................   Passed    0.04 sec
+        Start 368: test-cpu-embedding-retrieval
+368/420 Test #368: test-cpu-embedding-retrieval ...................   Passed    5.18 sec
+        Start 369: test-skill-rating-http
+369/420 Test #369: test-skill-rating-http .........................   Passed    0.53 sec
+        Start 370: test-runtime-dashboard
+370/420 Test #370: test-runtime-dashboard .........................   Passed    0.32 sec
+        Start 371: test-argus-mission
+371/420 Test #371: test-argus-mission .............................   Passed    0.88 sec
+        Start 372: test-runtime-activity
+372/420 Test #372: test-runtime-activity ..........................   Passed    0.17 sec
+        Start 373: test-argus-government
+373/420 Test #373: test-argus-government ..........................   Passed    0.92 sec
+        Start 374: test-otel-export
+374/420 Test #374: test-otel-export ...............................   Passed    5.18 sec
+        Start 375: test-eta-estimator
+375/420 Test #375: test-eta-estimator .............................   Passed    0.04 sec
+        Start 376: test-experience-habit-host
+376/420 Test #376: test-experience-habit-host .....................   Passed    3.14 sec
+        Start 377: test-archive-maintenance-host
+377/420 Test #377: test-archive-maintenance-host ..................   Passed    3.33 sec
+        Start 378: test-autonomous-archive-host
+378/420 Test #378: test-autonomous-archive-host ...................   Passed    4.48 sec
+        Start 379: test-router-archive-service
+379/420 Test #379: test-router-archive-service ....................   Passed    1.42 sec
+        Start 380: test-server-tool-isolation
+380/420 Test #380: test-server-tool-isolation .....................   Passed    0.41 sec
+        Start 381: test-server-tool-isolation-recovery
+381/420 Test #381: test-server-tool-isolation-recovery ............   Passed    0.33 sec
+        Start 382: test-isolated-tool-evolution-host
+382/420 Test #382: test-isolated-tool-evolution-host ..............***Failed    2.85 sec
+llama_storage_candidate: mode=1 block=1048576 qd=1 read=2189608207 completed_write=2671648201 durable_write=2564813722 B/s sample_bytes=67108864 flush_ms=0.877
+llama_storage_candidate: mode=0 block=1048576 qd=1 read=1698717751 completed_write=6364166603 durable_write=1841575807 B/s sample_bytes=67108864 flush_ms=25.770
+llama_storage_candidate: mode=1 block=1048576 qd=4 read=3169189909 completed_write=2256078640 durable_write=2205330345 B/s sample_bytes=67108864 flush_ms=0.580
+llama_storage_candidate: mode=0 block=1048576 qd=4 read=3044231422 completed_write=6516119586 durable_write=1190166796 B/s sample_bytes=67108864 flush_ms=45.964
+llama_storage_candidate: mode=1 block=1048576 qd=8 read=3172425947 completed_write=2694777961 durable_write=2615340943 B/s sample_bytes=67108864 flush_ms=0.634
+llama_storage_candidate: mode=0 block=1048576 qd=8 read=3108791669 completed_write=6437486355 durable_write=1801212746 B/s sample_bytes=67108864 flush_ms=26.650
+llama_storage_candidate: write_only=1 mode=1 block=2097152 qd=1 sample_bytes=67108864 completed_write=2913406586 durable_write=2806152817 B/s flush_ms=0.762
+llama_storage_candidate: write_only=1 mode=0 block=2097152 qd=1 sample_bytes=67108864 completed_write=6585886278 durable_write=1850406126 B/s flush_ms=25.952
+llama_storage_candidate: write_only=1 mode=1 block=2097152 qd=4 sample_bytes=67108864 completed_write=2336480632 durable_write=2270090318 B/s flush_ms=0.726
+llama_storage_candidate: write_only=1 mode=0 block=2097152 qd=4 sample_bytes=67108864 completed_write=6909322132 durable_write=1891546776 B/s flush_ms=25.662
+llama_storage_candidate: write_only=1 mode=1 block=2097152 qd=8 sample_bytes=67108864 completed_write=2946783293 durable_write=2834599682 B/s flush_ms=0.791
+llama_storage_candidate: write_only=1 mode=0 block=2097152 qd=8 sample_bytes=67108864 completed_write=6765142846 durable_write=1865907723 B/s flush_ms=25.912
+llama_storage_candidate: write_only=1 mode=1 block=4194304 qd=1 sample_bytes=67108864 completed_write=3015898291 durable_write=2932605479 B/s flush_ms=0.512
+llama_storage_candidate: write_only=1 mode=0 block=4194304 qd=1 sample_bytes=67108864 completed_write=6977423997 durable_write=1888953866 B/s flush_ms=25.800
+llama_storage_candidate: write_only=1 mode=1 block=4194304 qd=4 sample_bytes=67108864 completed_write=3014015522 durable_write=2910563560 B/s flush_ms=0.679
+llama_storage_candidate: write_only=1 mode=0 block=4194304 qd=4 sample_bytes=67108864 completed_write=6389312311 durable_write=1113897379 B/s flush_ms=49.607
+llama_storage_candidate: mode=1 block=262144 qd=1 read=1391203284 completed_write=1891072387 durable_write=1838503311 B/s sample_bytes=67108864 flush_ms=0.889
+llama_storage_candidate: mode=0 block=262144 qd=1 read=1039615811 completed_write=6140495750 durable_write=1797030979 B/s sample_bytes=67108864 flush_ms=26.301
+llama_storage_candidate: mode=1 block=262144 qd=4 read=3069601874 completed_write=2196977149 durable_write=2139862314 B/s sample_bytes=67108864 flush_ms=0.691
+llama_storage_candidate: mode=0 block=262144 qd=4 read=3039626053 completed_write=6093051026 durable_write=1802306002 B/s sample_bytes=67108864 flush_ms=26.119
+llama_storage_candidate: mode=1 block=262144 qd=8 read=3178496310 completed_write=2254502160 durable_write=2186825514 B/s sample_bytes=67108864 flush_ms=0.806
+llama_storage_candidate: mode=0 block=262144 qd=8 read=3145393802 completed_write=5976654406 durable_write=1539547236 B/s sample_bytes=67108864 flush_ms=32.251
+llama_storage_candidate: mode=1 block=65536 qd=1 read=523664512 completed_write=1275179357 durable_write=1249511042 B/s sample_bytes=67108864 flush_ms=0.945
+llama_storage_candidate: mode=0 block=65536 qd=1 read=581960262 completed_write=4871468579 durable_write=1651000162 B/s sample_bytes=67108864 flush_ms=26.754
+llama_storage_candidate: mode=1 block=65536 qd=4 read=2025402130 completed_write=1334856925 durable_write=1316564828 B/s sample_bytes=67108864 flush_ms=0.582
+llama_storage_candidate: mode=0 block=65536 qd=4 read=1653831997 completed_write=5093767904 durable_write=1697136846 B/s sample_bytes=67108864 flush_ms=26.259
+llama_storage_candidate: mode=1 block=65536 qd=8 read=2862200234 completed_write=1164445617 durable_write=1146348806 B/s sample_bytes=67108864 flush_ms=0.791
+llama_storage_candidate: mode=0 block=65536 qd=8 read=2538060739 completed_write=4911578670 durable_write=1642108375 B/s sample_bytes=67108864 flush_ms=27.096
+llama_storage_finalist: direction=write mode=1 block=4194304 qd=1 trials=3 median_Bps=2884913765
+llama_storage_finalist: direction=write mode=1 block=4194304 qd=4 trials=3 median_Bps=2886514489
+llama_storage_finalist: direction=write mode=1 block=2097152 qd=8 trials=3 median_Bps=2833642164
+llama_storage_finalist: direction=read mode=1 block=262144 qd=8 trials=3 median_Bps=3034924793
+llama_storage_finalist: direction=read mode=1 block=1048576 qd=8 trials=3 median_Bps=3085919032
+llama_storage_finalist: direction=read mode=1 block=1048576 qd=4 trials=3 median_Bps=3094057244
+llama_storage_finalist: direction=read mode=0 block=262144 qd=8 trials=3 median_Bps=2932336383
+llama_storage_finalist: direction=read mode=0 block=1048576 qd=8 trials=3 median_Bps=3061731315
+llama_storage: status=0 volume=\\?\Volume{8f8b378f-e7f7-42c4-9394-7696b77fd2ef}\:2865003273 candidates=52 read=3085919032 write=2833642164 B/s: 64MiB fresh writes/32MiB reads;3-trial median finalists;read 3% ties prefer unbuffered; buffered cache outliers excluded
+llama_storage_stream: save logical=98 physical=12288 mode=1 block=2097152 qd=8 elapsed_ms=2.673 flush_ms=0.729 MBps=4.597
+llama_storage_stream: save logical=104 physical=12288 mode=1 block=2097152 qd=8 elapsed_ms=2.740 flush_ms=0.910 MBps=4.485
+HTTP 409 expected 200: {"candidates":{"candidates":[{"capability":"read_only","content_sha256":"f827191fa4a98e28fa59344c95e61c0b1b07a33bac25ecb24cba43414a46752a","created_ms":1798112323871,"description":"Exact archived computation","fixtures":[{"args":{"number":7},"expected_result":{"value":7},"provenance":{"branch_id":"main","conversation_id":"evolution-chat","original_tool":"fixture_compute","profile_id":"evolution-profile","schema":"tool_evolution_fixture_v1","source_id":"aux-a936c9e7fcde2a5d4b9f87426e8f42846b5748bc90ff57af44341e5aaf44fc72","source_kind":"runtime_archive_call_v1","source_sha256":"372ab857bfef8341ad6be3eedbf49e57169e1c9f07702308c94083c86d71f2bd","workspace_sha256":"a47c12e7b6e65f1429434ae8e1fadaf4738bc317a292a03549ffb1bc322161b7"}}],"fixtures_sha256":"3bc93b516742106a0969922536d297d076c9a9bc1b7a98dc1a47b147a63fecb9","id":"tool-1","name":"fixture_compute","promoted_ms":0,"promotion_receipt":{},"replay_detail":"trusted toolchain/header location unresolved; configure LLAMA_TOOL_* operator paths","replay_receipts":[],"review_note":"","review_receipt":{},"reviewer":"","source_bytes":294,"source_sha256":"7bab13bf31d2556e7e9f24eb364c91bca7293a4f19e84972ed782c63ca328210","state":"replay_failed","version":2}],"count":1,"healthy":true},"error":"trusted toolchain/header location unresolved; configure LLAMA_TOOL_* operator paths","ok":false}
+
+        Start 383: test-mediated-tool-evolution-host
+383/420 Test #383: test-mediated-tool-evolution-host ..............***Failed    3.23 sec
+llama_storage_candidate: mode=1 block=1048576 qd=1 read=2255532686 completed_write=2832099528 durable_write=2753782935 B/s sample_bytes=67108864 flush_ms=0.569
+llama_storage_candidate: mode=0 block=1048576 qd=1 read=1725509588 completed_write=5795388827 durable_write=1745667337 B/s sample_bytes=67108864 flush_ms=26.727
+llama_storage_candidate: mode=1 block=1048576 qd=4 read=3166826985 completed_write=2773643698 durable_write=2703898337 B/s sample_bytes=67108864 flush_ms=0.510
+llama_storage_candidate: mode=0 block=1048576 qd=4 read=3129085178 completed_write=6614773738 durable_write=1596511073 B/s sample_bytes=67108864 flush_ms=31.786
+llama_storage_candidate: mode=1 block=1048576 qd=8 read=3158212810 completed_write=2792618806 durable_write=2701742978 B/s sample_bytes=67108864 flush_ms=0.698
+llama_storage_candidate: mode=0 block=1048576 qd=8 read=3131772041 completed_write=6637607216 durable_write=1823615390 B/s sample_bytes=67108864 flush_ms=26.554
+llama_storage_candidate: write_only=1 mode=1 block=2097152 qd=1 sample_bytes=67108864 completed_write=1383990398 durable_write=1357975972 B/s flush_ms=0.810
+llama_storage_candidate: write_only=1 mode=0 block=2097152 qd=1 sample_bytes=67108864 completed_write=6490595586 durable_write=1676920870 B/s flush_ms=29.534
+llama_storage_candidate: write_only=1 mode=1 block=2097152 qd=4 sample_bytes=67108864 completed_write=2482543624 durable_write=2409922253 B/s flush_ms=0.683
+llama_storage_candidate: write_only=1 mode=0 block=2097152 qd=4 sample_bytes=67108864 completed_write=5704062354 durable_write=1482947560 B/s flush_ms=33.292
+llama_storage_candidate: write_only=1 mode=1 block=2097152 qd=8 sample_bytes=67108864 completed_write=2870279805 durable_write=2802929698 B/s flush_ms=0.450
+llama_storage_candidate: write_only=1 mode=0 block=2097152 qd=8 sample_bytes=67108864 completed_write=6339218046 durable_write=1773625991 B/s flush_ms=27.124
+llama_storage_candidate: write_only=1 mode=1 block=4194304 qd=1 sample_bytes=67108864 completed_write=3024502172 durable_write=2924987426 B/s flush_ms=0.627
+llama_storage_candidate: write_only=1 mode=0 block=4194304 qd=1 sample_bytes=67108864 completed_write=6672187711 durable_write=1855101796 B/s flush_ms=26.005
+llama_storage_candidate: write_only=1 mode=1 block=4194304 qd=4 sample_bytes=67108864 completed_write=3007316269 durable_write=2902193180 B/s flush_ms=0.700
+llama_storage_candidate: write_only=1 mode=0 block=4194304 qd=4 sample_bytes=67108864 completed_write=6707599676 durable_write=1119654838 B/s flush_ms=49.805
+llama_storage_candidate: mode=1 block=262144 qd=1 read=1347816544 completed_write=2233463041 durable_write=2182529839 B/s sample_bytes=67108864 flush_ms=0.565
+llama_storage_candidate: mode=0 block=262144 qd=1 read=1041988678 completed_write=5989296016 durable_write=1519131832 B/s sample_bytes=67108864 flush_ms=32.850
+llama_storage_candidate: mode=1 block=262144 qd=4 read=3066796329 completed_write=2148487421 durable_write=2096156326 B/s sample_bytes=67108864 flush_ms=0.652
+llama_storage_candidate: mode=0 block=262144 qd=4 read=3047715378 completed_write=4953597638 durable_write=1121741596 B/s sample_bytes=67108864 flush_ms=46.135
+llama_storage_candidate: mode=1 block=262144 qd=8 read=3168621289 completed_write=2169434858 durable_write=2110872672 B/s sample_bytes=67108864 flush_ms=0.743
+llama_storage_candidate: mode=0 block=262144 qd=8 read=3162618359 completed_write=5633719275 durable_write=1739247480 B/s sample_bytes=67108864 flush_ms=26.554
+llama_storage_candidate: mode=1 block=65536 qd=1 read=862176200 completed_write=876198922 durable_write=863964365 B/s sample_bytes=67108864 flush_ms=0.976
+llama_storage_candidate: mode=0 block=65536 qd=1 read=633557935 completed_write=4999617367 durable_write=1688668393 B/s sample_bytes=67108864 flush_ms=26.214
+llama_storage_candidate: mode=1 block=65536 qd=4 read=1899336141 completed_write=1331329606 durable_write=1304163522 B/s sample_bytes=67108864 flush_ms=0.940
+llama_storage_candidate: mode=0 block=65536 qd=4 read=1657925964 completed_write=4960261359 durable_write=156212876 B/s sample_bytes=67108864 flush_ms=415.968
+llama_storage_candidate: mode=1 block=65536 qd=8 read=3045972404 completed_write=1240053883 durable_write=1222020857 B/s sample_bytes=67108864 flush_ms=0.676
+llama_storage_candidate: mode=0 block=65536 qd=8 read=2570354210 completed_write=4889784106 durable_write=1451573679 B/s sample_bytes=67108864 flush_ms=32.392
+llama_storage_finalist: direction=write mode=1 block=4194304 qd=1 trials=3 median_Bps=2875149479
+llama_storage_finalist: direction=write mode=1 block=4194304 qd=4 trials=3 median_Bps=2935055238
+llama_storage_finalist: direction=write mode=1 block=2097152 qd=8 trials=3 median_Bps=2832792908
+llama_storage_finalist: direction=read mode=1 block=262144 qd=8 trials=3 median_Bps=2997323043
+llama_storage_finalist: direction=read mode=1 block=1048576 qd=4 trials=3 median_Bps=3034732653
+llama_storage_finalist: direction=read mode=0 block=262144 qd=8 trials=3 median_Bps=3019521440
+llama_storage_finalist: direction=read mode=1 block=1048576 qd=8 trials=3 median_Bps=3094627956
+llama_storage_finalist: direction=read mode=0 block=1048576 qd=8 trials=3 median_Bps=3066684214
+llama_storage: status=0 volume=\\?\Volume{8f8b378f-e7f7-42c4-9394-7696b77fd2ef}\:2865003273 candidates=52 read=3094627956 write=2935055238 B/s: 64MiB fresh writes/32MiB reads;3-trial median finalists;read 3% ties prefer unbuffered; buffered cache outliers excluded
+llama_storage_stream: save logical=580 physical=12288 mode=1 block=4194304 qd=4 elapsed_ms=2.578 flush_ms=0.718 MBps=4.766
+HTTP 409 expected 200: {"candidates":{"candidates":[{"capability":"memory_write","content_sha256":"10c972c2c6ba3b7b031be178a2369bdd3f61d29e4525de56a8e0247943138614","created_ms":1798112327121,"description":"Replay-qualified operation planner","fixtures":[{"args":{"section":"persona","text":"Archived seed fact: 89321"},"expected_result":{"capability":{"capability":"memory_write","capability_enabled":true,"external_side_effect":true,"read_only":false,"requires_confirmation_for_destructive_variant":false,"tool":"core_memory_append"},"ok":true,"revision_id":1,"sha256":"3759ddda6ef467911ad8f7f91fd5045339b7d7c04dbef39f1c8edf43e501b7e9","tail_block":"<core_memory_tail profile=\"mediated-profile\" conversation=\"mediated-chat\" branch=\"main\" tokens=\"7/4096\">\n[persona]\nArchived seed fact: 89321\n</core_memory_tail>"},"provenance":{"branch_id":"main","call_id":"executed-bbf3d06079694f3c7d917ddac30856bd029dbe61b9ffb2d0732eadc7b844b626","capability":"memory_write","conversation_id":"mediated-chat","original_tool":"core_memory_append","profile_id":"mediated-profile","schema":"tool_evolution_fixture_v1","source_id":"aux-33885681354238b958ecbca53dbf28896ac0992c215d585255206b5f99e9a64b","source_kind":"runtime_executed_tool_v1","source_sha256":"3cbc1e28b7db01289b63f993c6f8a75ac9fa894bb7959e85512e521b943fe360","workspace_sha256":"f89d4d696e419840574e16bc251f92f55f71eebc3b49c94ac8bd74e8708b1811"}}],"fixtures_sha256":"44888e027e55503c552f14db2a7406b5424b915b177cb16ac07fe75aa5dce4ae","id":"tool-1","name":"planner_core_memory_append","promoted_ms":0,"promotion_receipt":{},"replay_detail":"trusted toolchain/header location unresolved; configure LLAMA_TOOL_* operator paths","replay_receipts":[],"review_note":"","review_receipt":{},"reviewer":"","source_bytes":501,"source_sha256":"b31d43a90d4214b95bf2cb40293cddb183246fe55461728a08953c08fdc4537f","state":"replay_failed","version":2}],"count":1,"healthy":true},"error":"trusted toolchain/header location unresolved; configure LLAMA_TOOL_* operator paths","ok":false}
+
+        Start 384: test-runtime-execution-receipts
+384/420 Test #384: test-runtime-execution-receipts ................   Passed    3.09 sec
+        Start 385: test-runtime-extended-tools
+385/420 Test #385: test-runtime-extended-tools ....................   Passed    7.22 sec
+        Start 386: test-kv-cell-tool-lock
+386/420 Test #386: test-kv-cell-tool-lock .........................   Passed    2.76 sec
+        Start 387: test-api-surface-cpu
+387/420 Test #387: test-api-surface-cpu ...........................   Passed    6.55 sec
+        Start 388: test-code-exec
+388/420 Test #388: test-code-exec .................................   Passed    3.40 sec
+        Start 389: test-code-intelligence
+389/420 Test #389: test-code-intelligence .........................   Passed    2.73 sec
+        Start 390: test-workspace-index-bounds
+390/420 Test #390: test-workspace-index-bounds ....................   Passed    0.36 sec
+        Start 391: test-lsp-code-intelligence
+391/420 Test #391: test-lsp-code-intelligence .....................   Passed    1.56 sec
+        Start 392: test-persona-adapters
+392/420 Test #392: test-persona-adapters ..........................   Passed    0.08 sec
+        Start 393: test-beyond-quant
+393/420 Test #393: test-beyond-quant ..............................   Passed    0.08 sec
+        Start 394: test-neurosymbolic
+394/420 Test #394: test-neurosymbolic .............................   Passed    0.10 sec
+        Start 395: test-effort-dial
+395/420 Test #395: test-effort-dial ...............................   Passed    0.03 sec
+        Start 396: test-best-of-n-runtime
+396/420 Test #396: test-best-of-n-runtime .........................   Passed    0.05 sec
+        Start 397: test-tool-output-shaper
+397/420 Test #397: test-tool-output-shaper ........................   Passed    0.03 sec
+        Start 398: test-activation-steering
+398/420 Test #398: test-activation-steering .......................   Passed    0.33 sec
+        Start 399: test-jacobi-lookahead
+399/420 Test #399: test-jacobi-lookahead ..........................   Passed    0.37 sec
+        Start 400: test-hybrid-restore-fidelity
+400/420 Test #400: test-hybrid-restore-fidelity ...................   Passed    0.32 sec
+        Start 401: test-sssd-qualification
+401/420 Test #401: test-sssd-qualification ........................   Passed    0.80 sec
+        Start 402: test-block-sparse
+402/420 Test #402: test-block-sparse ..............................   Passed    0.07 sec
+        Start 403: test-goose-adjacency
+403/420 Test #403: test-goose-adjacency ...........................   Passed    0.04 sec
+        Start 404: test-knapspec-draft
+404/420 Test #404: test-knapspec-draft ............................   Passed    0.43 sec
+        Start 405: test-prompt-compiler
+405/420 Test #405: test-prompt-compiler ...........................   Passed    0.10 sec
+        Start 406: test-approval-queue
+406/420 Test #406: test-approval-queue ............................   Passed    0.03 sec
+        Start 407: test-hidden-probes
+407/420 Test #407: test-hidden-probes .............................   Passed    0.04 sec
+        Start 408: test-duplex-interruption
+408/420 Test #408: test-duplex-interruption .......................   Passed    0.07 sec
+        Start 409: test-response-receipts
+409/420 Test #409: test-response-receipts .........................   Passed    0.07 sec
+        Start 410: test-two-key-rule
+410/420 Test #410: test-two-key-rule ..............................   Passed    0.08 sec
+        Start 411: test-pivot-refinement
+411/420 Test #411: test-pivot-refinement ..........................   Passed    0.09 sec
+        Start 412: test-trace-replay
+412/420 Test #412: test-trace-replay ..............................   Passed    0.07 sec
+        Start 413: test-taint-tracking
+413/420 Test #413: test-taint-tracking ............................   Passed    0.09 sec
+        Start 414: test-vault-at-rest
+414/420 Test #414: test-vault-at-rest .............................   Passed    0.10 sec
+        Start 415: test-tool-mask-plan
+415/420 Test #415: test-tool-mask-plan ............................   Passed    0.08 sec
+        Start 416: test-mcp-safety-dispatch
+416/420 Test #416: test-mcp-safety-dispatch .......................   Passed    3.41 sec
+        Start 417: test-argus-inference
+417/420 Test #417: test-argus-inference ...........................   Passed    0.06 sec
+        Start 418: test-argus-workflow
+418/420 Test #418: test-argus-workflow ............................   Passed    0.37 sec
+        Start 419: test-eval-callback-download-model
+419/420 Test #419: test-eval-callback-download-model ..............   Passed    0.10 sec
+        Start 420: test-eval-callback
+420/420 Test #420: test-eval-callback .............................   Passed    0.34 sec
+
+97% tests passed, 14 tests failed out of 420
+
+Label Time Summary:
+behavior                                  =  27.68 sec*proc (28 tests)
+behavior backend                          =  54.28 sec*proc (2 tests)
+cuda                                      =   2.15 sec*proc (9 tests)
+hip                                       =  27.30 sec*proc (4 tests)
+main                                      =  57.27 sec*proc (59 tests)
+main backend                              =   0.88 sec*proc (1 test)
+main behavior                             =  19.67 sec*proc (2 tests)
+main behavior backend                     = 104.27 sec*proc (10 tests)
+main behavior cpu                         =   2.07 sec*proc (9 tests)
+main behavior cpu runtime                 =  55.08 sec*proc (15 tests)
+main behavior cpu speculative             =   0.89 sec*proc (5 tests)
+main behavior cpu storage                 =   0.40 sec*proc (3 tests)
+main cpu                                  =   0.88 sec*proc (9 tests)
+main cpu archive                          =  99.63 sec*proc (36 tests)
+main cpu archive replay                   =   8.95 sec*proc (1 test)
+main cpu diagnostics                      =   0.08 sec*proc (2 tests)
+main cpu idle                             =   0.85 sec*proc (4 tests)
+main cpu rdna2                            =  19.93 sec*proc (27 tests)
+main cpu rdna2 runtime                    =  61.96 sec*proc (89 tests)
+main cpu rdna2 runtime http               =   0.82 sec*proc (2 tests)
+main cpu rdna2 runtime tools              =   9.97 sec*proc (3 tests)
+main cpu rdna2 runtime tools telemetry    =   7.22 sec*proc (1 test)
+main cpu rdna2 safety                     =   1.47 sec*proc (8 tests)
+main cpu rdna2 safety http                =  14.81 sec*proc (1 test)
+main cpu rdna2 safety ledger              =   0.15 sec*proc (1 test)
+main cpu rdna2 safety mcp integration     =   3.41 sec*proc (1 test)
+main cpu rdna2 speculative                =   0.83 sec*proc (3 tests)
+main cpu rdna2 steering                   =   0.33 sec*proc (1 test)
+main cpu replay                           =   0.09 sec*proc (1 test)
+main cpu storage                          =  17.59 sec*proc (13 tests)
+main cpu storage replay                   =   3.73 sec*proc (1 test)
+main python cpu                           =   0.92 sec*proc (4 tests)
+main python cpu runtime                   =   1.21 sec*proc (2 tests)
+main rdna2 runtime                        =   0.27 sec*proc (1 test)
+model                                     =  13.61 sec*proc (3 tests)
+model behavior                            =   0.14 sec*proc (2 tests)
+model behavior backend                    =   1.54 sec*proc (2 tests)
+model rdna2 speculative                   =   1.12 sec*proc (2 tests)
+python behavior                           =  73.01 sec*proc (3 tests)
+python behavior cpu                       =  41.51 sec*proc (2 tests)
+
+Total Test time (real) = 876.47 sec
+
+The following tests FAILED:
+	  1 - test-storage-chain (Failed)                       main cpu storage
+	 11 - test-release-workflow-static (Failed)             main
+	 29 - test-upstream-merge-keepers-static (Failed)       main
+	188 - test_golden_trace_gate (Failed)                   main python cpu
+	199 - test-sinq-optimizer-blockwise (Failed)
+	200 - test-sinq-optimizer-fisher (Failed)
+	210 - test-sinq-optimizer-optimizer-integrity (Failed)
+	211 - test-sinq-optimizer-score-context (Failed)
+	216 - test-sinq-optimizer-threading (Failed)
+	333 - test-memory-archive-storage (Failed)              main cpu storage
+	345 - test-archive-index-store (Failed)                 main cpu archive
+	350 - test-native-tool-replay (Failed)                  main cpu replay
+	382 - test-isolated-tool-evolution-host (Failed)        main cpu rdna2 runtime
+	383 - test-mediated-tool-evolution-host (Failed)        main cpu rdna2 runtime
+ctest.exe : Errors while running CTest
+At line:7 char:1
++ & ctest --test-dir <BUILD_ROOT>\build --output-on-failur ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Errors while running CTest:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+
+
+=== Targeted Rerun After Test Updates (commit 4710011) ===
+1/2 Test #333: test-memory-archive-storage ......   Passed   34.19 sec
+2/2 Test #345: test-archive-index-store .........   Passed    3.95 sec
+100% tests passed, 0 tests failed out of 2

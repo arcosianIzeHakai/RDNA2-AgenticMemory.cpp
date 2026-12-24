@@ -23,7 +23,7 @@ projector is requested only for entries that declare one.
 All 36 models were loaded at their configured settings. The catalog describes
 those load profiles; it does not imply that every model passed the same complex
 workload. See the [Q8 qualification report](../benchmarks/rx6800xt/q8-qualification.md)
-for the measured model-specific outcomes, and the [v0.2.5 release notes](releases/v0.2.5.1-windows-hip.md) (historical v0.2.4 measurements: [v0.2.4](releases/v0.2.4-windows-hip.md))
+for the measured model-specific outcomes, and the [v0.2.5.2 release notes](releases/v0.2.5.2-windows-hip.md) (historical v0.2.4 measurements: [v0.2.4](releases/v0.2.4-windows-hip.md))
 for cache, compaction and restart evidence.
 
 To print the available entries without loading a model:
