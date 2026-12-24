@@ -208,7 +208,7 @@ Computer-use actions (`capture_screen`, `glance`, `uia_find`, `hid_input`, `brow
 | --- | --- | --- |
 | **Msty Studio** (`msty-auto-load`) | Optional `Setup-Msty.cmd` patcher | Managed local-model auto-load on select, durable chat identity, and optional MCP tool guard. |
 | **opencode** (`opencode-provider`) | `providers.beellama` in `opencode.json` | OpenAI-compatible provider listing all 36 preset aliases (context, output cap, tools enabled). |
-| **RDNA2 Runtime Connector** (`browser-extension`) | MV3 extension in `tools/browser-extension/` | Side-panel chat, translate selection, describe screenshot, and runtime card via `/v1/runtime`. *(Formerly BeeLlama Runtime Connector.)* |
+| **RDNA2 Runtime Connector** (`browser-extension`) | MV3 extension in `tools/browser-extension/` | Side-panel chat, translate selection, describe screenshot, and runtime card via `/v1/runtime`.|
 | **Any OpenAI client** (`generic-client`) | Base URL `http://127.0.0.1:<port>/v1` | Full SSD prefix reuse, memory archive, 85% compaction, and transcript-derived rolling identity with zero adapter required. |
 
 ---
