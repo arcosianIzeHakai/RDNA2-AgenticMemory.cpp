@@ -227,7 +227,7 @@ bool worker::enqueue_output_tags(const output_job & job,std::string * error) noe
         std::lock_guard<std::mutex> lock(state_->mutex);
         if(!job.id || !job.archive_root.is_absolute() || job.branch.empty() || job.output_source_id.size()!=68 ||
                 job.output_json_pointer.size()>1024 || job.operation_id.empty() || job.operation_id.size()>256 ||
-                job.status.empty() || job.status.size()>64 || job.choice_index>4096 || !job.quota_bytes ||
+                job.status.empty() || job.status.size()>64 || job.choice_index>4096 ||
                 (job.visible_completed && job.status!="unknown" && job.status!="completed") ||
                 job.exact_visible_utf8.size()>job.tag_limits.max_output_bytes || job.tag_limits.max_output_bytes>512*1024 ||
                 job.tag_limits.max_fields>64 || job.tag_limits.max_source_json_bytes>4*1024*1024 ||
