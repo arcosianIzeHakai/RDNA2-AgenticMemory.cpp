@@ -104,11 +104,13 @@ int main() {
         // even when the conversation and branch names match.
         auto other_profile_id=id;other_profile_id.profile_id="isolated-profile";
         refused_without_payload_change(archive,other_profile_id,capture.source_ids[1]);
-        // Exercise the raw-record cap using metadata only: no 256 MiB payload
-        // allocation or write is required. The read path must reject before
-        // allocating an inflater or returning partial JSON.
+        // With max_payload_bytes == 0 (unlimited), get_json() must still reject
+        // mismatched metadata without allocating 256 MiB or mutating `out`, while
+        // get_json_bounded() enforces an explicit caller-supplied read limit.
         raw_size(db,large.hash,256ull*1024*1024+1);
         error.clear();out={{"sentinel","unchanged"}};CHECK(!archive.get_json(id,"main",capture.source_ids[1],out,error));
+        CHECK(!error.empty());CHECK(out==json({{"sentinel","unchanged"}}));
+        error.clear();out={{"sentinel","unchanged"}};CHECK(!archive.get_json_bounded(id,"main",capture.source_ids[1],1024,out,error));
         CHECK(error.find("read limit")!=std::string::npos);CHECK(out==json({{"sentinel","unchanged"}}));
         raw_size(db,large.hash,large.raw);CHECK(archive.get_json(id,"main",capture.source_ids[1],out,error));CHECK(out==tool);
         auto other=id;other.conversation_id="another-chat";auto duplicate=archive.capture_messages(other,json::array({message,tool}));CHECK(duplicate.error.empty());CHECK(duplicate.source_ids.size()==2);CHECK(duplicate.source_ids[0]!=capture.source_ids[0]);CHECK(db.number("SELECT COUNT(*)FROM blobs")==2);

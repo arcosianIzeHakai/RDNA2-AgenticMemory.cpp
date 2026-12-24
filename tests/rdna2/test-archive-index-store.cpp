@@ -120,11 +120,13 @@ static void quota_preflight(){
     uint64_t left=0;std::string e;
     CHECK(constrained.source_index_admission_remaining(id,left,e)&&left==0);
     auto p=build(constrained,id);CHECK(!p.published&&!p.error.empty());
-    archive zero(root/"archive",0,0);
-    CHECK(zero.source_index_admission_remaining(id,left,e)&&left==0);
-    CHECK(!build(zero,id).published);
     auto owner=fs::absolute(constrained.root()).lexically_normal()/hash_sha256_hex(id.profile_id.data(),id.profile_id.size())/"corpus-index"/owner_key_sha256(id,id.branch_id,scope(),256);
     CHECK(!fs::exists(owner));
+    // Zero quota means unlimited (deferred to physical disk free space).
+    archive zero(root/"archive",0,0);
+    uint64_t zero_left=0;
+    CHECK(zero.source_index_admission_remaining(id,zero_left,e)&&zero_left>0);
+    CHECK(build(zero,id).published);
 }
 static void workspace_lifecycle(){
     auto root=mkroot("workspace");keep k{root};archive a(root/"archive",128*1024*1024,0);
