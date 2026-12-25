@@ -281,10 +281,75 @@ Server-owned policy keys in `media-profiles.json`:
   "model_catalog": "config/media-model-catalog.json",
   "queue": {"max_jobs": 0},
   "retention": {"max_jobs": 0, "max_age_hours": 0, "max_total_bytes": 0},
-  "limits": {"max_output_bytes_per_job": 0, "min_free_disk_bytes": 0},
+  "limits": {"max_output_bytes_per_job": 0, "min_free_disk_bytes": 0, "max_reference_upload_bytes": 0},
   "profiles": []
 }
 ```
+
+### Opt-in policy caps vs. format/protocol-inherent bounds
+
+Every **policy** cap defaults to `0` (unlimited/disabled) with **no hidden
+secondary ceiling**:
+
+| Key / Parameter | Default | Kind | Notes |
+|---|---|---|---|
+| `queue.max_jobs` | `0` (unlimited) | Opt-in policy | No hidden clamp (positive values honored verbatim); `max_concurrent` is `1` (single GPU job at a time). |
+| `retention.max_jobs`, `max_age_hours`, `max_total_bytes` | `0` (disabled) | Opt-in policy | No pruning unless positive; no hidden clamp. |
+| `limits.max_output_bytes_per_job` | `0` (unlimited) | Opt-in policy | Rejects verified artifacts exceeding a positive value. |
+| `limits.min_free_disk_bytes` | `0` (disabled) | Opt-in policy | Fails submissions when free space drops below a positive reserve. |
+| `limits.max_reference_upload_bytes` | `0` (unlimited) | Opt-in policy | Replaces the former hardcoded 32 MiB upload cap; empty/invalid-header files are always rejected, and HTTP JSON/base64 transport buffers uploads in host RAM. |
+| Audio `duration` / `duration_seconds` | positive finite | Format/math bound | Former 600 s soft ceiling removed; output is bounded only by the **RIFF WAV 32-bit `data` chunk limit (`UINT32_MAX - 44` ≈ 4 GiB)** in `rdna2-audio-worker.exe`. |
+| Audio `format` / `channels` | `"wav"`, `1..8` | Format bound | `rdna2-audio-worker` writes PCM16 RIFF WAV (`1..8` channels). |
+| Image/video `width`, `height` | `>= 16`, multiple of `8`, safe `int64` | Model/format bound | Required by diffusion VAE latent downsampling; former 4096 soft ceiling removed. |
+| `steps`, `video_frames`, `fps`, `guidance` | positive `int32` / finite `>= 0` | Protocol/math bound | Former soft ceilings (`steps<=200/1000`, `video_frames<=1000`, `fps<=120`, `guidance<=100`) removed. |
+| Inline browser preview buffers | `64 MiB` inline / `512 MiB` AVI | UI preview bound | Larger artifacts remain intact on disk with full provenance. |
+
+## Cache, offloading mechanics & relationship to LLM MoE
+
+Media generation maintains **separate** cache and offloading layers from the
+main LLM runtime:
+
+1. **Persistent weight disk streaming (`placement`):**
+   - `params_backend`: per-component weight residence (e.g. `"diffusion=disk,te=disk"` keeps transformer and text-encoder weights on NVMe/SSD and streams slices into a bounded VRAM working set).
+   - `enable_mmap`: `false` uses explicit buffered/aligned disk reads (avoiding Windows WDDM/OS page-cache pressure and standby-list inflation); `true` maps files into virtual address space (faster warm OS cache, higher working-set pressure on 16 GiB RAM systems).
+   - `segmented_compute`: `"on"` partitions denoising/encoder execution into VRAM-bounded segments; `"off"` runs unsegmented; `"auto"` lets the worker pick based on detected free VRAM.
+   - `disable_prefetch`: `false` overlaps next-segment SSD reads with GPU compute; `true` serializes reads for minimal peak host RAM.
+   - `auto_fit`: `false` enforces explicit `max_vram_bytes` / `max_ram_bytes` budgets verbatim; `true` derives budgets from live free device memory.
+   - Measured tradeoffs (`RX 6800 XT`, 16 GiB VRAM / 16 GiB DDR5): FLUX.2 Klein 9B Q8 + Qwen3-8B Q8 (`18.95 GiB`) under `6/4 GiB` `disk_nommap` streamed `29.29 GiB` (`4.93 GB`/step flat) with **exact byte match** `aeadf592…` (`0/786,432` pixel diff). LTX-2.3 22B (`36.68 GiB`) under `disk_nommap_15p0g` fits on 16 GiB without WDDM crash, whereas unsegmented `mmap` risks heavy host paging.
+2. **Conditioning cache (`cache.mode=memory|persistent`):** caches encoded text/image conditioning tensors keyed by inputs, component digests, and backend identity (`conditioning_cache_size` is in-memory only; persistent SSD mode has no implicit quota).
+3. **VAE-latent cache (`<cache_dir>/vae-latents/`):** caches frozen first-frame VAE latents for Wan TI2V conditioning separately from text conditioning.
+4. **Approximate diffusion-step caches (`easycache`, `ucache`, `dbcache`, `taylorseer`, `cache_dit`, `spectrum`):** skip/reuse intermediate denoising steps; incompatible with deterministic checkpoint/resume.
+5. **Auto-SSD LLM prefix cache & storage checkpoints:** owned by the main `llama-server` process; used to park and restore the LLM conversation state cleanly around media jobs.
+6. **Resident/unload handoff:** media workers unload weights on completion and release VRAM back to baseline before the parked LLM restores.
+
+**Explicit MoE separation:** LLM Mixture-of-Experts offloading uses the main
+runtime's own mechanisms (`--moe-cache-mib`, `--moe-cache-cpu-share`,
+`--fit-plan` / `--fit-apply` / `--fit-remeasure`, documented in
+[`features-explained.md`](features-explained.md)). The media worker's
+`placement` / `disk_streaming` subsystem serves diffusion/video/audio workers
+only. Both share design concepts (bounded VRAM working sets, host/disk staging,
+prefetch, per-step read telemetry), but they do **not** share runtime caches or
+automatically reuse each other's allocations.
+
+## Model-family license matrix
+
+> **No model weights are bundled or redistributed** in the runtime package or
+> in `audio-compliance-source-v0.2.6.zip`. Runtime support is **not** a license
+> grant. Users must obtain weights directly under each model's own license.
+
+| Family / Checkpoint | Status in `v0.2.6` | Upstream License / Access | Notes |
+|---|---|---|---|
+| **FLUX.2 Klein 9B Q8** (`unsloth/FLUX.2-klein-9B-GGUF`) | Qualified live | FLUX Non-Commercial License | Encoder `Qwen3-8B-GGUF` & VAE `Flux-2-Klein-4B` are Apache-2.0. Non-commercial restrictions apply to diffusion weights. |
+| **Qwen-Image** | Schema supported (not bundled) | Apache-2.0 (verify specific checkpoint) | Check upstream model card before commercial use. |
+| **Wan 2.2 TI2V 5B Q8** | Qualified live | Apache-2.0 (Wan 2.2) | Uses `wan2.2_vae.safetensors` and `umt5-xxl-encoder-Q8_0.gguf` (Apache-2.0). |
+| **Wan 2.2 S2V 14B Q8** | Qualified live | Apache-2.0 (Wan 2.2) | Uses `wan_2.1_vae.safetensors` and `wav2vec2_large_english_fp16.safetensors` (Apache-2.0). |
+| **LTX-2.3 22B distilled 1.1 Q8_0** | Smoke-qualified live | LTX-2.x Community License | Community license has revenue/use conditions (< \$10M USD rev threshold). Gemma 3 12B encoder carries Gemma Terms of Use. |
+| **LTX-2.5 22B** | **Gated (not qualified)** | LTX-2.x Community License + gated HF access | Requires HF account license acceptance & `HF_TOKEN`; not downloaded or tested here. |
+| **Stable Audio 3 (Small / Medium)** | Qualified live | Stability AI Community License | Verify commercial revenue/registration thresholds under Stability AI Community License. |
+| **Qwen3-TTS 12Hz 1.7B CustomVoice** | Qualified live | Apache-2.0 | Permissive; no external `espeak-ng` needed. |
+| **Kokoro 82M Q8_0** | Qualified live | Apache-2.0 (weights) | Runtime frontend uses statically linked **GPL-3.0-or-later eSpeak-ng 1.52.0** (`audiocpp.dll`). |
+| **JoyAI-Echo 1.5** | **Deferred (not supported)** | Restricted academic / non-commercial | Not ported, not bundled, not qualified. |
+| **TaoMate-HD / MiniMax H3** | **Deferred (not supported)** | Regional license restrictions (US/EU/UK/KR) | Not ported, not bundled, not qualified. |
 
 - **Queue:** one active media job at a time; additional `media.generate_*`
   calls are accepted into a durable FIFO queue and return `queue_position`

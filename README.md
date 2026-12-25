@@ -119,7 +119,8 @@ Benchmark host: **RX 6800 XT · Ryzen 7 7800X3D · 16 GB DDR5-5200 · Windows ·
 | [Features Explained](docs/rdna2/features-explained.md) | Concise reference for all 105 `/v1/runtime` ops & client integrations |
 | [Installation](docs/install.md) | Requirements, launch modes, checksums, and shortcuts |
 | [Memory Quickstart](docs/memory-quickstart.md) | Archive search/get examples and automatic compaction |
-| [Media Generation](docs/rdna2/media-generation-configuration.md) | Local media setup, `/v1/runtime` media ops, curl/PowerShell/Python examples, catalog/queue/retention/placement controls (unlimited defaults), offline behavior, and `scripts/rdna2-media.py` CLI |
+| [Media Generation](docs/rdna2/media-generation-configuration.md) | Local media setup, `/v1/runtime` media ops, opt-in vs format-inherent bounds (`0` = unlimited), cache/offloading vs LLM MoE separation, model-family license matrix, and `scripts/rdna2-media.py` CLI |
+| [Audio Licenses & Source](AUDIO-LICENSES.md) | Combined-work GPL-3.0-or-later notice for `audiocpp.dll` (static eSpeak-ng 1.52.0 + `audio.cpp`), MIT `rdna2-audio-worker.exe`, and `audio-compliance-source-v0.2.6.zip` written offer |
 | [App Integration](docs/app-integration.md) | Msty Studio, `opencode`, browser extension, phone PWA, and OpenAI clients |
 | [Model Presets](docs/presets.md) | The 36 configured model profiles |
 | [Build from Source](docs/build-windows-hip.md) | Windows HIP / ROCm 10.2 build and patch provenance |

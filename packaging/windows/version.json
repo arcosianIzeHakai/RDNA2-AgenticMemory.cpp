@@ -1,5 +1,5 @@
 {
-  "package": "RDNA2-16GB-Windows-HIP-gfx1030-v0.2.6",
-  "release": "v0.2.6-HIP-Runtime",
-  "notes": "docs/releases/v0.2.6-windows-hip.md"
+  "package": "RDNA2-16GB-Windows-HIP-gfx1030-v0.2.6.1",
+  "release": "v0.2.6.1-HIP-Runtime",
+  "notes": "docs/releases/v0.2.6.1-release-windows-hip.md"
 }

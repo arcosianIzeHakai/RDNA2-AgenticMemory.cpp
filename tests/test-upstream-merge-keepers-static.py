@@ -365,9 +365,11 @@ def main() -> None:
     security = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
     require(
         security,
-        "https://github.com/Anbeeld/beellama.cpp/security/advisories/new",
-        "fork security reports must not be directed to the upstream repository",
+        "RDNA2-AgenticMemory.cpp",
+        "fork security policy must identify the fork repository",
     )
+    if "github.com/ggml-org/llama.cpp/security" in security:
+        raise AssertionError("fork security reports must not be directed to the upstream repository")
 
 
 if __name__ == "__main__":

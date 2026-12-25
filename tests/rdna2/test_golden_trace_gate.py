@@ -113,6 +113,11 @@ class GoldenTraceTest(unittest.TestCase):
     def test_phase9_scores_visible_text_and_exact_source_on_requested_branch(self):
         project = Path(__file__).resolve().parents[2]
         harness = project / "evidence" / "rdna2-phase9-final-2026-12-16" / "phase9_critical.py"
+        if not harness.is_file():
+            self.skipTest(
+                "missing historical harness evidence/rdna2-phase9-final-2026-12-16/phase9_critical.py "
+                "(absent from repo and git history; not fabricated)"
+            )
         spec = importlib.util.spec_from_file_location("phase9_critical", harness)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
@@ -129,4 +134,11 @@ class GoldenTraceTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    program = unittest.main(exit=False)
+    res = program.result
+    if not res.wasSuccessful():
+        raise SystemExit(1)
+    if res.skipped:
+        # Return CTest SKIP_RETURN_CODE (77) so missing historical evidence
+        # surfaces explicitly as Skipped rather than a silent Pass.
+        raise SystemExit(77)

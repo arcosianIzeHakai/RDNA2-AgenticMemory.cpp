@@ -2899,12 +2899,17 @@ void RuntimeHub::handle_media_terminal(const nlohmann::json & job) {
                 {"finished_at", job.value("finished_at", int64_t(0))},
             };
         }
+        const server_log_service::level log_lvl =
+                state == "completed" ? server_log_service::level::info :
+                (state == "cancelled" ? server_log_service::level::warn : server_log_service::level::error);
+        const std::string job_error = media_job_string(job, "error");
         server_log_service::buffer().add(
-                state == "completed" ? server_log_service::level::info : server_log_service::level::warn,
+                log_lvl,
                 "media",
                 "media job " + job_id + " " + (state.empty() ? "unknown" : state) +
                 " kind=" + kind + " capability=" + capability + " profile=" + media_profile +
-                " artifacts=" + std::to_string(artifact_summary.size()));
+                " artifacts=" + std::to_string(artifact_summary.size()) +
+                (job_error.empty() ? std::string() : (" error=" + job_error)));
         nlohmann::json ledger_payload = {
             {"job_id", job_id}, {"kind", kind}, {"capability", capability},
             {"action", action.empty() ? nlohmann::json(nullptr) : nlohmann::json(action)},

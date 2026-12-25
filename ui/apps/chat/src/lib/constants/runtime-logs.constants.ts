@@ -15,7 +15,8 @@ export const RUNTIME_LOG_FEATURES = [
 	'storage',
 	'server',
 	'hip',
-	'model'
+	'model',
+	'media'
 ] as const;
 
 /** The levels the server understands, lowest first: a level filter is a minimum. */

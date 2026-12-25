@@ -6,7 +6,7 @@
   "model_catalog": "config/media-model-catalog.json",
   "queue": {"max_jobs": 0},
   "retention": {"max_jobs": 0, "max_age_hours": 0, "max_total_bytes": 0},
-  "limits": {"max_output_bytes_per_job": 0, "min_free_disk_bytes": 0},
+  "limits": {"max_output_bytes_per_job": 0, "min_free_disk_bytes": 0, "max_reference_upload_bytes": 0},
   "profiles": [
     {
       "id": "example-image-q8",

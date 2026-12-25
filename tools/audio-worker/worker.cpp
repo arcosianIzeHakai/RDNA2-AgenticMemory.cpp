@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 RDNA2-AgenticMemory.cpp contributors
+// Combines MIT-licensed worker host code with audiocpp.dll (Apache-2.0 audio.cpp
+// statically linked with GPL-3.0-or-later eSpeak-ng 1.52.0); see AUDIO-LICENSES.md.
 #define NOMINMAX
 #include "audiocpp.h"
 #include "json.hpp"
@@ -427,22 +431,22 @@ static void run_generate(const std::string & id, const std::string & cmd, const 
             const auto & dv = params.contains("duration") ? params.at("duration") : params.at("duration_seconds");
             if (!dv.is_number()) throw std::runtime_error("duration must be a number");
             duration_s = dv.get<double>();
-            if (!std::isfinite(duration_s) || duration_s <= 0.0 || duration_s > 600.0)
-                throw std::runtime_error("duration must be finite and in (0, 600] seconds");
+            if (!std::isfinite(duration_s) || duration_s <= 0.0)
+                throw std::runtime_error("duration must be finite and > 0 seconds");
         }
         int64_t steps = 0;
         if (params.contains("steps")) {
             if (!params.at("steps").is_number_integer()) throw std::runtime_error("steps must be an integer");
             steps = params.at("steps").get<int64_t>();
-            if (steps < 1 || steps > 200) throw std::runtime_error("steps must be in [1, 200]");
+            if (steps < 1 || steps > std::numeric_limits<int32_t>::max()) throw std::runtime_error("steps must be a positive 32-bit integer");
         }
         bool has_guidance = false;
         double guidance = 0.0;
         if (params.contains("guidance")) {
             if (!params.at("guidance").is_number()) throw std::runtime_error("guidance must be a number");
             guidance = params.at("guidance").get<double>();
-            if (!std::isfinite(guidance) || guidance < 0.0 || guidance > 100.0)
-                throw std::runtime_error("guidance must be finite and in [0, 100]");
+            if (!std::isfinite(guidance) || guidance < 0.0)
+                throw std::runtime_error("guidance must be finite and >= 0");
             has_guidance = true;
         }
         int64_t seed = 0;

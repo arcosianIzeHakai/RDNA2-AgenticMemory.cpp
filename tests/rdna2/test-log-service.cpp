@@ -89,7 +89,7 @@ int main() {
             CHECK(ring.last_seq() == 3);
         }
         // feature names and levels
-        CHECK(known_feature("ssd") && known_feature("kv") && known_feature("computer-use"));
+        CHECK(known_feature("ssd") && known_feature("kv") && known_feature("computer-use") && known_feature("media"));
         CHECK(!known_feature("nope"));
         level parsed = level::info;
         CHECK(parse_level("warn", parsed) && parsed == level::warn);
@@ -100,6 +100,8 @@ int main() {
         // A model-library KV line is tagged kv so ?feature=kv can select it.
         CHECK(infer_feature("llama_kv_cache: KV self size") == "kv");
         CHECK(infer_feature("ggml_cuda: some HIP line") == "hip");
+        CHECK(infer_feature("rdna2-media-worker: step 1/4") == "media");
+        CHECK(infer_feature("rdna2-audio-worker: generated wav") == "media");
         // "hip" is a token, not a substring of ordinary words.
         CHECK(infer_feature("relationship ownership shipped") != "hip");
         CHECK(infer_feature("hip: kernel") == "hip");

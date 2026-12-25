@@ -139,6 +139,8 @@ std::string infer_feature(const std::string & text) {
     // "ggml_cuda:<fn>:" (same source for HIP). "hip" is matched as a token so
     // ordinary words (relationship, chip, shipping) stay out of that bucket.
     if (contains(text, "ggml_cuda") || contains(text, "rocblas") || contains_token(text, "hip")) return "hip";
+    if (contains(text, "rdna2-media-worker") || contains(text, "rdna2-audio-worker") ||
+            contains(text, "media-gen") || contains(text, "media_job") || contains(text, "media-profiles")) return "media";
     if (contains(text, "srv  ")) return "server";
     // "slot " is the slot macro only at the start of a line; a KV line that
     // merely mentions a slot is not the server macro.

@@ -396,6 +396,7 @@ int main() {
         write_file(qmodels / "flux2-vae.safetensors", "v");
         write_file(qmodels / "stable-audio-3-small-sfx-q8_0.gguf", "s");
         json qcfg = {{"version", 1}, {"worker_path", (qroot / "worker.exe").u8string()},
+                     {"audio_worker_path", (qroot / "worker.exe").u8string()},
                      {"output_root", (qroot / "out").u8string()},
                      {"queue", {{"max_jobs", 2}}},
                      {"retention", {{"max_jobs", 0}}},
@@ -421,6 +422,16 @@ int main() {
             ++working;
             while (hold_first.load() && !cancelled()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
             if (cancelled()) { --working; return {{"ok", false}, {"error", "fixture cancelled"}}; }
+            const std::string cmd = args.value("command", std::string());
+            if (cmd == "generate_audio" || cmd == "generate_speech") {
+                auto path = fs::u8path(args.at("output_root").get<std::string>()) / "audio.wav";
+                write_file(path, "abc");
+                --working;
+                return {{"ok", true}, {"artifacts", json::array({{{"path", path.u8string()}, {"mime", "audio/wav"},
+                    {"sha256", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"},
+                    {"sample_rate", 44100}, {"channels", 2}, {"frames", 44100},
+                    {"duration_seconds", args.value("duration_seconds", 1.0)}, {"seed", 42}, {"settings", json::object()}}})}};
+            }
             auto path = fs::u8path(args.at("output_root").get<std::string>()) / "image.png";
             write_file(path, "abc");
             --working;
@@ -561,6 +572,48 @@ int main() {
         assert(limited.at("state") == "failed");
         assert(limited.at("error").get<std::string>().find("output limit") != std::string::npos);
         assert(limited.at("artifacts").empty());
+        // Verify opt-in limits are not silently clamped (no hidden 256 queue or 100k retention cap)
+        // and max_reference_upload_bytes defaults to 0 (unlimited) while still enforcing positive opt-in.
+        {
+            json current_cfg = json::parse(read_file(qcfg_path));
+            current_cfg["queue"]["max_jobs"] = 500;
+            current_cfg["retention"]["max_jobs"] = 200000;
+            current_cfg["limits"]["max_output_bytes_per_job"] = 0;
+            current_cfg["limits"]["max_reference_upload_bytes"] = 0;
+            write_file(qcfg_path, current_cfg.dump());
+            const auto pol = qs.models(qws).at("policy");
+            assert(pol.at("queue").at("max_jobs") == 500);
+            assert(pol.at("retention").at("max_jobs") == 200000);
+            assert(pol.at("limits").at("max_reference_upload_bytes") == 0);
+            // Tiny valid 1x1 PNG encoded as base64 (68 bytes).
+            const std::string png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+            assert(qs.upload_reference(qws, {{"kind","image"},{"filename","ok.png"},{"data_base64",png_b64}}).at("ok") == true);
+            current_cfg["limits"]["max_reference_upload_bytes"] = 16;
+            write_file(qcfg_path, current_cfg.dump());
+            assert(qs.upload_reference(qws, {{"kind","image"},{"filename","too-big.png"},{"data_base64",png_b64}}).at("ok") == false);
+            current_cfg["queue"]["max_jobs"] = 0;
+            current_cfg["retention"]["max_jobs"] = 0;
+            current_cfg["limits"]["max_reference_upload_bytes"] = 0;
+            write_file(qcfg_path, current_cfg.dump());
+            const auto reset_pol = qs.models(qws).at("policy");
+            assert(reset_pol.at("queue").at("max_jobs") == 0);
+            assert(reset_pol.at("retention").at("max_jobs") == 0);
+            assert(reset_pol.at("limits").at("max_output_bytes_per_job") == 0);
+            assert(reset_pol.at("limits").at("min_free_disk_bytes") == 0);
+            assert(reset_pol.at("limits").at("max_reference_upload_bytes") == 0);
+        }
+        // Verify server imposes no arbitrary 600 s soft audio duration ceiling.
+        {
+            const fs::path aud_model = qroot / "aud.gguf";
+            write_file(aud_model, "aud");
+            assert(qs.add_profile(qws, {{"id","aud-dur"},{"kind","audio"},{"family","stable_audio"},{"task","gen"},
+                {"capabilities",json::array({"audio"})},{"backend","hip"},{"architecture","gfx1030"},
+                {"device",0},{"weight_format","q8"},{"model_path",aud_model.u8string()}}).at("ok") == true);
+            auto long_sub = qs.submit(qws, "audio", {{"profile_id","aud-dur"},{"prompt","ambient"},{"duration_seconds",900.0}});
+            assert(long_sub.at("ok") == true);
+            auto long_done = wait_job(qs, long_sub.at("job_id"));
+            assert(long_done.at("state") == "completed");
+        }
     }
 
     return 0;

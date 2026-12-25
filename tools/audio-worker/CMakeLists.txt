@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 RDNA2-AgenticMemory.cpp contributors
+# Builds rdna2-audio-worker.exe against audiocpp.dll; see AUDIO-LICENSES.md for combined-work terms.
 cmake_minimum_required(VERSION 3.24)
 project(rdna2-audio-worker LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)

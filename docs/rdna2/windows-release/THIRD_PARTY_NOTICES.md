@@ -42,16 +42,25 @@ conservatively even when a particular execution path does not use them.
 | eSpeak-ng 1.52.0 (static phonemizer in `audiocpp.dll` + `bin/espeak-ng-data.bin`) | **GPL-3.0-or-later** | [licenses/espeak-ng/COPYING](licenses/espeak-ng/COPYING) (source archive + CMake/patch scripts in `licenses/espeak-ng/`) |
 | heic-to 1.5.2 (bundled offline HEIC/HEIF decoder, `webui/vendor/heic-to/heic-to.js`) | LGPL-3.0-or-later | [licenses/heic-to-LGPL-3.0.txt](licenses/heic-to-LGPL-3.0.txt) |
 
-> **GPL-3.0-or-later notice (eSpeak-ng 1.52.0):** `audiocpp.dll` statically links
-> eSpeak-ng 1.52.0 (`AUDIOCPP_STATIC_ESPEAK=ON`) to support Kokoro TTS out of the
-> box without requiring an external `espeak-ng` installation. The GPL-3.0-or-later
-> license text (`COPYING`), SHA-256-verified upstream source archive
-> (`espeak-ng-1.52.0.tar.gz`), and CMake build/patch scripts
-> (`espeak_static.cmake`, `espeak_patch.cmake`, `espeak_phonemizer.md`) are
-> shipped in `licenses/espeak-ng/`, and the compiled phonemizer data package is
-> shipped at `bin/espeak-ng-data.bin`. These compliance materials are included
-> with the distribution; the LGPL-3.0-or-later license text for bundled
-> `heic-to` 1.5.2 is included at `licenses/heic-to-LGPL-3.0.txt`.
+> **GPL-3.0-or-later notice & written source offer (eSpeak-ng 1.52.0 + `audio.cpp`):**
+> `audiocpp.dll` statically links eSpeak-ng 1.52.0 (`AUDIOCPP_STATIC_ESPEAK=ON`)
+> with Apache-2.0 `0xShug0/audio.cpp` (`e52def5835aea0937598e3648ba625cfde7a6c89`)
+> to support Kokoro TTS out of the box without requiring an external `espeak-ng`
+> installation. Because the combined `audiocpp.dll` binary includes GPL-3.0-or-later
+> code, the combined `audiocpp.dll` work is governed by **GPL-3.0-or-later**.
+> `rdna2-audio-worker.exe` (`tools/audio-worker/`) is MIT-licensed and dynamically
+> links to the `audiocpp.dll` C ABI. The GPL-3.0-or-later license text (`COPYING`),
+> SHA-256-verified upstream `espeak-ng-1.52.0.tar.gz` source archive, and CMake
+> build/patch scripts (`espeak_static.cmake`, `espeak_patch.cmake`,
+> `espeak_phonemizer.md`) are shipped in `licenses/espeak-ng/`, and the compiled
+> phonemizer data package is shipped at `bin/espeak-ng-data.bin`. The complete
+> corresponding source bundle for the combined work (including the pinned
+> `audio.cpp` source tree, exact `espeak_patch.cmake` diff, `tools/audio-worker/`
+> sources, build recipe, and `AUDIO-LICENSES.md`) is published alongside the
+> release as `audio-compliance-source-v0.2.6.zip` and offered under GPLv3
+> Section 6 for at least three years via repository issues. The
+> LGPL-3.0-or-later license text for bundled `heic-to` 1.5.2 is included at
+> `licenses/heic-to-LGPL-3.0.txt`.
 
 ## Runtime origins
 

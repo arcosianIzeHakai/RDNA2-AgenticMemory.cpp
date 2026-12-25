@@ -1,4 +1,5 @@
 #include "server-media-gen.h"
+#include "server-log-service.h"
 #include "subproc.h"
 #include "server-auto-ssd.h"
 #include "base64.hpp"
@@ -525,6 +526,7 @@ struct media_policy {
     uint64_t max_total_bytes = 0;
     uint64_t max_output_bytes_per_job = 0;
     uint64_t min_free_disk_bytes = 0;
+    uint64_t max_reference_upload_bytes = 0;
 };
 uint64_t policy_uint(const json & obj, const char * key, uint64_t fallback) {
     if (!obj.is_object() || !obj.contains(key)) return fallback;
@@ -549,16 +551,15 @@ media_policy read_media_policy(const json & cfg) {
     if (cfg.contains("limits") && cfg.at("limits").is_object()) {
         p.max_output_bytes_per_job = policy_uint(cfg.at("limits"), "max_output_bytes_per_job", p.max_output_bytes_per_job);
         p.min_free_disk_bytes = policy_uint(cfg.at("limits"), "min_free_disk_bytes", p.min_free_disk_bytes);
+        p.max_reference_upload_bytes = policy_uint(cfg.at("limits"), "max_reference_upload_bytes", p.max_reference_upload_bytes);
     }
-    p.max_queue_jobs = std::min<size_t>(p.max_queue_jobs, 256);
-    p.max_jobs = std::min<size_t>(p.max_jobs, 100000);
     return p;
 }
 json media_policy_json(const media_policy & p) {
     return {
         {"queue", {{"max_jobs", p.max_queue_jobs}, {"max_concurrent", 1}}},
         {"retention", {{"max_jobs", p.max_jobs}, {"max_age_hours", p.max_age_hours}, {"max_total_bytes", p.max_total_bytes}}},
-        {"limits", {{"max_output_bytes_per_job", p.max_output_bytes_per_job}, {"min_free_disk_bytes", p.min_free_disk_bytes}}},
+        {"limits", {{"max_output_bytes_per_job", p.max_output_bytes_per_job}, {"min_free_disk_bytes", p.min_free_disk_bytes}, {"max_reference_upload_bytes", p.max_reference_upload_bytes}}},
     };
 }
 int64_t wall_clock_seconds() {
@@ -1423,6 +1424,7 @@ struct service::impl {
     bool chain_running = false;
     bool recovery_required = false;
     bool stopping = false;
+    uint64_t next_finish_seq = 1;
     std::atomic<bool> cancelled{false};
     explicit impl(worker_fn fn) : worker(fn ? fn : worker_fn(run_worker)), injected(bool(fn)) {}
     ~impl() { cancelled = true; for (auto & t : chain_threads) if (t.joinable()) t.join(); }
@@ -1480,6 +1482,7 @@ void service::run_queued(std::string first_id) {
                     job["finished_at"] = monotonic_ms();
                     job["finished_unix"] = wall_clock_seconds();
                     job["finished_unix_us"] = wall_clock_microseconds();
+                    job["finished_seq"] = p->next_finish_seq++;
                     job["error"] = "runtime stopped while job was queued";
                     try {
                         if (!p->last_root.empty()) publish(job_record_path(p->last_root, candidate), job.dump());
@@ -1513,7 +1516,7 @@ void service::prune_jobs(const std::string & workspace) {
         if (policy.max_jobs == 0 && policy.max_age_hours <= 0.0 && policy.max_total_bytes == 0) return;
         const fs::path root = resolved_output_root_dir(workspace, cfg);
         if (!root.is_absolute()) return;
-        struct terminal_entry { int64_t finished_us = 0; std::string id; uint64_t bytes = 0; };
+        struct terminal_entry { int64_t finished_us = 0; uint64_t finished_seq = 0; std::string id; uint64_t bytes = 0; };
         std::vector<terminal_entry> terminal;
         {
             std::lock_guard<std::mutex> lock(p->mu);
@@ -1524,6 +1527,7 @@ void service::prune_jobs(const std::string & workspace) {
                 terminal_entry entry;
                 entry.finished_us = rec.value("finished_unix_us", int64_t(0));
                 if (entry.finished_us <= 0) entry.finished_us = rec.value("finished_unix", int64_t(0)) * 1000000LL;
+                entry.finished_seq = rec.value("finished_seq", uint64_t(0));
                 entry.id = kv.first;
                 if (rec.contains("artifacts") && rec.at("artifacts").is_array()) {
                     for (const auto & artifact : rec.at("artifacts")) {
@@ -1537,6 +1541,7 @@ void service::prune_jobs(const std::string & workspace) {
             }
             std::sort(terminal.begin(), terminal.end(), [](const terminal_entry & a, const terminal_entry & b) {
                 if (a.finished_us != b.finished_us) return a.finished_us < b.finished_us;
+                if (a.finished_seq != b.finished_seq) return a.finished_seq < b.finished_seq;
                 return a.id < b.id;
             });
             std::set<std::string> drop;
@@ -2057,10 +2062,20 @@ json service::upload_reference(const std::string & workspace, const json & param
         if (kind != "image" && kind != "audio") return failure("kind must be 'image' or 'audio'");
         if (!has_nonempty_string(params, "data_base64")) return failure("data_base64 is required");
         const std::string b64 = params.at("data_base64").get<std::string>();
-        constexpr size_t kMaxBytes = 32u << 20;
-        if (b64.size() > (kMaxBytes * 4) / 3 + 16) return failure("reference file exceeds 32 MiB limit");
+        auto cfg = config(workspace);
+        const media_policy policy = read_media_policy(cfg);
+        // Zero means unlimited; operators can opt in to limits.max_reference_upload_bytes.
+        if (policy.max_reference_upload_bytes > 0) {
+            if (policy.max_reference_upload_bytes <= (UINT64_MAX - 16) / 4 * 3 &&
+                    b64.size() > (policy.max_reference_upload_bytes * 4) / 3 + 16) {
+                return failure("reference file exceeds configured max_reference_upload_bytes limit");
+            }
+        }
         const std::string bytes = base64::decode(b64);
-        if (bytes.empty() || bytes.size() > kMaxBytes) return failure("invalid or oversized reference file");
+        if (bytes.empty()) return failure("invalid or empty reference file");
+        if (policy.max_reference_upload_bytes > 0 && bytes.size() > policy.max_reference_upload_bytes) {
+            return failure("reference file exceeds configured max_reference_upload_bytes limit");
+        }
         std::string ext, mime;
         if (kind == "image") {
             mime = image_mime_from_header(bytes, ext);
@@ -2070,7 +2085,6 @@ json service::upload_reference(const std::string & workspace, const json & param
             ext = ".wav";
             mime = "audio/wav";
         }
-        auto cfg = config(workspace);
         const fs::path refs_dir = resolved_output_root_dir(workspace, cfg) / "references";
         const std::string sha = digest(bytes);
         const std::string stem = safe_filename_stem(params.value("filename", kind));
@@ -2252,6 +2266,8 @@ json service::cancel(const json & params) {
         if (id.empty()) return failure("job is not active or queued");
         if (id == p->active) {
             p->cancelled = true;
+            server_log_service::buffer().add(server_log_service::level::warn, "media",
+                "media job " + id + " cancel requested");
             return {{"ok",true},{"job_id",id},{"state","cancelling"}};
         }
         auto it = p->jobs.find(id);
@@ -2266,6 +2282,7 @@ json service::cancel(const json & params) {
         job["finished_at"] = monotonic_ms();
         job["finished_unix"] = wall_clock_seconds();
         job["finished_unix_us"] = wall_clock_microseconds();
+        job["finished_seq"] = p->next_finish_seq++;
         auto & q = p->queue;
         q.erase(std::remove(q.begin(), q.end(), id), q.end());
         p->launches.erase(id);
@@ -2359,10 +2376,12 @@ json service::submit(const std::string & workspace, const std::string & kind,
             if (!allowed.count(it.key())) return failure("unsupported media parameter: " + it.key());
         if (is_audio) {
             if (args.contains("duration") && (!args.at("duration").is_number() ||
-                    args.at("duration").get<double>() <= 0.0 || args.at("duration").get<double>() > 600.0))
+                    !std::isfinite(args.at("duration").get<double>()) ||
+                    args.at("duration").get<double>() <= 0.0))
                 return failure("invalid audio duration");
             if (args.contains("duration_seconds") && (!args.at("duration_seconds").is_number() ||
-                    args.at("duration_seconds").get<double>() <= 0.0 || args.at("duration_seconds").get<double>() > 600.0))
+                    !std::isfinite(args.at("duration_seconds").get<double>()) ||
+                    args.at("duration_seconds").get<double>() <= 0.0))
                 return failure("invalid audio duration_seconds");
             if (args.contains("format") && (!args.at("format").is_string() || args.at("format").get<std::string>() != "wav"))
                 return failure("only wav audio format is supported");
@@ -2447,16 +2466,26 @@ json service::submit(const std::string & workspace, const std::string & kind,
             if (!looks_like_supported_image(canonical)) return failure("reference_image must be a supported image file");
             args["reference_image"] = canonical.u8string();
         }
-        auto integer_range = [&](const char * key, int low, int high, int multiple) {
+        auto integer_range = [&](const char * key, int64_t low, int64_t high, int64_t multiple) {
             if (!args.contains(key)) return true;
             if (!args.at(key).is_number_integer()) return false;
             const auto n = args.at(key).get<int64_t>();
             return n >= low && n <= high && n % multiple == 0;
         };
-        if (!integer_range("width",16,4096,8) || !integer_range("height",16,4096,8) ||
-                !integer_range("steps",1,1000,1) || !integer_range("video_frames",1,1000,1) ||
-                !integer_range("fps",1,120,1)) return failure("invalid generation dimensions or settings");
-        if (args.contains("guidance") && (!args.at("guidance").is_number() || args.at("guidance").get<double>() < 0))
+        // Spatial dimensions must be >= 16 and multiples of 8 (VAE latent divisibility).
+        // Steps, video_frames, and fps have no arbitrary policy ceiling beyond signed 32-bit
+        // protocol/buffer safety (format-inherent RIFF/AVI/WAV limits still apply in workers).
+        if (!integer_range("width", 16, INT32_MAX, 8) || !integer_range("height", 16, INT32_MAX, 8) ||
+                !integer_range("steps", 1, INT32_MAX, 1) || !integer_range("video_frames", 1, INT32_MAX, 1) ||
+                !integer_range("fps", 1, INT32_MAX, 1)) return failure("invalid generation dimensions or settings");
+        if (args.contains("width") && args.contains("height")) {
+            const int64_t w = args.at("width").get<int64_t>();
+            const int64_t h = args.at("height").get<int64_t>();
+            if (w > 0 && h > 0 && w > INT64_MAX / h / 4) return failure("generation dimensions overflow buffer arithmetic");
+        }
+        if (args.contains("guidance") && (!args.at("guidance").is_number() ||
+                !std::isfinite(args.at("guidance").get<double>()) ||
+                args.at("guidance").get<double>() < 0.0))
             return failure("invalid guidance");
         args["command"] = kind == "speech" ? "generate_speech" : (kind == "audio" ? "generate_audio" : "generate_" + kind);
         {
@@ -2510,11 +2539,19 @@ json service::submit(const std::string & workspace, const std::string & kind,
         auto request = json{{"job_id",id},{"command",cmd_name},{"params",args},{"scope",scope}};
         auto work = std::make_shared<std::function<void()>>([this,id,kind,effective_cap,profile_id,req_action,prompt_text,req_conv_id,req_branch_id,is_audio,root,job_root,profile,exe,args,request,hooks,seeded,replay,wants_checkpoint,wants_resume,policy]() mutable {
                 auto update = [&](const char * state, const std::string & stage) {
-                    std::lock_guard<std::mutex> lk(p->mu);
-                    auto & record = p->jobs[id];
-                    if (record.value("state",std::string()) == state && record.value("stage",std::string()) == stage) return;
-                    record["state"] = state; record["stage"] = stage;
-                    try { publish(job_record_path(root,id), record.dump()); } catch (...) {}
+                    bool changed = false;
+                    {
+                        std::lock_guard<std::mutex> lk(p->mu);
+                        auto & record = p->jobs[id];
+                        if (record.value("state",std::string()) == state && record.value("stage",std::string()) == stage) return;
+                        record["state"] = state; record["stage"] = stage;
+                        try { publish(job_record_path(root,id), record.dump()); } catch (...) {}
+                        changed = true;
+                    }
+                    if (changed) {
+                        server_log_service::buffer().add(server_log_service::level::debug, "media",
+                            "media job " + id + " state=" + state + " stage=" + stage);
+                    }
                 };
                 auto notify_terminal = [&](const json & job) {
                     if (!hooks.on_terminal) return;
@@ -2595,6 +2632,7 @@ json service::submit(const std::string & workspace, const std::string & kind,
                                 rec["finished_at"] = monotonic_ms();
                                 rec["finished_unix"] = wall_clock_seconds();
                                 rec["finished_unix_us"] = wall_clock_microseconds();
+                                rec["finished_seq"] = p->next_finish_seq++;
                                 terminal_job = rec;
                                 try { publish(job_record_path(root,id), rec.dump()); } catch (...) {}
                             }
@@ -2641,7 +2679,13 @@ json service::submit(const std::string & workspace, const std::string & kind,
                         }
                     }
                     auto result = p->worker(exe,worker_profile,worker_args,[&](const json & frame) {
-                        update("generating",frame.value("stage",std::string("sampling")));
+                        const std::string stage = frame.value("stage",std::string("sampling"));
+                        update("generating",stage);
+                        if (frame.contains("current") && frame.contains("total")) {
+                            server_log_service::buffer().add(server_log_service::level::trace, "media",
+                                "media job " + id + " stage=" + stage + " progress=" +
+                                frame.at("current").dump() + "/" + frame.at("total").dump());
+                        }
                         std::lock_guard<std::mutex> lk(p->mu);
                         for (const char * field : {"current","total","worker_status"}) if (frame.contains(field)) p->jobs[id][field] = frame.at(field);
                     },[&] { return p->cancelled.load(); });
@@ -2729,6 +2773,7 @@ json service::submit(const std::string & workspace, const std::string & kind,
                     job["finished_at"] = monotonic_ms();
                     job["finished_unix"] = wall_clock_seconds();
                     job["finished_unix_us"] = wall_clock_microseconds();
+                    job["finished_seq"] = p->next_finish_seq++;
                     terminal_job = job;
                     try { publish(job_record_path(root,id), job.dump()); } catch (...) {}
                 }
@@ -2747,6 +2792,9 @@ json service::submit(const std::string & workspace, const std::string & kind,
                 throw;
             }
         }
+        server_log_service::buffer().add(server_log_service::level::debug, "media",
+            "media job " + id + " queued kind=" + kind + " capability=" + effective_cap +
+            " profile=" + profile_id + " queue_position=" + std::to_string(start_now ? 0 : static_cast<int64_t>(p->queue.size())));
         return {{"ok",true},{"job_id",id},{"state","queued"},
                 {"queue_position", start_now ? 0 : static_cast<int64_t>(p->queue.size())}};
     } catch (const std::exception & e) { return failure(e.what()); }

@@ -81,11 +81,14 @@ int main() {
     return 77;
 #else
     try {
-        const fs::path base = fs::absolute("D:/Codex/work/RDNA2-16GB-Runtime/work");
+        const char * env_temp = std::getenv("LLAMA_TEST_TEMP_DIR");
+        const fs::path base = (env_temp && *env_temp)
+                ? fs::absolute(fs::u8path(env_temp))
+                : fs::temp_directory_path() / "llama-storage-chain-tests";
+        fs::create_directories(base);
         const fs::path root = base / ("storage-chain-fixture-" +
                 std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         owned_tree tree{root, false};
-        CHECK(root.root_name() == L"D:");
         CHECK(root.parent_path() == base);
         CHECK(!fs::exists(root));
         CHECK(fs::create_directory(root));
