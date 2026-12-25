@@ -112,7 +112,7 @@ bool parse_level(const std::string & text, level & out) {
 
 const std::vector<std::string> & feature_names() {
     static const std::vector<std::string> names = {
-        "ssd", "kv", "kvarn", "spec", "moe", "computer-use", "storage", "server", "hip", "model"};
+        "ssd", "kv", "kvarn", "spec", "moe", "computer-use", "storage", "server", "hip", "model", "media"};
     return names;
 }
 

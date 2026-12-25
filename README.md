@@ -4,14 +4,14 @@
 
 **Local AI runtime for Windows & 16 GB AMD RDNA 2 GPUs (`gfx1030`)**
 
-[![Release](https://img.shields.io/badge/release-v0.2.5.2-e8501a)](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest)
+[![Release](https://img.shields.io/badge/release-v0.2.6-e8501a)](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest)
 [![Platform](https://img.shields.io/badge/Windows-ROCm%2010.2%20%7C%20gfx1030-0078D6)](docs/hardware-facts.md)
-[![Runtime API](https://img.shields.io/badge/%2Fv1%2Fruntime-84%20ops-3a82f6)](docs/rdna2/features-explained.md)
+[![Runtime API](https://img.shields.io/badge/%2Fv1%2Fruntime-105%20ops-3a82f6)](docs/rdna2/features-explained.md)
 [![Presets](https://img.shields.io/badge/presets-36%20models-2e7d32)](docs/presets.md)
-[![Tests](https://img.shields.io/badge/ctest%20(v0.2.5.2)-406%2F420%20(%2B2%20rerun)-yellowgreen)](docs/releases/v0.2.5.2-windows-hip.md#test-results-ctest-hip_visible_devices0-python315-w-torch-2150cpu)
+[![Tests](https://img.shields.io/badge/tests-v0.2.6%20focused%20%2B%20parent%20suite-yellowgreen)](docs/releases/v0.2.6-windows-hip.md)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[**Download v0.2.5.2**](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/download/v0.2.5.2-RDNA2-Runtime/RDNA2-16GB-Windows-HIP-gfx1030-v0.2.5.2.zip) ·
+[**Download v0.2.6**](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/download/v0.2.6-RDNA2-Runtime/RDNA2-16GB-Windows-HIP-gfx1030-v0.2.6.zip) ·
 [**Quick Start**](#quick-start) ·
 [**Features**](#features) ·
 [**Performance**](#measured-performance) ·
@@ -23,11 +23,11 @@
 
 ---
 
-A **Windows-native** HIP fork of [`llama.cpp`](https://github.com/ggml-org/llama.cpp) built on [`BeeLlama.cpp`](https://github.com/Anbeeld/beellama.cpp) and TheRock ROCm 10.2 — focused on **persistent agent memory** for 16 GB RDNA 2 GPUs (`gfx1030`), distinct from Linux-first low-bit MoE engines. Brings SSD KV-cache reuse, a durable memory archive, automatic 85% context compaction, and a unified 84-op runtime to **any** OpenAI Chat Completions client.
+A **Windows-native** HIP fork of [`llama.cpp`](https://github.com/ggml-org/llama.cpp) built on [`BeeLlama.cpp`](https://github.com/Anbeeld/beellama.cpp) and TheRock ROCm 10.2 — focused on **persistent agent memory** for 16 GB RDNA 2 GPUs (`gfx1030`), distinct from Linux-first low-bit MoE engines. Brings SSD KV-cache reuse, a durable memory archive, automatic 85% context compaction, and a unified 105-op runtime with local image, video, video+audio, audio, and speech generation for **any** OpenAI Chat Completions client.
 
 ## Quick Start
 
-1. Extract **`RDNA2-16GB-Windows-HIP-gfx1030-v0.2.5.2.zip`** from [Releases](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest).
+1. Extract **`RDNA2-16GB-Windows-HIP-gfx1030-v0.2.6.zip`** from [Releases](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest).
 2. Run **`Start-RDNA2.cmd`** and pick a preset. For the **`RDNA2 Runtime`** GUI shortcut, first run **`Create-Shortcuts.ps1`**.
 3. Point it at your local GGUF file(s) — models, projectors, and PLE tables are kept locally and not bundled.
 
@@ -50,15 +50,16 @@ Full op-by-op reference in [**Features Explained**](docs/rdna2/features-explaine
 | **KV, Attention & MoE** | `q8_0` K/V presets, KVarN precision tails (`--kv-tail-tokens`), activation steering (`steer`), cascade `advisory`/`whiflash`, per-model MoE expert cache (`--moe-cache-mib`), placement planner (`--fit-plan`), and `--moe-router-delta`. |
 | **Speculation & Sampling** | SSSD suffix-automaton decoding, `spork` planner, `speculative/plan`, and `best-of-n`. *(MTP & Palette KV remain default-off.)* |
 | **Vision, Video & LoRA** | Local `mmproj` image input, ffmpeg-backed `input_video` decoding, multimodal `media-cache`, and `--lora` adapters with adapter- and scale-bound SSD cache identity. |
+| **Media Generation** | Native HIP media workers for FLUX.2 images, Wan 2.2 video / audio-conditioned video, LTX-2.3 joint video+audio, Stable Audio 3 music/SFX, and Qwen3-TTS / Kokoro speech; server-owned `config/media-model-catalog.json` profile discovery, actions and defaults over `/v1/runtime`; one-click chat `+` composer, reference uploads, audible AVI preview, durable FIFO job queue with cancellation and opt-in retention/queue/output/disk policies (all `0` = unlimited by default), placement controls, and direct-job archive/ledger/log/telemetry records. |
 | **Tools, Indexing & Skills** | Native tool dispatch, multi-step `tool/program`, MCP host, workspace indexing (search, embed, rerank, scan, HIE, coverage), `rlm/exec`, capability packs, hooks, triggers, personas, skill authoring/macros/shootouts, and `tools/evolve`. |
 | **Agents & Argus HUD** | **Argus** missions, **Round Table** multi-role review, **Model Board**, **Definition of Done** gate, and the native WPF **Argus HUD** overlay (missions + Library search bubbles reacting to any client). |
-| **Safety & Observability** | Two-key destructive confirmation, taint tracking, standing orders, **Springdrift** normative checks, approval queue, probes; bounded per-feature log ring (`logs`), SSE activity stream (`events`), `telemetry`, hash-chained `ledger`, `receipts`, and `otel`. |
-| **CPU Helpers** | Side-by-side CPU-only workers (`embed`: bge-small, `rank`: jina, `reason`: user-configured in **Settings → CPU models**) keeping the GPU dedicated to the primary model. |
-| **UI & Clients** | Built-in PWA chat (Library, Glass Box, Logs, Runtime & CPU settings), `opencode`, optional **Msty Studio** hooks, **RDNA2 Runtime Connector** browser extension, and any OpenAI-compatible client. |
+| **Safety & Observability** | Scoped destructive-action confirmation (owner approval, two independent human tokens, or one human grant plus a model second proposal reported as `model_second_key`; the OS sandbox is the enforcement boundary), taint tracking, standing orders, **Springdrift** normative checks, approval queue, probes; bounded per-feature log ring (`logs`), SSE activity stream (`events`), `telemetry`, hash-chained `ledger`, `receipts`, `otel`, and archived direct media jobs with ledger/log/telemetry records. |
+| **CPU Helpers & Media Setup** | Side-by-side CPU-only helpers (`embed`: bge-small, `rank`: jina, `reason`: user-configured in **Settings -> CPU models**), plus **Settings -> Media generation** for local media profiles, defaults, reference uploads, and model scanning. |
+| **UI & Clients** | Built-in PWA chat (Library, Glass Box, Logs, Runtime, CPU helpers, Media generation, one-click `+` media composer with server-owned job cards), `scripts/rdna2-media.py` CLI, `opencode`, optional **Msty Studio** hooks, **RDNA2 Runtime Connector** browser extension, and any OpenAI-compatible client. |
 
 ## Runtime API
 
-All 84 runtime operations share **one** endpoint (`/v1/runtime`, 109 method combinations). Inference uses OpenAI Chat Completions (`/v1/chat/completions`, `/v1/models`, `/props`, `/health`) plus `/v1/memory/*` *(no Anthropic Messages / Responses / TTS / image-gen endpoints)*.
+All 105 runtime operations share **one** endpoint (`/v1/runtime`, 130 method combinations). Inference uses OpenAI Chat Completions (`/v1/chat/completions`, `/v1/models`, `/props`, `/health`) plus `/v1/memory/*` (no Anthropic Messages / Responses endpoints). Media generation, defaults, profile CRUD, model scanning, reference uploads, and media jobs all use the same `/v1/runtime` op surface; no separate image/video/audio generation endpoints are added (refer to `docs/rdna2/media-generation-configuration.md` and `scripts/rdna2-media.py`).
 
 ```http
 GET    /v1/runtime                                   # Op index {op, methods, args, summary}
@@ -115,15 +116,16 @@ Benchmark host: **RX 6800 XT · Ryzen 7 7800X3D · 16 GB DDR5-5200 · Windows ·
 
 | Guide | Contents |
 | --- | --- |
-| [Features Explained](docs/rdna2/features-explained.md) | Concise reference for all 84 `/v1/runtime` ops & client integrations |
+| [Features Explained](docs/rdna2/features-explained.md) | Concise reference for all 105 `/v1/runtime` ops & client integrations |
 | [Installation](docs/install.md) | Requirements, launch modes, checksums, and shortcuts |
 | [Memory Quickstart](docs/memory-quickstart.md) | Archive search/get examples and automatic compaction |
+| [Media Generation](docs/rdna2/media-generation-configuration.md) | Local media setup, `/v1/runtime` media ops, curl/PowerShell/Python examples, catalog/queue/retention/placement controls (unlimited defaults), offline behavior, and `scripts/rdna2-media.py` CLI |
 | [App Integration](docs/app-integration.md) | Msty Studio, `opencode`, browser extension, phone PWA, and OpenAI clients |
 | [Model Presets](docs/presets.md) | The 36 configured model profiles |
 | [Build from Source](docs/build-windows-hip.md) | Windows HIP / ROCm 10.2 build and patch provenance |
 | [Measured Metrics](docs/rdna2/metrics-2026-12-21.md) | Full benchmark table and SVG charts |
 | [SSD Streaming](docs/ssd-streaming.md) · [Cache Limits](docs/auto-ssd-limitations.md) | Storage pipeline and checkpoint-quantized prefix reuse |
-| [v0.2.5.2 Release Notes](docs/releases/v0.2.5.2-windows-hip.md) · [v0.2.5.1](docs/releases/v0.2.5.1-windows-hip.md) · [v0.2.4](docs/releases/v0.2.4-windows-hip.md) | Release summary, provenance status, and asset hashes |
+| [v0.2.6 Release Notes](docs/releases/v0.2.6-windows-hip.md) | Release summary, media generation, build/verification scope, and external model availability |
 
 ---
 

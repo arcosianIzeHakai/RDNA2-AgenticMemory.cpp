@@ -495,7 +495,7 @@ export class HuggingFaceService {
 	}
 
 	static async getCatalog(): Promise<HfCatalogEntry[]> {
-		if (!HuggingFaceService.isEnabled()) return [];
+		if (!HuggingFaceService.isEnabled() || !MODELS_DISCOVER_CATALOG_URL) return [];
 
 		const response = await fetch(MODELS_DISCOVER_CATALOG_URL);
 

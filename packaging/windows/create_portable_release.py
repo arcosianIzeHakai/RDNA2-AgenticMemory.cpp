@@ -17,13 +17,13 @@ from openmp_contract import openmp_build_identity, LICENSE_PATH, LICENSE_SHA256
 # single version source shared with validate_portable_release.py
 VERSION = json.loads((Path(__file__).resolve().parent / 'version.json').read_text(encoding='utf-8'))
 PACKAGE = VERSION['package']
-NATIVE = ('llama-server.exe', 'llama-tool-worker.exe', 'llama-server-impl.dll', 'llama-cli.exe', 'llama-cli-impl.dll',
-          'llama-common.dll', 'llama.dll', 'mtmd.dll', 'ggml.dll', 'ggml-base.dll',
-          'ggml-cpu.dll', 'ggml-hip.dll')
+NATIVE = ('llama-server.exe', 'llama-tool-worker.exe', 'rdna2-media-worker.exe', 'rdna2-audio-worker.exe', 'audiocpp.dll', 'llama-server-impl.dll',
+          'llama-cli.exe', 'llama-cli-impl.dll', 'llama-common.dll', 'llama.dll', 'mtmd.dll', 'ggml.dll',
+          'ggml-base.dll', 'ggml-cpu.dll', 'ggml-hip.dll')
 DYNAMIC = ('amd_comgr.dll', 'hiprtc0717.dll', 'hiprtc-builtins0717.dll')
 SYSTEM = set(('kernel32 user32 gdi32 advapi32 shell32 shlwapi ole32 oleaut32 ntdll ws2_32 '
               'bcrypt crypt32 setupapi psapi version winmm comdlg32 rpcrt4 secur32 dbghelp d3d11 dxgi winhttp userenv').split())
-VC = {'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'concrt140.dll'}
+VC = {'msvcp140.dll', 'msvcp140_codecvt_ids.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'concrt140.dll', 'libomp140.x86_64.dll'}
 
 
 def sha(path):
@@ -103,6 +103,10 @@ def main():
         ap.add_argument('--' + name, required=True)
     ap.add_argument('--release', default=VERSION['release'])
     ap.add_argument('--gate-receipt')
+    ap.add_argument('--media-worker-build', default='',
+                    help='Build directory containing rdna2-media-worker.exe (default: sibling worker-hip)')
+    ap.add_argument('--audio-worker-build', default='',
+                    help='Build directory containing rdna2-audio-worker.exe/audiocpp.dll/espeak-ng data (default: sibling audio-worker-hip)')
     a = ap.parse_args()
     if a.release != VERSION['release'] or not re.fullmatch('[a-fA-F0-9]{40}', a.source_commit):
         raise ValueError('Unexpected release ID or packaging commit')
@@ -118,6 +122,18 @@ def main():
         cwd=repo, check=True, capture_output=True, text=True).stdout.strip())
     build, sdk, notices = (Path(p).resolve(strict=True) for p in (a.build, a.sdk, a.notice_package))
     bindir = build / 'bin'
+    media_build = (Path(a.media_worker_build).resolve() if a.media_worker_build
+                   else build.resolve().parent / 'worker-hip')
+    audio_build = (Path(a.audio_worker_build).resolve() if a.audio_worker_build
+                   else build.resolve().parent / 'audio-worker-hip')
+
+    def native_source(name):
+        if name == 'rdna2-media-worker.exe':
+            return media_build / name
+        if name in ('rdna2-audio-worker.exe', 'audiocpp.dll'):
+            return audio_build / name
+        return bindir / name
+
     readobj = sdk / 'lib/llvm/bin/llvm-readobj.exe'
     if not readobj.is_file() or not (sdk / 'bin/amdhip64_7.dll').is_file():
         raise ValueError('Expected matching TheRock 10.2 SDK and inspection tool')
@@ -132,12 +148,16 @@ def main():
     if ancestor.returncode != 0:
         raise ValueError('Final build source commit must be an ancestor of the packaging commit')
     for name, row in baseline_artifacts.items():
-        p = bindir / name
+        p = native_source(name)
         if not p.is_file() or p.stat().st_size != row['bytes'] or sha(p) != row['sha256']:
             raise ValueError('Final tested baseline differs: ' + name)
     validate_worker_image((bindir / 'llama-tool-worker.exe').read_bytes())
-    openmp_identity = openmp_build_identity(build)
-    if openmp_identity['runtime_sha256'] != baseline_artifacts['libomp.dll']['sha256'].lower():
+    # GGML_OPENMP=OFF builds (the v0.2.5.2+ default) ship no libomp.dll and no
+    # LLVM OpenMP license files; only require the OpenMP contract when the
+    # build actually contains the pinned LLVM OpenMP runtime.
+    ggml_openmp = (bindir / 'libomp.dll').is_file()
+    openmp_identity = openmp_build_identity(build) if ggml_openmp else None
+    if ggml_openmp and openmp_identity['runtime_sha256'] != baseline_artifacts['libomp.dll']['sha256'].lower():
         raise ValueError('LLVM OpenMP runtime differs from final native build receipt')
     for source_rel, _, allowed_shas in TOOL_RESOURCES:
         if sha(repo / source_rel) not in allowed_shas:
@@ -171,7 +191,7 @@ def main():
                 copy(p, Path(rel) / p.relative_to(source))
 
     deps, prerequisites, seen = [], set(), set()
-    queue = [(bindir / n, 'tested-build') for n in NATIVE]
+    queue = [(native_source(n), 'tested-build') for n in NATIVE]
     queue += [(sdk / 'bin' / n, 'TheRock-10.2-dynamic') for n in DYNAMIC]
     while queue:
         source, origin = queue.pop(0)
@@ -193,6 +213,10 @@ def main():
                 prerequisites.add(name)
             elif (bindir / name).is_file():
                 queue.append((bindir / name, 'tested-build'))
+            elif (media_build / name).is_file():
+                queue.append((media_build / name, 'tested-build'))
+            elif (audio_build / name).is_file():
+                queue.append((audio_build / name, 'tested-build'))
             elif (sdk / 'bin' / name).is_file():
                 queue.append((sdk / 'bin' / name, 'TheRock-10.2-import'))
             else:
@@ -258,12 +282,21 @@ def main():
     for p in sorted(extension.rglob('*')):
         if p.is_file() and p.suffix.lower() in ('.js', '.json', '.html', '.css', '.png', '.svg', '.md'):
             copy(p, Path('browser-extension') / p.relative_to(extension))
+    for name in ('tool_guard.py', 'requirements.txt'):
+        copy(repo / 'scripts/agent-tools' / name, Path('scripts/agent-tools') / name)
     for p in sorted((repo / 'scripts/msty').iterdir()):
         if p.is_file() and p.suffix in ('.ps1', '.cjs', '.js') and (not p.name.lower().startswith('test') or p.name == 'Test-MstyHooks.cjs'):
             copy(p, Path('scripts/msty') / p.name)
     for n in ('AUTHORS', 'LICENSE'):
         copy(repo / n, n)
-    # Recover only verified notice text from the older package, never its DLLs.
+    # Static eSpeak-ng data and full GPL corresponding-source/build-script tree
+    # for the audio worker (matches the staged audio worker build inputs).
+    espeak_data = audio_build / 'espeak-ng-data.bin'
+    espeak_tree = audio_build / 'licenses' / 'espeak-ng'
+    if not espeak_data.is_file() or not (espeak_tree / 'COPYING').is_file():
+        raise ValueError('Static eSpeak-ng data or GPL license/source tree missing from audio worker build')
+    copy(espeak_data, 'bin/espeak-ng-data.bin')
+    tree(espeak_tree, 'licenses/espeak-ng')
     licenses = json.loads((notices / 'dependency-license-manifest.json').read_text(encoding='utf-8-sig'))['licenses']
     for row in licenses:
         rel = Path(row['notice_file'])
@@ -272,6 +305,16 @@ def main():
         if sha(notices / rel) != row['sha256']:
             raise ValueError('Recovered notice hash mismatch: ' + str(rel))
         copy(notices / rel, rel)
+    for row in licenses:
+        for file_key, sha_key in (('corresponding_source', 'corresponding_source_sha256'),
+                                  ('data_file', 'data_sha256')):
+            if row.get(file_key):
+                rel = Path(row[file_key])
+                if rel.is_absolute() or '..' in rel.parts:
+                    raise ValueError('Unsafe license dependency path: ' + str(rel))
+                target = dest / rel
+                if not target.is_file() or sha(target) != row.get(sha_key):
+                    raise ValueError('License dependency mismatch: ' + str(rel))
     for p in sorted((sdk / 'share/doc').rglob('*')):
         if p.is_file() and ('license' in p.name.lower() or 'copyright' in p.name.lower()):
             rel = Path('licenses/TheRock-10.2') / p.relative_to(sdk / 'share/doc')
@@ -279,9 +322,10 @@ def main():
             licenses.append({'component': 'TheRock 10.2 / ' + p.parent.name,
                              'notice_file': rel.as_posix(), 'sha256': sha(p),
                              'provenance': 'Exact notice from matching installed SDK'})
-    copy(bindir / 'LICENSE-LLVM-OpenMP', LICENSE_PATH)
-    licenses.append({'component': 'LLVM OpenMP 22.1.8', 'notice_file': LICENSE_PATH,
-                     'sha256': LICENSE_SHA256, 'provenance': 'LLVM llvmorg-22.1.8 openmp/LICENSE.TXT'})
+    if ggml_openmp:
+        copy(bindir / 'LICENSE-LLVM-OpenMP', LICENSE_PATH)
+        licenses.append({'component': 'LLVM OpenMP 22.1.8', 'notice_file': LICENSE_PATH,
+                         'sha256': LICENSE_SHA256, 'provenance': 'LLVM llvmorg-22.1.8 openmp/LICENSE.TXT'})
     copy(repo / 'LICENSE', 'licenses/current-runtime-MIT.txt')
     licenses.append({'component': 'Current native runtime', 'notice_file': 'licenses/current-runtime-MIT.txt',
                      'sha256': sha(repo / 'LICENSE'), 'source_commit': baseline['source_commit'].lower()})
@@ -337,7 +381,8 @@ def main():
         'attributable_decode_speedup_percentage': None,
         'baseline_build_receipt_sha256': hashlib.sha256(baseline_bytes).hexdigest(),
         'baseline_artifacts': [baseline_artifacts[name] for name in NATIVE],
-        'tool_evolution_resources': tool_resources, 'llvm_openmp': openmp_identity,
+        'tool_evolution_resources': tool_resources, 'ggml_openmp': ggml_openmp,
+        **({'llvm_openmp': openmp_identity} if openmp_identity is not None else {}),
         'release_gate': gate, 'rebuilt_runtime_artifacts': native,
         'qualification_scope': 'Packaging checks are not model tests; see owner gate receipt/source reports'})
     rows = []

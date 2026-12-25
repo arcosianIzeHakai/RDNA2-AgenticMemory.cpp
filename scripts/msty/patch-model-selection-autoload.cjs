@@ -432,7 +432,10 @@ function assertClosed(appExe) {
 function install(appExe) {
   const asar = path.join(path.dirname(appExe), 'resources', 'app.asar'); assertClosed(appExe);
   const stamp = new Date().toISOString().replace(/[^0-9]/g, '');
-  const tempRoot = process.env.RDNA2_MSTY_PATCH_TEMP || os.tmpdir();
+  let tempRoot = process.env.RDNA2_MSTY_PATCH_TEMP || os.tmpdir();
+  // Rename must stay on the app.asar volume; a DataDirectory on another drive
+  // (for example D:\Codex\Msty-750k) would otherwise fail with EXDEV.
+  if (path.parse(tempRoot).root.toLowerCase() !== path.parse(asar).root.toLowerCase()) tempRoot = path.dirname(asar);
   fs.mkdirSync(tempRoot, { recursive: true });
   const temp = path.join(tempRoot, 'msty-autoload-' + stamp + '.asar');
   let result;

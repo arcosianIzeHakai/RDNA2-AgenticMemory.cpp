@@ -52,7 +52,7 @@ function Test-Rdna2PackageRuntime([string]$Root) {
     [string]$manifest.packaging_source_commit -ine [string]$provenance.release_commit){
   throw 'Release package identity does not match build provenance; refusing to launch.'
  }
- $required=@('bin/llama-server.exe','bin/llama-server-impl.dll','bin/llama.dll','bin/ggml-base.dll','bin/ggml-hip.dll')
+ $required=@('bin/llama-server.exe','bin/llama-server-impl.dll','bin/llama.dll','bin/ggml-base.dll','bin/ggml-hip.dll','bin/rdna2-media-worker.exe','bin/rdna2-audio-worker.exe','bin/audiocpp.dll')
  $nativeRows=@($manifest.files|Where-Object{([string]$_.path -match '^bin/[^/]+\.(exe|dll)$')})
  foreach($relative in $required){
   if(@($nativeRows|Where-Object{[string]$_.path -ceq $relative}).Count -ne 1){throw "Release package manifest is missing a unique runtime entry: $relative"}
@@ -474,6 +474,17 @@ function Start-Rdna2Runtime([string]$Root,$Preset,$Paths,$Settings,[switch]$NoBr
  if([double]$Settings.limits.MaxSystemRamBytes -gt 0){$changes.LLAMA_RAM_CEILING_BYTES=[string][int64]$Settings.limits.MaxSystemRamBytes}else{$changes.LLAMA_RAM_CEILING_BYTES=$null}
  if([double]$Settings.limits.MinFreeRamMiB -gt 0){$changes.LLAMA_RAM_FLOOR_BYTES=[string][int64]([double]$Settings.limits.MinFreeRamMiB*1MB)}else{$changes.LLAMA_RAM_FLOOR_BYTES=$null}
  $workspace=Get-Rdna2WorkspaceDirectory $data
+ $mediaProfilesFile=Join-Path $workspace 'media-profiles.json'
+ if(!(Test-Path -LiteralPath $mediaProfilesFile -PathType Leaf)){
+  $mediaOut=Join-Path $data 'media-output'
+  New-Item -ItemType Directory -Force -Path $mediaOut|Out-Null
+  $seedRoots=@()
+  $pkgModels=Join-Path $Root 'models'
+  if(Test-Path -LiteralPath $pkgModels -PathType Container){$seedRoots+=$pkgModels}
+  $seedCfg=@{version=1;worker_path='bin/rdna2-media-worker.exe';audio_worker_path='bin/rdna2-audio-worker.exe';output_root=$mediaOut;model_roots=$seedRoots;profiles=@()}
+  $seedJson=$seedCfg|ConvertTo-Json -Depth 6
+  [IO.File]::WriteAllText($mediaProfilesFile,$seedJson,(New-Object Text.UTF8Encoding($false)))
+ }
  $changes.LLAMA_RUNTIME_WORKSPACE=$workspace
  # Keep the workspace index current: a bounded watcher re-indexes changed files
  # and drops the ones that vanished, so search never returns stale sources.

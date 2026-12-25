@@ -54,6 +54,12 @@ struct common_subproc {
 private:
     subprocess_s proc {};
     std::atomic<bool> is_created{false};
+#ifdef _WIN32
+    // Each runtime-spawned child is assigned to its own kill-on-close job.
+    // A hard runtime kill closes this handle and terminates the child.
+    void * win_job = nullptr;
+    void close_job();
+#endif
 
     bool has_handle() const;
 };

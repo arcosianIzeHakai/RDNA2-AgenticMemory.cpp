@@ -192,7 +192,7 @@ inline fs::path default_policy_file(std::string &reason) {
   reason.clear();return policy;
  }catch(const std::exception &e){reason=e.what();return {};}
 #else
- (void)reason;return {};
+ (void)reason;reason="native SSD policy is Windows-only";return {};
 #endif
 }
 inline std::string runtime_policy_path(std::string &reason) {
@@ -482,7 +482,7 @@ inline json facts(const std::string & path) {
  const uint64_t size=(uint64_t(d.nFileSizeHigh)<<32)|d.nFileSizeLow;const uint64_t t=(uint64_t(d.ftLastWriteTime.dwHighDateTime)<<32)|d.ftLastWriteTime.dwLowDateTime;
  return {{"path",name},{"size",size},{"mtime",std::to_string(t)}};
 #else
- throw std::runtime_error("native SSD policy is Windows-only");
+ return {}; // Native SSD policy is Windows-only; callers degrade via policy_unavailable.
 #endif
 }
 // The native loader and its copied cache policies share the read pin.
@@ -628,7 +628,7 @@ inline std::string module_path(const std::string & name) {
  std::wstring w(name.begin(),name.end());HMODULE m=name=="llama-server.exe"?nullptr:GetModuleHandleW(w.c_str());if(!m && name!="llama-server.exe")throw std::runtime_error("identity module is not loaded");
  std::array<wchar_t,32768> b{};const auto n=GetModuleFileNameW(m,b.data(),DWORD(b.size()));if(!n || n>=b.size())throw std::runtime_error("module path unavailable");return fs::path(std::wstring(b.data(),n)).u8string();
 #else
- (void)name;throw std::runtime_error("native SSD policy is Windows-only");
+ (void)name;return {}; // Native SSD policy is Windows-only; callers degrade via policy_unavailable.
 #endif
 }
 // The identity must describe the runtime that is actually executing. A
@@ -766,14 +766,14 @@ inline void flush_file(const fs::path & p) {
 #if defined(_WIN32)
  HANDLE h=CreateFileW(p.c_str(),GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);if(h==INVALID_HANDLE_VALUE)throw std::runtime_error("cannot flush cache");const bool ok=FlushFileBuffers(h)!=0;CloseHandle(h);if(!ok)throw std::runtime_error("cache flush failed");
 #else
- (void)p;throw std::runtime_error("native SSD policy is Windows-only");
+ (void)p; // Native SSD policy is Windows-only; callers degrade via policy_unavailable.
 #endif
 }
 inline void replace(const fs::path & from,const fs::path & to) {
 #if defined(_WIN32)
  if(!MoveFileExW(from.c_str(),to.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))throw std::runtime_error("cache publish failed");
 #else
- (void)from;(void)to;throw std::runtime_error("native SSD policy is Windows-only");
+ (void)from;(void)to; // Native SSD policy is Windows-only; callers degrade via policy_unavailable.
 #endif
 }
 
@@ -1330,7 +1330,8 @@ struct policy {
  json storage_status() const { return last_stream_metrics; }
 
  template<class Save> bool publish_chain_stream(uint64_t logical_bytes,const json &frames,const std::string &prefix,
-        size_t tokens,const std::string &tools,Save save,std::string &reason,bool preserve_longer_head) {
+        size_t tokens,const std::string &tools,Save save,std::string &reason,bool preserve_longer_head,
+        const json &extra=json::object()) {
   last_export_ms=last_hash_ms=last_prior_validation_ms=last_commit_ms=0;
   last_stream_metrics=json::object();
   try {
@@ -1408,10 +1409,11 @@ struct policy {
      }
     }
    }
-   const json native={{"schema",5},{"prefix_mode",prefix_mode},{"kind",kind},{"model_id",model_id},
+   json native={{"schema",5},{"prefix_mode",prefix_mode},{"kind",kind},{"model_id",model_id},
     {"fingerprint",fingerprint},{"environment_lock",environment_lock_key},
     {"environment_manifest",environment_manifest_json(environment_manifest)},
     {"tokens",tokens},{"tool_schema_sha256",tools},{"prefix_sha256",prefix},{"frames",frames}};
+   if(extra.is_object() && extra.size()<=8)for(const auto &item:extra.items())native[item.key()]=item.value();
    storage_reader.reset();legacy_reader_pin.reset();
    auto writer=llama_storage_chain::writer::create(chain_root().u8string(),chain_identity(),chain_branch_key(),
      parent_id,head_id,parent_prefix,prefix,logical_bytes,options,kind=="setup",native.dump());
@@ -1439,11 +1441,12 @@ struct policy {
  }
 
  template<class Save> bool publish_stream(uint64_t logical_bytes,const json &frames,const std::string &prefix,
-        size_t tokens,const std::string &tools,Save save,std::string &reason,bool preserve_longer_head=false) {
+        size_t tokens,const std::string &tools,Save save,std::string &reason,bool preserve_longer_head=false,
+        const json &extra=json::object()) {
   if(preserve_longer_head && !has_chain_scope()) {
    reason="preserve_longer_head requires a same-branch prefix-chain scope";return false;
   }
-  if(has_chain_scope())return publish_chain_stream(logical_bytes,frames,prefix,tokens,tools,save,reason,preserve_longer_head);
+  if(has_chain_scope())return publish_chain_stream(logical_bytes,frames,prefix,tokens,tools,save,reason,preserve_longer_head,extra);
   last_export_ms=last_hash_ms=last_prior_validation_ms=last_commit_ms=0;
   last_stream_metrics=json::object();
 #if !defined(_WIN32)
@@ -1568,11 +1571,12 @@ struct policy {
    auto metrics=storage_metrics_json(result.metrics);
    if(corrupt_manifest)metrics["manifest_recovery"]={{"action","quarantined_regular_pointer"},{"reason",quarantine_reason}};
    const auto quarantine=parent.name+manifest.stem().wstring()+L".corrupt-"+fs::u8path(publication_nonce()).wstring()+L".json";
-   const json meta={{"schema",4},{"prefix_mode",prefix_mode},{"kind",kind},{"model_id",model_id},
+   json meta={{"schema",4},{"prefix_mode",prefix_mode},{"kind",kind},{"model_id",model_id},
     {"fingerprint",fingerprint},{"environment_lock",environment_lock_key},
     {"environment_manifest",environment_manifest_json(environment_manifest)},
     {"tokens",tokens},{"tool_schema_sha256",tools},{"prefix_sha256",prefix},
     {"state_file",name},{"state_bytes",result.physical_bytes},{"storage",storage_json(result)},{"frames",frames}};
+   if(extra.is_object() && extra.size()<=8)for(const auto &item:extra.items())meta[item.key()]=item.value();
    {
     timer clock{last_commit_ms};writer->publish_as(generation.u8string());payload_published=true;
     if(corrupt_manifest)cache_rename(corrupt_manifest->value,quarantine,false);

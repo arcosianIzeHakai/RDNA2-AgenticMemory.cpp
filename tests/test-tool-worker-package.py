@@ -28,14 +28,17 @@ class PackageContract(unittest.TestCase):
     def test_worker_required_in_native_receipt(self):
         self.assertEqual(create.NATIVE, validate.NATIVE)
         self.assertIn('llama-tool-worker.exe', create.NATIVE)
+        self.assertIn('rdna2-media-worker.exe', create.NATIVE)
         receipt = dict(source_commit='a' * 40, embedded_build_identifier='fixture',
                        embedded_build_commit='b' * 40, embedded_build_dirty=False,
                        embedded_build_number=1, native_version='fixture',
                        artifacts=[dict(name=n, bytes=1, sha256='c' * 64) for n in create.NATIVE])
         self.assertEqual(set(create.validate_baseline(receipt)), set(create.NATIVE))
-        receipt['artifacts'] = [r for r in receipt['artifacts'] if r['name'] != 'llama-tool-worker.exe']
-        with self.assertRaises(ValueError):
-            create.validate_baseline(receipt)
+        for worker in ('llama-tool-worker.exe', 'rdna2-media-worker.exe'):
+            missing = [r for r in receipt['artifacts'] if r['name'] != worker]
+            with self.assertRaises(ValueError):
+                create.validate_baseline(dict(receipt, artifacts=missing))
+        self.assertIn('msvcp140_codecvt_ids.dll', create.VC)
 
 
 @unittest.skipUnless(os.environ.get('RDNA2_TOOL_WORKER_BINARY'), 'requires actual compiled worker')

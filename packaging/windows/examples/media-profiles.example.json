@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "worker_path": "bin/rdna2-media-worker.exe",
+  "audio_worker_path": "bin/rdna2-audio-worker.exe",
+  "output_root": "user-data/media-output",
+  "model_catalog": "config/media-model-catalog.json",
+  "queue": {"max_jobs": 0},
+  "retention": {"max_jobs": 0, "max_age_hours": 0, "max_total_bytes": 0},
+  "limits": {"max_output_bytes_per_job": 0, "min_free_disk_bytes": 0},
+  "profiles": [
+    {
+      "id": "example-image-q8",
+      "kind": "image",
+      "diffusion_path": "D:\\Models\\replace-diffusion-q8.gguf",
+      "encoder_path": "D:\\Models\\replace-encoder-q8.gguf",
+      "vae_path": "D:\\Models\\replace-native-vae.safetensors",
+      "weight_format": "q8",
+      "backend": "hip",
+      "device": 0,
+      "cache": {
+        "mode": "disabled",
+        "conditioning_cache_size": 0
+      },
+      "defaults": {
+        "width": 1024,
+        "height": 1024,
+        "steps": 20,
+        "sampler": "euler",
+        "scheduler": "discrete",
+        "guidance": 3.5
+      },
+      "architecture": "gfx1030"
+    },
+    {
+      "id": "example-video-q8",
+      "kind": "video",
+      "diffusion_path": "D:\\Models\\replace-video-diffusion-q8.gguf",
+      "encoder_path": "D:\\Models\\replace-video-encoder-q8.gguf",
+      "vae_path": "D:\\Models\\replace-video-native-vae.safetensors",
+      "weight_format": "q8",
+      "backend": "hip",
+      "device": 0,
+      "cache": {
+        "mode": "persistent",
+        "conditioning_cache_size": 0,
+        "cache_dir": "D:\\Codex\\work\\RDNA2-Media-Generation\\conditioning-cache"
+      },
+      "defaults": {
+        "width": 512,
+        "height": 512,
+        "steps": 20,
+        "video_frames": 6,
+        "fps": 16
+      },
+      "architecture": "gfx1030"
+    }
+  ]
+}

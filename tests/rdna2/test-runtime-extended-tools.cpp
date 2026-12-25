@@ -1235,7 +1235,13 @@ void test_browser_cdp(RuntimeHub & hub) {
         const auto nav = run_tool(hub, "browser_cdp", common(nav_args));
         require(nav.value("ok", false), "browser_cdp evaluate (navigate) failed: " + nav.dump());
 
-        const auto dom = run_tool(hub, "browser_cdp", common({{"action", "dom"}}));
+        nlohmann::json dom;
+        for (int attempt = 0; attempt < 50; ++attempt) {
+            dom = run_tool(hub, "browser_cdp", common({{"action", "dom"}}));
+            if (dom.value("ok", false) &&
+                    dom.value("markdown", std::string()).find("hub-edge-ok") != std::string::npos) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
         require(dom.value("ok", false), "browser_cdp dom failed: " + dom.dump());
         require(dom.value("markdown", std::string()).find("hub-edge-ok") != std::string::npos,
                 "the DOM projection does not contain the page text");

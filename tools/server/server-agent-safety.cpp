@@ -16,6 +16,7 @@
 #include <fstream>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <queue>
 #include <regex>
 #include <set>
@@ -2013,24 +2014,93 @@ void CRepairDispatchGate::clear() {
     execution_rounds_.clear();
 }
 
+namespace {
+std::vector<std::string> destructive_tokens(const std::string & text) {
+    std::vector<std::string> out;
+    std::string cur;
+    for (char c : text) {
+        const bool sep = std::isspace(static_cast<unsigned char>(c)) ||
+                c == ';' || c == '|' || c == '&' || c == '(' || c == ')' ||
+                c == '{' || c == '}' || c == '<' || c == '>' || c == '\n' || c == '\r';
+        if (sep) {
+            if (!cur.empty()) { out.push_back(cur); cur.clear(); }
+        } else {
+            cur.push_back(c);
+        }
+    }
+    if (!cur.empty()) out.push_back(cur);
+    return out;
+}
+
+bool destructive_command_text(const std::string & text) {
+    static const std::set<std::string> commands = {
+        "rm", "rmdir", "rd", "del", "erase", "mv", "move", "cp", "copy", "ren", "rename",
+        "kill", "taskkill", "pkill", "killall", "stop-process", "stop-service",
+        "format", "mkfs", "mkfs.ext4", "mkfs.ntfs", "diskpart", "fdisk", "parted", "dd",
+        "truncate", "chmod", "chown", "chgrp", "icacls", "takeown", "attrib", "shred",
+        "sdelete", "tee", "remove-item", "set-content", "add-content", "out-file",
+        "new-item", "move-item", "copy-item", "rename-item", "clear-content",
+        "restart-computer", "shutdown", "format-volume", "set-acl", "write-file", "delete_file"
+    };
+    if (text.find('>') != std::string::npos) return true; // stdout/stderr redirect overwrite
+    const auto tok = destructive_tokens(text);
+    for (size_t i = 0; i < tok.size(); ++i) {
+        const std::string & t = tok[i];
+        if (commands.count(t)) return true;
+        if (t == "sed") {
+            for (size_t j = i + 1; j < tok.size() && j <= i + 4; ++j) {
+                if (tok[j].size() >= 2 && tok[j][0] == '-') {
+                    for (char c : tok[j].substr(1)) if (c == 'i') return true;
+                }
+            }
+        }
+        if (t == "reg" && i + 1 < tok.size() &&
+                (tok[i + 1] == "add" || tok[i + 1] == "delete" || tok[i + 1] == "import")) return true;
+        if (t == "robocopy") {
+            for (size_t j = i + 1; j < tok.size(); ++j)
+                if (tok[j] == "/mir" || tok[j] == "/purge") return true;
+        }
+        if (t == "cipher") {
+            for (size_t j = i + 1; j < tok.size(); ++j) if (tok[j] == "/w") return true;
+        }
+        if (t == "python" || t == "python3" || t == "py" || t == "node" || t == "perl" || t == "ruby") {
+            for (size_t j = i + 1; j < tok.size(); ++j) {
+                if (tok[j] == "-c" || tok[j] == "-e") {
+                    const std::string joined = std::accumulate(tok.begin() + j + 1, tok.end(), std::string(" "));
+                    if (joined.find("rmtree") != std::string::npos || joined.find("os.remove") != std::string::npos ||
+                            joined.find("os.unlink") != std::string::npos || joined.find("rmdir") != std::string::npos ||
+                            joined.find("unlink") != std::string::npos || joined.find("fs.rm") != std::string::npos ||
+                            joined.find("rimraf") != std::string::npos || joined.find("remove_tree") != std::string::npos)
+                        return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+} // namespace
+
 bool TwoKeyGate::is_destructive_action(const std::string & action, const std::string & target) {
-    if (to_lower_ascii(action) == "pty_exec") return true;
+    const std::string a = to_lower_ascii(action);
     const std::string combined = to_lower_ascii(action + " " + target);
-    static const std::vector<std::string> destructive_markers = {
+    if (a == "pty_exec") return true;
+    static const std::vector<std::string> destructive_tool_markers = {
         "delete", "overwrite", "git push", "git_push", "git reset --hard", "git clean -f",
-        "format", "truncate", "unlink", "remove-item", "clear-content", "set-content",
+        "truncate", "unlink", "remove-item", "clear-content", "set-content",
         "out-file", "new-item", "move-item", "copy-item", "rename-item", "stop-process",
         "restart-computer", "shutdown", "format-volume", "diskpart", "cipher /w",
-        "robocopy /mir", "del /", "del ", "erase ", "rmdir", "rd /", "rm ", "rm -",
-        "write-file", "write_file", "delete_file", "delete file", "hid_input",
+        "robocopy /mir", "write-file", "write_file", "delete_file", "delete file", "hid_input",
         // Privileged runtime capabilities. These dispatchers execute external
         // code or cross-process messages, so the two-key gate must treat them
         // as destructive-class actions instead of authorizing them implicitly.
         "ipc_dispatch", "compile_and_load_extension", "workspace_edit_commit"
     };
-    return std::any_of(destructive_markers.begin(), destructive_markers.end(), [&](const std::string & marker) {
-        return combined.find(marker) != std::string::npos;
-    });
+    if (std::any_of(destructive_tool_markers.begin(), destructive_tool_markers.end(), [&](const std::string & marker) {
+            return a.find(marker) != std::string::npos || combined.find(marker) != std::string::npos;
+        })) return true;
+    // Command-string targets are classified by command tokens, not substrings:
+    // "format" must not match "information" and "rm" must not match "perform".
+    return destructive_command_text(a + " " + (a == "delete" || a == "write" ? combined : target));
 }
 
 std::string TwoKeyGate::key_for(const std::string & action, const std::string & target) {

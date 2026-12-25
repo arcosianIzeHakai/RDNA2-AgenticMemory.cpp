@@ -16,6 +16,7 @@
 #include "fit.h"
 #include "llama.h"
 #include "log.h"
+#include <cpp-httplib/httplib.h>
 
 #include <algorithm>
 #include <atomic>
@@ -754,13 +755,16 @@ static int server_run_router(common_params & params, int argc, char ** argv, con
         SRV_INF("%s: cleaning up before exit...\n", __func__);
         // stop the session GC first, it finalizes live sessions and wakes pending readers
         server_runtime_hub::RuntimeHub::instance().stop_argus_worker();
+        server_runtime_hub::RuntimeHub::instance().stop_media();
+        server_runtime_hub::RuntimeHub::instance().set_media_lifecycle({});
+        server_runtime_hub::RuntimeHub::instance().set_media_local_lifecycle({});
         server_argus_inference::reset_backend();
         server_argus_inference::set_tool_backend({}, {});
         server_stream_session_manager_stop();
         if (models_routes.has_value()) {
             models_routes->models.archive_service.stop();
             models_routes->stopping.store(true); // maybe redundant, but just to be safe
-            models_routes->models.unload_all();
+            models_routes->models.unload_all(true);
         }
         mcp_mgr.shutdown();
         llama_backend_free();
@@ -917,6 +921,9 @@ static int server_run_instance(common_params & params, server_role & role, commo
         SRV_INF("%s: cleaning up before exit...\n", __func__);
         // stop the session GC first, it finalizes live sessions and wakes pending readers
         server_runtime_hub::RuntimeHub::instance().stop_argus_worker();
+        server_runtime_hub::RuntimeHub::instance().stop_media();
+        server_runtime_hub::RuntimeHub::instance().set_media_lifecycle({});
+        server_runtime_hub::RuntimeHub::instance().set_media_local_lifecycle({});
         server_argus_inference::reset_backend();
         server_argus_inference::set_tool_backend({}, {});
         server_stream_session_manager_stop();
@@ -1009,6 +1016,70 @@ static int server_run_instance(common_params & params, server_role & role, commo
     }
 
     routes.update_meta(ctx_server);
+    server_media_gen::lifecycle local_media{
+        [&ctx_server](const nlohmann::json &, nlohmann::json & checkpoint, std::string & error) {
+            return ctx_server.park_for_media(checkpoint, error);
+        },
+        [&ctx_server](const nlohmann::json & checkpoint, std::string & error) {
+            return ctx_server.restore_after_media(checkpoint, error);
+        }
+    };
+    auto & media_hub = server_runtime_hub::RuntimeHub::instance();
+    media_hub.set_media_local_lifecycle(local_media);
+    if (managed) {
+        const char * port_env = std::getenv(SERVER_ENV_ROUTER_PORT);
+        const char * token_env = std::getenv("BEELLAMA_MEDIA_LEASE_TOKEN");
+        const char * key_env = std::getenv("BEELLAMA_MEDIA_ROUTER_API_KEY");
+        const int router_port = port_env ? std::stoi(port_env) : 0;
+        const std::string media_token = token_env ? token_env : "";
+        const std::string router_api_key = key_env ? key_env : "";
+        auto rpc = [router_port, media_token, router_api_key](const std::string & op, const nlohmann::json & input,
+                nlohmann::json & output, std::string & error) {
+            if (router_port <= 0 || router_port > 65535 || media_token.empty()) {
+                error = "router media lease is not configured";
+                return false;
+            }
+            try {
+                httplib::Client client("127.0.0.1", router_port);
+                client.set_connection_timeout(5);
+                client.set_read_timeout(300);
+                auto body = input;
+                body["op"] = op;
+                httplib::Headers headers{{"X-Media-Lease-Token", media_token}};
+                if (!router_api_key.empty()) headers.emplace("Authorization", "Bearer " + router_api_key);
+                auto response = client.Post("/v1/runtime", headers, body.dump(), "application/json");
+                if (!response || response->status != 200) {
+                    std::string detail;
+                    if (response && !response->body.empty()) {
+                        try {
+                            const auto err_json = nlohmann::json::parse(response->body);
+                            detail = err_json.value("error", std::string());
+                        } catch (...) {}
+                    }
+                    error = detail.empty() ? "router media lease request failed" : detail;
+                    return false;
+                }
+                const auto result = nlohmann::json::parse(response->body);
+                if (!result.value("ok", false)) {
+                    error = result.value("error", std::string("router refused media lease"));
+                    return false;
+                }
+                output = result.value("checkpoint", nlohmann::json::object());
+                return true;
+            } catch (const std::exception & e) { error = e.what(); return false; }
+        };
+        media_hub.set_media_lifecycle({
+            [rpc](const nlohmann::json & request, nlohmann::json & checkpoint, std::string & error) {
+                return rpc("media.lease_park", request, checkpoint, error);
+            },
+            [rpc](const nlohmann::json & checkpoint, std::string & error) {
+                nlohmann::json ignored;
+                return rpc("media.lease_restore", {{"checkpoint", checkpoint}}, ignored, error);
+            }
+        });
+    } else {
+        media_hub.set_media_lifecycle(std::move(local_media));
+    }
     ctx_http.is_ready.store(true);
 
     SRV_INF("%s", "model loaded\n");

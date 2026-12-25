@@ -5,7 +5,7 @@
  */
 
 /** llama.app model catalog used as the default model list. Online-only source; the discover feature requires an internet connection anyway. */
-export const MODELS_DISCOVER_CATALOG_URL = 'https://llama.app/v1/catalog.json';
+export const MODELS_DISCOVER_CATALOG_URL = '';
 
 /**
  * Catalog repos fetched in parallel per batch; small on purpose so the HF API

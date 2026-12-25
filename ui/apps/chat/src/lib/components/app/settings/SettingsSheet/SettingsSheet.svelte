@@ -21,6 +21,7 @@
 	import { SearchInput } from '#lib/components/app/index.ts';
 	import {
 		SettingsChatCpuModelsTab,
+		SettingsChatMediaTab,
 		SettingsChatFieldsInset,
 		SettingsChatImportExportTab,
 		SettingsChatLogsTab,
@@ -505,6 +506,8 @@
 		<SettingsChatRuntimeTab />
 	{:else if slug === SETTINGS_SECTION_SLUGS.CPU_MODELS}
 		<SettingsChatCpuModelsTab />
+{:else if slug === SETTINGS_SECTION_SLUGS.MEDIA}
+		<SettingsChatMediaTab />
 	{:else if slug === SETTINGS_SECTION_SLUGS.VOICE}
 		<SettingsChatVoiceTab
 			fields={advancedSection?.fields ?? []}

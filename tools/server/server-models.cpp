@@ -37,6 +37,7 @@
 #include <fstream>
 #include <random>
 #include <sstream>
+#include <iomanip>
 #include <cstring>
 
 #ifndef _WIN32
@@ -677,6 +678,13 @@ server_models::server_models(
               base_preset(ctx_preset.load_from_args(argc, argv)),
               sched(std::make_unique<server_models_sched>(*this)),
               monitor(std::make_unique<server_monitor>(*this)) {
+    {
+        std::random_device random;
+        std::ostringstream token;
+        token << std::hex;
+        for (int i = 0; i < 8; ++i) token << std::setw(8) << std::setfill('0') << uint32_t(random());
+        media_token_ = token.str();
+    }
     if (promoted) {
         promoted_initial = base_preset;
         promoted_initial_name = server_get_model_name(params);
@@ -1457,6 +1465,7 @@ void server_models::load(const std::string & name, const load_options & opts) {
     // edge case: block until any in-progress reload has finished so we always load
     // against the freshest preset and a consistent mapping state
     cv.wait(lk, [this]() { return !is_reloading; });
+    if (media_fenced_) throw std::runtime_error("media GPU lease is active");
 
     // a download over an existing entry is decided under the lock, so a load of the
     // same model cannot start in between: a paused download or an idle cached model
@@ -1532,6 +1541,9 @@ void server_models::load(const std::string & name, const load_options & opts) {
         std::vector<std::string> child_args = inst.meta.args; // copy
         std::vector<std::string> child_env  = base_env; // copy
         child_env.push_back(std::string(SERVER_ENV_ROUTER_PORT) + "=" + std::to_string(base_params.port));
+        set_child_env(child_env, "BEELLAMA_MEDIA_LEASE_TOKEN", media_token_);
+        const auto media_api_keys = get_child_api_keys(base_env);
+        if (!media_api_keys.empty()) set_child_env(child_env, "BEELLAMA_MEDIA_ROUTER_API_KEY", media_api_keys.front());
         if (!hf_token.empty()) {
             set_environment_value(child_env, "HF_TOKEN", hf_token);
         }
@@ -1643,8 +1655,134 @@ void server_models::on_child_exit(const std::string & name, const std::shared_pt
     }
 }
 
+// Direct, authenticated child RPC. It bypasses normal proxy admission because
+// the router has already fenced that admission for this lease.
+static bool media_child_rpc(int port, const std::string & token, const std::vector<std::string> & keys,
+        const json & body, json & reply, std::string & error, bool * uncertain = nullptr) {
+    try {
+        httplib::Client cli(CHILD_ADDR, port);
+        cli.set_connection_timeout(5);
+        cli.set_read_timeout(180);
+        cli.set_write_timeout(10);
+        httplib::Headers headers{{"X-Media-Lease-Token",token}};
+        if (!keys.empty()) headers.emplace("Authorization","Bearer " + keys.front());
+        auto res = cli.Post("/v1/runtime",headers,body.dump(),"application/json");
+        if (!res) {
+            if (uncertain) *uncertain = true;
+            error = "media child is unreachable"; return false;
+        }
+        if (uncertain && res->status >= 500) *uncertain = true;
+        if (uncertain) *uncertain = true; // Parsing can fail after a successful park.
+        reply = json::parse(res->body);
+        if (uncertain) *uncertain = res->status >= 500;
+        if (res->status != 200 || !reply.value("ok",false)) {
+            error = reply.value("error",std::string("media child refused lease")); return false;
+        }
+        return true;
+    } catch (const std::exception & e) { error = e.what(); return false; }
+}
+
+bool server_models::media_park_all(const json &, json & checkpoint, std::string & error) {
+    json children = json::array();
+    std::string lease;
+    {
+        std::unique_lock<std::mutex> lk(mutex);
+        if (sched->is_measuring(lk)) { error = "a GPU memory measurement is active"; return false; }
+        if (media_fenced_ || media_transition_) { error = "media lease already active"; return false; }
+        if (!stopping_models.empty()) { error = "a model is stopping"; return false; }
+        for (const auto & item : mapping) {
+            const auto & m = item.second.meta;
+            if (m.status == SERVER_MODEL_STATUS_LOADING) { error = "a model is loading"; return false; }
+            if (m.is_ready_or_sleep()) children.push_back({{"name",item.first},{"port",m.port}});
+        }
+        std::random_device rd;
+        std::ostringstream id;
+        id << std::hex << uint32_t(rd()) << uint32_t(rd()) << uint32_t(rd()) << uint32_t(rd());
+        lease = id.str();
+        media_lease_id_ = lease;
+        media_children_ = json::array();
+        media_unknown_child_ = false;
+        media_fenced_ = true;
+        media_transition_ = true;
+    }
+    const auto keys = get_child_api_keys(base_env);
+    for (auto child : children) {
+        json reply;
+        bool uncertain = false;
+        if (!media_child_rpc(child.at("port").get<int>(),media_token_,keys,
+                {{"op","media.local_park"}},reply,error,&uncertain) || !reply.contains("checkpoint")) {
+            if (reply.is_object() && reply.value("ok",false) && !reply.contains("checkpoint")) uncertain = true;
+            if (uncertain) {
+                std::lock_guard<std::mutex> lk(mutex);
+                media_unknown_child_ = true;
+            }
+            if (error.empty()) error = "child did not acknowledge durable checkpoint";
+            break;
+        }
+        child["checkpoint"] = reply.at("checkpoint");
+        std::lock_guard<std::mutex> lk(mutex);
+        media_children_.push_back(child);
+    }
+    bool all;
+    {
+        std::lock_guard<std::mutex> lk(mutex);
+        all = media_children_.size() == children.size();
+        media_transition_ = false;
+    }
+    checkpoint = {{"lease_id",lease}};
+    if (!all) {
+        std::string rollback_error;
+        if (!media_restore_all(checkpoint,rollback_error))
+            error += "; rollback failed: " + rollback_error;
+        return false;
+    }
+    return true;
+}
+
+bool server_models::media_restore_all(const json & checkpoint, std::string & error) {
+    {
+        std::lock_guard<std::mutex> lk(mutex);
+        if (!media_fenced_ || media_transition_ || !checkpoint.is_object() ||
+                checkpoint.value("lease_id",std::string()) != media_lease_id_) {
+            error = "invalid or busy media lease"; return false;
+        }
+        media_transition_ = true;
+    }
+    const auto keys = get_child_api_keys(base_env);
+    for (;;) {
+        json child;
+        {
+            std::lock_guard<std::mutex> lk(mutex);
+            if (media_children_.empty()) break;
+            child = media_children_.back();
+        }
+        json reply;
+        if (!media_child_rpc(child.at("port").get<int>(),media_token_,keys,
+                {{"op","media.local_restore"},{"params",{{"checkpoint",child.at("checkpoint")}}}},reply,error)) {
+            std::lock_guard<std::mutex> lk(mutex);
+            media_transition_ = false;
+            return false;
+        }
+        std::lock_guard<std::mutex> lk(mutex);
+        media_children_.erase(media_children_.size()-1);
+    }
+    {
+        std::unique_lock<std::mutex> lk(mutex);
+        if (media_unknown_child_) {
+            media_transition_ = false;
+            error = "child park outcome unknown; GPU lease remains fenced";
+            return false;
+        }
+        media_fenced_ = false; media_transition_ = false; media_lease_id_.clear();
+        sched->tick(lk);
+        cv.notify_all();
+    }
+    return true;
+}
+
 void server_models::unload(const std::string & name) {
     std::unique_lock<std::mutex> lk(mutex);
+    if (media_fenced_) throw std::runtime_error("media GPU lease is active");
     auto it = mapping.find(name);
     if (it != mapping.end()) {
         if (it->second.meta.status == SERVER_MODEL_STATUS_DOWNLOADING) {
@@ -1671,8 +1809,9 @@ void server_models::unload(const std::string & name) {
     }
 }
 
-void server_models::unload_all() {
+void server_models::unload_all(bool shutdown) {
     std::unique_lock<std::mutex> lk(mutex);
+    if (media_fenced_ && !shutdown) throw std::runtime_error("media GPU lease is active");
     sched->cancel_measurements(lk);
     for (auto & [name, inst] : mapping) {
         if (inst.meta.status == SERVER_MODEL_STATUS_DOWNLOADING) {
@@ -1916,6 +2055,7 @@ bool server_models::ensure_model_ready(const std::string & name, const std::func
     bool stopping;
     {
         std::lock_guard<std::mutex> lk(mutex);
+        if (media_fenced_) throw std::runtime_error("media GPU lease is active");
         stopping = stopping_models.count(name) > 0;
     }
     if (!stopping && meta->is_ready()) {
@@ -2038,6 +2178,7 @@ server_http_res_ptr server_models::proxy_request(const server_http_req & req, co
     }
     {
         std::unique_lock<std::mutex> lk(mutex);
+        if (media_fenced_) throw std::runtime_error("media GPU lease is active");
         if (update_last_used) {
             mapping[name].meta.last_used = ggml_time_ms();
         }
@@ -2100,6 +2241,7 @@ void server_models::proxy_ws(const server_http_req & req, server_http_context::w
     }
     {
         std::unique_lock<std::mutex> lk(mutex);
+        if (media_fenced_) { send_error("media GPU lease is active"); return; }
         mapping[name].meta.last_used = ggml_time_ms();
         mapping[name].req_count++;
     }
@@ -3391,6 +3533,17 @@ private:
 void server_models_routes::install_board_host() {
     static router_board_host host(models);
     server_runtime_hub::RuntimeHub::instance().set_board_model_host(&host);
+    server_media_gen::lifecycle media_hooks;
+    media_hooks.park = [this](const nlohmann::json & request, nlohmann::json & checkpoint, std::string & error) {
+        json saved;
+        bool ok = models.media_park_all(json::parse(request.dump()),saved,error);
+        if (ok) checkpoint = nlohmann::json::parse(saved.dump());
+        return ok;
+    };
+    media_hooks.restore = [this](const nlohmann::json & checkpoint, std::string & error) {
+        return models.media_restore_all(json::parse(checkpoint.dump()),error);
+    };
+    server_runtime_hub::RuntimeHub::instance().set_media_router_lifecycle(std::move(media_hooks),models.media_token());
     auto serial = std::make_shared<std::mutex>();
     server_argus_inference::set_backend(
         [this] {

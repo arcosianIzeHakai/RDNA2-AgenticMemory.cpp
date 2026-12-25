@@ -5,6 +5,7 @@
 	import { SearchInput } from '#lib/components/app/index.ts';
 	import {
 		SettingsChatCpuModelsTab,
+		SettingsChatMediaTab,
 		SettingsChatDesktopSidebar,
 		SettingsChatEssentials,
 		SettingsChatFields,
@@ -468,6 +469,8 @@
 				<SettingsChatRuntimeTab />
 			{:else if activeSection.slug === SETTINGS_SECTION_SLUGS.CPU_MODELS}
 				<SettingsChatCpuModelsTab />
+{:else if activeSection.slug === SETTINGS_SECTION_SLUGS.MEDIA}
+				<SettingsChatMediaTab />
 			{:else}
 				{@render groups(activeGroups, activeSection)}
 

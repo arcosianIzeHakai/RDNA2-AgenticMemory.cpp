@@ -4,6 +4,8 @@
 	// shared chrome shell.
 
 	import ToolCallBlock from './ToolCallBlock.svelte';
+	import MediaJob from '#lib/components/app/settings/SettingsChat/MediaJob.svelte';
+	import { mediaReceiptFromText } from '#lib/utils/media-generation.mjs';
 	import ToolCallTitle from './ToolCallTitle.svelte';
 	import { simpleToolArgFields } from '@ggml-org/llama-harness';
 	import { Loader2 } from '@lucide/svelte';
@@ -34,6 +36,14 @@
 	let { attachments, isStreaming, onToggle, open, section }: Props = $props();
 
 	const { fullHeightBlocks } = useFullHeightBlocks();
+	const mediaJobId = $derived(
+		section.toolName === 'generate_image' ||
+			section.toolName === 'generate_video' ||
+			section.toolName === 'generate_audio' ||
+			section.toolName === 'generate_speech'
+			? mediaReceiptFromText(section.toolResult)
+			: ''
+	);
 
 	const argFields = $derived(simpleToolArgFields(section.toolArgs));
 	const outputKind = $derived(classifyToolResult(section.toolResult));
@@ -61,6 +71,9 @@
 	{/snippet}
 
 	{#snippet children(_meta, ctx)}
+		{#if mediaJobId}
+			<MediaJob jobId={mediaJobId} />
+		{/if}
 		{#if ctx.isStreamingCall}
 			<div class="mb-2 flex items-center gap-2 text-caption text-muted-foreground/70">
 				<span>Input</span>

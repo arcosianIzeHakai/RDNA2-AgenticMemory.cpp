@@ -132,41 +132,119 @@ void server_queue::pop_deferred_task(int id_slot) {
 
 void server_queue::wait_until_no_sleep() {
     std::unique_lock<std::mutex> lock(mutex_tasks);
+    condition_tasks.wait(lock, [&] { return !external_park_requested || !running; });
+    if (!running) throw std::runtime_error("server stopped before model admission");
     idle_stop->store(true);
     // Admit before notifying the sleeping owner: it must not re-enter sleep
     // between announcing wake completion and this waiter regaining the lock.
     n_inflight++;
     if (sleeping) {
         if (!req_stop_sleeping) {
+            wake_error.clear();
             QUE_DBG("%s", "requesting to stop sleeping\n");
             req_stop_sleeping = true;
             condition_tasks.notify_one(); // only main thread is waiting on this
         }
         QUE_DBG("%s", "waiting until no sleep\n");
         condition_tasks.wait(lock, [&]{
-            return !sleeping || !running;
+            return !sleeping || !running || !wake_error.empty();
         });
+        if (!wake_error.empty()) {
+            --n_inflight;
+            throw std::runtime_error(wake_error);
+        }
     }
 }
 
 bool server_queue::acquire_awake_lease() {
     std::unique_lock<std::mutex> lock(mutex_tasks);
+    condition_tasks.wait(lock, [&] { return !external_park_requested || !running; });
     if (!running) return false;
     ++n_awake_leases;
     if (sleeping) {
         if (!req_stop_sleeping) {
+            wake_error.clear();
             QUE_DBG("%s", "awake lease requesting to stop sleeping\n");
             req_stop_sleeping = true;
             condition_tasks.notify_one();
         }
         condition_tasks.wait(lock, [&] {
-            return !sleeping || !running;
+            return !sleeping || !running || !wake_error.empty();
         });
-        if (!running) {
+        if (!running || !wake_error.empty()) {
             GGML_ASSERT(n_awake_leases > 0);
             --n_awake_leases;
             return false;
         }
+    }
+    return true;
+}
+
+void server_queue::report_external_park_failure(const std::string & reason) {
+    std::lock_guard<std::mutex> lock(mutex_tasks);
+    if (!external_park_requested) return;
+    if (external_park_error.empty()) {
+        external_park_error = reason.empty() ? "durable checkpoint export refused before sleep" : reason;
+    }
+    condition_tasks.notify_all();
+}
+
+bool server_queue::park_for_external_worker(int64_t timeout_ms, bool & was_sleeping, std::string & error) {
+    std::unique_lock<std::mutex> lock(mutex_tasks);
+    if (!running || external_park_requested) {
+        error = running ? "GPU handoff already in progress" : "server is stopping";
+        return false;
+    }
+    external_was_sleeping = sleeping;
+    was_sleeping = sleeping;
+    external_park_requested = true;
+    external_park_ready = sleeping;
+    external_park_error.clear();
+    idle_stop->store(true);
+    condition_tasks.notify_all();
+    if (!condition_tasks.wait_for(lock, std::chrono::milliseconds(std::max<int64_t>(1, timeout_ms)), [&] {
+            return external_park_ready || !external_park_error.empty() || !running;
+        }) || !running) {
+        external_park_requested = false;
+        external_park_ready = false;
+        external_park_error.clear();
+        condition_tasks.notify_all();
+        error = running ? "timed out waiting for a durable, idle model checkpoint" : "server is stopping";
+        return false;
+    }
+    if (!external_park_error.empty()) {
+        error = external_park_error;
+        external_park_requested = false;
+        external_park_ready = false;
+        external_park_error.clear();
+        condition_tasks.notify_all();
+        return false;
+    }
+    return true;
+}
+
+bool server_queue::resume_after_external_worker(int64_t timeout_ms, std::string & error) {
+    std::unique_lock<std::mutex> lock(mutex_tasks);
+    if (!external_park_requested || !external_park_ready) {
+        error = "no completed GPU handoff to restore";
+        return false;
+    }
+    const bool restore_awake = !external_was_sleeping;
+    external_park_requested = false;
+    external_park_ready = false;
+    wake_error.clear();
+    if (restore_awake) req_stop_sleeping = true;
+    condition_tasks.notify_all();
+    if (!restore_awake) return true;
+    if (!condition_tasks.wait_for(lock, std::chrono::milliseconds(std::max<int64_t>(1, timeout_ms)), [&] {
+            return !sleeping || !running || !wake_error.empty();
+        })) {
+        error = "timed out restoring the language model; durable checkpoint retained";
+        return false;
+    }
+    if (!running || !wake_error.empty()) {
+        error = !wake_error.empty() ? wake_error : "server stopped during model restore";
+        return false;
     }
     return true;
 }
@@ -199,7 +277,7 @@ void server_queue::release_inflight() {
 
 bool server_queue::try_hold_awake() {
     std::unique_lock<std::mutex> lock(mutex_tasks);
-    if (!running || sleeping) return false;
+    if (!running || sleeping || external_park_requested) return false;
     idle_stop->store(true);
     ++n_inflight;
     return true;
@@ -442,6 +520,7 @@ void server_queue::start_loop(int64_t idle_sleep_ms) {
     constexpr auto max_wait_time = std::chrono::seconds(1);
     auto should_sleep = [&]() -> bool {
         // caller must hold mutex_tasks
+        if (external_park_requested) return n_inflight == 0 && !worker.busy && !worker.yielding;
         if (idle_sleep_ms < 0 || n_inflight > 0 || n_awake_leases > 0 || idle_work_wakeup || idle_retry_deadline_ms) {
             return false;
         }
@@ -494,6 +573,12 @@ void server_queue::start_loop(int64_t idle_sleep_ms) {
                     lock.lock();
                     if (!running) break;
                     if (!ready) {
+                        if (external_park_requested) {
+                            if (external_park_error.empty()) {
+                                external_park_error = "durable checkpoint export refused before sleep";
+                            }
+                            condition_tasks.notify_all();
+                        }
                         // A zero sleep timeout must not spin on a refused
                         // durable export. Real requests still wake promptly.
                         condition_tasks.wait_for(lock, max_wait_time, [&] {
@@ -511,12 +596,16 @@ void server_queue::start_loop(int64_t idle_sleep_ms) {
                 for (auto & cb : callback_sleeping_state) {
                     cb(true);
                 }
+                if (external_park_requested) {
+                    external_park_ready = true;
+                    condition_tasks.notify_all();
+                }
                 req_stop_sleeping = false;
                 // A private CPU deadline services archive maintenance without
                 // waking/loading the model or entering update_slots(). Its
                 // first pass follows the mandatory durability barrier above.
                 int64_t cpu_deadline = callback_sleeping_cpu_work ? ggml_time_ms() : 0;
-                while (running && !req_stop_sleeping) {
+                while (running && (!req_stop_sleeping || external_park_requested)) {
                     const bool quiescent = queue_tasks.empty() && queue_tasks_deferred.empty() &&
                         queue_tasks_unhandled.empty() && n_inflight == 0 && !worker.busy && !worker.yielding;
                     const auto cpu_now = ggml_time_ms();
@@ -543,9 +632,26 @@ void server_queue::start_loop(int64_t idle_sleep_ms) {
                 QUE_INF("%s", "exiting sleeping state\n");
                 req_stop_sleeping = false;
                 // Call order cb{N} -> cb1 -> cb0
-                for (size_t i = callback_sleeping_state.size(); i > 0; i--) {
-                    callback_sleeping_state[i - 1](false);
+                bool restored = false;
+                while (running && !restored) {
+                    try {
+                        for (size_t i = callback_sleeping_state.size(); i > 0; i--)
+                            callback_sleeping_state[i - 1](false);
+                        restored = true;
+                        wake_error.clear();
+                    } catch (const std::exception & error) {
+                        wake_error = std::string("language model restore failed: ") + error.what();
+                        req_stop_sleeping = false;
+                        condition_tasks.notify_all();
+                        // Never run update_slots with a missing context. A
+                        // later request may retry; the SSD checkpoint stays.
+                        condition_tasks.wait(lock, [&] {
+                            return !running || (req_stop_sleeping && !external_park_requested);
+                        });
+                        req_stop_sleeping = false;
+                    }
                 }
+                if (!running) break;
                 sleeping = false;
                 time_last_task = ggml_time_ms();
                 condition_tasks.notify_all(); // notify wait_until_no_sleep()
@@ -554,6 +660,7 @@ void server_queue::start_loop(int64_t idle_sleep_ms) {
                 // wait for new tasks or timeout for checking sleeping condition
                 const auto observed_retry = idle_retry_deadline_ms;
                 const auto observed_maintenance = idle_maintenance_deadline_ms;
+                const bool observed_external = external_park_requested;
                 auto wait_time=std::chrono::duration_cast<std::chrono::milliseconds>(max_wait_time);
                 for (const auto deadline : {observed_retry, observed_maintenance}) {
                     if (deadline) {
@@ -562,6 +669,7 @@ void server_queue::start_loop(int64_t idle_sleep_ms) {
                 }
                 bool res = condition_tasks.wait_for(lock, wait_time, [&]{
                     return !queue_tasks.empty() || idle_work_wakeup || !running ||
+                        external_park_requested != observed_external ||
                         idle_retry_deadline_ms != observed_retry || idle_maintenance_deadline_ms != observed_maintenance;
                 });
                 if (res) {

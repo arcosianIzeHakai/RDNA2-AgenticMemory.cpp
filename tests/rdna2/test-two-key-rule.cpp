@@ -14,6 +14,17 @@ int main() {
         const std::string target = "D:/data/report.bin";
         CHECK(TwoKeyGate::is_destructive_action(action, target));
         CHECK(!TwoKeyGate::is_destructive_action("read_file", "D:/data/report.bin"));
+        // Substring false positives must not trigger the gate.
+        CHECK(!TwoKeyGate::is_destructive_action("read_file", "D:/data/information.txt"));
+        CHECK(!TwoKeyGate::is_destructive_action("exec", "perform a read-only check"));
+        // Common destructive command forms previously missed by the denylist.
+        for (const auto & command : {
+                "mv a b", "kill 1234", "taskkill /F /IM x.exe", "sed -i s/a/b/ f",
+                "tee /etc/x", "chmod 777 f", "reg add HKCU\\X /v Y", "echo x > out.txt",
+                "python -c \"import shutil; shutil.rmtree('D:/x')\""}) {
+            CHECK(TwoKeyGate::is_destructive_action("exec", command));
+        }
+        CHECK(TwoKeyGate::is_destructive_action("format", "D:/scratch"));
         const std::string digest = TwoKeyGate::scope_digest(action, target);
         CHECK(digest.size() == 64);
         CHECK(digest == TwoKeyGate::scope_digest(action, target));

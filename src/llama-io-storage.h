@@ -13,6 +13,7 @@
 #include <cstring>
 #include <limits>
 #include <stdexcept>
+#include <string>
 
 namespace llama_storage_adapter_detail {
 using register_fn=llama_storage::staging_register_callback;
@@ -54,9 +55,20 @@ public:
     // extra output. The producer explicitly finishes after ALL frame appendices.
     void finish_metadata() {
         try {
-            if (failed) { throw std::runtime_error("storage-stream metadata writer failed"); }
+            if (failed) {
+                throw std::runtime_error("storage-stream metadata writer failed" +
+                    (error_text.empty() ? std::string() : ": " + error_text));
+            }
             if (!finished) { flush_metadata(); finished = true; }
-        } catch (...) { failed = true; throw; }
+        } catch (const std::exception & e) {
+            failed = true;
+            if (error_text.empty()) error_text = e.what();
+            throw;
+        } catch (...) {
+            failed = true;
+            if (error_text.empty()) error_text = "unknown storage-stream metadata error";
+            throw;
+        }
     }
 
     void write(const void * source, size_t bytes) override {
@@ -73,7 +85,15 @@ public:
                 }
                 written += bytes;
             }
-        } catch (...) { failed = true; throw; }
+        } catch (const std::exception & e) {
+            failed = true;
+            if (error_text.empty()) error_text = e.what();
+            throw;
+        } catch (...) {
+            failed = true;
+            if (error_text.empty()) error_text = "unknown storage-stream write error";
+            throw;
+        }
     }
 
     void write_tensor(ggml_tensor * tensor, size_t offset, size_t bytes) override {
@@ -111,11 +131,20 @@ public:
             done += count;
             written += count;
         }
-        } catch (...) { failed = true; throw; }
+        } catch (const std::exception & e) {
+            failed = true;
+            if (error_text.empty()) error_text = e.what();
+            throw;
+        } catch (...) {
+            failed = true;
+            if (error_text.empty()) error_text = "unknown storage-stream tensor error";
+            throw;
+        }
     }
 
     size_t n_bytes() override { return written; }
     const llama_storage_export_stats & export_stats() const noexcept { return exported; }
+    const std::string & last_error() const noexcept { return error_text; }
 
 private:
     void check_open() const {
@@ -133,6 +162,7 @@ private:
     const ggml_tensor * previous_tensor = nullptr;
     llama_storage::workspace_ticket metadata_ticket;
     std::vector<unsigned char> metadata;
+    std::string error_text;
     size_t buffered = 0;
     bool failed = false, finished = false;
     size_t written = 0;

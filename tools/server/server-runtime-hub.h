@@ -13,6 +13,7 @@
 #include "server-memory-archive.h"
 #include "server-runtime-dashboard.h"
 #include "server-media-cache.h"
+#include "server-media-gen.h"
 #include "server-feature-registry.h"
 #include "server-checkpoint-registry.h"
 #include "server-persona-adapters.h"
@@ -497,7 +498,8 @@ public:
             const std::string & tool_name,
             const nlohmann::json & args_json,
             bool owner_confirmed = false,
-            const std::string & expected_workspace = {});
+            const std::string & expected_workspace = {},
+            const std::function<bool()> & should_stop = {});
 
     // 1183 - episodic continuity. The anchor store of one conversation scope is
     // loaded from the identity profile's durable episodic layer at first use,
@@ -887,6 +889,17 @@ public:
     // Board controller (B): selects members from the preset catalogue, runs
     // them one at a time through the installed model host, evaluates the
     // answers with the CPU helper and records a decision receipt.
+    nlohmann::json media_telemetry_snapshot() const;
+    void stop_media() { media_gen_.stop(); }
+    void set_media_lifecycle(server_media_gen::lifecycle hooks) {
+        attach_media_observers(hooks);
+        media_gen_.set_lifecycle(std::move(hooks));
+    }
+    void set_media_local_lifecycle(server_media_gen::lifecycle hooks) { media_local_hooks_ = std::move(hooks); }
+    void set_media_router_lifecycle(server_media_gen::lifecycle hooks, const std::string & token) {
+        attach_media_observers(hooks);
+        media_router_hooks_ = hooks; media_router_token_ = token; media_gen_.set_lifecycle(std::move(hooks));
+    }
     void set_board_model_host(board_model_host * host) { board_model_host_ = host; }
     board_decision run_board(const board_signal & signal, const std::string & prompt,
             const std::string & catalogue_path = std::string(), size_t max_members = 3,
@@ -909,7 +922,7 @@ private:
             const std::string & tool_name,
             const nlohmann::json & args_json,
             bool owner_confirmed, const nlohmann::json & original_args,
-            const std::string & expected_workspace);
+            const std::string & expected_workspace, const std::function<bool()> & should_stop);
 
     struct board_scope_state {
         std::string chat;
@@ -924,9 +937,18 @@ private:
     };
     board_scope_state & board_scope_locked(const std::string & chat, const std::string & branch);
     void arm_board_locked(board_scope_state & scope, const std::string & reason);
+    void attach_media_observers(server_media_gen::lifecycle & hooks);
+    void handle_media_terminal(const nlohmann::json & job);
+    void handle_media_attached(const nlohmann::json & job);
+    bool archive_direct_media_job(const nlohmann::json & job, const std::string & branch);
     std::map<std::string, board_scope_state> board_scopes_;
     uint64_t board_trigger_count_ = 0;
     board_model_host * board_model_host_ = nullptr;
+    server_media_gen::service media_gen_;
+    server_media_gen::lifecycle media_local_hooks_, media_router_hooks_;
+    std::string media_router_token_;
+    mutable std::mutex media_telemetry_mu_;
+    nlohmann::json media_telemetry_stats_ = nlohmann::json::object();
     board_decision last_board_decision_;
     bool has_last_board_decision_ = false;
 
@@ -1302,5 +1324,8 @@ private:
     std::string prefill_last_attribution_;
     size_t prefill_last_origin_ranges_ = 0;
 };
+
+// Read-only policy query used by the early-dispatch regression test.
+bool streaming_tool_is_early_safe(const std::string & name);
 
 } // namespace server_runtime_hub

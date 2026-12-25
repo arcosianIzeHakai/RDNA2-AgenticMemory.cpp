@@ -34,6 +34,14 @@ private:
     bool running  = true; // set to false by terminate(), also before start_loop()
     bool sleeping = false;
     bool req_stop_sleeping = false;
+    // An external GPU worker may borrow VRAM only after the model-thread
+    // durability barrier and unload have completed. New model admissions wait
+    // here; health/status and CPU workers remain available.
+    bool external_park_requested = false;
+    bool external_park_ready = false;
+    bool external_was_sleeping = false;
+    std::string external_park_error;
+    std::string wake_error;
     bool idle_work_wakeup = false;
     int64_t idle_retry_deadline_ms = 0;
     int64_t time_last_task = 0;
@@ -106,6 +114,14 @@ public:
     // Hold an awake worker without waking/reloading a sleeping model. Used by
     // native unload flush RPCs, which must never load a model merely to exit.
     bool try_hold_awake();
+
+    bool park_for_external_worker(int64_t timeout_ms, bool & was_sleeping, std::string & error);
+    bool resume_after_external_worker(int64_t timeout_ms, std::string & error);
+    void report_external_park_failure(const std::string & reason);
+    bool external_worker_requested() {
+        std::lock_guard<std::mutex> lock(mutex_tasks);
+        return external_park_requested;
+    }
 
     // let the server sleep again once the caller no longer uses the server state
     void release_inflight();

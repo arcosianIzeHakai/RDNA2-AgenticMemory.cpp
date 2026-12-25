@@ -100,6 +100,8 @@
 	// synchronously, and tracking it would re-run the effect on every toggle - an
 	// endless retry while a repo stays failed
 	$effect(() => {
+		if (!uiStore.isDiscoverEnabled) return;
+
 		untrack(() => {
 			void modelsDiscoverStore.fetch();
 			void modelsDiscoverStore.search('');
@@ -187,7 +189,12 @@
 	<!-- One list instance, so the rows keep their state across search round trips;
 		 skeleton rows replace them while the initial catalog or a query loads. -->
 	<div>
-		{#if modelsDiscoverStore.error}
+		{#if !uiStore.isDiscoverEnabled}
+			<p class="p-4 text-body-sm text-muted-foreground">
+				Online model discovery is off by default for offline builds. Enable &ldquo;Use the Hugging
+				Face Hub API&rdquo; in Settings to browse online models.
+			</p>
+		{:else if modelsDiscoverStore.error}
 			<div class="flex flex-col items-start gap-2 p-4">
 				<p class="text-body-sm text-destructive">{modelsDiscoverStore.error}</p>
 

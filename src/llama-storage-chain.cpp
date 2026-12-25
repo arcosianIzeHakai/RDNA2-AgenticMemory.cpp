@@ -1582,6 +1582,37 @@ void accumulate(stream_metrics & total, const stream_metrics & value) noexcept {
         if (!std::isfinite(total.hash_cpu_ms)) total.hash_cpu_ms = value.hash_cpu_ms;
         else total.hash_cpu_ms += value.hash_cpu_ms;
     }
+    if (value.io_mode != 0 && total.io_mode == 0) total.io_mode = value.io_mode;
+    if (value.io_block_bytes != 0) total.io_block_bytes = std::max(total.io_block_bytes, value.io_block_bytes);
+    if (value.io_queue_depth != 0) total.io_queue_depth = std::max(total.io_queue_depth, value.io_queue_depth);
+    if (value.profile.volume_id[0] && !total.profile.volume_id[0]) total.profile = value.profile;
+    total.staging_pin_attempted = total.staging_pin_attempted || value.staging_pin_attempted;
+    total.staging_pin_succeeded = total.staging_pin_succeeded || value.staging_pin_succeeded;
+    total.staging_pin_fallback = total.staging_pin_fallback || value.staging_pin_fallback;
+    total.staging_pin_ms += value.staging_pin_ms;
+    total.staging_pinned_bytes = std::max(total.staging_pinned_bytes, value.staging_pinned_bytes);
+    total.prefetch_scheduled_leaves += value.prefetch_scheduled_leaves;
+    total.prefetch_no_slot_events += value.prefetch_no_slot_events;
+    total.prefetch_busy_at_refusal_max = std::max(total.prefetch_busy_at_refusal_max, value.prefetch_busy_at_refusal_max);
+    total.prefetch_view_reclaimed_slots += value.prefetch_view_reclaimed_slots;
+    total.prime_no_slot_events += value.prime_no_slot_events;
+    total.slot_wait_ms += value.slot_wait_ms;
+    total.slot_wait_events += value.slot_wait_events;
+    total.verified_leaf_wait_ms += value.verified_leaf_wait_ms;
+    total.verified_leaf_wait_events += value.verified_leaf_wait_events;
+    total.setup_ms += value.setup_ms;
+    total.setup_profile_lookup_ms += value.setup_profile_lookup_ms;
+    total.setup_open_validate_ms += value.setup_open_validate_ms;
+    total.setup_path_pin_ms += value.setup_path_pin_ms;
+    total.setup_queue_create_ms += value.setup_queue_create_ms;
+    total.setup_frame_io_ms += value.setup_frame_io_ms;
+    total.setup_table_verify_ms += value.setup_table_verify_ms;
+    total.setup_worker_start_ms += value.setup_worker_start_ms;
+    total.hash_leaf_work_wall_sum_ms += value.hash_leaf_work_wall_sum_ms;
+    if (value.metadata_io_mode != 0 && total.metadata_io_mode == 0) total.metadata_io_mode = value.metadata_io_mode;
+    total.metadata_buffered_attempted = total.metadata_buffered_attempted || value.metadata_buffered_attempted;
+    total.metadata_buffered_succeeded = total.metadata_buffered_succeeded || value.metadata_buffered_succeeded;
+    total.metadata_buffered_read_bytes += value.metadata_buffered_read_bytes;
 }
 }
 
@@ -1711,7 +1742,7 @@ struct reader::impl {
     }
 
     void visit_block_run(size_t first, size_t count, uint64_t request_begin, uint64_t request_end,
-            const verified_consumer & consumer) {
+            const verified_consumer & consumer, uint64_t prefetch_view_end = 0) {
         cache_valid = false;
         try {
         require(count > 0 && first + count <= chain.blocks.size(), "invalid chain sequential run");
@@ -1724,12 +1755,26 @@ struct reader::impl {
             require(ref.stored_bytes <= UINT64_MAX - total_stored, "chain sequential run length overflow");
             total_stored += ref.stored_bytes;
         }
+        // Extend the underlying pack's sequential lookahead window across physically contiguous
+        // blocks inside the caller's trusted view_end so qd=N reads stay in flight while
+        // block_sha256 and consumer run on the current block.
+        uint64_t pack_prefetch_end = initial.pack_offset + total_stored;
+        if (prefetch_view_end > chain.block_begin(first + count)) {
+            size_t look = first + count;
+            while (look < chain.blocks.size() && chain.block_begin(look) < prefetch_view_end) {
+                const auto & ref = chain.blocks[look];
+                if (ref.pack_id != initial.pack_id || ref.pack_offset != pack_prefetch_end) break;
+                if (ref.stored_bytes > UINT64_MAX - pack_prefetch_end) break;
+                pack_prefetch_end += ref.stored_bytes;
+                ++look;
+            }
+        }
         auto & pack = open_pack(initial.pack_id);
         size_t block_number = 0;
         size_t within_stored = 0;
         uint64_t copied = 0;
         pack.visit_verified_sequential(initial.pack_offset, total_stored, initial.pack_offset,
-                initial.pack_offset + total_stored,
+                pack_prefetch_end,
             [&](uint64_t at, const unsigned char * data, size_t bytes) {
                 require(at == initial.pack_offset + copied, "chain pack delivered a nonsequential span");
                 while (bytes) {
@@ -1817,7 +1862,7 @@ struct reader::impl {
                 ++after;
             }
             const uint64_t run_end = std::min<uint64_t>(end, chain.block_begin(after));
-            visit_block_run(index, after - index, offset, run_end, consumer);
+            visit_block_run(index, after - index, offset, run_end, consumer, view_end);
             offset = run_end;
         }
     }

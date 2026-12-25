@@ -1,2 +1,2 @@
-export const MCP_SERVER_URL_PLACEHOLDER = 'https://mcp.example.com/sse';
+export const MCP_SERVER_URL_PLACEHOLDER = 'http://127.0.0.1:8080/sse';
 export const MIN_AUTOCOMPLETE_INPUT_LENGTH = 1;

@@ -144,3 +144,4 @@ export { default as SettingsChatRuntimeTab } from './SettingsChat/SettingsChatRu
  * model-file picker and Set path, Load and Unload. They never use the GPU or iGPU.
  */
 export { default as SettingsChatCpuModelsTab } from './SettingsChat/SettingsChatCpuModelsTab.svelte';
+export { default as SettingsChatMediaTab } from './SettingsChat/SettingsChatMediaTab.svelte';
