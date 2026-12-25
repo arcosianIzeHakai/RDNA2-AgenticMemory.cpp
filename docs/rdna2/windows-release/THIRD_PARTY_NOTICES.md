@@ -2,8 +2,14 @@
 
 This archive contains native BeeLlama.cpp/ggml components and a selected Windows
 x64 gfx1030 HIP runtime dependency set. Each component retains its own license;
-the fork's MIT license does not replace the licenses below. Full notice texts are supplied in `licenses/` **inside the extracted release package root** (the relative `licenses/...` links below resolve in the release package, not inside `docs/rdna2/windows-release/` in the source repository) and their hashes/source references are recorded in `dependency-license-manifest.json`. Header-dependency notices are retained
-conservatively even when a particular execution path does not use them.
+the fork's MIT license does not replace the licenses below. Full notice texts
+are supplied in `licenses/` beside this document in both the source repository
+and the extracted release package root, so the links below work in either
+location. The audio.cpp, eSpeak-ng and heic-to notice copies in this directory
+match the published v0.2.6.2 package byte for byte. Their hashes and source
+references are recorded in the package's `dependency-license-manifest.json`.
+Header-dependency notices are retained conservatively even when a particular
+execution path does not use them.
 
 | Component | License | Included notice |
 | --- | --- | --- |
