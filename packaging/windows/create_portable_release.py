@@ -300,7 +300,8 @@ def main():
     licenses = json.loads((notices / 'dependency-license-manifest.json').read_text(encoding='utf-8-sig'))['licenses']
     for row in licenses:
         rel = Path(row['notice_file'])
-        if rel.is_absolute() or '..' in rel.parts or rel.parts[0] != 'licenses':
+        if (rel.is_absolute() or '..' in rel.parts or
+                not (rel.parts[0] == 'licenses' or rel.parts[:3] == ('resources', 'tool-evolution', 'nlohmann'))):
             raise ValueError('Unsafe recovered notice path')
         if sha(notices / rel) != row['sha256']:
             raise ValueError('Recovered notice hash mismatch: ' + str(rel))
