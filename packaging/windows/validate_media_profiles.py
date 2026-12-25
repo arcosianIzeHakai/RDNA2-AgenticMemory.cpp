@@ -199,8 +199,8 @@ def validate(config):
             for key in queue:
                 if key != "max_jobs":
                     errors.append(f"queue.{key} is unsupported")
-            if "max_jobs" in queue and (type(queue["max_jobs"]) is not int or not 0 <= queue["max_jobs"] <= 256):
-                errors.append("queue.max_jobs must be an integer between 0 and 256")
+            if "max_jobs" in queue and (type(queue["max_jobs"]) is not int or queue["max_jobs"] < 0):
+                errors.append("queue.max_jobs must be a nonnegative integer")
     retention = config.get("retention")
     if retention is not None:
         if not isinstance(retention, dict):
@@ -221,7 +221,7 @@ def validate(config):
             errors.append("limits must be an object")
         else:
             for key in limits:
-                if key not in ("max_output_bytes_per_job", "min_free_disk_bytes"):
+                if key not in ("max_output_bytes_per_job", "min_free_disk_bytes", "max_reference_upload_bytes"):
                     errors.append(f"limits.{key} is unsupported")
                 elif type(limits[key]) is not int or limits[key] < 0:
                     errors.append(f"limits.{key} must be a nonnegative integer")

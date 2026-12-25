@@ -84,11 +84,16 @@ class MediaProfileTests(unittest.TestCase):
         }
         self.assertEqual(validator.validate(self.config), [])
         self.config["queue"]["max_jobs"] = 999
+        self.config["limits"]["max_reference_upload_bytes"] = 0
+        self.assertEqual(validator.validate(self.config), [])
+        self.config["queue"]["max_jobs"] = -1
         self.config["retention"]["max_age_hours"] = -1
+        self.config["limits"]["max_reference_upload_bytes"] = -1
         self.config["limits"]["bogus"] = 1
         self.config["profiles"][0]["placement"]["segmented_compute"] = "sometimes"
         errors = validator.validate(self.config)
         self.assertTrue(any("queue.max_jobs" in e for e in errors))
+        self.assertTrue(any("max_reference_upload_bytes" in e for e in errors))
         self.assertTrue(any("max_age_hours" in e for e in errors))
         self.assertTrue(any("limits.bogus" in e for e in errors))
         self.assertTrue(any("segmented_compute" in e for e in errors))
