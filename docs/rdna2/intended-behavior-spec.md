@@ -437,8 +437,8 @@ Intended behavior: Periodically quiz the agent on its own stored facts and measu
 **1267 — Cache chaos tests**
 Intended behavior: Inject faults (corruption, truncation, mismatch) into the cache path and verify detection/recovery. Consumer: the test/verification suite. Behavior: cache failures are caught, not silently tolerated.
 
-**1268 — Two-key rule for destructive actions**
-Intended behavior: A scoped single-use gate plus an independently model-derived second proposal, distinguished from a grant. Consumer: the destructive-action policy. Behavior: destructive actions require two independent confirmations.
+**1268 - Two-key rule for destructive actions**
+Intended behavior: A scoped single-use gate plus an independently model-derived second proposal, distinguished from a grant. Consumer: the destructive-action policy. Behavior: destructive actions require two independent confirmations. Honest limit: one human grant plus a model proposal is accepted and reported as `model_second_key` (the model counts as the second key), and the substring/command heuristic is advisory rather than a security boundary; the OS sandbox (restricted token, job object, low integrity where applicable) is the actual enforcement boundary.
 
 **1269 — Injection susceptibility profiling**
 Intended behavior: Profile how susceptible the model is to prompt injection. Consumer: the safety test suite. Behavior: measured risk profile per model.

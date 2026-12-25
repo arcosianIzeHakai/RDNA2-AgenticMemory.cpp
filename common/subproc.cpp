@@ -10,6 +10,10 @@ bool common_subproc::is_supported() {
 
 #ifdef LLAMA_SUBPROCESS
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 static std::vector<char *> to_cstr_vec(const std::vector<std::string> & v) {
     std::vector<char *> r;
     r.reserve(v.size() + 1);
@@ -20,11 +24,23 @@ static std::vector<char *> to_cstr_vec(const std::vector<std::string> & v) {
     return r;
 }
 
+#ifdef _WIN32
+void common_subproc::close_job() {
+    if (win_job) {
+        CloseHandle(static_cast<HANDLE>(win_job));
+        win_job = nullptr;
+    }
+}
+#endif
+
 common_subproc::~common_subproc() {
     if (is_created) {
         subprocess_destroy(&proc);
         is_created = false;
     }
+#ifdef _WIN32
+    close_job();
+#endif
 }
 
 bool common_subproc::create(
@@ -43,6 +59,29 @@ bool common_subproc::create(
     }
 
     is_created = result == 0;
+#ifdef _WIN32
+    if (is_created) {
+        HANDLE job = CreateJobObjectW(nullptr, nullptr);
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits {};
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        const bool job_ok = job != nullptr &&
+            SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) &&
+            AssignProcessToJobObject(job, static_cast<HANDLE>(proc.hProcess));
+        if (!job_ok) {
+            const bool already_exited = job != nullptr &&
+                WaitForSingleObject(static_cast<HANDLE>(proc.hProcess), 0) == WAIT_OBJECT_0;
+            if (job) CloseHandle(job);
+            if (!already_exited) {
+                subprocess_terminate(&proc);
+                subprocess_destroy(&proc);
+                is_created = false;
+                return false;
+            }
+        } else {
+            win_job = job;
+        }
+    }
+#endif
     return is_created;
 }
 
@@ -93,6 +132,9 @@ int common_subproc::join() {
         subprocess_destroy(&proc);
         is_created = false;
     }
+#ifdef _WIN32
+    close_job();
+#endif
     return exit_code;
 }
 

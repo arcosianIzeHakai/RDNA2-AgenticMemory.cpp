@@ -19,6 +19,7 @@ import Bot from '@lucide/svelte/icons/bot';
 import Box from '@lucide/svelte/icons/box';
 import Code from '@lucide/svelte/icons/code';
 import Cpu from '@lucide/svelte/icons/cpu';
+import Images from '@lucide/svelte/icons/images';
 import Funnel from '@lucide/svelte/icons/funnel';
 import Gauge from '@lucide/svelte/icons/gauge';
 import MessageSquare from '@lucide/svelte/icons/message-square';
@@ -202,6 +203,13 @@ const SETTINGS_ADVANCED_LAYOUT: SettingsLayoutSection[] = [
 		icon: Cpu,
 		slug: SETTINGS_SECTION_SLUGS.CPU_MODELS,
 		title: SETTINGS_SECTION_TITLES.CPU_MODELS
+	},
+	{
+		groups: [],
+		hasOwnPage: true,
+		icon: Images,
+		slug: SETTINGS_SECTION_SLUGS.MEDIA,
+		title: SETTINGS_SECTION_TITLES.MEDIA
 	},
 	{
 		groups: [

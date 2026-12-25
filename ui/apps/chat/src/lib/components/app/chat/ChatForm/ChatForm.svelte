@@ -47,6 +47,22 @@
 		SpecialFileType
 	} from '#lib/enums/index.ts';
 	import { type ComposerHandle, extensions } from '#lib/extensions/index.ts';
+	import { mediaDefaultsStore } from '#lib/stores/media-defaults.svelte.ts';
+	import { mediaChatJobsStore } from '#lib/stores/media-chat-jobs.svelte.ts';
+	import { RuntimeService } from '#lib/services/index.ts';
+	import {
+		mediaActionPlaceholder,
+		mediaKindFromOp,
+		mediaOptions,
+		mediaProfilesForCapability,
+		mediaReceipt,
+		mediaRecord,
+		mediaRequest,
+		mediaValidateActionFields,
+		type MediaAction
+	} from '#lib/utils/media-generation.mjs';
+	import ChatFormMediaBar from './ChatFormMediaBar.svelte';
+	import { page } from '$app/state';
 	import { useChatFormExpansion } from '#lib/hooks/use-chat-form-expansion.svelte.ts';
 	import { useChatFormPickers } from '#lib/hooks/use-chat-form-pickers.svelte.ts';
 	import {
@@ -373,7 +389,122 @@
 	let hasAttachments = $derived(
 		(attachments && attachments.length > 0) || (uploadedFiles && uploadedFiles.length > 0)
 	);
-	let canSubmit = $derived(value.trim().length > 0 || hasAttachments);
+	// Direct media composer mode (no LLM tool call required).
+	let activeMediaAction = $state<MediaAction | null>(null);
+	let mediaProfileId = $state('');
+	let mediaFields = $state<Record<string, string>>({});
+	let mediaSeed = $state('');
+	let mediaError = $state('');
+	let mediaSubmitting = $state(false);
+
+	function enterMediaMode(action: MediaAction) {
+		activeMediaAction = action;
+		mediaError = '';
+		mediaFields = {};
+		mediaSeed = '';
+		const validMatches = mediaProfilesForCapability(
+			mediaDefaultsStore.profiles,
+			action.capability,
+			true
+		);
+		const preferred = action.default_profile || mediaDefaultsStore.get(action.capability);
+		mediaProfileId =
+			preferred && validMatches.some((p) => p.id === preferred)
+				? preferred
+				: (validMatches[0]?.id ?? '');
+		requestAnimationFrame(() => inputRef?.focus());
+	}
+
+	function exitMediaMode() {
+		activeMediaAction = null;
+		mediaError = '';
+		mediaFields = {};
+		mediaSeed = '';
+	}
+
+	async function setMediaDefault() {
+		if (!activeMediaAction || !mediaProfileId) return;
+		try {
+			await mediaDefaultsStore.setDefault(activeMediaAction.capability, mediaProfileId);
+			mediaError = '';
+		} catch (e) {
+			mediaError = e instanceof Error ? e.message : String(e);
+		}
+	}
+
+	async function submitDirectMedia(): Promise<void> {
+		const action = activeMediaAction;
+		if (!action || mediaSubmitting) return;
+		const validationError = mediaValidateActionFields(action, value, mediaFields);
+		if (validationError) {
+			mediaError = validationError;
+			return;
+		}
+		const chosenProfile = mediaProfileId || mediaDefaultsStore.get(action.capability);
+		if (!chosenProfile) {
+			mediaError = `No valid profile configured for ${action.label.toLowerCase()}. Configure one in Settings.`;
+			return;
+		}
+		try {
+			let parsedSeed: number | undefined;
+			if (mediaSeed.trim()) {
+				parsedSeed = Number(mediaSeed);
+				if (!Number.isSafeInteger(parsedSeed) || parsedSeed < 0) {
+					mediaError = 'Enter a nonnegative integer seed or leave it blank.';
+					return;
+				}
+			} else {
+				const buf = new Uint32Array(1);
+				crypto.getRandomValues(buf);
+				parsedSeed = buf[0] & 0x7fffffff;
+			}
+			const kind = mediaKindFromOp(action.op);
+			const opts = mediaOptions(mediaFields, kind);
+			const promptText = value.trim();
+			const params = mediaRequest(chosenProfile, promptText, {
+				seed: parsedSeed,
+				replay: false,
+				values: opts
+			});
+			const convKey = mediaChatJobsStore.activeKey(page.params.id);
+			params.action = action.id;
+			params.capability = action.capability;
+			params.conversation_id = convKey;
+			mediaSubmitting = true;
+			mediaError = '';
+			const answer = await RuntimeService.postOp(action.op, params);
+			const jobId = mediaReceipt(answer);
+			if (!jobId) {
+				mediaError = String(mediaRecord(answer).error || 'Generation was refused.');
+				return;
+			}
+			mediaChatJobsStore.add({
+				jobId,
+				convKey,
+				actionId: action.id,
+				actionLabel: action.label,
+				capability: action.capability,
+				op: action.op,
+				profileId: chosenProfile,
+				prompt: promptText,
+				values: opts,
+				seed: parsedSeed
+			});
+			value = '';
+			onValueChange?.('');
+			exitMediaMode();
+		} catch (e) {
+			mediaError = e instanceof Error ? e.message : String(e);
+		} finally {
+			mediaSubmitting = false;
+		}
+	}
+
+	let canSubmit = $derived(
+		activeMediaAction
+			? value.trim().length > 0 && !mediaSubmitting
+			: value.trim().length > 0 || hasAttachments
+	);
 	// while a voice message records, what is being said shows in the empty message box; once
 	// it stops, the text goes with the clip, as its transcript
 	let voicePlaceholder = $derived(
@@ -412,6 +543,7 @@
 		!deviceStore.isMobile &&
 			!isExpanded &&
 			!voice.isActive &&
+			!activeMediaAction &&
 			!hasAttachments &&
 			!systemMessageAttachment &&
 			!contributedAttachments.some((source) => source.hasPending()) &&
@@ -797,6 +929,11 @@
 
 	/** Sends the message; dictated text that is still being refined is sent refined. */
 	async function submit() {
+		if (activeMediaAction) {
+			await submitDirectMedia();
+			return;
+		}
+
 		if (!canSubmit || disabled || hasLoadingAttachments || isSendWaiting) return;
 
 		// sending closes the directory picker first, so its `/cwd` command is not sent as text
@@ -839,6 +976,13 @@
 		if (voice.isActive) {
 			event.preventDefault();
 			voice.cancel();
+
+			return;
+		}
+
+		if (activeMediaAction) {
+			event.preventDefault();
+			exitMediaMode();
 
 			return;
 		}
@@ -988,6 +1132,29 @@
 					isExpanded && 'max-md:rounded-none max-md:shadow-none max-md:focus-within:shadow-none'
 				]}
 			>
+				{#if activeMediaAction}
+					<ChatFormMediaBar
+						action={activeMediaAction}
+						error={mediaError}
+						fields={mediaFields}
+						onCancel={exitMediaMode}
+						onFieldChange={(key, val) => {
+							mediaFields = { ...mediaFields, [key]: val };
+						}}
+						onProfileChange={(pid) => {
+							mediaProfileId = pid;
+							mediaError = '';
+						}}
+						onSeedChange={(val) => {
+							mediaSeed = val;
+						}}
+						onSetDefault={() => void setMediaDefault()}
+						profileId={mediaProfileId}
+						seed={mediaSeed}
+						submitting={mediaSubmitting}
+					/>
+				{/if}
+
 				<ChatFormInput
 					bind:contentHeight={textHeight}
 					bind:this={inputRef}
@@ -1003,7 +1170,7 @@
 					}}
 					onKeydown={handleKeydown}
 					onPaste={handlePaste}
-					placeholder={voicePlaceholder ?? placeholder}
+					placeholder={voicePlaceholder ?? (activeMediaAction ? mediaActionPlaceholder(activeMediaAction) : placeholder)}
 				/>
 
 				{#each contributedAttachments as source (source)}
@@ -1047,6 +1214,7 @@
 							bind:this={chatFormActionsRef}
 							canSend={canSubmit}
 							class={isSingleRow ? undefined : 'px-3'}
+							directMediaMode={Boolean(activeMediaAction)}
 							{disabled}
 							inline={isSingleRow}
 							isLoading={isLoading && !systemMode}
@@ -1060,6 +1228,9 @@
 							onMicClick={handleMicClick}
 							{onStop}
 							onSystemModeExit={systemMode ? onSystemModeExit : undefined}
+							onCreateMedia={(action) => {
+								enterMediaMode(action);
+							}}
 							onSystemPromptClick={() =>
 								onSystemPromptClick?.({ files: uploadedFiles, message: value })}
 							onToolsClick={() => (isToolsPanelOpen = true)}

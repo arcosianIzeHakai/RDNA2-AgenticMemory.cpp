@@ -406,6 +406,22 @@ static subprocess_job_result run_job(
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {};
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     SetInformationJobObject(job.h, JobObjectExtendedLimitInformation, &limits, sizeof(limits));
+    JOBOBJECT_BASIC_UI_RESTRICTIONS ui = {};
+    ui.UIRestrictionsClass = JOB_OBJECT_UILIMIT_ALL;
+    SetInformationJobObject(job.h, JobObjectBasicUIRestrictions, &ui, sizeof(ui));
+
+    // Same restricted-token confinement as server-os-ipc ConfinedProcess:
+    // all privileges dropped, admin groups deny-only, UI restricted; no
+    // unconfined full-user-token fallback.
+    HANDLE process_token = nullptr;
+    HANDLE restricted_token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &process_token) ||
+            !CreateRestrictedToken(process_token, DISABLE_MAX_PRIVILEGE | LUA_TOKEN,
+                    0, nullptr, 0, nullptr, 0, nullptr, &restricted_token)) {
+        if (process_token) CloseHandle(process_token);
+        return res;
+    }
+    CloseHandle(process_token);
 
     HANDLE inherited[3] = { in_child.h, out_child.h, err };
     const DWORD n_inherited = combine_stderr ? 2 : 3;
@@ -420,20 +436,27 @@ static subprocess_job_result run_job(
 
     STARTUPINFOEXW si = {};
     si.StartupInfo.cb         = sizeof(si);
-    si.StartupInfo.dwFlags    = STARTF_USESTDHANDLES;
+    si.StartupInfo.dwFlags    = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+    si.StartupInfo.wShowWindow = SW_HIDE;
     si.StartupInfo.hStdInput  = in_child.h;
     si.StartupInfo.hStdOutput = out_child.h;
     si.StartupInfo.hStdError  = err;
     si.lpAttributeList        = attrs;
 
-    // suspended until it belongs to the job, so nothing it starts escapes the job
+    // If this server is attached to a console (visible shell or launcher CREATE_NO_WINDOW),
+    // let the child share it with SW_HIDE so powershell.exe 5.1 keeps stdout and no new
+    // restricted-token conhost.exe fails DLL init (0xC0000142). If the server itself has
+    // no console (DETACHED_PROCESS), use DETACHED_PROCESS so non-PowerShell tools still run.
+    DWORD console_pids[1] = {};
+    const DWORD console_flag = GetConsoleProcessList(console_pids, 1) > 0 ? 0 : DETACHED_PROCESS;
     std::wstring command = subprocess_command_line(args);
     const std::wstring directory = subprocess_wide(cwd);
     PROCESS_INFORMATION pi = {};
-    const BOOL spawned = CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE,
-                                        CREATE_SUSPENDED | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr,
+    const BOOL spawned = CreateProcessAsUserW(restricted_token, nullptr, command.data(), nullptr, nullptr, TRUE,
+                                        console_flag | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT, nullptr,
                                         cwd.empty() ? nullptr : directory.c_str(), &si.StartupInfo, &pi);
     DeleteProcThreadAttributeList(attrs);
+    CloseHandle(restricted_token);
     in_child.reset();
     out_child.reset();
     err_child.reset();

@@ -221,13 +221,30 @@ exec_result run_windows(const std::vector<std::string> & argv,
         return res;
     }
 
-    // The job object owns the whole process tree: a timeout kills every child.
+    // The job object owns the whole process tree: a timeout kills every child
+    // and UI restrictions prevent desktop/clipboard/global-atom interaction.
     HANDLE job = CreateJobObjectW(nullptr, nullptr);
     if (job) {
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
         limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits));
-        AssignProcessToJobObject(job, pi.hProcess);
+        JOBOBJECT_BASIC_UI_RESTRICTIONS ui{};
+        ui.UIRestrictionsClass = JOB_OBJECT_UILIMIT_DESKTOP | JOB_OBJECT_UILIMIT_DISPLAYSETTINGS |
+            JOB_OBJECT_UILIMIT_EXITWINDOWS | JOB_OBJECT_UILIMIT_GLOBALATOMS |
+            JOB_OBJECT_UILIMIT_HANDLES | JOB_OBJECT_UILIMIT_READCLIPBOARD |
+            JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS | JOB_OBJECT_UILIMIT_WRITECLIPBOARD;
+        SetInformationJobObject(job, JobObjectBasicUIRestrictions, &ui, sizeof(ui));
+        if (!AssignProcessToJobObject(job, pi.hProcess)) {
+            TerminateProcess(pi.hProcess, 1);
+            CloseHandle(job);
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+            CloseHandle(in_write);
+            CloseHandle(out_read);
+            CloseHandle(err_read);
+            res.error = "AssignProcessToJobObject failed: " + std::to_string(GetLastError());
+            return res;
+        }
     }
     ResumeThread(pi.hThread);
 

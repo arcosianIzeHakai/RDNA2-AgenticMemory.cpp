@@ -29,6 +29,10 @@ struct common_vram_estimate {
     uint64_t kv = 0;
     uint64_t compute = 0;
     uint64_t overhead = 0;
+    // Windows WDDM shared-memory spill predicted for a loaded configuration.
+    // Backed by host memory rather than free dedicated VRAM; reported
+    // separately so the preflight total matches observed adapter footprint.
+    uint64_t shared_spill = 0;
     uint64_t gpu_free = 0;
     uint64_t gpu_total = 0;
     uint64_t host_free = 0;

@@ -266,27 +266,45 @@ ProcessCaptureResult run_process_capture(
     std::vector<wchar_t> cmd_buf(cmdline.begin(), cmdline.end());
     cmd_buf.push_back(L'\0');
 
-    STARTUPINFOW si{};
-    si.cb = sizeof(si);
-    si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
-    si.wShowWindow = SW_HIDE;
-    si.hStdOutput = out_write;
-    si.hStdError  = err_write;
-    si.hStdInput  = GetStdHandle(STD_INPUT_HANDLE);
+    // Confine child to an explicit handle list and kill-on-close Job Object
+    // with UI restrictions matching the runtime's confined worker policy.
+    SIZE_T attr_size = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &attr_size);
+    std::vector<unsigned char> attr_storage(attr_size ? attr_size : 1);
+    auto * attr_list = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attr_storage.data());
+    if (!attr_size || !InitializeProcThreadAttributeList(attr_list, 1, 0, &attr_size)) {
+        CloseHandle(out_read); CloseHandle(out_write);
+        CloseHandle(err_read); CloseHandle(err_write);
+        res.error = "InitializeProcThreadAttributeList failed";
+        return res;
+    }
+    HANDLE inherited[2] = { out_write, err_write };
+    const bool attr_ok = UpdateProcThreadAttribute(attr_list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+            inherited, sizeof(inherited), nullptr, nullptr) != 0;
+
+    STARTUPINFOEXW si{};
+    si.StartupInfo.cb = sizeof(si);
+    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+    si.StartupInfo.wShowWindow = SW_HIDE;
+    si.StartupInfo.hStdOutput = out_write;
+    si.StartupInfo.hStdError  = err_write;
+    si.StartupInfo.hStdInput  = nullptr;
+    si.lpAttributeList = attr_list;
 
     PROCESS_INFORMATION pi{};
     std::wstring wdir = utf8_to_wide(working_dir);
-    BOOL created = CreateProcessW(
+    BOOL created = attr_ok && CreateProcessW(
         nullptr,
         cmd_buf.data(),
         nullptr,
         nullptr,
         TRUE,
-        CREATE_NO_WINDOW,
+        CREATE_NO_WINDOW | CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT,
         nullptr,
         wdir.empty() ? nullptr : wdir.c_str(),
-        &si,
+        &si.StartupInfo,
         &pi);
+    DeleteProcThreadAttributeList(attr_list);
 
     CloseHandle(out_write);
     CloseHandle(err_write);
@@ -297,6 +315,30 @@ ProcessCaptureResult run_process_capture(
         res.error = "CreateProcessW failed: " + std::to_string(GetLastError());
         return res;
     }
+
+    HANDLE job = CreateJobObjectW(nullptr, nullptr);
+    if (job) {
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits));
+        JOBOBJECT_BASIC_UI_RESTRICTIONS ui{};
+        ui.UIRestrictionsClass = JOB_OBJECT_UILIMIT_DESKTOP | JOB_OBJECT_UILIMIT_DISPLAYSETTINGS |
+            JOB_OBJECT_UILIMIT_EXITWINDOWS | JOB_OBJECT_UILIMIT_GLOBALATOMS |
+            JOB_OBJECT_UILIMIT_HANDLES | JOB_OBJECT_UILIMIT_READCLIPBOARD |
+            JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS | JOB_OBJECT_UILIMIT_WRITECLIPBOARD;
+        SetInformationJobObject(job, JobObjectBasicUIRestrictions, &ui, sizeof(ui));
+        if (!AssignProcessToJobObject(job, pi.hProcess)) {
+            TerminateProcess(pi.hProcess, 1);
+            CloseHandle(job);
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+            CloseHandle(out_read);
+            CloseHandle(err_read);
+            res.error = "AssignProcessToJobObject failed: " + std::to_string(GetLastError());
+            return res;
+        }
+    }
+    ResumeThread(pi.hThread);
 
     auto read_pipe_thread = [](HANDLE h, std::string * dst) {
         char buf[4096];
@@ -320,6 +362,7 @@ ProcessCaptureResult run_process_capture(
         res.ok = (wait_rc == WAIT_OBJECT_0);
     }
 
+    if (job) CloseHandle(job);
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     t_out.join();

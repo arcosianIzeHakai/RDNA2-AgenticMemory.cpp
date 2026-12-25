@@ -58,6 +58,30 @@ constexpr uint64_t FIXED_OVERHEAD = 384 * MiB;
 // Approximate compute cost of the vision projector path when it is on the GPU.
 constexpr uint64_t MMPROJ_COMPUTE = 256 * MiB;
 
+// Windows WDDM shared-memory spill. Calibrated on the RX 6800 XT / gfx1030 /
+// ROCm 10.2 context sweep (evidence/context-sweep.log): shared adapter usage
+// above the pre-runtime baseline measured 1.283 / 1.346 / 1.377 / 1.440 /
+// 2.423 GiB at n_ctx 16K / 32K / 64K / 128K / 256K (same Qwen3.5-9B Q8,
+// q8_0 K/V, batch 512). A fixed WDDM/HIP working set plus 20% of (KV+compute)
+// estimates 1.515 / 1.555 / 1.675 / 1.915 / 2.375 GiB: it over-predicts the
+// smaller contexts by at most ~0.48 GiB and matches the full 262144-context
+// spill within ~0.05 GiB. The driver maps this beyond dedicated VRAM into
+// host-backed shared memory, so the preflight gates dedicated need against
+// free VRAM and separately requires the predicted spill to fit free host RAM.
+// Measured throughput cost at 262144 vs <=65536 contexts: decode 44.94 vs
+// 47.14 tok/s (-4.7%), prefill 1642 vs 1692 tok/s (-3.0%).
+constexpr uint64_t WDDM_SHARED_BASE = 1408 * MiB;
+
+uint64_t estimate_wddm_shared_spill(uint64_t kv, uint64_t compute) {
+#ifdef _WIN32
+    return WDDM_SHARED_BASE + (kv + compute) / 5;
+#else
+    (void) kv;
+    (void) compute;
+    return 0;
+#endif
+}
+
 bool env_is_falsey(const char * value) {
     if (value == nullptr) {
         return false;
@@ -451,6 +475,9 @@ struct estimate_bundle {
     std::vector<ggml_backend_dev_t> devices;
     uint64_t free_total = 0;
     uint64_t total_total = 0;
+    uint64_t shared_spill = 0;
+    uint64_t host_free = 0;
+    uint64_t host_total = 0;
 };
 
 // Everything the preflight checks, built from GGUF metadata and backend memory
@@ -518,12 +545,21 @@ estimate_status estimate_bundle_for(const common_params & params, estimate_bundl
         }
     }
 
+    out.shared_spill = estimate_wddm_shared_spill(out.est.kv, out.est.compute);
+
     for (auto * dev : out.devices) {
         size_t dev_free = 0;
         size_t dev_total = 0;
         ggml_backend_dev_memory(dev, &dev_free, &dev_total);
         out.free_total += dev_free;
         out.total_total += dev_total;
+    }
+    if (ggml_backend_dev_t cpu = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU)) {
+        size_t host_free = 0;
+        size_t host_total = 0;
+        ggml_backend_dev_memory(cpu, &host_free, &host_total);
+        out.host_free = host_free;
+        out.host_total = host_total;
     }
     if (out.free_total == 0) {
         return estimate_status::no_free_memory;
@@ -545,15 +581,11 @@ bool common_vram_estimate_fill(const common_params & params, common_vram_estimat
     out.kv = bundle.est.kv;
     out.compute = bundle.est.compute;
     out.overhead = FIXED_OVERHEAD;
+    out.shared_spill = bundle.shared_spill;
     out.gpu_free = bundle.free_total;
     out.gpu_total = bundle.total_total;
-    if (ggml_backend_dev_t cpu = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU)) {
-        size_t host_free = 0;
-        size_t host_total = 0;
-        ggml_backend_dev_memory(cpu, &host_free, &host_total);
-        out.host_free = host_free;
-        out.host_total = host_total;
-    }
+    out.host_free = bundle.host_free;
+    out.host_total = bundle.host_total;
     return true;
 }
 
@@ -589,6 +621,8 @@ bool common_vram_preflight(const common_params & params) {
     }
 
     const uint64_t total = est.weights + est.kv + est.compute + FIXED_OVERHEAD;
+    const uint64_t shared_spill = bundle.shared_spill;
+    const uint64_t total_with_spill = total + shared_spill;
     const auto to_gib = [](uint64_t bytes) { return double(bytes) / double(GiB); };
     const std::string dev_names = join_device_names(bundle.devices);
 
@@ -597,22 +631,27 @@ bool common_vram_preflight(const common_params & params) {
         // later in the load path; refusing here would be a false rejection.
         const bool fit_can_adjust = params.fit_params && (params.n_ctx == 0 || params.n_gpu_layers < 0);
         if (fit_can_adjust) {
-            LOG_INF("vram preflight: estimated %.1f GiB needed (weights %.1f + kv %.1f + compute %.1f + overhead %.1f), "
+            LOG_INF("vram preflight: estimated %.1f GiB dedicated need (weights %.1f + kv %.1f + compute %.1f + overhead %.1f) + %.1f GiB WDDM shared spill = %.1f GiB total, "
                     "%.1f GiB free on %s - over the free memory, but --fit is enabled and may reduce the context or layers; continuing\n",
                     to_gib(total), to_gib(est.weights), to_gib(est.kv), to_gib(est.compute), to_gib(FIXED_OVERHEAD),
-                    to_gib(free_total), dev_names.c_str());
+                    to_gib(shared_spill), to_gib(total_with_spill), to_gib(free_total), dev_names.c_str());
             return true;
         }
-        LOG_ERR("vram preflight: estimated %.1f GiB needed (weights %.1f + kv %.1f + compute %.1f + overhead %.1f), "
+        LOG_ERR("vram preflight: estimated %.1f GiB dedicated need (weights %.1f + kv %.1f + compute %.1f + overhead %.1f) + %.1f GiB WDDM shared spill = %.1f GiB total, "
                 "%.1f GiB free on %s - refusing to load; reduce -c, -ub or -ngl, or pass --no-vram-preflight\n",
                 to_gib(total), to_gib(est.weights), to_gib(est.kv), to_gib(est.compute), to_gib(FIXED_OVERHEAD),
-                to_gib(free_total), dev_names.c_str());
+                to_gib(shared_spill), to_gib(total_with_spill), to_gib(free_total), dev_names.c_str());
+        return false;
+    }
+    if (shared_spill > 0 && bundle.host_free > 0 && shared_spill > bundle.host_free) {
+        LOG_ERR("vram preflight: estimated %.1f GiB WDDM shared spill for a %.1f GiB dedicated need exceeds %.1f GiB free host memory on %s - refusing to load; reduce -c, -ub or -ngl, or pass --no-vram-preflight\n",
+                to_gib(shared_spill), to_gib(total), to_gib(bundle.host_free), dev_names.c_str());
         return false;
     }
 
-    LOG_INF("vram preflight: estimated %.1f GiB needed (weights %.1f + kv %.1f + compute %.1f + overhead %.1f), "
+    LOG_INF("vram preflight: estimated %.1f GiB dedicated need (weights %.1f + kv %.1f + compute %.1f + overhead %.1f) + %.1f GiB WDDM shared spill = %.1f GiB total, "
             "%.1f GiB free on %s - ok\n",
             to_gib(total), to_gib(est.weights), to_gib(est.kv), to_gib(est.compute), to_gib(FIXED_OVERHEAD),
-            to_gib(free_total), dev_names.c_str());
+            to_gib(shared_spill), to_gib(total_with_spill), to_gib(free_total), dev_names.c_str());
     return true;
 }

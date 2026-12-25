@@ -198,6 +198,11 @@ private:
 
     std::mutex mutex;
     std::mutex reload_mutex;
+    bool media_fenced_ = false;
+    bool media_transition_ = false;
+    bool media_unknown_child_ = false;
+    std::string media_token_, media_lease_id_;
+    json media_children_ = json::array();
     std::condition_variable cv;
     std::map<std::string, instance_t> mapping;
 
@@ -310,6 +315,9 @@ public:
     // loading model instances; downloads alone do not own archive maintenance.
     server_archive_service archive_service;
 
+    const std::string & media_token() const { return media_token_; }
+    bool media_park_all(const json & request, json & checkpoint, std::string & error);
+    bool media_restore_all(const json & checkpoint, std::string & error);
     server_models(const common_params & params, int argc, char ** argv, bool promoted = false);
     ~server_models();
 
@@ -359,7 +367,7 @@ public:
     void load(const std::string & name);
     void load(const std::string & name, const load_options & opts);
     void unload(const std::string & name);
-    void unload_all();
+    void unload_all(bool shutdown = false);
 
     struct update_status_args {
         server_model_status status;

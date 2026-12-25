@@ -5127,6 +5127,13 @@ struct server_slot {
     int32_t n_prompt_tokens_planned   = 0;
     std::string prompt_cache_source   = "none";
     std::string prompt_cache_reason   = "none";
+    // 1262 - canonical prefill schedule identity for exact SSD restore. The
+    // canonical grid keeps batch phase anchored to absolute token positions
+    // and only trusts reused/restored KV that was produced under that grid.
+    bool auto_ssd_prefill_canonical = false;
+    bool auto_ssd_restored_canonical = false;
+    bool auto_ssd_canonical_eligible = false;
+    size_t auto_ssd_canonical_kv_limit = 0;
 
     // effective generation limit for the current task, -1 means unlimited
     int32_t n_predict_max = -1;
@@ -5201,6 +5208,10 @@ struct server_slot {
         n_prompt_tokens_planned = 0;
         prompt_cache_source = "none";
         prompt_cache_reason = "memory_cleared";
+        auto_ssd_prefill_canonical = false;
+        auto_ssd_restored_canonical = false;
+        auto_ssd_canonical_eligible = false;
+        auto_ssd_canonical_kv_limit = 0;
         spec_ckpt.clear();
     }
 
@@ -5432,6 +5443,10 @@ struct server_slot {
         n_prompt_tokens_planned = 0;
         prompt_cache_source = "none";
         prompt_cache_reason = "none";
+        auto_ssd_prefill_canonical = false;
+        auto_ssd_restored_canonical = false;
+        auto_ssd_canonical_eligible = false;
+        auto_ssd_canonical_kv_limit = 0;
         last_nl_pos    = 0;
         generated      = {};
         has_new_line   = false;
@@ -6359,6 +6374,39 @@ static bool server_auto_ssd_prefix_hash(const server_tokens &input,size_t count,
     hash=server_auto_ssd::storage_hex(result);return true;
 }
 
+// 1262 - Align synthetic turn boundaries to the effective prefill cadence.
+// Restored and cold prefill chunk the prompt identically only when the
+// restored boundary starts on the same prefill grid as a cold prefill. A
+// native turn boundary that falls mid-chunk restores a valid prefix but then
+// continues with different kernel chunk shapes than a cold prefill, which
+// shows up as small logit drift on identical greedy tokens. Move the turn
+// boundary to the nearest multiple of the LCM of n_batch/n_ubatch strictly
+// inside the prompt, preferring the upper multiple on ties or when the lower
+// multiple would fall behind an already reused live prefix (production
+// 6034 at 512/512 aligns to 6144 = 12 x 512). setup and tools_append keep
+// their exact rendered identities.
+static size_t auto_ssd_prefill_cadence(int64_t n_batch, int64_t n_ubatch) {
+    if (n_batch <= 0 || n_ubatch <= 0) return 0;
+    int64_t a = n_batch, b = n_ubatch;
+    while (b != 0) {
+        const int64_t t = a % b;
+        a = b;
+        b = t;
+    }
+    return static_cast<size_t>((n_batch / a) * n_ubatch);
+}
+
+static size_t auto_ssd_align_turn_boundary(size_t count, size_t limit, int64_t n_batch, int64_t n_ubatch) {
+    const size_t cadence = auto_ssd_prefill_cadence(n_batch, n_ubatch);
+    if (cadence <= 1 || count == 0) return count;
+    const size_t down = count - count % cadence;
+    const size_t up = down == count ? count : down + cadence;
+    const bool up_ok = up > 0 && up < limit;
+    if (down == 0) return up_ok ? up : count;
+    if (up_ok && up != count && (up - count) <= (count - down)) return up;
+    return down;
+}
+
 struct server_context_impl {
     friend struct server_context;
 
@@ -6654,6 +6702,7 @@ private:
     server_auto_ssd::policy auto_ssd;
     bool auto_ssd_initialized = false;
     int auto_ssd_restore_task = -1;
+    int auto_ssd_forced_cold_task = -1;
     bool auto_ssd_restore_committed = false;
     bool auto_ssd_restore_retry = false;
     size_t auto_ssd_required_prefix_tokens = 0;
@@ -6957,6 +7006,8 @@ private:
     // targets were synthesized from the request tokens (anonymous chain).
     bool auto_ssd_anonymous = false;
     bool auto_ssd_shutdown_drain_attempted = false;
+    std::mutex media_checkpoint_mutex;
+    json media_checkpoint_receipt = json::object();
 
     // Opt-in CPU planning diagnostic. Retain only fixed-boundary counts across
     // task release, never tokens, checkpoint payloads or a live slot reference.
@@ -7531,7 +7582,8 @@ private:
         } else {
             SRV_INF("%s", "server is exiting sleeping state\n");
             if (!load_model(params_base)) {
-                GGML_ABORT("failed to reload model after sleeping");
+                destroy();
+                throw std::runtime_error("failed to reload model after sleeping; checkpoint retained");
             }
         }
         sleeping = new_state;
@@ -8462,7 +8514,50 @@ private:
         });
         queue_tasks.on_before_sleep([this]() {
             std::string reason;
-            return auto_ssd_flush_pending("sleep", false, reason);
+            auto refuse = [&](const std::string & why) {
+                const std::string message = why.empty() ? "durable checkpoint export refused before sleep" : why;
+                {
+                    std::lock_guard<std::mutex> lock(media_checkpoint_mutex);
+                    media_checkpoint_receipt = {{"durable", false}, {"reason", message}};
+                }
+                queue_tasks.report_external_park_failure(message);
+                SRV_WRN("durability barrier refused sleep: %s\n", message.c_str());
+                return false;
+            };
+            const bool media = queue_tasks.external_worker_requested();
+            size_t tokens = 0;
+            for (const auto & slot : slots) {
+                if (slot.is_processing()) return refuse("an active generation must stop before its checkpoint can be flushed");
+                tokens += slot.prompt.tokens.size();
+            }
+            if (media && tokens) {
+                if (!auto_ssd.enabled || slots.size() != 1 || params_base.n_parallel != 1 ||
+                        !auto_ssd_spec_supported())
+                    return refuse("durable SSD checkpoint requires auto-SSD with one slot and one conversation");
+                bool rolling = false;
+                for (const auto & target : auto_ssd_targets)
+                    rolling |= target.kind.rfind("rolling_", 0) == 0;
+                if (!rolling || !auto_ssd_prepare_live_rolling_capture(slots.front(), reason))
+                    return refuse(reason.empty() ? "rolling checkpoint metadata could not be prepared" : reason);
+            }
+            if (!auto_ssd_flush_pending("sleep", false, reason))
+                return refuse(reason);
+            json records = json::array();
+            for (const auto & target : auto_ssd_targets) {
+                const auto it = auto_ssd_caches.find(target.kind);
+                if (target.kind.rfind("rolling_", 0) == 0 && !target.pending &&
+                        it != auto_ssd_caches.end() && it->second.enabled) {
+                    records.push_back({{"kind", target.kind}, {"tokens", target.tokens},
+                        {"prefix_sha256", target.hash}, {"manifest", it->second.manifest.u8string()}});
+                }
+            }
+            const bool durable = tokens == 0 || !records.empty();
+            if (media && !durable) return refuse("no verified durable checkpoint was produced before sleep");
+            std::lock_guard<std::mutex> lock(media_checkpoint_mutex);
+            media_checkpoint_receipt = {{"durable", durable},
+                {"token_count", tokens}, {"checkpoints", std::move(records)},
+                {"kv_restore", "on_next_matching_request"}};
+            return true;
         });
         queue_tasks.on_before_stop([this]() {
             auto_ssd_shutdown_drain_attempted=true;
@@ -10612,7 +10707,7 @@ private:
                 server_runtime_hub::RuntimeHub::instance().features().is_enabled("logit_fingerprint_restore")) {
             std::string fingerprint;
             std::string probe_error;
-            if (evaluate_restore_probe(slot.ctx_tgt, slot.id, admitted.n_tokens, fingerprint, probe_error)) {
+            if (evaluate_restore_probe_auto_ssd(slot.ctx_tgt, slot.id, admitted.n_tokens, fingerprint, probe_error)) {
                 std::string registry_error;
                 if (!checkpoint_registry.set_logit_fingerprint(
                             checkpoint_registry_id(slot, admitted.n_tokens), fingerprint, registry_error)) {
@@ -10705,6 +10800,68 @@ private:
         return true;
     }
 
+    // Auto-SSD fallback for hybrid/recurrent memory where the probe row cannot
+    // be rolled back with seq_rm: save the exact sequence state, decode the
+    // one-row probe, fingerprint the logits, then restore the saved state.
+    // Enabled by default; set LLAMA_AUTO_SSD_FINGERPRINT_HYBRID=0 only to skip
+    // the state-copy verification overhead.
+    bool evaluate_restore_probe_auto_ssd(llama_context * ctx, llama_seq_id seq_id, int64_t n_tokens,
+            std::string & fingerprint_hex, std::string & error) {
+        if (evaluate_restore_probe(ctx, seq_id, n_tokens, fingerprint_hex, error)) return true;
+        static const bool state_copy_fallback = []() {
+            const char * value = std::getenv("LLAMA_AUTO_SSD_FINGERPRINT_HYBRID");
+            return !(value && std::strcmp(value, "0") == 0);
+        }();
+        if (!state_copy_fallback) return false;
+        fingerprint_hex.clear();
+        if (ctx == nullptr) { error = "no context"; return false; }
+        const llama_vocab * vocab = llama_model_get_vocab(llama_get_model(ctx));
+        const int n_vocab = vocab ? llama_vocab_n_tokens(vocab) : 0;
+        if (n_vocab < 2) { error = "vocabulary too small for a probe"; return false; }
+        if (n_tokens <= 0 || n_tokens + 1 > (int64_t) llama_n_ctx(ctx)) {
+            error = "no room for the probe at this boundary"; return false;
+        }
+        llama_memory_t mem = llama_get_memory(ctx);
+        if (mem != nullptr && !server_restore_probe_extent_ok(n_tokens, llama_memory_seq_pos_max_any(mem, seq_id))) {
+            error = "probe boundary does not match the stored state extent"; return false;
+        }
+        const size_t state_size = llama_state_seq_get_size_ext(ctx, seq_id, LLAMA_STATE_SEQ_FLAGS_NONE);
+        if (state_size == 0) { error = "cannot size sequence state for probe"; return false; }
+        std::vector<uint8_t> saved_state(state_size);
+        if (llama_state_seq_get_data_ext(ctx, saved_state.data(), saved_state.size(), seq_id,
+                LLAMA_STATE_SEQ_FLAGS_NONE) != state_size) {
+            error = "cannot save sequence state for probe"; return false;
+        }
+        llama_batch batch = llama_batch_init(1, 0, 1);
+        batch.n_tokens = 1;
+        batch.token[0] = 1;
+        batch.pos[0] = (llama_pos) n_tokens;
+        batch.n_seq_id[0] = 1;
+        batch.seq_id[0][0] = seq_id;
+        batch.logits[0] = 1;
+        const int rc = llama_decode(ctx, batch);
+        llama_batch_free(batch);
+        const float * logits = rc == 0 ? llama_get_logits_ith(ctx, 0) : nullptr;
+        const bool have_logits = logits != nullptr;
+        if (have_logits) {
+            const std::vector<float> values(logits, logits + n_vocab);
+            const auto fp = server_speculative_ext::LogitFingerprintVerifier::compute_fingerprint(
+                    (uint64_t) n_tokens, values, 16, 1e-3f);
+            fingerprint_hex = fp.sha256_hex;
+        }
+        const size_t restored = llama_state_seq_set_data_ext(ctx, saved_state.data(), saved_state.size(),
+                seq_id, LLAMA_STATE_SEQ_FLAGS_NONE);
+        const llama_pos pos_max_after = mem ? llama_memory_seq_pos_max_any(mem, seq_id) : -1;
+        if (restored != state_size || !server_restore_probe_extent_ok(n_tokens, pos_max_after)) {
+            fingerprint_hex.clear();
+            error = "sequence state restore after probe was not exact"; return false;
+        }
+        if (rc != 0) { error = "probe decode failed"; return false; }
+        if (!have_logits) { error = "probe produced no logits"; return false; }
+        if (fingerprint_hex.empty()) { error = "probe produced invalid logits"; return false; }
+        return true;
+    }
+
     // Verifies a just-restored checkpoint against its reference fingerprint.
     // Returns true when there is no reference (unverifiable, never corrupt) or
     // the probe matches. On a mismatch the restored KV is discarded so the
@@ -10716,9 +10873,14 @@ private:
         if (!hub.features().is_enabled("logit_fingerprint_restore")) return true;
         std::string observed;
         std::string probe_error;
-        const bool probed = evaluate_restore_probe(target, slot.id, n_tokens, observed, probe_error);
+        const bool probed = evaluate_restore_probe_auto_ssd(target, slot.id, n_tokens, observed, probe_error);
         const auto verdict = hub.checkpoints().verify_restore_fingerprint(
                 checkpoint_id, probed ? observed : std::string());
+        if (verdict.checked && verdict.matched) {
+            SLT_INF(slot, "restore logit fingerprint verified: %s (probe=%s tokens=%" PRId64 ")\n",
+                    verdict.detail.c_str(), probed ? "ok" : "failed", n_tokens);
+            return true;
+        }
         if (!verdict.checked || verdict.matched) return true;
         if (target) llama_memory_seq_rm(llama_get_memory(target), slot.id, 0, -1);
         if (draft)  llama_memory_seq_rm(llama_get_memory(draft),  slot.id, 0, -1);
@@ -11242,6 +11404,9 @@ private:
         } report{sink,exported};
         const size_t target = llama_state_seq_write_stream(ctx_tgt, slot.id,
                 packed.data(), packed.size(), sink);
+        if (!sink.last_error().empty()) {
+            throw std::runtime_error("target snapshot export failed: " + sink.last_error());
+        }
         if (target != layout.target_bytes) {
             throw std::runtime_error("target snapshot size changed during streamed export");
         }
@@ -11403,8 +11568,11 @@ private:
                 // verifies the exact causal token prefix before any KV reuse.
                 if(task.tokens.size()>2){
                     std::string hash;
-                    const size_t count=task.tokens.size()-1;
-                    if(auto_ssd_prefix_hash(task.tokens,count,hash)){
+                    const size_t raw_count=task.tokens.size()-1;
+                    const size_t count=auto_ssd_align_turn_boundary(raw_count, task.tokens.size(),
+                            llama_n_batch(ctx_tgt), llama_n_ubatch(ctx_tgt));
+                    if(count>0 && count<task.tokens.size() && task.tokens[count-1]!=LLAMA_TOKEN_NULL &&
+                            auto_ssd_prefix_hash(task.tokens,count,hash)){
                         auto_ssd_boundary x;x.kind="turn";x.tokens=count;x.hash=hash;
                         auto_ssd_targets.push_back(x);
                         auto_ssd_anonymous=true;
@@ -11688,6 +11856,7 @@ private:
             // adapter set and scales are part of the environment lock, so a
             // snapshot from another adapter set fails validation as a miss.
             if(auto_ssd_targets.empty() || task.type!=SERVER_TASK_TYPE_COMPLETION || !task.params.cache_prompt || task.is_child() || task.is_parent() || task.is_stateless() || params_base.n_parallel!=1 || !auto_ssd_spec_supported())return false;
+            if(auto_ssd_forced_cold_task==task.id)return false;
             if(!server_auto_ssd::can_restore(auto_ssd.enabled,slot.is_processing(),selected,slot.task && slot.task->id==task.id,slot.state==SLOT_STATE_GENERATING,slot.prompt.tokens.size(),slot.stats.n_prompt_processed,batch.size()))return false;
             archive_index_suspend();
             if(auto_ssd_restore_task==task.id){if(!selected || auto_ssd_restore_retry)return false;auto_ssd_restore_retry=true;}
@@ -11701,7 +11870,7 @@ private:
                 auto_ssd_required_restore_error = "automatic SSD generation lock unavailable; cache state was not inspected";
                 record_storage_state("restore_failed",auto_ssd_required_restore_error);return false;
             }
-            struct candidate {std::string kind,hash;size_t tokens=0,keep=0;bool checked=false;bool recurrent_checkpoint=false;};std::vector<candidate> candidates;
+            struct candidate {std::string kind,hash;size_t tokens=0,keep=0;bool checked=false;bool recurrent_checkpoint=false;bool canonical=false;};std::vector<candidate> candidates;
             const bool dense=!llama_model_is_recurrent(model_tgt) && !llama_model_is_hybrid(model_tgt);
             struct token_workspace { llama_storage::workspace_ticket packed,decoded; };
             struct retained_candidate {
@@ -11846,7 +12015,7 @@ private:
                 const auto count=m.at("tokens").get<size_t>();
                 if((m.at("schema")!=3 && m.at("schema")!=4 && m.at("schema")!=5) || m.at("fingerprint")!=auto_ssd.fingerprint || m.at("kind")!=kind || m.at("prefix_mode")!=server_auto_ssd::prefix_mode || count==0 || count>server_auto_ssd::max_prefix_count || count<=live_common)continue;
                 std::string hash;
-                if(count<task.tokens.size() && auto_ssd_prefix_hash(task.tokens,count,hash) && m.at("prefix_sha256")==hash){auto_ssd_required_prefix_tokens=std::max(auto_ssd_required_prefix_tokens,count);candidates.push_back({kind,hash,count,count,false});continue;}
+                if(count<task.tokens.size() && auto_ssd_prefix_hash(task.tokens,count,hash) && m.at("prefix_sha256")==hash){auto_ssd_required_prefix_tokens=std::max(auto_ssd_required_prefix_tokens,count);candidate c;c.kind=kind;c.hash=hash;c.tokens=count;c.keep=count;c.canonical=m.value("prefill_schedule",std::string("legacy"))=="grid_v1";candidates.push_back(std::move(c));continue;}
                 // An owned speculative epoch may only restore an exact saved
                 // prefix triple. Never trim only its target state after an edit.
                 if(auto_ssd_owned_mtp()){miss_reason="owned MTP snapshot requires an exact prefix triple";continue;}
@@ -11864,7 +12033,7 @@ private:
                     miss_reason = reason;
                     continue;
                 }
-                candidate c;c.kind=kind;c.tokens=count;c.hash=m.at("prefix_sha256").get<std::string>();token_workspace token_reservation;server_tokens decoded;llama_tokens packed;
+                candidate c;c.kind=kind;c.tokens=count;c.hash=m.at("prefix_sha256").get<std::string>();c.canonical=m.value("prefill_schedule",std::string("legacy"))=="grid_v1";token_workspace token_reservation;server_tokens decoded;llama_tokens packed;
                 if(!read_tokens(cache,packed,decoded,token_reservation) || decoded.size()!=count){generation_lookup_failed=true;miss_reason="saved generation token envelope could not be read exactly";continue;}
                 record_prefix_difference(task, decoded.size(), task.tokens.size(), decoded.get_common_prefix(task.tokens), kind);
                 const size_t lcp=std::min(decoded.get_common_prefix(task.tokens),task.tokens.size()-1);
@@ -11925,7 +12094,10 @@ private:
                 }
                 candidates.push_back(std::move(c));
             }catch(const std::exception&e){generation_lookup_failed=true;miss_reason=e.what();}
-            std::sort(candidates.begin(),candidates.end(),[](const auto&a,const auto&c){return a.keep>c.keep;});
+            std::sort(candidates.begin(),candidates.end(),[](const auto&a,const auto&c){
+                if(a.keep!=c.keep)return a.keep>c.keep;
+                return a.canonical>c.canonical;
+            });
             candidate_scan_end_ns=restore_trace_now_ns();
             const auto first_candidate=std::find_if(candidates.begin(),candidates.end(),[&](const auto &c){return server_auto_ssd::prefer_restore(c.keep,live_common,task.tokens.size());});
             if(retained.valid && (first_candidate==candidates.end() || first_candidate->kind!=retained.kind))discard_retained();
@@ -12233,6 +12405,7 @@ private:
                     SRV_INF("auto_ssd speculative optimizer rebuilt: mode=%s prefix_tokens=%zu\n", mode.c_str(), candidate.keep);
                 }
                 slot.prompt_cache_source="ssd";slot.prompt_cache_reason=candidate.recurrent_checkpoint?"recurrent_checkpoint_ssd_restored":(candidate.keep<candidate.tokens?"causal_lcp_ssd_restored":"full_pre_prompt_restored");
+                slot.auto_ssd_restored_canonical=candidate.canonical;
                 cache.last_capture=candidate.hash;auto_ssd_restore_committed=true;
                 const auto coverage = server_auto_ssd::decide_restore(true, auto_ssd_required_prefix_tokens,
                         candidate.keep, slot.prompt.tokens.get_common_prefix(task.tokens), miss_reason, generation_lookup_failed);
@@ -12283,6 +12456,33 @@ private:
                 restored_event.prompt_tokens=task.tokens.size();restored_event.cache_tokens=candidate.keep;restored_event.payload_bytes=nread;
                 record_runtime_flight(task.trace_archive_identity,task.trace_prefix_hash,task.trace_operation_id,restored_event);
                 SRV_INF("auto_ssd restored: model=%s kind=%s tokens=%zu saved_tokens=%zu requested_tokens=%zu new_tokens=%zu replaced_live_common=%zu bytes=%zu ms=%.3f native_prepare_and_commit_ms=%.3f\n",cache.model_id.c_str(),cache.kind.c_str(),candidate.keep,candidate.tokens,task.tokens.size(),server_auto_ssd::uncached_tokens(task.tokens.size(),candidate.keep),live_common,nread,(ggml_time_us()-restore_started)/1000.0,(ggml_time_us()-start)/1000.0);
+                // Verify the restored prefix with a one-row logits fingerprint
+                // captured when the same snapshot was saved. A mismatch rejects
+                // the restored KV and falls back to a normal prefill.
+                if (server_runtime_hub::RuntimeHub::instance().features().is_enabled("logit_fingerprint_restore")) {
+                    const auto fp_dir = cache.dir / "logit-fingerprints";
+                    const auto fp_path = fp_dir / (cache.kind + "-" + candidate.hash + "-" + std::to_string(candidate.keep) + ".fp");
+                    std::string reference_fp;
+                    std::ifstream fp_in(std::filesystem::u8path(fp_path.u8string()), std::ios::binary);
+                    if (fp_in) std::getline(fp_in, reference_fp);
+                    while (!reference_fp.empty() && (reference_fp.back() == '\r' || reference_fp.back() == ' ' || reference_fp.back() == '\n')) reference_fp.pop_back();
+                    if (!reference_fp.empty()) {
+                        std::string observed_fp, probe_error;
+                        if (!evaluate_restore_probe_auto_ssd(ctx_tgt, slot.id, int64_t(candidate.keep), observed_fp, probe_error)) {
+                            SRV_ERR("auto_ssd restore logit fingerprint probe failed kind=%s tokens=%zu: %s; discarding restored KV\n",
+                                    cache.kind.c_str(), candidate.keep, probe_error.c_str());
+                            throw std::runtime_error("auto_ssd restored KV logit fingerprint probe failed");
+                        }
+                        if (observed_fp == reference_fp) {
+                            SRV_INF("auto_ssd restore logit fingerprint verified kind=%s tokens=%zu fingerprint=%s\n",
+                                    cache.kind.c_str(), candidate.keep, observed_fp.c_str());
+                        } else {
+                            SRV_ERR("auto_ssd restore logit fingerprint mismatch kind=%s tokens=%zu expected=%s observed=%s; discarding restored KV\n",
+                                    cache.kind.c_str(), candidate.keep, reference_fp.c_str(), observed_fp.c_str());
+                            throw std::runtime_error("auto_ssd restored KV logit fingerprint mismatch");
+                        }
+                    }
+                }
                 if (!auto_ssd_required_restore_error.empty()) {
                     record_storage_state("restore_failed", auto_ssd_required_restore_error);
                     SRV_ERR("auto_ssd required prefix shortfall: expected=%zu restored=%zu reason=%s\n",
@@ -12355,6 +12555,23 @@ private:
                 (!spec || (slot.spec_draft.empty() && slot.spec_i_batch.empty() && !slot.spec_is_replay));
     }
 
+    // When a canonical turn boundary lies ahead, splitting an off-grid setup or
+    // tools_append boundary shifts the KV batch grid relative to a later request
+    // where that boundary is already cached (pending == false), causing nonzero
+    // restore-vs-cold logit drift. Skip those off-grid splits so canonical cold
+    // and warm prefills execute identical batch boundaries up to the turn anchor.
+    bool auto_ssd_skip_offgrid_for_turn(const auto_ssd_boundary & target, size_t count) const {
+        if (target.kind == "turn" || target.kind.rfind("rolling_", 0) == 0) return false;
+        if (slots.size() != 1 || !slots.front().auto_ssd_prefill_canonical) return false;
+        const size_t cadence = auto_ssd_prefill_cadence(llama_n_batch(ctx_tgt), llama_n_ubatch(ctx_tgt));
+        if (cadence <= 1 || cadence > size_t(llama_n_batch(ctx_tgt))) return false;
+        if (target.tokens % cadence == 0) return false;
+        for (const auto & other : auto_ssd_targets) {
+            if (other.kind == "turn" && other.tokens > count) return true;
+        }
+        return false;
+    }
+
     bool auto_ssd_boundary_reached(size_t count) const {
         if(!auto_ssd.enabled)return false;
         if (auto_ssd_prefill.due(count) && prompt_reuse_boundary_is_stable(count) &&
@@ -12364,6 +12581,7 @@ private:
         for(const auto &x:auto_ssd_targets) {
             // The request's final rolling boundary is handled on slot release.
             if(x.kind.rfind("rolling_",0)==0)continue;
+            if(auto_ssd_skip_offgrid_for_turn(x, count))continue;
             if(server_auto_ssd::should_split(x.pending,count,x.tokens))return true;
         }
         return false;
@@ -12399,6 +12617,18 @@ private:
         for(auto &target:auto_ssd_targets){
             if(target.kind.rfind("rolling_",0)==0)continue;
             if(!server_auto_ssd::should_split(target.pending,slot.prompt.tokens.size(),target.tokens))continue;target.pending=false;
+            const int64_t grid_cadence=auto_ssd_prefill_cadence(llama_n_batch(ctx_tgt),llama_n_ubatch(ctx_tgt));
+            const bool grid_canonical=grid_cadence>0 && grid_cadence<=int64_t(llama_n_batch(ctx_tgt));
+            const size_t near_end_margin=size_t(4+llama_n_ubatch(ctx_tgt));
+            const bool canonical_capture=grid_canonical && slot.auto_ssd_prefill_canonical &&
+                    slot.task && target.tokens+near_end_margin<=slot.task->n_tokens();
+            // A turn snapshot is the exact-restore anchor. Never publish one
+            // whose KV came from a noncanonical or near-prompt-end batch
+            // history: restoring it would guarantee nonzero logit drift.
+            if(grid_canonical && target.kind=="turn" && !canonical_capture){
+                SRV_WRN("auto_ssd capture skipped: kind=%s tokens=%zu reason=noncanonical prefix schedule\n",target.kind.c_str(),target.tokens);
+                continue;
+            }
             try {
                 archive_index_suspend();
                 const auto start=ggml_time_us();
@@ -12426,11 +12656,29 @@ private:
                     if(!decision.allow)throw std::runtime_error("on_snapshot hook refused: "+(decision.reason.empty()?std::string("no reason"):decision.reason));
                 }
                 llama_storage_export_stats exported;
+                server_auto_ssd::json schedule_metadata=server_auto_ssd::json::object();
+                if(canonical_capture)schedule_metadata["prefill_schedule"]="grid_v1";
                 const bool saved=cache.publish_stream(estimate,auto_ssd_stream_frames(layout),hash,target.tokens,auto_ssd_tool_hash,[&](llama_storage::write_sink &writer)->size_t{
                     return auto_ssd_write_stream(writer,slot,packed_tokens,slot.prompt,int64_t(target.tokens),layout,exported);
-                },reason);
+                },reason,false,schedule_metadata);
                 record_storage_save(cache,saved,reason,(ggml_time_us()-start)/1000.0,exported);
                 if(saved)radix_register_snapshot(slot);
+                if(saved && target.kind=="turn" && slot.prompt.tokens.size()==target.tokens &&
+                        server_runtime_hub::RuntimeHub::instance().features().is_enabled("logit_fingerprint_restore")){
+                    std::string fingerprint,probe_error;
+                    if(evaluate_restore_probe_auto_ssd(slot.ctx_tgt,slot.id,int64_t(target.tokens),fingerprint,probe_error)){
+                        try{
+                            const auto fp_dir=cache.dir/"logit-fingerprints";
+                            std::error_code fp_ec;std::filesystem::create_directories(std::filesystem::u8path(fp_dir.u8string()),fp_ec);
+                            const auto fp_path=fp_dir/(cache.kind+"-"+target.hash+"-"+std::to_string(target.tokens)+".fp");
+                            std::ofstream fp_out(std::filesystem::u8path(fp_path.u8string()),std::ios::binary|std::ios::trunc);
+                            fp_out<<fingerprint<<"\n";
+                            SRV_INF("auto_ssd capture logit fingerprint kind=%s tokens=%zu fingerprint=%s\n",cache.kind.c_str(),target.tokens,fingerprint.c_str());
+                        }catch(const std::exception&e){SRV_WRN("auto_ssd capture fingerprint file failed: %s\n",e.what());}
+                    }else{
+                        SRV_WRN("auto_ssd capture probe unavailable kind=%s tokens=%zu: %s\n",cache.kind.c_str(),target.tokens,probe_error.c_str());
+                    }
+                }
                 if(saved)SRV_INF("auto_ssd save breakdown: kind=%s producer_export_wall_ms=%.3f parallel_leaf_work_wall_sum_ms=%.3f prior_validation_ms=%.3f commit_ms=%.3f stage_intervals_overlap=true\n",cache.kind.c_str(),cache.last_export_ms,cache.storage_state.metrics.hash_leaf_work_wall_sum_ms,cache.last_prior_validation_ms,cache.last_commit_ms);
                 SRV_INF("auto_ssd capture: model=%s kind=%s tokens=%zu estimated=%" PRIu64 " result=%s ms=%.3f\n",cache.model_id.c_str(),cache.kind.c_str(),target.tokens,estimate,reason.c_str(),(ggml_time_us()-start)/1000.0);
                 if(!saved)SRV_WRN("auto_ssd save skipped: kind=%s reason=%s; continuing standard prefill with full prompt and previous snapshots preserved\n",target.kind.c_str(),reason.c_str());
@@ -15651,6 +15899,43 @@ private:
                             }
                         }
                     }
+                    // 1262 - a byte-identical restored suffix needs the turn
+                    // prefix to come from the canonical grid schedule, never a
+                    // mix of live reuse history. If this request will capture
+                    // an aligned turn target and the live prefix is not proven
+                    // canonical, recompute once from token 0.
+                    if (auto_ssd.enabled && prompt_just_started && batch.size() == 0 && slot.task &&
+                            slot.prompt.tokens.size() > 0 && slot.prompt_cache_source != "ssd" &&
+                            auto_ssd_forced_cold_task != slot.task->id) {
+                        const auto cadence = auto_ssd_prefill_cadence(n_batch, n_ubatch);
+                        const bool grid_ok = cadence > 0 && cadence <= size_t(n_batch);
+                        const size_t reused = slot.prompt.tokens.size();
+                        const size_t margin = size_t(4 + n_ubatch);
+                        const bool live_canonical = grid_ok && reused % cadence == 0 &&
+                                reused <= slot.auto_ssd_canonical_kv_limit;
+                        bool needs_cold = false;
+                        size_t needed_turn = 0;
+                        for (const auto & target : auto_ssd_targets) {
+                            if (target.kind != "turn" || !target.pending) continue;
+                            if (target.tokens <= reused || target.tokens >= input_tokens.size()) continue;
+                            if (target.tokens + margin > input_tokens.size()) continue;
+                            if (!live_canonical) { needs_cold = true; needed_turn = target.tokens; break; }
+                        }
+                        if (needs_cold) {
+                            auto_ssd_forced_cold_task = slot.task->id;
+                            slot.prompt_clear();
+                            slot.stats.n_prompt_cached = 0;
+                            slot.stats.n_prompt_processed = 0;
+                            slot.n_prompt_tokens_cache = 0;
+                            slot.n_prompt_tokens_lcp = 0;
+                            slot.n_prompt_tokens_planned = 0;
+                            slot.auto_ssd_prefill_canonical = false;
+                            slot.state = SLOT_STATE_STARTED;
+                            SRV_INF("auto_ssd canonical prefill: task=%d forced cold from token 0 reused=%zu turn=%zu cadence=%" PRId64 "\n",
+                                    slot.task->id, reused, needed_turn, int64_t(cadence));
+                            return;
+                        }
+                    }
                     // After native rollback planning and before new batch rows,
                     // prefer a validated SSD prefix over an unrelated short warm
                     // prefix (for example, the preceding background title task).
@@ -15685,6 +15970,23 @@ private:
                         const size_t reused = slot.prompt.tokens.size();
                         if (auto_ssd_prefill.next && reused >= auto_ssd_prefill.next) {
                             auto_ssd_prefill.advance(reused);
+                        }
+                        const auto cadence = auto_ssd_prefill_cadence(n_batch, n_ubatch);
+                        const bool grid_ok = auto_ssd.enabled && cadence > 0 && cadence <= size_t(n_batch);
+                        if (!grid_ok) {
+                            slot.auto_ssd_prefill_canonical = false;
+                        } else if (reused == 0) {
+                            slot.auto_ssd_prefill_canonical = true;
+                        } else if (slot.prompt_cache_source == "ssd") {
+                            slot.auto_ssd_prefill_canonical = slot.auto_ssd_restored_canonical;
+                        } else {
+                            slot.auto_ssd_prefill_canonical = reused % cadence == 0 &&
+                                    reused <= slot.auto_ssd_canonical_kv_limit;
+                        }
+                        if (auto_ssd.enabled) {
+                            SRV_INF("auto_ssd canonical prefill start: task=%d reused=%zu source=%s canonical=%d cadence=%" PRId64 "\n",
+                                    slot.task->id, reused, slot.prompt_cache_source.c_str(),
+                                    slot.auto_ssd_prefill_canonical ? 1 : 0, int64_t(cadence));
                         }
                         // Publish the actual common rollback boundary, not the
                         // lexical prefix before a draft/descriptor rounded it down.
@@ -15885,6 +16187,16 @@ private:
                         if (slot.id == 0 && auto_ssd_boundary_reached(slot.prompt.tokens.size())) {
                             break;
                         }
+                        // 1262 - anchor automatic-SSD prefill batches to absolute
+                        // cadence multiples so semantic/message splits never shift
+                        // the batch grid phase for a later identical prefix.
+                        if (slot.id == 0 && auto_ssd.enabled) {
+                            const auto cadence = auto_ssd_prefill_cadence(n_batch, n_ubatch);
+                            if (cadence > 0 && cadence <= size_t(n_batch) &&
+                                    slot.prompt.tokens.size() % size_t(cadence) == 0) {
+                                break;
+                            }
+                        }
 
                         // Break at user and assistant message boundaries. A chat
                         // template may rewrite an assistant prefix when it moves
@@ -15980,6 +16292,13 @@ private:
                     // entire prompt has been processed
                     if (slot.prompt.n_tokens() == slot.task->n_tokens()) {
                         slot.state = SLOT_STATE_DONE_PROMPT;
+                        {
+                            const auto cadence = auto_ssd_prefill_cadence(n_batch, n_ubatch);
+                            const bool grid_ok = auto_ssd.enabled && cadence > 0 && cadence <= size_t(n_batch);
+                            const size_t margin = size_t(4 + n_ubatch);
+                            slot.auto_ssd_canonical_kv_limit = (grid_ok && slot.auto_ssd_prefill_canonical &&
+                                    slot.prompt.tokens.size() > margin) ? slot.prompt.tokens.size() - margin : 0;
+                        }
 
                         // 1209 - prefill rate from the real prompt timing.
                         if (slot.stats.n_prompt_processed > 0 && slot.stats.t_prompt_ms() > 0.0) {
@@ -17269,6 +17588,28 @@ json server_context::get_storage_status() const {
     return impl->storage_status_snapshot();
 }
 
+bool server_context::park_for_media(nlohmann::json & checkpoint, std::string & error) {
+    bool was_sleeping = false;
+    if (!impl->queue_tasks.park_for_external_worker(120000, was_sleeping, error)) return false;
+    {
+        std::lock_guard<std::mutex> lock(impl->media_checkpoint_mutex);
+        checkpoint = nlohmann::json::parse(impl->media_checkpoint_receipt.dump());
+    }
+    if (!checkpoint.value("durable", false)) {
+        std::string ignored;
+        impl->queue_tasks.resume_after_external_worker(120000, ignored);
+        error = "language model has no verified durable checkpoint for this handoff";
+        return false;
+    }
+    checkpoint["was_sleeping"] = was_sleeping;
+    checkpoint["gpu_released"] = true;
+    return true;
+}
+
+bool server_context::restore_after_media(const nlohmann::json &, std::string & error) {
+    return impl->queue_tasks.resume_after_external_worker(120000, error);
+}
+
 void server_context::observe_archive_request(const server_memory_archive::identity & id,
         const std::string & branch_id, const std::string & prefix_hash,
         const std::vector<std::string> & source_ids) {
@@ -17356,8 +17697,8 @@ struct server_res_generator : server_res_spipe {
     server_res_generator(server_queue & queue_tasks, server_response & queue_results, int sleep_idle_seconds,
             bool bypass_sleep = false, bool keep_awake = false)
             : rd(queue_tasks, queue_results, HTTP_POLLING_SECONDS) {
-        // fast path in case sleeping is disabled
-        bypass_sleep |= sleep_idle_seconds < 0;
+        // GPU handoffs also gate admission with timed idle sleeping disabled.
+        (void) sleep_idle_seconds;
         if (!bypass_sleep) {
             if (keep_awake) {
                 if (!queue_tasks.acquire_awake_lease()) throw std::runtime_error("server stopped before acquiring a stream awake lease");
@@ -17828,9 +18169,23 @@ std::unique_ptr<server_res_generator> server_routes::prepare_completion_turn(
                                 prefix[count - 1] == LLAMA_TOKEN_NULL || prefix.get_common_prefix(task.tokens) != count) {
                                 continue;
                             }
+                            // Only the turn boundary is snapped; setup and tools_append
+                            // keep their exact rendered-prefix identity.
+                            const size_t boundary_count = kind == "turn"
+                                    ? auto_ssd_align_turn_boundary(count, task.tokens.size(), params.n_batch, params.n_ubatch)
+                                    : count;
+                            if (boundary_count == 0 || boundary_count >= task.tokens.size() ||
+                                task.tokens[boundary_count - 1] == LLAMA_TOKEN_NULL) {
+                                continue;
+                            }
                             std::string hash;
-                            if (server_auto_ssd_prefix_hash(task.tokens, count, hash)) {
-                                verified["boundaries"].push_back({{"kind", kind}, {"tokens", count}, {"prefix_sha256", hash}});
+                            if (server_auto_ssd_prefix_hash(task.tokens, boundary_count, hash)) {
+                                if (boundary_count != count) {
+                                    SRV_INF("auto_ssd turn boundary aligned: tokens=%zu aligned=%zu cadence=%zu\n",
+                                            count, boundary_count,
+                                            auto_ssd_prefill_cadence(params.n_batch, params.n_ubatch));
+                                }
+                                verified["boundaries"].push_back({{"kind", kind}, {"tokens", boundary_count}, {"prefix_sha256", hash}});
                             }
                         }catch(const std::exception&e){SRV_DBG("auto_ssd boundary skipped: %s\n",e.what());}
                         // Native provenance supplies the setup boundary for
@@ -18424,7 +18779,7 @@ json runtime_archive_tool_error(const std::string & message) {
 }
 
 json execute_runtime_archive_tool(const server_memory_archive::identity & id, const std::string & branch,
-        const runtime_archive_tool_call & call) {
+        const runtime_archive_tool_call & call, const std::function<bool()> & should_stop = {}) {
     if (!id || branch.empty()) return runtime_archive_tool_error("archive retrieval requires a durable conversation identity and branch");
     if (!call.argument_value.is_object()) return runtime_archive_tool_error("tool arguments must be a JSON object");
     if (call.arguments.size() > 64 * 1024) return runtime_archive_tool_error("tool arguments exceed the 64 KiB limit");
@@ -18552,7 +18907,7 @@ json execute_runtime_archive_tool(const server_memory_archive::identity & id, co
             server_runtime_hub::RuntimeHub::is_runtime_tool_enabled(call.name)) {
         const nlohmann::json ext_args = nlohmann::json::parse(call.argument_value.dump());
         const nlohmann::json ext_res = server_runtime_hub::RuntimeHub::instance().execute_tool(
-                id.profile_id, id.conversation_id, branch, call.name, ext_args, false);
+                id.profile_id, id.conversation_id, branch, call.name, ext_args, false, {}, should_stop);
         return json::parse(ext_res.dump());
     }
 
@@ -19336,7 +19691,7 @@ std::unique_ptr<server_res_generator> server_routes::handle_chat_archive(
                             return json::parse(early_call.dump());
                         }
                     }
-                    return execute_runtime_archive_tool(state->scope.id, state->scope.branch_id, call);
+                    return execute_runtime_archive_tool(state->scope.id, state->scope.branch_id, call, state->should_stop);
                 }();
                 {
                     const std::string cot_ctx = safe_assistant_msg.reasoning_content + "\n" + visible_text;

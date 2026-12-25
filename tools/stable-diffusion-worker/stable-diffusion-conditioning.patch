@@ -1,0 +1,57 @@
+diff --git a/src/conditioning/conditioning_cache.h b/src/conditioning/conditioning_cache.h
+index 5345877..ee855c5 100644
+--- a/src/conditioning/conditioning_cache.h
++++ b/src/conditioning/conditioning_cache.h
+@@ -8,6 +8,9 @@
+ #include "conditioning/conditioner.h"
+ #include "conditioning/textual_inversion.h"
+ #include "core/util.h"
++#ifdef RDNA2_CONDITIONING_STORE
++#include "rdna2_conditioning_store.h"
++#endif
+ 
+ class ConditioningCache {
+     struct Entry {
+@@ -107,9 +110,7 @@ public:
+     }
+ 
+     SDCondition get(Conditioner& conditioner, int n_threads, const ConditionerParams& params) {
+-        if (capacity_ == 0) {
+-            return conditioner.get_learned_condition(n_threads, params);
+-        }
++
+         for (auto it = entries_.begin(); it != entries_.end(); ++it) {
+             if (same_params(it->params, params)) {
+                 if (it->params.textual_inversion) {
+@@ -118,12 +119,29 @@ public:
+                         continue;
+                 }
+                 entries_.splice(entries_.begin(), entries_, it);
++                #ifdef RDNA2_CONDITIONING_STORE
++                rdna2_store::memory_hit();
++                #endif
+                 LOG_INFO("conditioning cache hit");
+                 return entries_.front().condition;
+             }
+         }
+-        auto condition = conditioner.get_learned_condition(n_threads, params);
+-        if (!condition.empty()) {
++        SDCondition condition;
++#ifdef RDNA2_CONDITIONING_STORE
++        if (capacity_ > 0) rdna2_store::memory_miss();
++        if (rdna2_store::lookup(params, condition)) {
++            if (capacity_ > 0) {
++                if (entries_.size() == capacity_) entries_.pop_back();
++                entries_.emplace_front(params, condition);
++            }
++            return condition;
++        }
++#endif
++        condition = conditioner.get_learned_condition(n_threads, params);
++#ifdef RDNA2_CONDITIONING_STORE
++        rdna2_store::save(params, condition);
++#endif
++        if (capacity_ > 0 && !condition.empty()) {
+             if (entries_.size() == capacity_) {
+                 entries_.pop_back();
+             }

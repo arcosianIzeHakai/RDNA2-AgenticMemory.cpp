@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "worker_path": "bin/rdna2-media-worker.exe",
+  "audio_worker_path": "bin/rdna2-audio-worker.exe",
+  "output_root": "user-data/media-output",
+  "profiles": [
+    {
+      "id": "sa3-small-music",
+      "kind": "audio",
+      "backend": "hip",
+      "architecture": "gfx1030",
+      "device": 0,
+      "weight_format": "q8",
+      "family": "stable_audio",
+      "task": "gen",
+      "model_path": "D:/Codex/work/RDNA2-Media-Generation/models/audio/stable-audio-3-small-music-q8_0.gguf",
+      "defaults": {
+        "duration_seconds": 6.0,
+        "steps": 8,
+        "seed": 42
+      }
+    },
+    {
+      "id": "sa3-small-sfx",
+      "kind": "audio",
+      "backend": "hip",
+      "architecture": "gfx1030",
+      "device": 0,
+      "weight_format": "q8",
+      "family": "stable_audio",
+      "task": "gen",
+      "model_path": "D:/Codex/work/RDNA2-Media-Generation/models/audio/stable-audio-3-small-sfx-q8_0.gguf",
+      "defaults": {
+        "duration_seconds": 4.0,
+        "steps": 8,
+        "seed": 42
+      }
+    },
+    {
+      "id": "sa3-medium",
+      "kind": "audio",
+      "backend": "hip",
+      "architecture": "gfx1030",
+      "device": 0,
+      "weight_format": "q8",
+      "family": "stable_audio",
+      "task": "gen",
+      "model_path": "D:/Codex/work/RDNA2-Media-Generation/models/audio/stable-audio-3-medium-q8_0.gguf",
+      "defaults": {
+        "duration_seconds": 6.0,
+        "steps": 8,
+        "seed": 42
+      }
+    },
+    {
+      "id": "qwen3-tts-ryan",
+      "kind": "speech",
+      "backend": "hip",
+      "architecture": "gfx1030",
+      "device": 0,
+      "weight_format": "q8",
+      "family": "qwen3_tts",
+      "task": "tts",
+      "model_path": "D:/Codex/work/RDNA2-Media-Generation/models/audio/qwen3-tts-12hz-1.7b-customvoice-q8_0.gguf",
+      "defaults": {
+        "speaker": "Ryan",
+        "language": "english"
+      }
+    }
+  ]
+}

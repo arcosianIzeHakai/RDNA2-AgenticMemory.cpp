@@ -10,7 +10,7 @@
 	import { SHEET_CONTENT_CLASS } from '@ggml-org/llama-ui/constants';
 	import * as Drawer from '@ggml-org/llama-ui/ui/drawer';
 	import { Switch } from '@ggml-org/llama-ui/ui/switch';
-	import { Camera, Folder, MessageSquare, Paperclip, PencilRuler } from '@lucide/svelte';
+	import { AudioLines, Camera, Clapperboard, Film, Folder, Image, MessageSquare, Music, Paperclip, PencilRuler } from '@lucide/svelte';
 	import { ChatFormCurrentWorkingDirectory } from '#lib/components/app/chat/index.ts';
 	import { McpLogo } from '#lib/components/app/misc/index.ts';
 	import SettingsSheetTools, {
@@ -28,6 +28,8 @@
 	import { useAttachmentMenu } from '#lib/hooks/use-attachment-menu.svelte.ts';
 	import { useToolsPanel } from '#lib/hooks/use-tools-panel.svelte.ts';
 	import { toolsStore } from '#lib/stores/index.ts';
+	import { mediaDefaultsStore } from '#lib/stores/media-defaults.svelte.ts';
+	import type { MediaAction } from '#lib/utils/media-generation.mjs';
 	import type { ToolGroup } from '#lib/types/index.ts';
 	import { getToolDisplay } from '#lib/utils/index.ts';
 	import type { Snippet } from 'svelte';
@@ -110,9 +112,19 @@
 		return ATTACHMENT_MENU_TEXT.ADD_TO_CHAT;
 	});
 
+	const menuMediaActions = $derived<MediaAction[]>(
+		mediaDefaultsStore.actions.filter((a) => {
+			if (a.capability === 'video_audio_conditioned' || a.capability === 'video_audio_joint') {
+				return a.available;
+			}
+			return true;
+		})
+	);
+
 	function open() {
 		pages.reset();
 		drawerOpen = true;
+		void mediaDefaultsStore.refresh();
 	}
 
 	function push(next: Page) {
@@ -250,6 +262,33 @@
 			{ATTACHMENT_MENU_TEXT.SYSTEM_MESSAGE}
 		</InsetListRow>
 	</InsetList>
+
+	{#if chatFormActions.onCreateMedia && menuMediaActions.length > 0}
+		<InsetList>
+			{#each menuMediaActions as action (action.id)}
+				<InsetListRow
+					icon={action.capability === 'image'
+						? Image
+						: action.capability === 'video'
+							? Clapperboard
+							: action.capability === 'video_audio_conditioned' || action.capability === 'video_audio_joint'
+								? Film
+								: action.capability === 'audio'
+									? Music
+									: AudioLines}
+					onclick={() => {
+						drawerOpen = false;
+						chatFormActions.onCreateMedia?.(action);
+					}}
+				>
+					<span class="flex-1 truncate">{action.label}</span>
+					{#if !action.available}
+						<span class="text-caption text-muted-foreground">No profile</span>
+					{/if}
+				</InsetListRow>
+			{/each}
+		</InsetList>
+	{/if}
 
 	<!-- the MCP servers, each with its switch -->
 	{#if toolsPanel.otherGroups.length > 0 || toolsPanel.offGroups.length > 0}

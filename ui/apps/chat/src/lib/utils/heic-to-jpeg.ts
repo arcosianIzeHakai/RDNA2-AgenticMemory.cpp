@@ -1,9 +1,10 @@
 import { IMAGE } from '#lib/constants/index.ts';
 import { MimeTypeImage } from '#lib/enums/index.ts';
+import { withBase } from './base-path';
 
-// heic requires a relatively large decoder, in order to reduce primary bundle size
-// we lazily load this decoder from a CDN when needed, and cache it for future conversions
-const HEIC_TO_CDN_URL = 'https://cdn.jsdelivr.net/npm/heic-to@1.5.2/dist/heic-to.js';
+// Bundled locally under static/vendor/heic-to/ so HEIC/HEIF conversion works fully offline
+// with zero CDN/Internet requests.
+export const HEIC_TO_LOCAL_ASSET_PATH = '/vendor/heic-to/heic-to.js';
 
 interface HeicToModule {
 	heicTo(args: { blob: Blob; type: string; quality?: number }): Promise<Blob>;
@@ -11,13 +12,24 @@ interface HeicToModule {
 
 let modulePromise: Promise<HeicToModule> | null = null;
 
+/** Resolve the locally bundled heic-to ES module URL relative to the app root. */
+export function getHeicToModuleUrl(): string {
+	const localPath = withBase(HEIC_TO_LOCAL_ASSET_PATH);
+
+	if (typeof window !== 'undefined' && window.location?.href) {
+		return new URL(localPath, window.location.href).href;
+	}
+
+	return localPath;
+}
+
 /**
- * Lazily load the heic-to decoder from the CDN and cache it
+ * Lazily load the locally bundled heic-to decoder and cache it
  * @returns Promise resolving to the heic-to module
  */
 function getHeicTo(): Promise<HeicToModule> {
 	if (!modulePromise) {
-		modulePromise = import(/* @vite-ignore */ HEIC_TO_CDN_URL) as Promise<HeicToModule>;
+		modulePromise = import(/* @vite-ignore */ getHeicToModuleUrl()) as Promise<HeicToModule>;
 	}
 
 	return modulePromise;

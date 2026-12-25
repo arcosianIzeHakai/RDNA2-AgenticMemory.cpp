@@ -2068,6 +2068,7 @@ nlohmann::json make_tool_decl(
 
 nlohmann::json build_os_runtime_tool_schemas() {
     nlohmann::json arr = server_memory_intel::get_extended_tool_schemas();
+    for (const auto & schema : server_media_gen::tool_schemas()) arr.push_back(schema);
     arr.push_back(make_tool_decl("workspace_edit", "Plan an exact workspace edit preview, then commit its reviewed hashes with trusted confirmation.",
             {{"action", {{"type", "string"}, {"enum", {"plan", "commit", "undo"}}}},
              {"path", {{"type", "string"}}}, {"plan_id", {{"type", "string"}}},
@@ -2446,6 +2447,10 @@ const std::vector<runtime_tool_capability> & runtime_tool_capabilities() {
         {"verify_logic", ActionClass::ReadOnly, true, false, true, false, execution_owner::client},
         {"verify_code", ActionClass::ReadOnly, true, false, true, false, execution_owner::client},
         {"rlm_exec", ActionClass::MemoryWrite, false, true, true, false, execution_owner::client},
+        {"generate_image", ActionClass::ProcessExec, false, true, true, false, execution_owner::runtime},
+        {"generate_video", ActionClass::ProcessExec, false, true, true, false, execution_owner::runtime},
+        {"generate_audio", ActionClass::ProcessExec, false, true, true, false, execution_owner::runtime},
+        {"generate_speech", ActionClass::ProcessExec, false, true, true, false, execution_owner::runtime},
         {"workspace_edit", ActionClass::WorkspaceWrite, false, true, true, false, execution_owner::runtime},
         {"kv_checkpoint", ActionClass::MemoryWrite, false, true, true, false, execution_owner::runtime},
         {"pty_exec", ActionClass::ProcessExec, false, true, true, true, execution_owner::client},
@@ -2787,6 +2792,161 @@ nlohmann::json RuntimeHub::to_nlohmann(const common_json & j) {
 
 common_json RuntimeHub::from_nlohmann(const nlohmann::json & j) {
     return common_json::parse(j.dump());
+}
+
+namespace {
+std::string media_job_string(const nlohmann::json & job, const char * key) {
+    if (!job.is_object() || !job.contains(key)) return {};
+    const auto & value = job.at(key);
+    return value.is_string() ? value.get<std::string>() : std::string();
+}
+nlohmann::json media_job_artifact_summary(const nlohmann::json & job) {
+    nlohmann::json out = nlohmann::json::array();
+    if (!job.is_object() || !job.contains("artifacts") || !job.at("artifacts").is_array()) return out;
+    for (const auto & raw : job.at("artifacts")) {
+        if (!raw.is_object()) continue;
+        nlohmann::json item = nlohmann::json::object();
+        for (const char * key : {"mime", "sha256", "bytes", "width", "height", "frames", "seed",
+                                 "duration_seconds", "sample_rate", "channels", "fps"}) {
+            if (raw.contains(key)) item[key] = raw.at(key);
+        }
+        out.push_back(std::move(item));
+    }
+    return out;
+}
+} // namespace
+
+void RuntimeHub::attach_media_observers(server_media_gen::lifecycle & hooks) {
+    hooks.on_terminal = [this](const nlohmann::json & job) { handle_media_terminal(job); };
+    hooks.on_attached = [this](const nlohmann::json & job) { handle_media_attached(job); };
+}
+
+nlohmann::json RuntimeHub::media_telemetry_snapshot() const {
+    std::lock_guard<std::mutex> lock(media_telemetry_mu_);
+    nlohmann::json out = media_telemetry_stats_.is_object() ? media_telemetry_stats_ : nlohmann::json::object();
+    for (const char * key : {"total", "completed", "failed", "cancelled", "archived", "archive_failed"}) {
+        if (!out.contains(key)) out[key] = 0;
+    }
+    return out;
+}
+
+bool RuntimeHub::archive_direct_media_job(const nlohmann::json & job, const std::string & branch) {
+    const std::string job_id = media_job_string(job, "id");
+    const std::string conversation = media_job_string(job, "conversation_id");
+    if (job_id.empty() || conversation.empty()) return false;
+    const std::string branch_id = !branch.empty() ? branch :
+            (media_job_string(job, "branch_id").empty() ? std::string("main") : media_job_string(job, "branch_id"));
+    const std::string scope_profile = media_job_string(job, "scope_profile_id");
+    const std::string profile = scope_profile.empty() ? std::string("default") : scope_profile;
+    try {
+        server_memory_archive::archive archive;
+        const server_memory_archive::identity owner{profile, conversation, branch_id};
+        nlohmann::json payload = job;
+        payload["archive_origin"] = "direct_runtime_media";
+        std::string source_id, error;
+        if (!archive.append_auxiliary_event(owner, branch_id, "runtime", "media_generation_result_v1",
+                "success", "media-result:" + job_id, common_json::parse(payload.dump()), source_id, error)) {
+            std::lock_guard<std::mutex> lock(media_telemetry_mu_);
+            media_telemetry_stats_["archive_failed"] = media_telemetry_stats_.value("archive_failed", 0ull) + 1;
+            server_log_service::buffer().add(server_log_service::level::warn, "media",
+                    "media job " + job_id + " archive failed: " + (error.empty() ? "unknown error" : error));
+            return false;
+        }
+        {
+            std::lock_guard<std::mutex> lock(media_telemetry_mu_);
+            media_telemetry_stats_["archived"] = media_telemetry_stats_.value("archived", 0ull) + 1;
+            media_telemetry_stats_["last_archive_source_id"] = source_id;
+        }
+        server_log_service::buffer().add(server_log_service::level::info, "media",
+                "media job " + job_id + " archived source_id=" + source_id +
+                " conversation=" + conversation + " branch=" + branch_id);
+        return true;
+    } catch (const std::exception & e) {
+        std::lock_guard<std::mutex> lock(media_telemetry_mu_);
+        media_telemetry_stats_["archive_failed"] = media_telemetry_stats_.value("archive_failed", 0ull) + 1;
+        server_log_service::buffer().add(server_log_service::level::warn, "media",
+                "media job " + job_id + " archive exception: " + std::string(e.what()));
+        return false;
+    }
+}
+
+void RuntimeHub::handle_media_terminal(const nlohmann::json & job) {
+    try {
+        const std::string job_id = media_job_string(job, "id");
+        const std::string state = media_job_string(job, "state");
+        const std::string kind = media_job_string(job, "kind");
+        const std::string capability = media_job_string(job, "capability");
+        const std::string action = media_job_string(job, "action");
+        const std::string media_profile = media_job_string(job, "profile_id");
+        const std::string conversation = media_job_string(job, "conversation_id");
+        const std::string branch = media_job_string(job, "branch_id").empty() ? std::string("main") : media_job_string(job, "branch_id");
+        const bool native_tool = job.is_object() && job.value("native_tool", false);
+        const auto artifact_summary = media_job_artifact_summary(job);
+        {
+            std::lock_guard<std::mutex> lock(media_telemetry_mu_);
+            if (!media_telemetry_stats_.is_object()) media_telemetry_stats_ = nlohmann::json::object();
+            auto & stats = media_telemetry_stats_;
+            stats["total"] = stats.value("total", 0ull) + 1;
+            const char * counter = state == "completed" ? "completed" : (state == "cancelled" ? "cancelled" : "failed");
+            stats[counter] = stats.value(counter, 0ull) + 1;
+            stats["last"] = {
+                {"job_id", job_id}, {"kind", kind}, {"capability", capability},
+                {"action", action.empty() ? nlohmann::json(nullptr) : nlohmann::json(action)},
+                {"media_profile_id", media_profile}, {"state", state},
+                {"conversation_id", conversation.empty() ? nlohmann::json(nullptr) : nlohmann::json(conversation)},
+                {"branch_id", branch}, {"native_tool", native_tool},
+                {"artifact_count", artifact_summary.size()},
+                {"finished_at", job.value("finished_at", int64_t(0))},
+            };
+        }
+        server_log_service::buffer().add(
+                state == "completed" ? server_log_service::level::info : server_log_service::level::warn,
+                "media",
+                "media job " + job_id + " " + (state.empty() ? "unknown" : state) +
+                " kind=" + kind + " capability=" + capability + " profile=" + media_profile +
+                " artifacts=" + std::to_string(artifact_summary.size()));
+        nlohmann::json ledger_payload = {
+            {"job_id", job_id}, {"kind", kind}, {"capability", capability},
+            {"action", action.empty() ? nlohmann::json(nullptr) : nlohmann::json(action)},
+            {"media_profile_id", media_profile}, {"state", state},
+            {"native_tool", native_tool},
+            {"conversation_id", conversation.empty() ? nlohmann::json(nullptr) : nlohmann::json(conversation)},
+            {"branch_id", branch}, {"artifact_count", artifact_summary.size()},
+            {"artifacts", artifact_summary},
+            {"started_at", job.value("started_at", int64_t(0))},
+            {"finished_at", job.value("finished_at", int64_t(0))},
+        };
+        try {
+            std::lock_guard<std::recursive_mutex> lock(state_mu_);
+            const std::string run_id = conversation.empty() ? "media" : conversation + ":" + branch;
+            ledger_.append_event(run_id, "media_job", now_unix_sec(), ledger_payload);
+        } catch (const std::exception & e) {
+            server_log_service::buffer().add(server_log_service::level::warn, "media",
+                    "media job " + job_id + " ledger append failed: " + std::string(e.what()));
+        }
+        if (!native_tool && state == "completed" && !conversation.empty()) {
+            archive_direct_media_job(job, branch);
+        }
+    } catch (...) {}
+}
+
+void RuntimeHub::handle_media_attached(const nlohmann::json & job) {
+    try {
+        if (!job.is_object() || job.value("native_tool", false)) return;
+        if (media_job_string(job, "state") != "completed") return;
+        const std::string job_id = media_job_string(job, "id");
+        const std::string conversation = media_job_string(job, "conversation_id");
+        const std::string branch = media_job_string(job, "branch_id").empty() ? std::string("main") : media_job_string(job, "branch_id");
+        if (job_id.empty() || conversation.empty()) return;
+        server_log_service::buffer().add(server_log_service::level::info, "media",
+                "media job " + job_id + " attached to conversation=" + conversation + " branch=" + branch);
+        try {
+            std::lock_guard<std::recursive_mutex> lock(state_mu_);
+            ledger_.append_event(conversation + ":" + branch, "media_job_attached", now_unix_sec(),
+                    {{"job_id", job_id}, {"conversation_id", conversation}, {"branch_id", branch}});
+        } catch (...) {}
+        archive_direct_media_job(job, branch);
+    } catch (...) {}
 }
 
 void RuntimeHub::ensure_initialized(const std::string & workspace_root, const std::string & db_dir) {
@@ -4717,7 +4877,11 @@ bool is_streaming_early_safe_tool(const std::string & name) {
         return true;
     }
     const runtime_tool_capability * capability = find_runtime_tool_capability(name);
+    // Early dispatch runs concurrently with generation, so non-read-only
+    // runtime-owned tools (media generation, workspace edits, checkpoints)
+    // must stay on the serialized archive dispatch path.
     return capability != nullptr && capability->owner == execution_owner::runtime &&
+            capability->read_only && capability->dispatch_implemented &&
             RuntimeHub::is_runtime_tool_enabled(name);
 }
 
@@ -4831,6 +4995,10 @@ bool extract_partial_tool_prediction(const std::string & text, std::string & nam
 }
 
 } // namespace
+
+bool streaming_tool_is_early_safe(const std::string & name) {
+    return is_streaming_early_safe_tool(name);
+}
 
 void RuntimeHub::observe_spork_tool_call(const std::string & cot_context,
         const std::string & tool_name, const std::string & args_json) {
@@ -6226,7 +6394,7 @@ bool RuntimeHub::is_extended_runtime_tool(const std::string & name) {
         "verify_logic", "verify_code", "rlm_exec", "pty_exec", "workspace_edit", "wasm_exec", "mmap_file", "ipc_dispatch",
         "repo_search", "repo_symbols", "repo_dependencies", "check_hallucination", "rewind_timeline",
         "capture_screen", "uia_tree", "glance", "uia_find", "uia_invoke", "uia_set_value", "gui_action_memo", "action_verify", "browser_cdp", "hid_input",
-        "record_audio", "hw_telemetry", "compile_and_load_extension", "load_skill", "read_skill_resource", "list_skill_macros", "run_skill_macro", "tool_output_page", "spawn_agent", "kv_checkpoint",
+        "generate_image", "generate_video", "generate_audio", "generate_speech", "record_audio", "hw_telemetry", "compile_and_load_extension", "load_skill", "read_skill_resource", "list_skill_macros", "run_skill_macro", "tool_output_page", "spawn_agent", "kv_checkpoint",
     };
     if (std::find(kNames.begin(), kNames.end(), name) != kNames.end()) return true;
     // 1273 - a promoted tool joins the same enabled set.
@@ -8262,7 +8430,7 @@ nlohmann::json RuntimeHub::execute_tool(
         const std::string & branch_id,
         const std::string & tool_name,
         const nlohmann::json & args_json,
-        bool owner_confirmed, const std::string & expected_workspace) {
+        bool owner_confirmed, const std::string & expected_workspace, const std::function<bool()> & should_stop) {
     // 1171 - every runtime tool boundary opens a shadow turn paired with the
     // newest KV checkpoint and commits it on scope exit. Nested dispatches
     // (e.g. macro steps) join the open turn through the depth counter.
@@ -8317,7 +8485,7 @@ nlohmann::json RuntimeHub::execute_tool(
             };
         }
     }
-    auto result = execute_tool_impl(profile_id, conversation_id, branch_id, tool_name, effective_args, owner_confirmed, args_json, expected_workspace);
+    auto result = execute_tool_impl(profile_id, conversation_id, branch_id, tool_name, effective_args, owner_confirmed, args_json, expected_workspace, should_stop);
     // 1177 - post-tool hooks observe the finished call. Their refusal is
     // recorded on the receipt but cannot un-run the tool.
     try {
@@ -8364,7 +8532,8 @@ nlohmann::json RuntimeHub::execute_tool_impl(
         const std::string & branch_id,
         const std::string & tool_name,
         const nlohmann::json & args_json,
-        bool owner_confirmed, const nlohmann::json & original_args, const std::string & expected_workspace) {
+        bool owner_confirmed, const nlohmann::json & original_args, const std::string & expected_workspace,
+        const std::function<bool()> & should_stop) {
     ensure_initialized();
     // Memory tools must never silently fall back to a shared "default"
     // conversation. Chat requests derive this identity from their transcript
@@ -10098,6 +10267,62 @@ nlohmann::json RuntimeHub::execute_tool_impl(
                     }
                 }
             }
+        } else if (tool_name == "generate_image" || tool_name == "generate_video" ||
+                   tool_name == "generate_audio" || tool_name == "generate_speech") {
+            if (profile_id.empty() || conversation_id.empty() || branch_id.empty())
+                throw std::runtime_error("native media generation requires a durable conversation scope");
+            const auto workspace = workspace_root_;
+            if (effective_args.contains("reference_image")) {
+                const auto decision = broker_.authorize(server_os_ipc::ActionClass::ReadOnly,
+                        effective_args.at("reference_image").get<std::string>());
+                if (!decision.allowed) throw std::runtime_error(decision.reason);
+            }
+            // Allow the model thread and scheduler to acquire state_mu_ while
+            // this tool waits for the handoff and restoration.
+            lk.unlock();
+            try {
+                const std::string kind = tool_name == "generate_image" ? "image"
+                        : (tool_name == "generate_video" ? "video"
+                        : (tool_name == "generate_audio" ? "audio" : "speech"));
+                result = media_gen_.submit(workspace, kind,
+                        effective_args, {{"profile_id",profile_id},{"conversation_id",conversation_id},{"branch_id",branch_id}});
+                if (result.value("ok",false)) {
+                    const auto job_id = result.at("job_id").get<std::string>();
+                    bool sent_cancel = false;
+                    for (;;) {
+                        if (!sent_cancel && should_stop && should_stop()) {
+                            media_gen_.cancel({{"job_id",job_id}}); sent_cancel = true;
+                        }
+                        auto status = media_gen_.status({{"job_id",job_id}});
+                        if (!status.value("ok",false)) throw std::runtime_error("media job status unavailable");
+                        const auto & job = status.at("job");
+                        const auto state = job.at("state").get<std::string>();
+                        if (state == "completed" || state == "failed" || state == "cancelled") {
+                            result = job;
+                            result["ok"] = state == "completed";
+                            if (state == "completed") {
+                                server_memory_archive::archive archive;
+                                const server_memory_archive::identity owner{profile_id,conversation_id,branch_id};
+                                std::string source, error;
+                                if (!archive.append_auxiliary_event(owner,branch_id,"runtime","media_generation_result_v1",
+                                        "success","media-result:" + job_id,common_json::parse(result.dump()),source,error)) {
+                                    result["ok"] = false;
+                                    result["error"] = error.empty() ? "media result archive failed" : error;
+                                    result["artifacts_preserved"] = true;
+                                } else result["source_id"] = source;
+                            }
+                            break;
+                        }
+                        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                    }
+                }
+            } catch (...) { lk.lock(); throw; }
+            lk.lock();
+            ok = result.value("ok",false);
+            if (!ok) {
+                err_msg = "media generation failed or was cancelled";
+                result["isError"] = true;
+            }
         } else if (tool_name == "ipc_dispatch") {
             const std::string tag = effective_args.value("tag", std::string());
             const uint16_t opcode = static_cast<uint16_t>(
@@ -10698,6 +10923,17 @@ static const std::vector<runtime_op_route> & runtime_op_routes() {
         }
         // The shared-method paths keep their distinct operation names.
         methods_by_path["/v1/runtime/experience"].insert("POST");
+        for (const char * p : {"/v1/runtime/media/status", "/v1/runtime/media/models",
+                "/v1/runtime/media/defaults", "/v1/runtime/media/set_default",
+                "/v1/runtime/media/add_profile", "/v1/runtime/media/update_profile",
+                "/v1/runtime/media/remove_profile", "/v1/runtime/media/scan_models",
+                "/v1/runtime/media/upload_reference", "/v1/runtime/media/list_references",
+                "/v1/runtime/media/attach_conversation",
+                "/v1/runtime/media/generate_image", "/v1/runtime/media/generate_video",
+                "/v1/runtime/media/generate_audio", "/v1/runtime/media/generate_speech",
+                "/v1/runtime/media/cancel", "/v1/runtime/media/artifact",
+                "/v1/runtime/media/lease_park", "/v1/runtime/media/lease_restore",
+                "/v1/runtime/media/local_park", "/v1/runtime/media/local_restore"}) methods_by_path[p].insert("POST");
         methods_by_path["/v1/runtime/tools/evolve"].insert("POST");
         methods_by_path["/v1/runtime/archive/maintenance"].insert("POST");
         methods_by_path["/v1/runtime/skills/catalog"] = {"GET", "POST"};
@@ -11053,6 +11289,7 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
             {"ledger_events", ledger_.events().size()},
             {"ledger_persistent", ledger_.is_persistent()},
             {"ledger_head", ledger_.head_hash().substr(0, 16)},
+            {"media", media_telemetry_snapshot()},
         };
         // 1225 - memory, model and skill panels: bounded live state only.
         init["memory"] = {
@@ -11121,6 +11358,7 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
         out["ledger_persistent"] = ledger_.is_persistent();
         out["ledger_path"] = ledger_.is_persistent() ? ledger_.persistence_path() : std::string("not_open");
         out["ledger_error"] = ledger_persistence_error_.empty() ? nlohmann::json(nullptr) : nlohmann::json(ledger_persistence_error_);
+        out["media"] = media_telemetry_snapshot();
         out["project_detection"] = server_workspace_index::WorkspaceIndexer::detect_project_type(workspace_root_).summary;
         out["embedded_chunks_cpu"] = indexer_.embedded_chunk_count();
         out["cpu_embedding_worker_active"] = cpu_embed_indexing_active_.load();
@@ -11446,6 +11684,59 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
         return reply;
     }
 
+    if (method == "POST" && path.rfind("/v1/runtime/media/", 0) == 0) {
+        std::string workspace;
+        { std::lock_guard<std::recursive_mutex> lk(state_mu_); workspace = workspace_root_; }
+        nlohmann::json result;
+        if (path == "/v1/runtime/media/lease_park" || path == "/v1/runtime/media/lease_restore" ||
+                path == "/v1/runtime/media/local_park" || path == "/v1/runtime/media/local_restore") {
+            const bool router = path.find("/lease_") != std::string::npos;
+            const char * local_token = std::getenv("BEELLAMA_MEDIA_LEASE_TOKEN");
+            const std::string expected = router ? media_router_token_ : (local_token ? local_token : "");
+            std::string presented;
+            for (const auto & h : headers) {
+                std::string key = h.first;
+                std::transform(key.begin(),key.end(),key.begin(),[](unsigned char c) { return char(std::tolower(c)); });
+                if (key == "x-media-lease-token") presented = h.second;
+            }
+            if (!constant_time_token_equal(presented, expected.c_str())) {
+                reply.status = 403; reply.body = R"({"ok":false,"error":"media lease authorization required"})"; return reply;
+            }
+            const auto & hooks = router ? media_router_hooks_ : media_local_hooks_;
+            std::string error;
+            nlohmann::json checkpoint;
+            bool ok = false;
+            try {
+                if (path.find("_park") != std::string::npos && hooks.park)
+                    ok = hooks.park(body,checkpoint,error);
+                else if (path.find("_restore") != std::string::npos && hooks.restore && body.contains("checkpoint"))
+                    ok = hooks.restore(body.at("checkpoint"),error);
+            } catch (const std::exception & e) { error = e.what(); }
+            result = {{"ok",ok},{"error",error.empty() ? nlohmann::json(nullptr) : nlohmann::json(error)}};
+            if (ok && path.find("_park") != std::string::npos) result["checkpoint"] = checkpoint;
+        }
+        else if (path == "/v1/runtime/media/status") result = media_gen_.status(body, workspace);
+        else if (path == "/v1/runtime/media/models") result = media_gen_.models(workspace);
+        else if (path == "/v1/runtime/media/defaults") result = media_gen_.defaults(workspace);
+        else if (path == "/v1/runtime/media/set_default") result = media_gen_.set_default(workspace, body);
+        else if (path == "/v1/runtime/media/add_profile") result = media_gen_.add_profile(workspace, body);
+        else if (path == "/v1/runtime/media/update_profile") result = media_gen_.update_profile(workspace, body);
+        else if (path == "/v1/runtime/media/remove_profile") result = media_gen_.remove_profile(workspace, body);
+        else if (path == "/v1/runtime/media/scan_models") result = media_gen_.scan_models(workspace, body);
+        else if (path == "/v1/runtime/media/upload_reference") result = media_gen_.upload_reference(workspace, body);
+        else if (path == "/v1/runtime/media/list_references") result = media_gen_.list_references(workspace);
+        else if (path == "/v1/runtime/media/attach_conversation") result = media_gen_.attach_conversation(workspace, body);
+        else if (path == "/v1/runtime/media/cancel") result = media_gen_.cancel(body);
+        else if (path == "/v1/runtime/media/artifact") result = media_gen_.artifact(body);
+        else if (path == "/v1/runtime/media/generate_image") result = media_gen_.submit(workspace,"image",body);
+        else if (path == "/v1/runtime/media/generate_video") result = media_gen_.submit(workspace,"video",body);
+        else if (path == "/v1/runtime/media/generate_audio") result = media_gen_.submit(workspace,"audio",body);
+        else if (path == "/v1/runtime/media/generate_speech") result = media_gen_.submit(workspace,"speech",body);
+        else result = {{"ok",false},{"error","unknown media operation"}};
+        reply.status = result.value("ok",false) ? 200 : 400;
+        reply.body = result.dump();
+        return reply;
+    }
     if ((method == "GET" || method == "POST") && path == "/v1/runtime/media-cache") {
         // 1116 - media embedding cache. Its lifecycle is separate from
         // snapshots: "clear" only removes <auto-ssd root>/media entries and a
@@ -15090,6 +15381,7 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
             {"moe_cache", moe_cache_telemetry()},
             {"moe_fit", nlohmann::json::parse(common_moe_fit_last_plan_json())},
             {"preflight", preflight_telemetry()},
+            {"media", media_telemetry_snapshot()},
             {"physical_capture_stats", {
                 {"frames_captured", physical_.capture_stats().frames_captured},
                 {"last_capture_us", physical_.capture_stats().last_capture_us},

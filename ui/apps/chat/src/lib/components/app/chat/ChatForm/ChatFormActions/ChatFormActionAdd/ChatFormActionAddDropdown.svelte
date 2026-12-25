@@ -3,7 +3,7 @@
 	import * as DropdownMenu from '@ggml-org/llama-ui/ui/dropdown-menu';
 	import * as Tooltip from '@ggml-org/llama-ui/ui/tooltip';
 	import { cn } from '@ggml-org/llama-ui/utils';
-	import { Folder, MessageSquare, Paperclip, Plus } from '@lucide/svelte';
+	import { AudioLines, Clapperboard, Film, Folder, Image, MessageSquare, Music, Paperclip, Plus } from '@lucide/svelte';
 	import {
 		ChatFormActionAddMcpServersSubmenu,
 		ChatFormActionAddToolsRow
@@ -19,6 +19,8 @@
 	import { useToolsPanel } from '#lib/hooks/use-tools-panel.svelte.ts';
 	import { agentMode } from '#lib/stores/agent-mode.svelte.ts';
 	import { toolsStore } from '#lib/stores/index.ts';
+	import { mediaDefaultsStore } from '#lib/stores/media-defaults.svelte.ts';
+	import type { MediaAction } from '#lib/utils/media-generation.mjs';
 
 	interface Props {
 		class?: string;
@@ -28,19 +30,24 @@
 
 	const chatFormActions = getChatFormActionsContext();
 	const toolsPanel = useToolsPanel();
-	// the folder the Computer works in, offered while the Computer is on
 	const computerOn = $derived(
 		!!toolsPanel.computerGroup && toolsPanel.isGroupChecked(toolsPanel.computerGroup)
 	);
-
-	// MCP servers in the menu: the Enable MCP setting, on by default
 	const mcpServersEnabled = $derived(
 		agentMode.enabled && toolsStore.isSourceEnabled(ToolSource.MCP)
 	);
 
+	// Hide optional specialized video+audio actions only when no matching profile exists.
+	const menuMediaActions = $derived<MediaAction[]>(
+		mediaDefaultsStore.actions.filter((a) => {
+			if (a.capability === 'video_audio_conditioned' || a.capability === 'video_audio_joint') {
+				return a.available;
+			}
+			return true;
+		})
+	);
+
 	let dropdownOpen = $state(false);
-	// The system message action moves focus to the message editor, so the menu
-	// must not restore focus to the trigger on close
 	let suppressCloseAutoFocus = false;
 
 	const attachmentMenu = useAttachmentMenu(
@@ -64,21 +71,17 @@
 		bind:open={dropdownOpen}
 		onOpenChange={(open) => {
 			if (!open) return;
-
 			chatFormActions.onAddMenuOpen?.();
-			// look for the MCP servers' tools again: one added since may not be connected yet
 			toolsPanel.handleOpen();
+			void mediaDefaultsStore.refresh();
 		}}
 	>
-		<!-- ignoreNonKeyboardFocus prevents the tooltip from flashing when the
-		     menu closes and focus returns to the trigger -->
 		<Tooltip.Root ignoreNonKeyboardFocus>
 			<Tooltip.Trigger>
 				{#snippet child({ props })}
 					<DropdownMenu.Trigger
 						{...props}
 						class={cn(
-							// ghost brings no fill of its own for the muted composer surface to fight over
 							buttonVariants({ variant: 'ghost' }),
 							'file-upload-button matte-key size-8 [--button-shadow:var(--elevation-key)] cursor-pointer rounded-full bg-background p-0 dark:bg-muted-foreground/15'
 						)}
@@ -87,7 +90,6 @@
 						<span class="sr-only"
 							>{attachmentTooltipText(agentMode.enabled, mcpServersEnabled)}</span
 						>
-
 						<Plus class={ICON_CLASS_DEFAULT} />
 					</DropdownMenu.Trigger>
 				{/snippet}
@@ -100,7 +102,7 @@
 
 		<DropdownMenu.Content
 			align="start"
-			class="w-52"
+			class="w-60"
 			onCloseAutoFocus={(e) => {
 				if (suppressCloseAutoFocus) {
 					suppressCloseAutoFocus = false;
@@ -113,10 +115,8 @@
 				onclick={() => attachmentMenu.callbacks[AttachmentAction.FILE_UPLOAD]()}
 			>
 				<Paperclip class={ICON_CLASS_DEFAULT} />
-
 				<span class="flex min-w-0 items-center gap-2">
 					<span>{ATTACHMENT_MENU_TEXT.ADD_FILES}</span>
-
 					{#if attachmentMenu.supportedModalities.length > 0}
 						<span class="flex items-center gap-0.75 text-muted-foreground">
 							{#each attachmentMenu.supportedModalities as modality (modality.label)}
@@ -124,7 +124,6 @@
 									<Tooltip.Trigger>
 										<modality.icon class="size-2.75" />
 									</Tooltip.Trigger>
-
 									<Tooltip.Content>
 										<p>{modality.label}</p>
 									</Tooltip.Content>
@@ -143,7 +142,6 @@
 				}}
 			>
 				<MessageSquare class={ICON_CLASS_DEFAULT} />
-
 				<span>{ATTACHMENT_MENU_TEXT.SYSTEM_MESSAGE}</span>
 			</DropdownMenu.Item>
 
@@ -151,19 +149,49 @@
 				<DropdownMenu.Item
 					class="flex cursor-pointer items-center gap-2"
 					onclick={() => {
-						// the picker takes the focus, not the menu's trigger
 						suppressCloseAutoFocus = true;
 						chatFormActions.onWorkingDirectoryClick?.();
 					}}
 				>
 					<Folder class={ICON_CLASS_DEFAULT} />
-
 					<span class="truncate">{chatFormActions.workingDirectoryLabel}</span>
 				</DropdownMenu.Item>
 			{/if}
 
-			<!-- what the chat can call: the MCP servers, then every tool. The Computer is on with
-			     `--agent`; a chat switches its tools off in Tools -->
+			{#if chatFormActions.onCreateMedia && menuMediaActions.length > 0}
+				<DropdownMenu.Separator />
+				<DropdownMenu.Label class="px-2 py-1 text-caption text-muted-foreground">
+					Create (direct)
+				</DropdownMenu.Label>
+				{#each menuMediaActions as action (action.id)}
+					<DropdownMenu.Item
+						class="flex cursor-pointer items-center gap-2"
+						data-media-action={action.id}
+						onclick={() => {
+							suppressCloseAutoFocus = true;
+							chatFormActions.onCreateMedia?.(action);
+						}}
+					>
+						{#if action.capability === 'image'}
+							<Image class={ICON_CLASS_DEFAULT} />
+						{:else if action.capability === 'video'}
+							<Clapperboard class={ICON_CLASS_DEFAULT} />
+						{:else if action.capability === 'video_audio_conditioned' || action.capability === 'video_audio_joint'}
+							<Film class={ICON_CLASS_DEFAULT} />
+						{:else if action.capability === 'audio'}
+							<Music class={ICON_CLASS_DEFAULT} />
+						{:else}
+							<AudioLines class={ICON_CLASS_DEFAULT} />
+						{/if}
+						<span class="flex-1 truncate">{action.label}</span>
+						{#if !action.available}
+							<span class="text-caption text-muted-foreground">No profile</span>
+						{/if}
+					</DropdownMenu.Item>
+				{/each}
+				<DropdownMenu.Separator />
+			{/if}
+
 			{#if mcpServersEnabled}
 				<ChatFormActionAddMcpServersSubmenu />
 			{/if}
@@ -171,7 +199,6 @@
 			{#if agentMode.enabled}
 				<ChatFormActionAddToolsRow
 					onTools={() => {
-						// the panel takes the focus, not the menu's trigger
 						suppressCloseAutoFocus = true;
 						chatFormActions.onToolsClick?.();
 					}}

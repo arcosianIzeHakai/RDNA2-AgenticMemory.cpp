@@ -305,7 +305,7 @@ struct sqlite_db {
             handle = nullptr;
             throw std::runtime_error("memory archive database open failed: " + detail);
         }
-        sqlite3_busy_timeout(handle, 5000);
+        sqlite3_busy_timeout(handle, 30000);
         execute("PRAGMA journal_mode=WAL");
         execute("PRAGMA synchronous=FULL");
         execute("PRAGMA foreign_keys=ON");
@@ -864,7 +864,7 @@ struct sqlite_read_db {
             handle = nullptr;
             throw std::runtime_error("memory archive read-only database open failed: " + detail);
         }
-        sqlite3_busy_timeout(handle, 5000);
+        sqlite3_busy_timeout(handle, 30000);
         sqlite3_limit(handle, SQLITE_LIMIT_LENGTH, max_payload_bytes > 0 ? static_cast<int>(max_payload_bytes) : std::numeric_limits<int>::max());
         char * message = nullptr;
         if (sqlite3_exec(handle, "PRAGMA trusted_schema=OFF", nullptr, nullptr, &message) != SQLITE_OK) {

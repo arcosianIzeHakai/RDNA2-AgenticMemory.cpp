@@ -58,9 +58,9 @@ class DirectoryArchive:
         return self._Info(name, size)
 
 
-NATIVE = ('llama-server.exe', 'llama-tool-worker.exe', 'llama-server-impl.dll', 'llama-cli.exe', 'llama-cli-impl.dll',
-          'llama-common.dll', 'llama.dll', 'mtmd.dll', 'ggml.dll', 'ggml-base.dll',
-          'ggml-cpu.dll', 'ggml-hip.dll')
+NATIVE = ('llama-server.exe', 'llama-tool-worker.exe', 'rdna2-media-worker.exe', 'rdna2-audio-worker.exe', 'audiocpp.dll', 'llama-server-impl.dll',
+          'llama-cli.exe', 'llama-cli-impl.dll', 'llama-common.dll', 'llama.dll', 'mtmd.dll', 'ggml.dll',
+          'ggml-base.dll', 'ggml-cpu.dll', 'ggml-hip.dll')
 
 # single version source shared with create_portable_release.py (fallback when version.json is absent)
 _VER_FILE = Path(__file__).resolve().parent / 'version.json'
@@ -278,6 +278,7 @@ def main():
             raise ValueError('Expected the release catalog with exactly 36 presets')
         required_dependencies = ['Start-RDNA2.cmd', 'Setup-Msty.cmd', 'scripts/msty/Setup-Msty.ps1',
                                  'bin/llama-common.dll', 'bin/mtmd.dll', 'bin/llama-cli-impl.dll',
+                                 'bin/rdna2-media-worker.exe', 'bin/rdna2-audio-worker.exe', 'bin/audiocpp.dll',
                                  'bin/amdhip64_7.dll', 'bin/amd_comgr.dll', 'bin/hiprtc0717.dll',
                                  'bin/hiprtc-builtins0717.dll',
                                  'bin/rocblas/library/TensileLibrary_lazy_gfx1030.dat']

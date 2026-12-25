@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cinttypes>
+#include <stdexcept>
 
 static constexpr int MEASURE_TIMEOUT = 300; // seconds, then the measure child is killed
 
@@ -90,6 +91,7 @@ bool server_models_sched::has_capacity(std::unique_lock<std::mutex> & lk) {
 
 std::string server_models_sched::pick_victim(std::unique_lock<std::mutex> & lk) {
     check_lock(lk);
+    if (models.media_fenced_) return {};
     std::string victim;
     int64_t victim_last_used = 0;
     for (const auto & m : models.mapping) {
@@ -140,6 +142,7 @@ bool server_models_sched::queue_empty(std::unique_lock<std::mutex> & lk) {
 
 bool server_models_sched::try_claim(std::unique_lock<std::mutex> & lk, const std::string & model_id) {
     check_lock(lk);
+    if (models.media_fenced_) return false;
     if (queue.empty() || queue.front().model_id != model_id || queue.front().loading) {
         return false;
     }
@@ -169,6 +172,7 @@ void server_models_sched::claim_done(std::unique_lock<std::mutex> & lk, const st
 
 void server_models_sched::tick(std::unique_lock<std::mutex> & lk) {
     check_lock(lk);
+    if (models.media_fenced_) return;
     if (models.base_params.models_max <= 0 || queue.empty()) {
         return;
     }
@@ -267,6 +271,8 @@ bool server_models_sched::limits_exceeded(std::unique_lock<std::mutex> & lk, con
 }
 
 void server_models_sched::make_room(const std::string & name) {
+    { std::lock_guard<std::mutex> lk(models.mutex);
+      if (models.media_fenced_) throw std::runtime_error("media GPU lease is active"); }
     if (memory_enabled()) {
         // the measure result decides what to unload
         std::unique_lock<std::mutex> lk(models.mutex);
@@ -404,6 +410,7 @@ void server_models_sched::enqueue_measure(const std::string & name, bool front) 
 }
 
 void server_models_sched::measure_next() {
+    if (models.media_fenced_) return;
     if (!measuring.empty()) {
         return; // one measure child at a time
     }

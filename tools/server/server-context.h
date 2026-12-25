@@ -122,6 +122,10 @@ struct server_context {
     // Available during sleep. Transfers describe the last observed model.
     json get_storage_status() const;
 
+    // Queue-owned checkpoint/unload; callers never touch live model/KV state.
+    bool park_for_media(nlohmann::json & checkpoint, std::string & error);
+    bool restore_after_media(const nlohmann::json & checkpoint, std::string & error);
+
     // Records bounded archive-prefix metadata and optionally schedules
     // speculative working-state preparation. No message payloads are retained.
     void observe_archive_request(const server_memory_archive::identity & id,

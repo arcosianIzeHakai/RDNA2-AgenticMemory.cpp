@@ -88,6 +88,14 @@ class ModelsDiscoverStore {
 	async fetch(): Promise<void> {
 		if (this.loading || this.fetched) return;
 
+		if (!HuggingFaceService.isEnabled()) {
+			this.error = null;
+			this.models = [];
+			this.defaultModels = [];
+
+			return;
+		}
+
 		this.loading = true;
 		this.error = null;
 

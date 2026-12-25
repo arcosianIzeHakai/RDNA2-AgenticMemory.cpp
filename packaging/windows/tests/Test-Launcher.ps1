@@ -31,12 +31,12 @@ $emptyPolicyLimits=Resolve-Rdna2CachePolicyLimits @{schema=4;entries=@()} 'model
 $zeroPolicyLimits=Resolve-Rdna2CachePolicyLimits $priorPolicy 'model-a' 0 0 0;Check ($zeroPolicyLimits.max_file_bytes -eq 0 -and $zeroPolicyLimits.max_model_bytes -eq 0 -and $zeroPolicyLimits.entry_max_model_bytes -eq 0 -and $zeroPolicyLimits.reserve_disk_bytes -eq 0) 'explicit zero policy overrides are accepted'
 Reject {Resolve-Rdna2CachePolicyLimits $null 'model-a' -2} 'negative policy cap rejected'
 $releaseFixture=Join-Path $work 'release-runtime-fixture';$releaseBin=Join-Path $releaseFixture 'bin';New-Item -ItemType Directory -Force -Path $releaseBin|Out-Null
-$runtimeNames=@('llama-server.exe','llama-server-impl.dll','llama.dll','ggml-base.dll','ggml-hip.dll');$runtimeRows=@()
+$runtimeNames=@('llama-server.exe','llama-server-impl.dll','llama.dll','ggml-base.dll','ggml-hip.dll','rdna2-media-worker.exe','rdna2-audio-worker.exe','audiocpp.dll');$runtimeRows=@()
 foreach($name in $runtimeNames){$path=Join-Path $releaseBin $name;$bytes=[Text.Encoding]::ASCII.GetBytes('fixture-'+$name);[IO.File]::WriteAllBytes($path,$bytes);$runtimeRows+=@{path='bin/'+$name;bytes=$bytes.Length;sha256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()}}
 $releaseCommit='a'*40
 @{schema=1;release='v-test-launcher';packaging_source_commit=$releaseCommit;files=$runtimeRows}|ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $releaseFixture 'package-manifest.json') -Encoding UTF8
 @{release='v-test-launcher';release_commit=$releaseCommit}|ConvertTo-Json -Depth 4|Set-Content -LiteralPath (Join-Path $releaseFixture 'build-provenance.json') -Encoding UTF8
-$runtimeIdentity=Test-Rdna2PackageRuntime $releaseFixture;Check ($runtimeIdentity.verified -and $runtimeIdentity.release -eq 'v-test-launcher' -and $runtimeIdentity.native_file_count -eq 5) 'release launcher verifies its colocated runtime'
+$runtimeIdentity=Test-Rdna2PackageRuntime $releaseFixture;Check ($runtimeIdentity.verified -and $runtimeIdentity.release -eq 'v-test-launcher' -and $runtimeIdentity.native_file_count -eq 8) 'release launcher verifies its colocated runtime including the media worker'
 [IO.File]::AppendAllText((Join-Path $releaseBin 'llama-server.exe'),'stale')
 Reject {Test-Rdna2PackageRuntime $releaseFixture} 'release launcher refuses stale/mixed runtime binary'
 Check (!(Test-Rdna2PackageRuntime $root).verified) 'development checkout without release manifests remains usable'

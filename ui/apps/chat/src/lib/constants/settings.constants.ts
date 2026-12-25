@@ -12,6 +12,7 @@ import { VOICE_MICROPHONE_AUTO } from '@ggml-org/llama-voice';
 import AudioLines from '@lucide/svelte/icons/audio-lines';
 import Code from '@lucide/svelte/icons/code';
 import Cpu from '@lucide/svelte/icons/cpu';
+import Images from '@lucide/svelte/icons/images';
 import Database from '@lucide/svelte/icons/database';
 import Funnel from '@lucide/svelte/icons/funnel';
 import Gauge from '@lucide/svelte/icons/gauge';
@@ -41,6 +42,7 @@ export const SETTINGS_SECTIONS = {
 	AGENTIC: { slug: 'agentic', title: 'Agent' },
 	COMPOSER: { slug: 'composer', title: 'Writing' },
 	CPU_MODELS: { slug: 'cpu-models', title: 'CPU models' },
+	MEDIA: { slug: 'media-generation', title: 'Media generation' },
 	DEVELOPER: { slug: 'developer', title: 'Developer' },
 	DISPLAY: { slug: 'display', title: 'Display' },
 	// the slug stays: it is the routing identity, the title is what the user reads
@@ -60,6 +62,7 @@ export const SETTINGS_SECTION_SLUGS = {
 	AGENTIC: SETTINGS_SECTIONS.AGENTIC.slug,
 	COMPOSER: SETTINGS_SECTIONS.COMPOSER.slug,
 	CPU_MODELS: SETTINGS_SECTIONS.CPU_MODELS.slug,
+	MEDIA: SETTINGS_SECTIONS.MEDIA.slug,
 	DEVELOPER: SETTINGS_SECTIONS.DEVELOPER.slug,
 	DISPLAY: SETTINGS_SECTIONS.DISPLAY.slug,
 	EXTENSIONS: SETTINGS_SECTIONS.EXTENSIONS.slug,
@@ -78,6 +81,7 @@ export const SETTINGS_SECTION_TITLES = {
 	AGENTIC: SETTINGS_SECTIONS.AGENTIC.title,
 	COMPOSER: SETTINGS_SECTIONS.COMPOSER.title,
 	CPU_MODELS: SETTINGS_SECTIONS.CPU_MODELS.title,
+	MEDIA: SETTINGS_SECTIONS.MEDIA.title,
 	DEVELOPER: SETTINGS_SECTIONS.DEVELOPER.title,
 	DISPLAY: SETTINGS_SECTIONS.DISPLAY.title,
 	EXTENSIONS: SETTINGS_SECTIONS.EXTENSIONS.title,
@@ -897,6 +901,12 @@ export const SETTINGS_REGISTRY: SettingsSectionEntry[] = [
 		settings: [],
 		slug: SETTINGS_SECTION_SLUGS.CPU_MODELS,
 		title: SETTINGS_SECTION_TITLES.CPU_MODELS
+	},
+	{
+		icon: Images,
+		settings: [],
+		slug: SETTINGS_SECTION_SLUGS.MEDIA,
+		title: SETTINGS_SECTION_TITLES.MEDIA
 	}
 ];
 

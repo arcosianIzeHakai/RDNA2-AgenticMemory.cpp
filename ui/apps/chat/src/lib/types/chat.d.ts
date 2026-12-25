@@ -403,6 +403,8 @@ export interface ChatFormActionsContext {
 	onAddMenuOpen?: () => void;
 	/** Opens the tools panel under the chat form; set where the + menu offers it. */
 	onToolsClick?: () => void;
+	/** Pre-fills the composer for one-click image, video, audio, or speech creation. */
+	onCreateMedia?: (action: import('#lib/utils/media-generation.mjs').MediaAction) => void;
 	/** Opens the working directory picker; set where the + menu offers it. */
 	onWorkingDirectoryClick?: () => void;
 	/** The working directory's name in the + menu, or what sets one. */

@@ -170,6 +170,8 @@ add_library(${TARGET} STATIC
     server-runtime-dashboard.h
     server-runtime-hub.cpp
     server-runtime-hub.h
+    server-media-gen.cpp
+    server-media-gen.h
     server-media-cache.cpp
     server-media-cache.h
     server-feature-registry.cpp

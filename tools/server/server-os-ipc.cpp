@@ -710,6 +710,8 @@ std::string ConPtySessionManager::create_session(
     std::vector<wchar_t> cmd_buf(wcmd.begin(), wcmd.end());
     cmd_buf.push_back(L'\0');
 
+    // Policy: ConPTY hosts an explicitly requested interactive user shell
+    // (distinct from the restricted-token CreateProcessAsUserW run_job sandbox).
     std::wstring wdir = utf8_to_wide(working_dir);
     PROCESS_INFORMATION pi{};
     BOOL ok = CreateProcessW(

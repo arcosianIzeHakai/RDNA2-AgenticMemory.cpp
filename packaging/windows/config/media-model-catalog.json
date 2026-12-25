@@ -1,0 +1,224 @@
+{
+  "schema": 1,
+  "catalog_version": "2026-12-25.1",
+  "description": "Server-owned model bundle catalog. Discovery matches local files only; nothing is downloaded. Families come from the packaged catalog and profiles are validated against it.",
+  "bundles": [
+    {
+      "family": "qwen_image",
+      "label": "Qwen-Image bundle",
+      "kind": "image",
+      "weight_format": "q8",
+      "components": [
+        {
+          "field": "diffusion_path",
+          "extensions": [".gguf"],
+          "all_tokens": ["qwen", "image"],
+          "exclude_tokens": ["vae"],
+          "prefer_tokens": ["q8_0"]
+        },
+        {
+          "field": "encoder_path",
+          "extensions": [".gguf", ".safetensors"],
+          "all_tokens": ["qwen"],
+          "exclude_tokens": ["image", "tts", "vae"],
+          "prefer_tokens": ["q8_0", "vl"]
+        },
+        {
+          "field": "vae_path",
+          "extensions": [".safetensors"],
+          "all_tokens": ["qwen", "vae"],
+          "prefer_tokens": ["image"]
+        }
+      ],
+      "cache": {"mode": "disabled", "conditioning_cache_size": 0},
+      "defaults": {"width": 512, "height": 512, "steps": 8, "guidance": 1.0, "sampler": "euler", "scheduler": "discrete"}
+    },
+    {
+      "family": "flux2",
+      "label": "FLUX.2 image bundle",
+      "kind": "image",
+      "weight_format": "q8",
+      "components": [
+        {
+          "field": "diffusion_path",
+          "extensions": [".gguf"],
+          "all_tokens": ["flux"],
+          "exclude_tokens": ["vae"],
+          "prefer_tokens": ["klein", "q8_0"]
+        },
+        {
+          "field": "encoder_path",
+          "extensions": [".gguf"],
+          "all_tokens": ["qwen3"],
+          "exclude_tokens": ["tts"],
+          "prefer_tokens": ["q8_0"]
+        },
+        {
+          "field": "vae_path",
+          "extensions": [".safetensors"],
+          "all_tokens": ["flux", "vae"]
+        }
+      ],
+      "cache": {"mode": "disabled", "conditioning_cache_size": 0},
+      "defaults": {"width": 512, "height": 512, "steps": 4, "guidance": 1.0, "sampler": "euler", "scheduler": "flux2"}
+    },
+    {
+      "family": "wan_s2v",
+      "label": "Wan 2.2 S2V audio-driven video bundle",
+      "kind": "video",
+      "weight_format": "q8",
+      "components": [
+        {
+          "field": "diffusion_path",
+          "extensions": [".gguf"],
+          "all_tokens": ["wan", "s2v"],
+          "prefer_tokens": ["14b", "q8_0"]
+        },
+        {
+          "field": "encoder_path",
+          "extensions": [".gguf"],
+          "all_tokens": ["umt5"],
+          "prefer_tokens": ["q8_0"]
+        },
+        {
+          "field": "vae_path",
+          "extensions": [".safetensors"],
+          "all_tokens": ["wan", "vae"],
+          "prefer_tokens": ["2.1"]
+        },
+        {
+          "field": "audio_encoder_path",
+          "extensions": [".safetensors"],
+          "all_tokens": ["wav2vec"]
+        }
+      ],
+      "cache": {"mode": "disabled", "conditioning_cache_size": 0},
+      "defaults": {"width": 512, "height": 512, "steps": 12, "guidance": 1.0, "video_frames": 25, "fps": 16}
+    },
+    {
+      "family": "wan_ti2v",
+      "label": "Wan 2.2 TI2V video bundle",
+      "kind": "video",
+      "weight_format": "q8",
+      "components": [
+        {
+          "field": "diffusion_path",
+          "extensions": [".gguf"],
+          "all_tokens": ["wan", "ti2v"],
+          "prefer_tokens": ["5b", "q8_0"]
+        },
+        {
+          "field": "encoder_path",
+          "extensions": [".gguf"],
+          "all_tokens": ["umt5"],
+          "prefer_tokens": ["q8_0"]
+        },
+        {
+          "field": "vae_path",
+          "extensions": [".safetensors"],
+          "all_tokens": ["wan", "vae"],
+          "prefer_tokens": ["2.2"]
+        }
+      ],
+      "cache": {"mode": "disabled", "conditioning_cache_size": 0},
+      "defaults": {"width": 512, "height": 512, "steps": 12, "guidance": 1.0, "video_frames": 17, "fps": 16}
+    },
+    {
+      "family": "ltx2",
+      "label": "LTX joint video + audio bundle",
+      "kind": "video",
+      "weight_format": "auto",
+      "components": [
+        {
+          "field": "diffusion_path",
+          "extensions": [".gguf"],
+          "all_tokens": ["ltx"],
+          "prefer_tokens": ["distilled", "q8_0"]
+        },
+        {
+          "field": "encoder_path",
+          "extensions": [".gguf"],
+          "all_tokens": ["gemma"],
+          "prefer_tokens": ["q8_0"]
+        },
+        {
+          "field": "vae_path",
+          "extensions": [".safetensors"],
+          "all_tokens": ["ltx", "video_vae"]
+        },
+        {
+          "field": "audio_vae_path",
+          "extensions": [".safetensors"],
+          "all_tokens": ["ltx", "audio_vae"]
+        },
+        {
+          "field": "embeddings_connectors_path",
+          "extensions": [".safetensors"],
+          "all_tokens": ["ltx", "embeddings_connectors"]
+        }
+      ],
+      "placement": {
+        "params_backend": "diffusion=disk,te=disk",
+        "max_vram_bytes": 16106127360,
+        "max_ram_bytes": 6442450944,
+        "segmented_compute": "on",
+        "disable_prefetch": false,
+        "enable_mmap": false,
+        "auto_fit": false
+      },
+      "cache": {"mode": "disabled", "conditioning_cache_size": 0},
+      "defaults": {"width": 512, "height": 320, "steps": 4, "guidance": 1.0, "video_frames": 25, "fps": 24}
+    },
+    {
+      "family": "stable_audio",
+      "label": "Stable Audio 3 model",
+      "kind": "audio",
+      "task": "gen",
+      "weight_format": "q8",
+      "components": [
+        {
+          "field": "model_path",
+          "extensions": [".gguf"],
+          "all_tokens": ["stable-audio"],
+          "prefer_tokens": ["q8_0"]
+        }
+      ],
+      "defaults": {"duration_seconds": 6.0, "steps": 8, "seed": 42},
+      "variant_defaults": [
+        {"tokens": ["sfx"], "defaults": {"duration_seconds": 4.0}}
+      ]
+    },
+    {
+      "family": "qwen3_tts",
+      "label": "Qwen3-TTS speech model",
+      "kind": "speech",
+      "task": "tts",
+      "weight_format": "q8",
+      "components": [
+        {
+          "field": "model_path",
+          "extensions": [".gguf"],
+          "all_tokens": ["qwen3", "tts"],
+          "prefer_tokens": ["1.7b", "q8_0"]
+        }
+      ],
+      "defaults": {"speaker": "Ryan", "language": "english"}
+    },
+    {
+      "family": "kokoro_tts",
+      "label": "Kokoro speech model (uses bundled static eSpeak-ng 1.52.0)",
+      "kind": "speech",
+      "task": "tts",
+      "weight_format": "q8",
+      "components": [
+        {
+          "field": "model_path",
+          "extensions": [".gguf"],
+          "all_tokens": ["kokoro"],
+          "prefer_tokens": ["q8_0"]
+        }
+      ],
+      "defaults": {"language": "en-us"}
+    }
+  ]
+}

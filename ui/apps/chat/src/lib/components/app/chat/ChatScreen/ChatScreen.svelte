@@ -42,6 +42,8 @@
 		settingsStore,
 		uiStore
 	} from '#lib/stores/index.ts';
+	import { mediaChatJobsStore } from '#lib/stores/media-chat-jobs.svelte.ts';
+	import ChatMediaJobsInline from '#lib/components/app/chat/ChatForm/ChatMediaJobsInline.svelte';
 	import { parseFilesToMessageExtras } from '#lib/utils/browser-only.ts';
 	import { disableScrollHandling, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
@@ -53,8 +55,12 @@
 	let emptyFileNames = $state<string[]>([]);
 	let showDeleteDialog = $state(false);
 	let showEmptyFileDialog = $state(false);
+	let directMediaJobs = $derived(mediaChatJobsStore.forConversation(page.params.id));
 	let isEmpty = $derived(
-		showCenteredEmpty && conversationsStore.activeMessages.length === 0 && !chatStore.isLoading
+		showCenteredEmpty &&
+			conversationsStore.activeMessages.length === 0 &&
+			directMediaJobs.length === 0 &&
+			!chatStore.isLoading
 	);
 	// where the form is drawn: follows `isEmpty` once the form has faded out
 	let isFormCentered = $state(untrack(() => isEmpty));
@@ -360,12 +366,14 @@
 			</div>
 		{/if}
 
-		{#if !isEmpty}
+		{#if !isEmpty && conversationsStore.activeMessages.length > 0}
 			<ChatMessages
 				messages={conversationsStore.activeMessages}
 				onMessagesReady={handleMessagesReady}
 			/>
 		{/if}
+
+		<ChatMediaJobsInline convId={page.params.id} />
 
 		<!-- the scroll anchor that keeps the page at its bottom, see createStickToBottom -->
 		<div bind:this={stickPin} aria-hidden="true" class="stick-to-bottom-pin"></div>

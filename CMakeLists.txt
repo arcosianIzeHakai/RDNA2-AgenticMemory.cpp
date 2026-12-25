@@ -346,3 +346,26 @@ configure_file(cmake/llama.pc.in
 
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/llama.pc"
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+
+# The media worker has its own ggml ABI and must be built in a separate tree.
+option(RDNA2_BUILD_MEDIA_GEN "Build the isolated HIP media worker" OFF)
+set(RDNA2_SD_SOURCE_DIR "" CACHE PATH "Pinned stable-diffusion.cpp source")
+if(RDNA2_BUILD_MEDIA_GEN)
+    if(NOT EXISTS "${RDNA2_SD_SOURCE_DIR}/include/stable-diffusion.h")
+        message(FATAL_ERROR "RDNA2_SD_SOURCE_DIR must point to stable-diffusion.cpp")
+    endif()
+    include(ExternalProject)
+    ExternalProject_Add(rdna2-media-worker-build
+        SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/tools/stable-diffusion-worker"
+        BINARY_DIR "${CMAKE_BINARY_DIR}/media-worker"
+        CMAKE_ARGS
+            "-DSD_SOURCE_DIR=${RDNA2_SD_SOURCE_DIR}"
+            "-DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}"
+            "-DCMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}"
+            "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}"
+            "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+            "-DCMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS}"
+            "-DCMAKE_HIP_ARCHITECTURES=gfx1030"
+        BUILD_ALWAYS TRUE
+        INSTALL_COMMAND "")
+endif()

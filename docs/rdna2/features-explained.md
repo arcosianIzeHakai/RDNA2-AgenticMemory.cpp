@@ -1,6 +1,6 @@
 # Runtime Features Explained
 
-Concise reference for every operation registered in `runtime_op_routes()` (`tools/server/server-runtime-hub.cpp`): **84 runtime ops** (**109 method combinations**) plus **4 client integrations**.
+Concise reference for every operation registered in `runtime_op_routes()` (`tools/server/server-runtime-hub.cpp`): **105 runtime ops** (**130 method combinations**) plus **4 client integrations**.
 
 ## Contents
 
@@ -10,7 +10,7 @@ Concise reference for every operation registered in `runtime_op_routes()` (`tool
 - [KV Cache & Activations](#kv-cache--activations) (6 ops)
 - [Speculative Decoding](#speculative-decoding) (4 ops)
 - [MoE](#moe) (CLI/runtime options)
-- [Computer Use & Media](#computer-use--media) (1 op + tool surface)
+- [Media Generation & Computer Use](#media-generation--computer-use) (22 ops)
 - [Logs, Activity & Telemetry](#logs-activity--telemetry) (15 ops)
 - [Tools, Indexing & Skills](#tools-indexing--skills) (31 ops)
 - [Agents & Orchestration](#agents--orchestration) (4 ops)
@@ -109,11 +109,38 @@ No dedicated runtime op — configured via CLI/env and reported through `telemet
 - `--fit-plan` / `--fit-apply` / `--fit-remeasure`: fingerprinted expert placement planner.
 - `--moe-router-delta PATH` (`LLAMA_MOE_ROUTER_DELTA`): identity-bound logit delta applied before gating (off by default; zero delta is bit-identical).
 
-## Computer Use & Media
+## Media Generation & Computer Use
+
+All media generation uses the same `/v1/runtime` endpoint. Model weights are never bundled or downloaded by these operations; profiles reference local files and the server-owned media catalog (`media.models`) advertises the six capabilities (`image`, `video`, `video_audio_conditioned`, `video_audio_joint`, `audio`, `speech`) and canonical actions.
 
 | Op | Methods | What it does |
 | --- | --- | --- |
+| `media.models` | `POST` | Returns validated profiles with derived `capabilities[]`, canonical `actions[]` (required/optional fields, output MIME, default profile, availability), resolved `defaults`, family `schemas[]`, server-owned `model_catalog` metadata, resolved `policy` (queue/retention/limits), live `queue` state, worker paths, and approved model roots. |
+| `media.defaults` | `POST` | Returns the persisted per-capability default profile map and configured overrides. |
+| `media.set_default` | `POST` | Validates and persists the default profile for a capability/action; rejects unknown, invalid, or incompatible profiles. |
+| `media.add_profile` | `POST` | Validates and atomically adds a local model profile to the workspace `media-profiles.json`; server-owned worker/output fields cannot be overridden by clients. |
+| `media.update_profile` | `POST` | Atomically updates an existing profile; refused while a media job is active. |
+| `media.remove_profile` | `POST` | Atomically removes a profile and reconciles stale defaults; refused while a media job is active. |
+| `media.scan_models` | `POST` | Discovers local model bundles by matching files against the server-owned `config/media-model-catalog.json` (8 families: FLUX.2, Qwen-Image, Wan TI2V/S2V, LTX-2, Stable Audio 3, Qwen3-TTS, Kokoro-TTS) without loading weights; accepts a directory or configured model roots and returns catalog version/source. |
+| `media.upload_reference` | `POST` | Magic-byte validates and stages a local reference image or WAV under the output root for use in generation requests. |
+| `media.list_references` | `POST` | Lists staged reference files under the output root. |
+| `media.attach_conversation` | `POST` | Migrates completed or active direct media jobs from a draft conversation ID to a real conversation ID. |
+| `media.generate_image` | `POST` | Submits a direct image job (FLUX.2 / Qwen-Image); omitted `profile_id` resolves to the server default. |
+| `media.generate_video` | `POST` | Submits a direct video job for plain video, S2V audio-conditioned video (`action=create_video_from_audio`), or LTX joint video+audio (`action=create_video_with_audio`). |
+| `media.generate_audio` | `POST` | Submits a direct Stable Audio 3 music/SFX job. |
+| `media.generate_speech` | `POST` | Submits a direct Qwen3-TTS or Kokoro-TTS speech job. |
+| `media.status` | `POST` | Returns `active_job_id`, `queue`/`queue_length`, `recovery_required`, per-job `queue_position`, and job records filtered by `conversation_id`/`draft_id`; terminal direct jobs are archived to the memory archive, appended to the ledger, logged under feature `media`, and counted in `status`/`telemetry` under `media`. |
+| `media.cancel` | `POST` | Requests cancellation of the active media job or removes/cancels a queued job immediately (emits its terminal callback). |
+| `media.artifact` | `POST` | Returns a base64 preview or a bounded 8 MiB chunk of a verified artifact by job ID and index. |
+| `media.lease_park` | `POST` | Internal router media-lease park step (token-protected; called by the media service while the LLM is parked). |
+| `media.lease_restore` | `POST` | Internal router media-lease restore step (token-protected). |
+| `media.local_park` | `POST` | Internal local-mode park step (token-protected; used by the local media lifecycle). |
+| `media.local_restore` | `POST` | Internal local-mode restore step (token-protected). |
 | `media-cache` | `GET, POST` | Manages the multimodal embedding cache (`status`, `clear`, `clear-orphans`, `shrink-memory`) keyed by encoder ID, content ID, ordinal, and shape. |
+
+Direct media jobs (`media.generate_*`) are first-class runtime events: completed jobs are archived as `media_generation_result_v1` auxiliary events (profile `default` unless a native tool scope supplied a profile, branch `main` unless supplied), appended to the persistent agent ledger as `media_job`, emitted to the `media` log-ring feature, and counted in `/v1/runtime?op=status` and `?op=telemetry` under `media` (`total`, `completed`, `failed`, `cancelled`, `archived`, `archive_failed`, `last`). The local CLI wrapper at `scripts/rdna2-media.py` uses these same `/v1/runtime` ops only.
+
+Direct jobs also share one durable FIFO queue with one active GPU job at a time; queued jobs are persisted, cancellable, and report `queue_position`. Server-owned `queue.max_jobs`, `retention` (`max_jobs`, `max_age_hours`, `max_total_bytes`), and `limits` (`max_output_bytes_per_job`, `min_free_disk_bytes`) all default to `0` (unlimited/disabled): no queue-depth cap, no automatic pruning, no per-job output cap, and no free-disk reserve unless you opt in with positive values in `media-profiles.json`. Profile `placement` fields (`params_backend`, `max_vram_bytes`, `max_ram_bytes`, `segmented_compute`, `disable_prefetch`, `enable_mmap`, `auto_fit`) are editable in **Settings -> Media generation** and passed to the worker with the profile.
 
 Computer-use actions (`capture_screen`, `glance`, `uia_find`, `hid_input`, `browser_cdp`) live on the **tool** surface. The 6-px border and orange `AI` cursor display automatically during actions (`LLAMA_COMPUTER_USE_OVERLAY=0` disables; `LLAMA_COMPUTER_USE_BORDER_RGB=auto` syncs with RGB software).
 
@@ -121,11 +148,11 @@ Computer-use actions (`capture_screen`, `glance`, `uia_find`, `hid_input`, `brow
 
 | Op | Methods | What it does |
 | --- | --- | --- |
-| `logs` | `GET, DELETE` | Reads (`feature`, `level`, `after`, `limit`) or clears the bounded in-process log ring (20,000 entries / 8 MiB / 8,192 chars per entry). |
+| `logs` | `GET, DELETE` | Reads (`feature`, `level`, `after`, `limit`) or clears the bounded in-process log ring (20,000 entries / 8 MiB / 8,192 chars per entry). Media lifecycle events use feature `media`. |
 | `activity` | `GET` | Client-agnostic activity latch and counters for API requests (`/v1/*`, `/tools/*`, `/props`, status `< 400`), excluding static assets, `/health`, and `X-Argus-Hud: 1`. |
 | `events` | `GET` | SSE stream (`text/event-stream`): initial `snapshot`, coalesced `activity` (250 ms), `mission`/`dod` updates, and 15 s heartbeats. Max 8 clients (503 beyond). |
-| `telemetry` | `GET` | Memory, DXGI VRAM, DVFS phase, game mode, cascade routing stats, and guard decisions. |
-| `status` | `GET` | Effective tool policy, preflight block, RAM-guard decision ring, and scheduling-backoff state. |
+| `telemetry` | `GET` | Memory, DXGI VRAM, DVFS phase, game mode, cascade routing stats, guard decisions, and media job counters (`media`). |
+| `status` | `GET` | Effective tool policy, preflight block, RAM-guard decision ring, scheduling-backoff state, and media job counters (`media`). |
 | `guard` | `GET` | RAM guard status, recent decisions, and game-mode state. |
 | `dashboard` | `GET` | Glass-box UI projection covering indexing, injection/taint, archive, and ledger state. |
 | `config` | `GET` | Effective runtime configuration (e.g. `igpu_offload`, helper worker models). |
@@ -189,8 +216,8 @@ Computer-use actions (`capture_screen`, `glance`, `uia_find`, `hid_input`, `brow
 | `approvals` | `GET, POST` | Lists pending confirmation requests and approves or denies them. |
 | `taint` | `GET, POST` | Marks untrusted content and tracks sinks it reaches. |
 | `probes` | `GET, POST` | Exposes internal safety/verification probe results. |
-| `safety/confirm-key` | `POST` | Key half of the two-key rule — single-use grant scoped to action and target. |
-| `safety/confirm-owner` | `POST` | Owner half of the two-key rule required before destructive execution proceeds. |
+| `safety/confirm-key` | `POST` | Scoped single-use first grant for a destructive action/target pair. A second independent grant, an owner token, or a model proposal (reported as `model_second_key`) can complete the gate; this is not two-human-key verification and the OS sandbox remains the enforcement boundary. |
+| `safety/confirm-owner` | `POST` | Owner token that authorizes the scoped destructive action by itself. |
 | `standing-orders` | `GET, POST` | Manages durable policy rules enforced on tool and final-response paths. |
 | `springdrift` | `GET, POST` | Evaluates compiled-in normative axioms (SHA-256 rooted) with bounded case memory, returning `SAFE` / `VIOLATION`. |
 | `definition-of-done` | `GET, POST` | Tracks task completion criteria consulted by the final-response guard. |

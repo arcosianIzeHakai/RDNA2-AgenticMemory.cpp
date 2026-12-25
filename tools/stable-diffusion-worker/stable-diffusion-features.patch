@@ -1,0 +1,491 @@
+diff --git a/src/api/generation_program.cpp b/src/api/generation_program.cpp
+index cd5cff7..028dd8b 100644
+--- a/src/api/generation_program.cpp
++++ b/src/api/generation_program.cpp
+@@ -299,6 +299,20 @@ namespace sd::api {
+         auto sample_options = cache_options(explicit_options) + ", observer = preview(decoder = " + preview_decoder + arguments({{"circular_x", image.circular_x}, {"circular_y", image.circular_y}}) + ")";
+         if (image.sample_params.extra_sample_args && *image.sample_params.extra_sample_args)
+             sample_options += ", extra_args = " + literal(image.sample_params.extra_sample_args);
++        if (image.sample_params.checkpoint_path && *image.sample_params.checkpoint_path)
++            sample_options += ", checkpoint_path = " + literal(image.sample_params.checkpoint_path);
++        if (image.sample_params.resume_checkpoint && *image.sample_params.resume_checkpoint)
++            sample_options += ", resume_checkpoint = " + literal(image.sample_params.resume_checkpoint);
++        if (image.sample_params.checkpoint_key && *image.sample_params.checkpoint_key)
++            sample_options += ", checkpoint_key = " + literal(image.sample_params.checkpoint_key);
++        if ((image.sample_params.checkpoint_path && *image.sample_params.checkpoint_path) ||
++            (image.sample_params.resume_checkpoint && *image.sample_params.resume_checkpoint))
++            sample_options += ", checkpoint_every = " + std::to_string(image.sample_params.checkpoint_every);
++        if (const auto* init_latent = video ? bound_tensor(explicit_options, "init_latent") : nullptr) {
++            if (init_latent->type != SD_TENSOR_F32 || init_latent->shape().size() < 4 || init_latent->shape().size() > 5)
++                throw dgl::Error(SD_STATUS_INVALID_ARGUMENT, "init_latent must be an F32 latent tensor with rank 4 or 5");
++            bind_tensor(program, "init_latent", init_latent);
++        }
+         const auto to_vae            = sd_version_is_unet(definition.version) ? "unet_to_vae_latents" : "dit_to_vae_latents";
+         const auto patches           = lora_bindings(settings, definition.version, image.loras, image.lora_count);
+         const auto apg               = sd::guidance::parse_adaptive_projected_guidance_args(image.sample_params.extra_sample_args);
+diff --git a/src/api/generation_video.cpp b/src/api/generation_video.cpp
+index 8e4a963..6671f06 100644
+--- a/src/api/generation_video.cpp
++++ b/src/api/generation_video.cpp
+@@ -110,7 +110,10 @@ namespace sd::api {
+         if (s2v && last)
+             throw dgl::Error(SD_STATUS_UNSUPPORTED, "Wan2.2 S2V does not support an end image");
+         const bool image_condition = !vace && !s2v && request.context.model.wan_image_condition;
+-        request.flags              = {{"first", first}, {"last", last}, {"conditioned", first || last}, {"vace", vace}, {"vace_reference", vace && first}, {"s2v_reference", s2v && first}, {"driving_audio", false}, {"image_condition", image_condition}, {"vision", image_condition && request.context.model.wan_vision_condition}, {"end_vision", request.context.model.wan_end_vision}, {"frozen", frozen}, {"hunyuan", sd_version_is_hunyuan_video(version) && (first || last)}, {"controls", false}, {"dual", false}, {"custom_sigmas", request.image.sample_params.custom_sigmas_count > 0}};
++        const bool first_latent    = request.options != nullptr && bound_tensor(request.options, "init_latent") != nullptr;
++        if (first_latent && !(frozen && first))
++            throw dgl::Error(SD_STATUS_INVALID_ARGUMENT, "init_latent requires a video model with frozen first-frame conditioning and init_image");
++        request.flags              = {{"first", first}, {"last", last}, {"conditioned", first || last}, {"vace", vace}, {"vace_reference", vace && first}, {"s2v_reference", s2v && first}, {"driving_audio", false}, {"image_condition", image_condition}, {"vision", image_condition && request.context.model.wan_vision_condition}, {"end_vision", request.context.model.wan_end_vision}, {"frozen", frozen}, {"hunyuan", sd_version_is_hunyuan_video(version) && (first || last)}, {"controls", false}, {"dual", false}, {"custom_sigmas", request.image.sample_params.custom_sigmas_count > 0}, {"first_latent", first_latent}};
+         request.fields["entry"]    = ltx ? "video_ltx" : h3 ? "video_h3"
+                                                             : "video_wan";
+         if (image_condition || request.flags.at("hunyuan").get<bool>())
+diff --git a/src/api/options.cpp b/src/api/options.cpp
+index 74185d2..465b9ee 100644
+--- a/src/api/options.cpp
++++ b/src/api/options.cpp
+@@ -82,6 +82,7 @@ struct ParamSpec {
+     std::function<bool(const ParamValue&)> valid;
+     const char* invalid_reason = "invalid parameter value";
+     bool video_tensor          = false;
++    bool raw_tensor            = false;
+ };
+ 
+ static sd_cache_mode_t parse_cache(const char* text) {
+@@ -380,6 +381,11 @@ static void add_generation_specs(std::vector<ParamSpec>& specs) {
+ 
+     vid.frames("control_frames", &sd::VideoConfig::control_frames, &sd::VideoConfig::control_frames_size);
+     vid.image("end_image", &sd::VideoConfig::end_image);
++    {
++        auto spec = parameter<TensorValue>("init_latent", ParamType::Tensor, Video, [](const TensorValue&, sd::OptConfig& config) { config.video.has_init_latent = true; });
++        spec.raw_tensor = true;
++        specs.push_back(std::move(spec));
++    }
+     vid.number("moe_boundary", &sd::VideoConfig::moe_boundary, 0, 1);
+     vid.integer("high_noise_sample.steps", &sd::VideoConfig::high_noise_steps, -1, INT32_MAX);
+     vid.array("ref_audios", &sd::VideoConfig::ref_audios, &sd::VideoConfig::ref_audios_count);
+@@ -413,6 +419,10 @@ static void add_sampling_specs(std::vector<ParamSpec>& specs) {
+     ParamGroup guidance(specs, Image | Video, [](sd::OptConfig& config) { return std::tie(config.image.sample_params.guidance, config.video.sample_params.guidance); });
+ 
+     sample.string("sample.args", &sd::SampleConfig::extra_sample_args);
++    sample.string("sample.checkpoint_key", &sd::SampleConfig::checkpoint_key);
++    sample.string("sample.checkpoint_path", &sd::SampleConfig::checkpoint_path);
++    sample.string("sample.resume_checkpoint", &sd::SampleConfig::resume_checkpoint);
++    sample.integer("sample.checkpoint_every", &sd::SampleConfig::checkpoint_every, 1, INT32_MAX);
+     sample.number("sample.eta", &sd::SampleConfig::eta, 0, std::numeric_limits<float>::max());
+     sample.number("sample.flow_shift", &sd::SampleConfig::flow_shift, 0, std::numeric_limits<float>::max());
+     sample.choice("sample.method", &sd::SampleConfig::sample_method, str_to_sample_method, SAMPLE_METHOD_COUNT, true);
+@@ -641,7 +651,9 @@ sd_status_t sd_opt_set_tensor(sd_opt_t* params, const char* key, const sd_tensor
+         TensorValue value;
+         value.tensor = sd::api::TensorRef(tensor);
+         try {
+-            if (spec->video_tensor)
++            if (spec->raw_tensor) {
++                // Keep the tensor reference without image/video shape checks.
++            } else if (spec->video_tensor)
+                 value.frames = sd::api::video_frames(*tensor);
+             else
+                 sd::api::image_view(*tensor);
+diff --git a/src/api/templates/video_wan.dgl b/src/api/templates/video_wan.dgl
+index e237d28..e41da8c 100644
+--- a/src/api/templates/video_wan.dgl
++++ b/src/api/templates/video_wan.dgl
+@@ -81,7 +81,11 @@ fn main({{inputs}}) {
+     video_shape = tensor::shape(video_base)
+     mask_blank = tensor::full([video_shape[0], video_shape[1], video_shape[2], 1, 1], 1)
+ {% if flags.first %}
++{% if flags.first_latent %}
++    first_latent = init_latent
++{% else %}
+     first_latent = vae_to_dit_latents(vae, vae_encode(vae, first_frame_pixels, rng = encode_rng{{vae_run_options}}))
++{% endif %}
+     base_first = tensor::replace_slice(video_base, first_latent, axis = 2, start = 0)
+     mask_first = tensor::index_fill(mask_blank, axis = 2, indices = [0], value = 0)
+ {% else %}
+diff --git a/src/config.cpp b/src/config.cpp
+index cd640b4..ef14014 100644
+--- a/src/config.cpp
++++ b/src/config.cpp
+@@ -16,6 +16,10 @@ namespace sd {
+         custom_sigmas_count         = 0;
+         flow_shift                  = INFINITY;
+         extra_sample_args           = nullptr;
++        checkpoint_path             = nullptr;
++        resume_checkpoint           = nullptr;
++        checkpoint_key              = nullptr;
++        checkpoint_every            = 1;
+     }
+ 
+     CacheConfig::CacheConfig() {
+diff --git a/src/config.h b/src/config.h
+index 885b340..0ad884d 100644
+--- a/src/config.h
++++ b/src/config.h
+@@ -36,6 +36,11 @@ namespace sd {
+         int custom_sigmas_count;
+         float flow_shift;
+         const char* extra_sample_args;
++        // Optional mid-sampling checkpointing for deterministic Euler sampling.
++        const char* checkpoint_path;
++        const char* resume_checkpoint;
++        const char* checkpoint_key;
++        int checkpoint_every;
+ 
+         SampleConfig();
+     };
+@@ -194,6 +199,7 @@ namespace sd {
+         float moe_boundary{};
+         int high_noise_steps = -1;
+         float strength{};
++        bool has_init_latent{};
+         int64_t seed{};
+         int video_frames{};
+         int fps{};
+diff --git a/src/dgl/bindings/arguments.cpp b/src/dgl/bindings/arguments.cpp
+index 5908d0b..065bc7a 100644
+--- a/src/dgl/bindings/arguments.cpp
++++ b/src/dgl/bindings/arguments.cpp
+@@ -87,6 +87,14 @@ namespace sd::dgl {
+         options.extra_args = get_string(args, "extra_args");
+         if (args.count("finish"))
+             options.finish = get_bool(args, "finish");
++        if (args.count("checkpoint_path"))
++            options.checkpoint_path = get_string(args, "checkpoint_path");
++        if (args.count("resume_checkpoint"))
++            options.resume_checkpoint = get_string(args, "resume_checkpoint");
++        if (args.count("checkpoint_key"))
++            options.checkpoint_key = get_string(args, "checkpoint_key");
++        if (args.count("checkpoint_every"))
++            options.checkpoint_every = int(get_int(args, "checkpoint_every"));
+         if (args.count("cache"))
+             options.cache = cache_options(args.at("cache").fields);
+         if (args.count("observer"))
+diff --git a/src/dgl/bindings/registration.cpp b/src/dgl/bindings/registration.cpp
+index f586207..20d7540 100644
+--- a/src/dgl/bindings/registration.cpp
++++ b/src/dgl/bindings/registration.cpp
+@@ -673,7 +673,9 @@ namespace sd::dgl {
+             optional("base", Kind::Tensor), optional("denoise_mask", Kind::Tensor), optional("mask_input", Kind::Boolean, false),
+             optional("extra_args", Kind::String, ""),
+             optional("finish", Kind::Boolean),
+-            optional("cache", Kind::Dict), optional("observer", Kind::SamplingObserver)};
++            optional("cache", Kind::Dict), optional("observer", Kind::SamplingObserver),
++            optional("checkpoint_path", Kind::String, ""), optional("resume_checkpoint", Kind::String, ""),
++            optional("checkpoint_key", Kind::String, ""), integer("checkpoint_every", 1, INT32_MAX, 1)};
+         registry["sample"]          = make_operation(sampling_arguments, {Kind::Tensor}, sample_tensor);
+         registry["sample"].sampling = true;
+         sampling_arguments.insert(sampling_arguments.begin() + 2, required("semantic_sigmas", Kind::Tensor));
+diff --git a/src/dgl/ops/sampling.cpp b/src/dgl/ops/sampling.cpp
+index c2d41dd..de4a820 100644
+--- a/src/dgl/ops/sampling.cpp
++++ b/src/dgl/ops/sampling.cpp
+@@ -1,6 +1,14 @@
+ #include "dgl/ops/sampling.h"
+ 
++#include <algorithm>
+ #include <cmath>
++#include <cstdint>
++#include <cstring>
++#include <filesystem>
++#include <fstream>
++#include <stdexcept>
++#include <string>
++#include <vector>
+ 
+ #include "core/util.h"
+ #include "dgl/models/dit.h"
+@@ -10,7 +18,182 @@
+ #include "dgl/run_events.h"
+ #include "runtime/denoiser.hpp"
+ 
++#ifdef _WIN32
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#endif
++
+ namespace sd::dgl::ops {
++    namespace {
++        struct SamplingCheckpoint {
++            std::string key;
++            std::vector<float> sigmas;
++            std::vector<int64_t> shape;
++            int completed = 0;
++            std::vector<float> values;
++        };
++
++        template <typename T>
++        void write_scalar(std::ostream& out, const T& value) {
++            out.write(reinterpret_cast<const char*>(&value), sizeof(T));
++        }
++
++        template <typename T>
++        bool read_scalar(std::istream& in, T& value) {
++            return static_cast<bool>(in.read(reinterpret_cast<char*>(&value), sizeof(T)));
++        }
++
++        void publish_checkpoint_file(const std::string& temp, const std::string& final_path) {
++#ifdef _WIN32
++            const auto source = std::filesystem::u8path(temp).wstring();
++            const auto target = std::filesystem::u8path(final_path).wstring();
++            if (!MoveFileExW(source.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
++                throw std::runtime_error("cannot publish sampling checkpoint (win32 error " +
++                                         std::to_string(GetLastError()) + ")");
++            }
++#else
++            std::error_code ec;
++            std::filesystem::rename(std::filesystem::u8path(temp), std::filesystem::u8path(final_path), ec);
++            if (ec) {
++                throw std::runtime_error("cannot publish sampling checkpoint: " + ec.message());
++            }
++#endif
++        }
++
++        void save_sampling_checkpoint(const std::string& path,
++                                      const std::string& key,
++                                      const std::vector<float>& sigmas,
++                                      const std::vector<int64_t>& shape,
++                                      int completed,
++                                      const std::vector<float>& values) {
++            const auto target = std::filesystem::u8path(path);
++            if (target.has_parent_path()) {
++                std::error_code ec;
++                std::filesystem::create_directories(target.parent_path(), ec);
++            }
++            const auto temp = std::filesystem::u8path(path + ".tmp");
++            {
++                std::ofstream out(temp, std::ios::binary | std::ios::trunc);
++                if (!out) {
++                    throw std::runtime_error("cannot open sampling checkpoint for writing");
++                }
++                const char magic[8] = {'S', 'D', 'C', 'K', 'P', '0', '1', '\0'};
++                out.write(magic, sizeof(magic));
++                const uint32_t version = 1;
++                write_scalar(out, version);
++                const uint32_t key_size = static_cast<uint32_t>(key.size());
++                write_scalar(out, key_size);
++                out.write(key.data(), static_cast<std::streamsize>(key.size()));
++                const uint32_t sigma_count = static_cast<uint32_t>(sigmas.size());
++                write_scalar(out, sigma_count);
++                out.write(reinterpret_cast<const char*>(sigmas.data()),
++                          static_cast<std::streamsize>(sigmas.size() * sizeof(float)));
++                const uint32_t rank = static_cast<uint32_t>(shape.size());
++                write_scalar(out, rank);
++                out.write(reinterpret_cast<const char*>(shape.data()),
++                          static_cast<std::streamsize>(shape.size() * sizeof(int64_t)));
++                const uint32_t completed_step = static_cast<uint32_t>(completed);
++                write_scalar(out, completed_step);
++                const uint64_t value_count = static_cast<uint64_t>(values.size());
++                write_scalar(out, value_count);
++                out.write(reinterpret_cast<const char*>(values.data()),
++                          static_cast<std::streamsize>(values.size() * sizeof(float)));
++                out.flush();
++                if (!out) {
++                    throw std::runtime_error("sampling checkpoint write failed");
++                }
++            }
++            publish_checkpoint_file(temp.u8string(), path);
++        }
++
++        void load_sampling_checkpoint(const std::string& path,
++                                      const std::string& key,
++                                      const std::vector<float>& sigmas,
++                                      const std::vector<int64_t>& shape,
++                                      SamplingCheckpoint& result) {
++            std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
++            if (!in) {
++                throw std::runtime_error("sampling checkpoint cannot be opened: " + path);
++            }
++            char magic[8] = {};
++            if (!in.read(magic, sizeof(magic)) || std::memcmp(magic, "SDCKP01\0", 8) != 0) {
++                throw std::runtime_error("sampling checkpoint has invalid header");
++            }
++            uint32_t version = 0;
++            if (!read_scalar(in, version) || version != 1) {
++                throw std::runtime_error("sampling checkpoint version is unsupported");
++            }
++            uint32_t key_size = 0;
++            if (!read_scalar(in, key_size) || key_size > (1u << 20)) {
++                throw std::runtime_error("sampling checkpoint key is invalid");
++            }
++            std::string stored_key(key_size, '\0');
++            if (key_size && !in.read(stored_key.data(), static_cast<std::streamsize>(key_size))) {
++                throw std::runtime_error("sampling checkpoint key is truncated");
++            }
++            if (stored_key != key) {
++                throw std::runtime_error("sampling checkpoint request key mismatch");
++            }
++            uint32_t sigma_count = 0;
++            if (!read_scalar(in, sigma_count) || sigma_count != sigmas.size()) {
++                throw std::runtime_error("sampling checkpoint schedule length mismatch");
++            }
++            result.sigmas.resize(sigma_count);
++            if (sigma_count && !in.read(reinterpret_cast<char*>(result.sigmas.data()),
++                                        static_cast<std::streamsize>(sigma_count * sizeof(float)))) {
++                throw std::runtime_error("sampling checkpoint schedule is truncated");
++            }
++            if (std::memcmp(result.sigmas.data(), sigmas.data(), sigmas.size() * sizeof(float)) != 0) {
++                throw std::runtime_error("sampling checkpoint schedule mismatch");
++            }
++            uint32_t rank = 0;
++            if (!read_scalar(in, rank) || rank != shape.size()) {
++                throw std::runtime_error("sampling checkpoint latent rank mismatch");
++            }
++            result.shape.resize(rank);
++            if (rank && !in.read(reinterpret_cast<char*>(result.shape.data()),
++                                 static_cast<std::streamsize>(rank * sizeof(int64_t)))) {
++                throw std::runtime_error("sampling checkpoint latent shape is truncated");
++            }
++            if (result.shape != shape) {
++                throw std::runtime_error("sampling checkpoint latent shape mismatch");
++            }
++            uint32_t completed_step = 0;
++            if (!read_scalar(in, completed_step) ||
++                completed_step == 0 || completed_step > sigmas.size() - 1) {
++                throw std::runtime_error("sampling checkpoint step is invalid");
++            }
++            uint64_t value_count = 0;
++            if (!read_scalar(in, value_count)) {
++                throw std::runtime_error("sampling checkpoint value count is missing");
++            }
++            uint64_t expected = 1;
++            for (auto dim : shape) {
++                if (dim <= 0) {
++                    throw std::runtime_error("sampling checkpoint latent shape is invalid");
++                }
++                expected *= static_cast<uint64_t>(dim);
++            }
++            if (value_count != expected) {
++                throw std::runtime_error("sampling checkpoint latent size mismatch");
++            }
++            result.key          = std::move(stored_key);
++            result.completed    = static_cast<int>(completed_step);
++            result.values.resize(static_cast<size_t>(value_count));
++            if (value_count && !in.read(reinterpret_cast<char*>(result.values.data()),
++                                        static_cast<std::streamsize>(value_count * sizeof(float)))) {
++                throw std::runtime_error("sampling checkpoint latent data is truncated");
++            }
++            // Reject trailing data so a partial or misaligned file is never accepted.
++            char extra = 0;
++            if (in.read(&extra, 1)) {
++                throw std::runtime_error("sampling checkpoint has trailing data");
++            }
++        }
++    }  // namespace
++
+     const std::vector<float>& sampling_schedule(const sd::Tensor<float>& tensor, bool allow_repeated) {
+         const auto& sigmas = tensor.values();
+         if (!allow_repeated && sigmas.size() == 1 && std::isfinite(sigmas.front()) && sigmas.front() >= 0.f)
+@@ -44,11 +227,40 @@ namespace sd::dgl::ops {
+         const auto method = str_to_sample_method(options.method.c_str());
+         if (method == SAMPLE_METHOD_COUNT)
+             throw std::runtime_error("unknown sampler '" + options.method + "'");
++        const bool checkpointing = !options.checkpoint_path.empty() || !options.resume_checkpoint.empty();
++        if (checkpointing) {
++            if (method != EULER_SAMPLE_METHOD)
++                throw std::runtime_error("sampling checkpoint/resume requires the euler sampler");
++            if (options.checkpoint_every < 1)
++                throw std::runtime_error("sampling checkpoint_every must be positive");
++        }
+         const bool need_unconditional = method == EULER_CFG_PP_SAMPLE_METHOD || method == EULER_A_CFG_PP_SAMPLE_METHOD;
+         PredictionExecution execution(predictor, sigmas, {options.cache ? &*options.cache : nullptr, need_unconditional, false, options.batched_cfg});
+         const auto& parameterization = execution.parameterization();
+         SamplingSolver solver;
+         solver.execute = [&](const Tensor<float>& start, const SamplePrediction& evaluate) {
++            if (checkpointing) {
++                Tensor<float> x = start;
++                int start_index = 0;
++                if (!options.resume_checkpoint.empty()) {
++                    SamplingCheckpoint checkpoint;
++                    load_sampling_checkpoint(options.resume_checkpoint, options.checkpoint_key, sigmas, start.shape(), checkpoint);
++                    x = Tensor<float>(start.shape(), std::move(checkpoint.values));
++                    start_index = checkpoint.completed;
++                    LOG_INFO("sampling resumed from checkpoint step=%d/%zu", start_index, sigmas.size() - 1);
++                }
++                std::function<void(int, const Tensor<float>&)> on_step;
++                if (!options.checkpoint_path.empty()) {
++                    const int total = static_cast<int>(sigmas.size()) - 1;
++                    on_step = [path = options.checkpoint_path, key = options.checkpoint_key, &sigmas, total, every = options.checkpoint_every](int completed, const Tensor<float>& latent) {
++                        if (completed % every != 0 && completed != total)
++                            return;
++                        save_sampling_checkpoint(path, key, sigmas, latent.shape(), completed, latent.values());
++                        LOG_INFO("sampling checkpoint saved step=%d/%d", completed, total);
++                    };
++                }
++                return sample_k_diffusion(method, evaluate, std::move(x), sigmas, rng, options.eta, parameterization.is_flow(), options.extra_args.c_str(), nullptr, start_index, on_step);
++            }
+             return sample_k_diffusion(method, evaluate, start, sigmas, rng, options.eta, parameterization.is_flow(), options.extra_args.c_str());
+         };
+         return run_sample(input, sigmas, execution, solver, options, events);
+diff --git a/src/dgl/ops/sampling.h b/src/dgl/ops/sampling.h
+index 9cf837d..ae3fcaf 100644
+--- a/src/dgl/ops/sampling.h
++++ b/src/dgl/ops/sampling.h
+@@ -34,6 +34,11 @@ namespace sd::dgl {
+             std::optional<CacheConfig> cache;
+             std::shared_ptr<SamplingObserver> observer;
+             bool batched_cfg = true;
++            // Deterministic Euler mid-sampling checkpoint/resume.
++            std::string checkpoint_path;
++            std::string resume_checkpoint;
++            std::string checkpoint_key;
++            int checkpoint_every = 1;
+         };
+ 
+         using SamplePrediction = std::function<sd::guidance::GuiderOutput(const Tensor<float>&, float, int)>;
+diff --git a/src/runtime/denoiser.hpp b/src/runtime/denoiser.hpp
+index 98eeaf9..181d318 100644
+--- a/src/runtime/denoiser.hpp
++++ b/src/runtime/denoiser.hpp
+@@ -1880,11 +1880,14 @@ static sd::Tensor<float> sample_sefi_euler(SefiFlowDenoiser* sefi,
+ 
+ static sd::Tensor<float> sample_euler(denoise_cb_t model,
+                                       sd::Tensor<float> x,
+-                                      const std::vector<float>& sigmas) {
++                                      const std::vector<float>& sigmas,
++                                      int start_index = 0,
++                                      const std::function<void(int, const sd::Tensor<float>&)>& on_step = {}) {
+     int steps = static_cast<int>(sigmas.size()) - 1;
+-    for (int i = 0; i < steps; i++) {
++    for (int i = start_index; i < steps; i++) {
+         float sigma = sigmas[i];
+         if (sigma == sigmas[i + 1]) {
++            if (on_step) on_step(i + 1, x);
+             continue;
+         }
+         auto denoised_opt = model(x, sigma, i + 1);
+@@ -1895,12 +1898,14 @@ static sd::Tensor<float> sample_euler(denoise_cb_t model,
+         const float dt       = sigmas[i + 1] - sigma;
+         if (denoised.shape() != x.shape()) {
+             x += ((x - denoised) / sigma) * dt;
++            if (on_step) on_step(i + 1, x);
+             continue;
+         }
+         sd::tensor_for_each(x.numel(), [&](int64_t j) {
+             const float d = (x.data()[j] - denoised.data()[j]) / sigma;
+             x.data()[j] += d * dt;
+         });
++        if (on_step) on_step(i + 1, x);
+     }
+     return x;
+ }
+@@ -3123,7 +3128,9 @@ static sd::Tensor<float> sample_k_diffusion(sample_method_t method,
+                                             float eta,
+                                             bool is_flow_denoiser,
+                                             const char* extra_sample_args,
+-                                            std::shared_ptr<Denoiser> denoiser_for_dispatch = nullptr) {
++                                            std::shared_ptr<Denoiser> denoiser_for_dispatch = nullptr,
++                                            int euler_start_index = 0,
++                                            const std::function<void(int, const sd::Tensor<float>&)>& euler_step_callback = {}) {
+     if (denoiser_for_dispatch) {
+         if (auto sefi = std::dynamic_pointer_cast<SefiFlowDenoiser>(denoiser_for_dispatch)) {
+             return sample_sefi_euler(sefi.get(), model, std::move(x));
+@@ -3137,7 +3144,7 @@ static sd::Tensor<float> sample_k_diffusion(sample_method_t method,
+         case EULER_A_SAMPLE_METHOD:
+             return sample_euler_ancestral(model, std::move(x), sigmas, *noise_sampler, is_flow_denoiser, eta);
+         case EULER_SAMPLE_METHOD:
+-            return sample_euler(model, std::move(x), sigmas);
++            return sample_euler(model, std::move(x), sigmas, euler_start_index, euler_step_callback);
+         case HEUN_SAMPLE_METHOD:
+             return sample_heun(model, std::move(x), sigmas);
+         case DPM2_SAMPLE_METHOD:

@@ -38,6 +38,20 @@ conservatively even when a particular execution path does not use them.
 | Native vendored stb/stb_image.h | MIT OR Public-domain | [stb-image-LICENSE.txt](licenses/stb-image-LICENSE.txt) |
 | Native vendored miniaudio/miniaudio.h | MIT-0 OR Unlicense | [miniaudio-LICENSE.txt](licenses/miniaudio-LICENSE.txt) |
 | Native vendored sheredom/subprocess.h | Unlicense | [subprocess-LICENSE.txt](licenses/subprocess-LICENSE.txt) |
+| audio.cpp (`0xShug0/audio.cpp` @ `e52def58`) | Apache-2.0 | [audio.cpp-Apache-2.0.txt](licenses/audio.cpp-Apache-2.0.txt) |
+| eSpeak-ng 1.52.0 (static phonemizer in `audiocpp.dll` + `bin/espeak-ng-data.bin`) | **GPL-3.0-or-later** | [licenses/espeak-ng/COPYING](licenses/espeak-ng/COPYING) (source archive + CMake/patch scripts in `licenses/espeak-ng/`) |
+| heic-to 1.5.2 (bundled offline HEIC/HEIF decoder, `webui/vendor/heic-to/heic-to.js`) | LGPL-3.0-or-later | [licenses/heic-to-LGPL-3.0.txt](licenses/heic-to-LGPL-3.0.txt) |
+
+> **GPL-3.0-or-later notice (eSpeak-ng 1.52.0):** `audiocpp.dll` statically links
+> eSpeak-ng 1.52.0 (`AUDIOCPP_STATIC_ESPEAK=ON`) to support Kokoro TTS out of the
+> box without requiring an external `espeak-ng` installation. The GPL-3.0-or-later
+> license text (`COPYING`), SHA-256-verified upstream source archive
+> (`espeak-ng-1.52.0.tar.gz`), and CMake build/patch scripts
+> (`espeak_static.cmake`, `espeak_patch.cmake`, `espeak_phonemizer.md`) are
+> shipped in `licenses/espeak-ng/`, and the compiled phonemizer data package is
+> shipped at `bin/espeak-ng-data.bin`. These compliance materials are included
+> with the distribution; the LGPL-3.0-or-later license text for bundled
+> `heic-to` 1.5.2 is included at `licenses/heic-to-LGPL-3.0.txt`.
 
 ## Runtime origins
 

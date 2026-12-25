@@ -70,6 +70,9 @@
 		onSystemPromptClick?: () => void;
 		/** Called as the + menu opens. */
 		onAddMenuOpen?: () => void;
+		/** Direct media mode: Send calls /v1/runtime directly without requiring an LLM model. */
+		directMediaMode?: boolean;
+		onCreateMedia?: (action: import('#lib/utils/media-generation.mjs').MediaAction) => void;
 		onToolsClick?: () => void;
 		onWorkingDirectoryChange?: (directory: string | null) => void;
 		onWorkingDirectoryClick?: () => void;
@@ -78,6 +81,7 @@
 	let {
 		canSend = false,
 		class: className = '',
+		directMediaMode = false,
 		disabled = false,
 		inline = false,
 		isLoading = false,
@@ -86,6 +90,7 @@
 		isVoiceRefining = false,
 		micWarning = null,
 		onAddMenuOpen,
+		onCreateMedia,
 		onFilesSelect,
 		onFileUpload,
 		onMicClick,
@@ -156,6 +161,9 @@
 		},
 		get onAddMenuOpen() {
 			return onAddMenuOpen;
+		},
+		get onCreateMedia() {
+			return onCreateMedia;
 		},
 		get onFilesSelect() {
 			return onFilesSelect;
@@ -317,11 +325,11 @@
 		</Button>
 	{:else}
 		<ChatFormActionSubmit
-			canSend={canSend && (showModelSelector ? hasModelSelected && isSelectedModelInCache : true)}
+			canSend={canSend && (directMediaMode || (showModelSelector ? hasModelSelected && isSelectedModelInCache : true))}
 			{disabled}
 			loading={isSendWaiting}
-			showErrorState={showModelSelector && hasModelSelected && !isSelectedModelInCache}
-			tooltipLabel={submitTooltip}
+			showErrorState={!directMediaMode && showModelSelector && hasModelSelected && !isSelectedModelInCache}
+			tooltipLabel={directMediaMode ? '' : submitTooltip}
 		/>
 	{/if}
 

@@ -1,20 +1,17 @@
 <!--
-	The CPU models section of the advanced settings: the three helper workers the
-	server runs on the CPU beside the main model (embedding, reranking and small
-	reasoning), read live from the runtime op cpu.models. Each card shows the
-	worker's model and path, whether it is loaded, its context and device, its
-	last error, and lets a model file be picked - which sets and loads the worker
-	in one step - or the worker be loaded or unloaded. The cards re-read the
-	server while the section is open. The workers are CPU-only: they never use
-	the GPU or the iGPU. Only ops the index lists are shown; an older server
-	without cpu.models says so.
+	The CPU models & media defaults section of the advanced settings:
+	- Three CPU-only helper workers (embed, rank, reason) read live from cpu.models.
+	- Server-owned Media, Video + Audio & Speech default profiles read from media.models
+	  and persisted via media.set_default (rendered independently of cpu.models availability).
 -->
 <script lang="ts">
 	import { Button } from '@ggml-org/llama-ui/ui/button';
 	import * as Select from '@ggml-org/llama-ui/ui/select';
 	import { ChevronRight, RefreshCw } from '@lucide/svelte';
-	import { ICON_CLASS_SM } from '#lib/constants/index.ts';
+	import { ICON_CLASS_SM, SETTINGS_SECTION_SLUGS } from '#lib/constants/index.ts';
 	import { RuntimeService } from '#lib/services/index.ts';
+	import { uiStore } from '#lib/stores/index.ts';
+	import { mediaDefaultsStore } from '#lib/stores/media-defaults.svelte.ts';
 	import type { CpuModelSlot, CpuModelsSnapshot, RuntimeOp } from '#lib/types/index.ts';
 	import {
 		findRuntimeOp,
@@ -22,6 +19,11 @@
 		readCpuModels,
 		runtimeAnswerError
 	} from '#lib/utils/index.ts';
+	import {
+		MEDIA_CAPABILITIES,
+		MEDIA_CAPABILITY_LABELS,
+		mediaProfilesForCapability
+	} from '#lib/utils/media-generation.mjs';
 	import { onMount } from 'svelte';
 
 	type Action = 'load' | 'unload';
@@ -36,19 +38,27 @@
 	const SUMMARY_CLASS =
 		'flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-body-sm [&::-webkit-details-marker]:hidden';
 	const BODY_CLASS = 'space-y-2 border-t border-divider p-3';
-	/** How often the cards re-read the server while the section is open. */
 	const REFRESH_MS = 5000;
 	const SLOTS: SlotEntry[] = [
 		{ label: 'Embedding', slot: 'embed' },
 		{ label: 'Reranking', slot: 'rank' },
 		{ label: 'Reasoning', slot: 'reason' }
 	];
+	const CAPABILITY_HINTS: Record<string, string> = {
+		image: 'Default profile used by Create image (e.g. FLUX.2, Qwen-Image).',
+		video: 'Default plain video profile used by Create video (e.g. Wan 2.2 TI2V).',
+		video_audio_conditioned:
+			'Default audio-driven talking video (S2V) profile (e.g. Wan 2.2 S2V). Requires reference_image and ref_audio.',
+		video_audio_joint:
+			'Default joint video + audio generation profile (e.g. LTX-2.3 / LTX-2.5).',
+		audio: 'Default standalone audio / music / SFX profile (e.g. Stable Audio 3).',
+		speech: 'Default TTS narration profile (e.g. Qwen3-TTS).'
+	};
 
-	// which slot has a request running
 	let busy = $state<Record<string, boolean>>({});
-	// the file picked in each slot's select, applied as soon as it is chosen
+	let mediaBusy = $state<Record<string, boolean>>({});
+	let mediaErrors = $state<Record<string, string>>({});
 	let draft = $state<Record<string, string>>({});
-	// what the server last reported per slot, to tell a fresh pick from a stale one
 	let reported = $state<Record<string, string>>({});
 	let refreshing = false;
 	let index = $state<RuntimeOp[]>([]);
@@ -61,12 +71,24 @@
 	const writeOp = $derived(findRuntimeOp(index, 'cpu.models', 'POST'));
 	const exposed = $derived(readOp !== undefined);
 	const statusBySlot = $derived(new Map((models?.slots ?? []).map((entry) => [entry.slot, entry])));
+	const mediaCards = $derived.by(() => {
+		if (mediaDefaultsStore.actions.length > 0) {
+			return mediaDefaultsStore.actions.map((a) => ({
+				capability: String(a.capability),
+				label: MEDIA_CAPABILITY_LABELS[String(a.capability)] ?? String(a.label),
+				hint: CAPABILITY_HINTS[String(a.capability)] ?? `Default profile for ${String(a.label)}.`
+			}));
+		}
+		return MEDIA_CAPABILITIES.map((cap) => ({
+			capability: cap,
+			label: MEDIA_CAPABILITY_LABELS[cap] ?? cap,
+			hint: CAPABILITY_HINTS[cap] ?? ''
+		}));
+	});
 
 	onMount(() => {
-		void loadIndex();
+		void loadAll();
 
-		// The cards show the server's state, not the tab's: re-read while the
-		// section is open so a load, an unload or another client shows up.
 		const timer = setInterval(() => {
 			if (document.visibilityState === 'visible' && !Object.values(busy).some(Boolean)) {
 				void loadModels();
@@ -88,9 +110,12 @@
 		busy = { ...busy, [slot]: value };
 	}
 
-	/** The last segment of a model path: the file's name. */
 	function fileName(path: string): string {
 		return path.split(/[\\/]/).pop() || path;
+	}
+
+	async function loadAll(): Promise<void> {
+		await Promise.all([loadIndex(), mediaDefaultsStore.refresh()]);
 	}
 
 	async function loadIndex(): Promise<void> {
@@ -108,10 +133,8 @@
 		}
 	}
 
-	/** Reads the workers again, so every card shows the server's real state. */
 	async function loadModels(): Promise<void> {
 		const op = findRuntimeOp(index, 'cpu.models', 'GET');
-
 		if (!op || refreshing) return;
 
 		refreshing = true;
@@ -120,16 +143,12 @@
 			modelsError = '';
 
 			const next = { ...draft };
-
 			for (const entry of models.slots) {
-				// A pick the user made but has not applied yet survives the refresh.
 				if (!next[entry.slot] || next[entry.slot] === reported[entry.slot]) {
 					next[entry.slot] = entry.path;
 				}
-
 				reported[entry.slot] = entry.path;
 			}
-
 			draft = next;
 		} catch (error: unknown) {
 			modelsError = messageOf(error);
@@ -140,20 +159,13 @@
 
 	async function act(slot: CpuModelSlot, action: Action): Promise<void> {
 		const op = findRuntimeOp(index, 'cpu.models', 'POST');
-
 		if (!op || isBusy(slot)) return;
 
 		setBusy(slot, true);
-
 		try {
-			const params: Record<string, unknown> = { action, slot };
-
-			const refusal = runtimeAnswerError(await RuntimeService.postOp(op.name, params));
-
+			const refusal = runtimeAnswerError(await RuntimeService.postOp(op.name, { action, slot }));
 			if (refusal) throw new Error(refusal);
-
 			modelsError = '';
-			// the action's real outcome is the server's state, not what was asked for
 			await loadModels();
 		} catch (error: unknown) {
 			modelsError = messageOf(error);
@@ -162,31 +174,39 @@
 		}
 	}
 
-	/** Choosing a file applies it: point the slot at it and warm it, in one step. */
 	async function chooseModel(slot: CpuModelSlot, path: string): Promise<void> {
 		const op = findRuntimeOp(index, 'cpu.models', 'POST');
-
 		if (!op || isBusy(slot)) return;
 
 		draft = { ...draft, [slot]: path };
 		setBusy(slot, true);
-
 		try {
 			for (const params of [
 				{ action: 'set', path, slot },
 				{ action: 'load', slot }
 			]) {
 				const refusal = runtimeAnswerError(await RuntimeService.postOp(op.name, params));
-
 				if (refusal) throw new Error(refusal);
 			}
-
 			modelsError = '';
 		} catch (error: unknown) {
 			modelsError = messageOf(error);
 		} finally {
 			setBusy(slot, false);
 			await loadModels();
+		}
+	}
+
+	async function chooseMediaDefault(capability: string, profileId: string): Promise<void> {
+		if (mediaBusy[capability]) return;
+		mediaBusy = { ...mediaBusy, [capability]: true };
+		mediaErrors = { ...mediaErrors, [capability]: '' };
+		try {
+			await mediaDefaultsStore.setDefault(capability, profileId);
+		} catch (error: unknown) {
+			mediaErrors = { ...mediaErrors, [capability]: messageOf(error) };
+		} finally {
+			mediaBusy = { ...mediaBusy, [capability]: false };
 		}
 	}
 </script>
@@ -194,13 +214,13 @@
 <div class="space-y-6">
 	<div class="flex items-start justify-between gap-4">
 		<p class="text-body-sm text-muted-foreground">
-			The helper models the server runs on the CPU beside the main model. They never use the GPU or
-			the iGPU.
+			Helper models run on the CPU beside the main model (never the GPU/iGPU), plus server-owned
+			default profiles for direct media, video+audio, audio, and speech generation.
 		</p>
 
 		<Button
-			disabled={indexState === 'loading'}
-			onclick={() => void loadIndex()}
+			disabled={indexState === 'loading' && mediaDefaultsStore.loading}
+			onclick={() => void loadAll()}
 			size="sm"
 			variant="outline"
 		>
@@ -213,17 +233,15 @@
 		<p class="text-body-sm text-muted-foreground">Reading the runtime index…</p>
 	{:else if indexState === 'unavailable'}
 		<div
-			class="flex flex-col items-center gap-3 rounded-md border border-divider px-4 py-10 text-center"
+			class="flex flex-col items-center gap-3 rounded-md border border-divider px-4 py-6 text-center"
 		>
 			<p class="text-body-sm text-muted-foreground">
 				The runtime index is not available on this server.
 			</p>
-
 			{#if indexError}
 				<p class="text-caption text-muted-foreground">{indexError}</p>
 			{/if}
-
-			<Button onclick={() => void loadIndex()} size="sm" variant="outline">Try again</Button>
+			<Button onclick={() => void loadAll()} size="sm" variant="outline">Try again</Button>
 		</div>
 	{:else if indexState === 'empty'}
 		<p class="text-body-sm text-muted-foreground">The runtime index lists no ops on this server.</p>
@@ -249,11 +267,8 @@
 				<details class={CARD_CLASS} open>
 					<summary class={SUMMARY_CLASS}>
 						<ChevronRight class="size-icon-sm transition-transform group-open:rotate-90" />
-
 						<span class="flex-1">{entry.label}</span>
-
 						<span class="text-caption text-muted-foreground">{entry.slot}</span>
-
 						<span
 							class="rounded-full border border-divider px-2 py-0.5 text-caption {status?.loaded
 								? 'text-emerald-600 dark:text-emerald-400'
@@ -308,7 +323,6 @@
 										<Select.Item label={fileName(file.path)} value={file.path}>
 											<div class="flex items-center gap-2">
 												<span class="truncate">{fileName(file.path)}</span>
-
 												{#if file.bytes !== undefined}
 													<span class="text-caption text-muted-foreground">
 														{formatFileSize(file.bytes)}
@@ -335,7 +349,6 @@
 								>
 									Load
 								</Button>
-
 								<Button
 									disabled={!changeable || status?.loaded !== true}
 									onclick={() => void act(entry.slot, 'unload')}
@@ -351,4 +364,91 @@
 			{/each}
 		</div>
 	{/if}
+
+	<!-- Server-owned media defaults render independently of cpu.models / runtime index state -->
+	<div class="space-y-3 border-t border-divider pt-5" data-testid="media-defaults-section">
+		<div class="flex flex-wrap items-start justify-between gap-2">
+			<div>
+				<h3 class="text-label">Media, Video + Audio &amp; Speech Models</h3>
+				<p class="text-caption text-muted-foreground">
+					Server-owned default profiles used by the chat + menu and /v1/runtime clients. Changes
+					persist on the server via <code>media.set_default</code> and apply across every client.
+				</p>
+			</div>
+			<Button
+				onclick={() => uiStore.openSettingsSection(SETTINGS_SECTION_SLUGS.MEDIA)}
+				size="sm"
+				variant="outline"
+			>
+				Manage profiles
+			</Button>
+		</div>
+
+		{#if mediaDefaultsStore.error}
+			<p role="alert" class="text-caption text-destructive">{mediaDefaultsStore.error}</p>
+		{/if}
+
+		{#each mediaCards as card (card.capability)}
+			{@const options = mediaProfilesForCapability(mediaDefaultsStore.profiles, card.capability)}
+			{@const validOptions = options.filter((p) => p.valid !== false)}
+			{@const chosen = mediaDefaultsStore.get(card.capability)}
+			{@const cardError = mediaErrors[card.capability]}
+			<details class={CARD_CLASS} data-capability={card.capability} open>
+				<summary class={SUMMARY_CLASS}>
+					<ChevronRight class="size-icon-sm transition-transform group-open:rotate-90" />
+					<span class="flex-1">{card.label}</span>
+					<span class="text-caption text-muted-foreground">{card.capability}</span>
+					<span class="rounded-full border border-divider px-2 py-0.5 text-caption text-muted-foreground">
+						{chosen || 'None'}
+					</span>
+				</summary>
+				<div class={BODY_CLASS}>
+					<p class="text-caption text-muted-foreground">{card.hint}</p>
+					{#if cardError}
+						<p role="alert" class="text-caption text-destructive">{cardError}</p>
+					{/if}
+					{#each options.filter((p) => p.valid === false) as invalid (invalid.id)}
+						<p role="alert" class="text-caption text-destructive">
+							{invalid.id} · invalid profile: {String(invalid.error ?? 'validation failed')}
+						</p>
+					{/each}
+					{#if options.length === 0}
+						<p class="text-caption text-muted-foreground">
+							No matching profile configured for {card.label.toLowerCase()}.
+						</p>
+					{:else}
+						<Select.Root
+							disabled={mediaBusy[card.capability] === true || validOptions.length === 0}
+							type="single"
+							value={chosen}
+							onValueChange={(value) => {
+								if (value) void chooseMediaDefault(card.capability, value);
+							}}
+						>
+							<Select.Trigger class="w-full">
+								{chosen || `Choose a ${card.capability} profile`}
+							</Select.Trigger>
+							<Select.Content>
+								{#each options as prof (prof.id)}
+									<Select.Item
+										disabled={prof.valid === false}
+										label={`${prof.id} · ${prof.kind}`}
+										value={prof.id}
+									>
+										<div class="flex flex-col">
+											<span class="truncate">{prof.id}</span>
+											<span class="text-caption text-muted-foreground">
+												{prof.kind} · {String(prof.backend ?? 'hip')} {String(prof.architecture ?? '')}
+												{#if prof.valid === false} · invalid{/if}
+											</span>
+										</div>
+									</Select.Item>
+								{/each}
+							</Select.Content>
+						</Select.Root>
+					{/if}
+				</div>
+			</details>
+		{/each}
+	</div>
 </div>
