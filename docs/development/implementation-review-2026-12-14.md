@@ -38,9 +38,9 @@ The attachment is useful as an inventory, but several entries have been supersed
 
 Principal current receipts:
 
-- [Cross-cutting implementation receipt](../../evidence/implementation-coverage-batch-2026-12-13/README.md), including its later result-identifier and persistent-ledger updates.
-- [Three-part handoff evidence](../../benchmarks/rx6800xt/phase4-live-handoff-2026-12-13/README.md).
-- [Progress document](../../RDNA2-Integration-Progress.md), using the relevant dated receipt rather than an older overall-status table.
+- Cross-cutting implementation receipt (../../evidence/implementation-coverage-batch-2026-12-13/README.md, *removed historical file*), including its later result-identifier and persistent-ledger updates.
+- Three-part handoff evidence (../../benchmarks/rx6800xt/phase4-live-handoff-2026-12-13/README.md, *removed historical file*).
+- Progress document (../../RDNA2-Integration-Progress.md, *removed historical file*), using the relevant dated receipt rather than an older overall-status table.
 - Local newer live report: D:\Codex\work\RDNA2-16GB-Runtime\evidence\phase7-all-impl\phase7-live-verify-report.json.
 
 ## 3. Concrete implementation work to prioritize

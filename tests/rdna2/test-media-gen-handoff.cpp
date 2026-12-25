@@ -614,6 +614,24 @@ int main() {
             auto long_done = wait_job(qs, long_sub.at("job_id"));
             assert(long_done.at("state") == "completed");
         }
+        // Verify reference image validation: valid 18-byte TGA accepted, WebP rejected (bundled stb_image lacks WebP).
+        {
+            const fs::path tga_path = qroot / "out" / "ref.tga";
+            const fs::path webp_path = qroot / "out" / "ref.webp";
+            std::string tga_bytes(18, '\0');
+            tga_bytes[2] = 2; // uncompressed true-color TGA
+            tga_bytes[12] = 1; tga_bytes[14] = 1; tga_bytes[16] = 24;
+            write_file(tga_path, tga_bytes);
+            std::string webp_bytes("RIFF\x10\x00\x00\x00WEBP", 12);
+            webp_bytes.append(8, '\0');
+            write_file(webp_path, webp_bytes);
+            auto tga_sub = qs.submit(qws, "image", {{"profile_id", image_profile}, {"prompt", "tga"}, {"reference_image", tga_path.u8string()}});
+            assert(tga_sub.at("ok") == true);
+            assert(wait_job(qs, tga_sub.at("job_id")).at("state") == "completed");
+            auto webp_sub = qs.submit(qws, "image", {{"profile_id", image_profile}, {"prompt", "webp"}, {"reference_image", webp_path.u8string()}});
+            assert(webp_sub.at("ok") == false);
+            assert(qs.upload_reference(qws, {{"kind","image"},{"filename","bad.webp"},{"data_base64","UklGRhAAAABXRUJQAAAAAAAA"}}).at("ok") == false);
+        }
     }
 
     return 0;

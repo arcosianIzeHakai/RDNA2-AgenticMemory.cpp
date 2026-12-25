@@ -2,9 +2,7 @@
 
 This archive contains native BeeLlama.cpp/ggml components and a selected Windows
 x64 gfx1030 HIP runtime dependency set. Each component retains its own license;
-the fork's MIT license does not replace the licenses below. Full notice texts
-are supplied in `licenses/` and their hashes/source references are recorded in
-`dependency-license-manifest.json`. Header-dependency notices are retained
+the fork's MIT license does not replace the licenses below. Full notice texts are supplied in `licenses/` **inside the extracted release package root** (the relative `licenses/...` links below resolve in the release package, not inside `docs/rdna2/windows-release/` in the source repository) and their hashes/source references are recorded in `dependency-license-manifest.json`. Header-dependency notices are retained
 conservatively even when a particular execution path does not use them.
 
 | Component | License | Included notice |

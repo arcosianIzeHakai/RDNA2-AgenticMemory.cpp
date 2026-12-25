@@ -284,6 +284,7 @@ def main():
             copy(p, Path('browser-extension') / p.relative_to(extension))
     for name in ('tool_guard.py', 'requirements.txt'):
         copy(repo / 'scripts/agent-tools' / name, Path('scripts/agent-tools') / name)
+    copy(repo / 'scripts/rdna2-media.py', Path('scripts/rdna2-media.py'))
     for p in sorted((repo / 'scripts/msty').iterdir()):
         if p.is_file() and p.suffix in ('.ps1', '.cjs', '.js') and (not p.name.lower().startswith('test') or p.name == 'Test-MstyHooks.cjs'):
             copy(p, Path('scripts/msty') / p.name)

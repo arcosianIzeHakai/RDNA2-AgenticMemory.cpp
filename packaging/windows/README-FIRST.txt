@@ -1,4 +1,4 @@
-RDNA2 Windows HIP Runtime v0.2.4 - Persistent Memory and RDNA2 Runtime
+RDNA2 Windows HIP Runtime v0.2.6.2 - Persistent Memory, Media Generation, and RDNA2 Runtime
 
 This build integrates the 14 Navi21 optimization patches with upstream
 compatibility and kernel safety fixes. It includes Qwen4 model/tokenizer and

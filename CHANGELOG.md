@@ -1,5 +1,11 @@
 # Changelog
 
+## RDNA2 Windows HIP runtime v0.2.6.2 - TGA/WebP validation fix, bundled media CLI, and doc/link reconciliation
+
+- **Reference-image validation (`tools/server/server-media-gen.cpp`):** enlarged `looks_like_supported_image()` header buffer from `16` to `18` bytes so valid TGA files pass; removed WebP acceptance from server validation/upload/listing because the worker's bundled `stb_image` lacks WebP decoding. Added unit tests in `test-media-gen-handoff.cpp`.
+- **Bundled media CLI:** packaged `scripts/rdna2-media.py` in both `create_portable_release.py` and `build-staging-package.py`, and updated CLI examples in `docs/rdna2/media-generation-configuration.md` from `source/scripts/` to `scripts/`.
+- **Docs, version pointers, scope notes, and links:** aligned `README.md`, `docs/install.md`, and `README-FIRST.txt` to `v0.2.6.2`; updated `features-explained.md` (`105/105` ops / `130` methods, accurate `self-training` logistic/MLP scorer scope); reconciled `v0.2.6.1` acceptance-gate and LTX-2.3 IO measurement wording; labeled `media-generation-progress.md` as historical; clarified `THIRD_PARTY_NOTICES.md` package-root links; converted dead links to removed historical benchmark/progress docs into plain inline code spans. See [`docs/releases/v0.2.6.2-windows-hip.md`](docs/releases/v0.2.6.2-windows-hip.md).
+
 ## RDNA2 Windows HIP runtime v0.2.6.1 - Settings Logs media wiring, retention tie-breaker fix, unlimited media caps, and per-stage LTX-2.3 IO metrics
 
 - **Settings → Logs `media` feature & severity wiring:** added `'media'` to `RUNTIME_LOG_FEATURES`, updated `infer_feature()` for media worker/job strings, and mapped media severities (`trace` progress, `debug` queued/state, `info` completed/archived/attached, `warn` cancel/archive failure, `error` failed/interrupted with error text). Added `runtime-logs-media.spec.ts` (2/2) and extended `test-log-service` (`46/46` checks).

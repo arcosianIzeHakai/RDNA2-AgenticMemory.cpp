@@ -1,9 +1,9 @@
-# Integrated image and video generation progress
+# Integrated image and video generation progress (historical log)
 
-This is an isolated, unpublished development candidate based on `62def68e9c1b265cf8f008ec9898a4c6dcabcfcf`
-(v0.2.5.2 lineage, branch `feature/integrated-media-generation`). The installed
-runtime, launchers, presets, caches, archives and published release were not
-modified. No commit, push, tag or publication was performed.
+> **Historical development log:** This document records the pre-release isolated
+> candidate based on `62def68e9c1b265cf8f008ec9898a4c6dcabcfcf` (v0.2.5.2 lineage).
+> For the current published runtime, see
+> [`docs/releases/v0.2.6.2-windows-hip.md`](../releases/v0.2.6.2-windows-hip.md).
 
 All production qualification receipts, logs and binary hashes are indexed in
 `evidence/closure-manifest.json` with a separate

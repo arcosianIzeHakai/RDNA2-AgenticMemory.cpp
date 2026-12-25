@@ -228,7 +228,7 @@ Computer-use actions (`capture_screen`, `glance`, `uia_find`, `hid_input`, `brow
 
 | Op | Methods | What it does |
 | --- | --- | --- |
-| `self-training` | `GET, POST` | Drives the idle self-training loop (collect, export, train handoff, serve, log). *Shipped trainer is a stub — no weights produced.* |
+| `self-training` | `GET, POST` | Drives the idle self-training loop (collect, export, train handoff, serve, log). *Produces a small logistic or one-hidden-layer tanh MLP scoring model (`tools/server/server-self-trainer.h`); does not automatically fine-tune the main generative model.* |
 | `pivot` | `POST` | Refines a recorded agent trajectory via PIVOT. |
 
 ## Client Integrations
@@ -242,4 +242,4 @@ Computer-use actions (`capture_screen`, `glance`, `uia_find`, `hid_input`, `brow
 
 ---
 
-*Coverage: **84/84** ops from `runtime_op_routes()` (**109** method combinations) + **4** client integrations.*
+*Coverage: **105/105** ops from `runtime_op_routes()` (**130** method combinations) + **4** client integrations.*

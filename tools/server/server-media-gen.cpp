@@ -104,7 +104,7 @@ bool beneath(const fs::path & path, const fs::path & root) {
 bool looks_like_supported_image(const fs::path & path) {
     std::ifstream in(path, std::ios::binary);
     if (!in) return false;
-    unsigned char b[16]{};
+    unsigned char b[18]{};
     in.read(reinterpret_cast<char *>(b), sizeof(b));
     const auto n = static_cast<size_t>(in.gcount());
     auto starts = [&](const char * m, size_t len) {
@@ -114,7 +114,6 @@ bool looks_like_supported_image(const fs::path & path) {
     if (n >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) return true;
     if (starts("GIF87a", 6) || starts("GIF89a", 6)) return true;
     if (n >= 2 && b[0] == 'B' && b[1] == 'M') return true;
-    if (n >= 12 && std::memcmp(b, "RIFF", 4) == 0 && std::memcmp(b + 8, "WEBP", 4) == 0) return true;
     if (n >= 2 && b[0] == 'P' && b[1] >= '5' && b[1] <= '6') return true;
     if (starts("8BPS", 4)) return true;
     if (n >= 10 && (std::memcmp(b, "#?RADIANCE", 10) == 0 || std::memcmp(b, "#?RGBE", 6) == 0)) return true;
@@ -131,7 +130,6 @@ std::string image_mime_from_header(const std::string & bytes, std::string & ext_
     if (n >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) { ext_out = ".jpg"; return "image/jpeg"; }
     if (starts("GIF87a", 6) || starts("GIF89a", 6)) { ext_out = ".gif"; return "image/gif"; }
     if (n >= 2 && b[0] == 'B' && b[1] == 'M') { ext_out = ".bmp"; return "image/bmp"; }
-    if (n >= 12 && std::memcmp(b, "RIFF", 4) == 0 && std::memcmp(b + 8, "WEBP", 4) == 0) { ext_out = ".webp"; return "image/webp"; }
     return {};
 }
 bool looks_like_wav_bytes(const std::string & bytes) {
@@ -2079,7 +2077,7 @@ json service::upload_reference(const std::string & workspace, const json & param
         std::string ext, mime;
         if (kind == "image") {
             mime = image_mime_from_header(bytes, ext);
-            if (mime.empty()) return failure("unsupported image header (use PNG, JPEG, GIF, BMP, or WebP)");
+            if (mime.empty()) return failure("unsupported image header (use PNG, JPEG, GIF, or BMP)");
         } else {
             if (!looks_like_wav_bytes(bytes)) return failure("invalid WAV file (PCM/float RIFF WAVE required)");
             ext = ".wav";
@@ -2110,7 +2108,6 @@ json service::list_references(const std::string & workspace) {
                 if (ext == ".wav") { kind = "audio"; mime = "audio/wav"; }
                 else if (ext == ".png") { kind = "image"; mime = "image/png"; }
                 else if (ext == ".jpg" || ext == ".jpeg") { kind = "image"; mime = "image/jpeg"; }
-                else if (ext == ".webp") { kind = "image"; mime = "image/webp"; }
                 else if (ext == ".gif") { kind = "image"; mime = "image/gif"; }
                 else if (ext == ".bmp") { kind = "image"; mime = "image/bmp"; }
                 else continue;

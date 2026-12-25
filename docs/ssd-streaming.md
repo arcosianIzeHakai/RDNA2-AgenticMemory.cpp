@@ -10,7 +10,7 @@ Completed rolling exports use the dedicated `server_rolling_capture_controller`,
 
 The candidate retains one authenticated logical block in the existing buffer and accounts for a verification bitmap in the shared 192 MiB workspace. Immutable file pins protect previously authenticated data. Cached reads still check cancellation; failed refills invalidate the block cache. Large content-block hashes use CNG with the same ordinary SHA-256 digest bytes, preserving existing content IDs and Merkle framing. Evicted pack-reader transfer counts remain included in metrics.
 
-Three fixed warm CPU comparisons measured 69.64% less first-snapshot wall time, 61.89% less delta-snapshot wall time and 62.49% less authenticated-read-plus-comparison time. Synthetic fill/byte comparison are included; these are not raw NVMe, GPU restore or inference rates. [Samples, exact hashes and PNG/SVG](../benchmarks/rx6800xt/phase4-chain-performance-2026-12-12.md). The installed app/cache, launchers, presets, RAM guard and storage budget were not changed.
+Three fixed warm CPU comparisons measured 69.64% less first-snapshot wall time, 61.89% less delta-snapshot wall time and 62.49% less authenticated-read-plus-comparison time. Synthetic fill/byte comparison are included; these are not raw NVMe, GPU restore or inference rates. Samples, exact hashes and PNG/SVG (../benchmarks/rx6800xt/phase4-chain-performance-2026-12-12.md, *removed historical file*). The installed app/cache, launchers, presets, RAM guard and storage budget were not changed.
 
 ## Current policy-driven snapshot limits
 

@@ -45,8 +45,8 @@ profile default may also include:
 Supported options depend on the model and worker. Profile defaults and runtime
 media API requests can set these options; the chat form overrides the standard
 generation fields. A reference image can be supplied as an existing absolute
-path to a supported image file (PNG, JPEG, GIF, BMP, WebP, PNM, PSD, HDR/RGBE
-or TGA) that canonicalizes beneath the runtime workspace, the configured
+path to a supported image file (PNG, JPEG, GIF, BMP, PNM, PSD, HDR/RGBE
+or TGA; WebP is rejected because the bundled `stb_image` decoder lacks WebP support) that canonicalizes beneath the runtime workspace, the configured
 `output_root`, or an optional absolute-path `reference_roots` array in the
 profiles config. The server canonicalizes the path and rejects missing files,
 non-image files and paths outside those roots before creating a job; the worker
@@ -241,16 +241,16 @@ print(submitted['job_id'])
 
 **Local CLI wrapper**
 
-`source/scripts/rdna2-media.py` is a standard-library wrapper over the same
+`scripts/rdna2-media.py` (bundled in the release package under `scripts/`) is a standard-library wrapper over the same
 ops (it reads the catalog from `media.models` and never adds an HTTP route):
 
 ```sh
-python -B source/scripts/rdna2-media.py --base http://127.0.0.1:8080 models
-python -B source/scripts/rdna2-media.py --base http://127.0.0.1:8080 scan "D:/Codex/work/RDNA2-Media-Generation/models"
-python -B source/scripts/rdna2-media.py --base http://127.0.0.1:8080 add-profile profile.json
-python -B source/scripts/rdna2-media.py --base http://127.0.0.1:8080 generate create_image "a red teapot" --out ./generated
-python -B source/scripts/rdna2-media.py --base http://127.0.0.1:8080 upload image ./ref.png
-python -B source/scripts/rdna2-media.py --base http://127.0.0.1:8080 generate create_video_from_audio "speaking portrait" --param reference_image=D:/path/ref.png --param ref_audio=D:/path/voice.wav --out ./generated
+python -B scripts/rdna2-media.py --base http://127.0.0.1:8080 models
+python -B scripts/rdna2-media.py --base http://127.0.0.1:8080 scan "D:/Codex/work/RDNA2-Media-Generation/models"
+python -B scripts/rdna2-media.py --base http://127.0.0.1:8080 add-profile profile.json
+python -B scripts/rdna2-media.py --base http://127.0.0.1:8080 generate create_image "a red teapot" --out ./generated
+python -B scripts/rdna2-media.py --base http://127.0.0.1:8080 upload image ./ref.png
+python -B scripts/rdna2-media.py --base http://127.0.0.1:8080 generate create_video_from_audio "speaking portrait" --param reference_image=D:/path/ref.png --param ref_audio=D:/path/voice.wav --out ./generated
 ```
 
 Set `LLAMA_API_KEY` (or pass `--api-key`) when the server requires

@@ -106,7 +106,7 @@ The final focused check passed at `500000` requested / `500224` actual context, 
 - Restart: **4.002 s first model delta**, **49.589 tok/s decode**, **12.982 s request wall**, **438 generated tokens**. The 165.909 tok/s reported for the 243-token suffix is a short warm-suffix measurement, not cold prefill.
 - Exact private receipt: `D:\Codex\work\RDNA2-16GB-Runtime\evidence\phase6-speculative-20261213\native-replay-probe\portable-fixed\run-20261213T180814Z\portable-restore-regression.private.json`.
 - Native restore log: the same run's `candidate\process-002\server.stderr.log`; both `auto_ssd restored` and `replay_memo provider: ... restored=1 installed=1` are present.
-- Public numeric report, source/module hashes, PNG/SVG: [restore repair report](../../benchmarks/rx6800xt/phase6-replay-restore-fix-2026-12-13.md).
+- Public numeric report, source/module hashes, PNG/SVG: restore repair report (../../benchmarks/rx6800xt/phase6-replay-restore-fix-2026-12-13.md, *removed historical file*).
 - Driver: `D:\Codex\work\RDNA2-16GB-Runtime\evidence\phase6-speculative-20261213\native-replay-probe\portable-fixed\resume-restore.py`. It reused the existing seed snapshot without another cold evaluation. Do not rerun it blindly: `process-002` already exists and is preserved evidence.
 - Executable SHA-256: `53cee92946e86389c38e7e8dd3ad8652b3830dfbdabd0f9afb22151ae50b6f33`. The public JSON lists the other loaded-module/source hashes. Candidate files remain isolated; reference and installed files were not replaced.
 
