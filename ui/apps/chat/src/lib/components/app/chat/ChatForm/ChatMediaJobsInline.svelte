@@ -20,7 +20,7 @@
 		const id = convId;
 		untrack(() => {
 			if (id) {
-				void mediaChatJobsStore.attachDraftToConversation(id).then(() => mediaChatJobsStore.sync(id));
+				void mediaChatJobsStore.attachDraftToConversation(id).then(() => mediaChatJobsStore.sync(id, true));
 			} else {
 				void mediaChatJobsStore.sync(undefined);
 			}

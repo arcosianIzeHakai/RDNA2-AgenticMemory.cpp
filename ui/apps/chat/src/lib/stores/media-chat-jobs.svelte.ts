@@ -102,7 +102,7 @@ class MediaChatJobsStore {
 	error = $state('');
 
 	private lastLoadedKey = '';
-	private syncing = false;
+	private syncSeq = 0;
 	private lastSyncedMs = 0;
 
 	activeKey(convId: string | undefined): string {
@@ -120,17 +120,20 @@ class MediaChatJobsStore {
 		clearLegacyLocalStorage();
 		const key = this.activeKey(convId);
 		const now = Date.now();
-		if (this.syncing) return;
 		if (!force && this.lastLoadedKey === key && now - this.lastSyncedMs < 1500) return;
-		this.syncing = true;
-		this.loading = true;
+		// A draft sync can still be in flight when the first chat message moves the
+		// page to /chat/<id>. Track request order and ignore stale responses so an
+		// older draft-keyed response cannot erase the migrated conversation job.
+		const seq = ++this.syncSeq;
 		this.lastLoadedKey = key;
 		this.lastSyncedMs = now;
+		this.loading = true;
 		try {
 			const params: Record<string, unknown> = convId
 				? { conversation_id: convId, draft_id: this.draftId }
 				: { conversation_id: this.draftId };
 			const answer = await RuntimeService.postOp('media.status', params);
+			if (seq !== this.syncSeq) return;
 			const root = mediaRecord(answer);
 			if (root.ok !== true) return;
 			const rawJobs = mediaRecord(root.jobs);
@@ -152,10 +155,10 @@ class MediaChatJobsStore {
 			];
 			this.error = '';
 		} catch (e) {
+			if (seq !== this.syncSeq) return;
 			this.error = e instanceof Error ? e.message : String(e);
 		} finally {
-			this.syncing = false;
-			this.loading = false;
+			if (seq === this.syncSeq) this.loading = false;
 		}
 	}
 
@@ -182,6 +185,7 @@ class MediaChatJobsStore {
 					j.convKey === this.draftId ? { ...j, convKey: convId } : j
 				);
 				this.draftId = resetDraftId();
+				this.lastLoadedKey = '';
 			}
 		} catch {
 			// Will retry on next sync.
