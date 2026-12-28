@@ -17,7 +17,7 @@ foreach($key in @([Environment]::GetEnvironmentVariables('Process').Keys)){if([s
 $process=$null
 try {
  $webRoot=Join-Path (Split-Path -Parent (Split-Path -Parent $ServerExe)) 'webui'
- $argsList=@('--host','127.0.0.1','--port',[string]$port,'--models-preset',$ini,'--models-max','1','--no-models-autoload','--jinja','--webui','--path',$webRoot,'--tools','all')
+ $argsList=@('--host','127.0.0.1','--port',[string]$port,'--models-preset',$ini,'--models-max','1','--no-models-autoload','--path',$webRoot)
  $process=Start-Process -FilePath $ServerExe -ArgumentList (($argsList|ForEach-Object{ConvertTo-Rdna2Argument $_}) -join ' ') -WorkingDirectory $fixture -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $fixture 'native.stdout.log') -RedirectStandardError (Join-Path $fixture 'native.stderr.log')
  $watch=[Diagnostics.Stopwatch]::StartNew();$status=$null
  while(!$process.HasExited -and $watch.Elapsed.TotalSeconds -lt 45){
