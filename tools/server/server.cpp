@@ -1,4 +1,6 @@
 #include "server-connect.h"
+#include "server-common.h"
+#include "server-compat-apis.h"
 #include "server-log-service.h"
 #include "server-context.h"
 #include "server-argus-inference.h"
@@ -793,6 +795,7 @@ static int server_run_router(common_params & params, int argc, char ** argv, con
     if (!server_setup_features(ctx_http, params, mcp_mgr, tools, SERVER_ROLE_ROUTER)) {
         return 1;
     }
+    server_register_compat_apis(ctx_http, routes, params, tools);
 
     auto clean_up = [&models_routes, &mcp_mgr]() {
         SRV_INF("%s: cleaning up before exit...\n", __func__);
@@ -954,6 +957,7 @@ static int server_run_instance(common_params & params, server_role & role, commo
     if (!server_setup_features(ctx_http, params, mcp_mgr, tools, SERVER_ROLE_INSTANCE)) {
         return 1;
     }
+    server_register_compat_apis(ctx_http, routes, params, tools);
 
     // setup clean up function, to be called before exit
     auto clean_up = [&ctx_http, &ctx_server, &mcp_mgr, &sse_stopping]() {
