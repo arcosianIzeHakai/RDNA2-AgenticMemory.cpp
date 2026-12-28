@@ -51,7 +51,7 @@ Full op-by-op reference in [**Features Explained**](docs/rdna2/features-explaine
 | **Speculation & Sampling** | SSSD suffix-automaton decoding, `spork` planner, `speculative/plan`, and `best-of-n`. *(MTP & Palette KV remain default-off.)* |
 | **Vision, Video & LoRA** | Local `mmproj` image input, ffmpeg-backed `input_video` decoding, multimodal `media-cache`, and `--lora` adapters with adapter- and scale-bound SSD cache identity. |
 | **Media Generation** | Native HIP media workers for FLUX.2 images, Wan 2.2 video / audio-conditioned video, LTX-2.3 joint video+audio, Stable Audio 3 music/SFX, and Qwen3-TTS / Kokoro speech; server-owned `config/media-model-catalog.json` profile discovery, actions and defaults over `/v1/runtime`; one-click chat `+` composer, reference uploads, audible AVI preview, durable FIFO job queue with cancellation and opt-in retention/queue/output/disk policies (all `0` = unlimited by default), placement controls, and direct-job archive/ledger/log/telemetry records. |
-| **Tools, Indexing & Skills** | Native tool dispatch, multi-step `tool/program`, MCP host, workspace indexing (search, embed, rerank, scan, HIE, coverage), `rlm/exec`, capability packs, hooks, triggers, personas, skill authoring/macros/shootouts, and `tools/evolve`. |
+| **Tools, Indexing & Skills** | All **68 tools** (`64` server + `4` browser built-ins) and **35/35** runtime features **enabled by default with zero flags** (opt out via `--tools none`, `--no-agent`, or `--no-*`); multi-step `tool/program`, MCP host + default-on `/cors-proxy` (localhost/LAN allowed), workspace indexing (search, embed, rerank, scan, HIE, coverage), `rlm/exec`, capability packs, hooks, triggers, personas, episodic anchors, generative skill authoring/macros/shootouts, and `tools/evolve`. |
 | **Agents & Argus HUD** | **Argus** missions, **Round Table** multi-role review, **Model Board**, **Definition of Done** gate, and the native WPF **Argus HUD** overlay (missions + Library search bubbles reacting to any client). |
 | **Safety & Observability** | Scoped destructive-action confirmation (owner approval, two independent human tokens, or one human grant plus a model second proposal reported as `model_second_key`; the OS sandbox is the enforcement boundary), taint tracking, standing orders, **Springdrift** normative checks, approval queue, probes; bounded per-feature log ring (`logs`), SSE activity stream (`events`), `telemetry`, hash-chained `ledger`, `receipts`, `otel`, and archived direct media jobs with ledger/log/telemetry records. |
 | **CPU Helpers & Media Setup** | Side-by-side CPU-only helpers (`embed`: bge-small, `rank`: jina, `reason`: user-configured in **Settings -> CPU models**), plus **Settings -> Media generation** for local media profiles, defaults, reference uploads, and model scanning. |
@@ -86,7 +86,7 @@ Benchmark host: **RX 6800 XT · Ryzen 7 7800X3D · 16 GB DDR5-5200 · Windows ·
 | **Argus HUD** | Windows PowerShell 5.1, live `/props` trigger | **127.71 MB** private / **141.93 MB** WS · **96.5 ms** trigger |
 | **RAM pressure guard** | `-cram auto`, 6 GiB external pressure | **448 → 200.6 MiB** (no thrash, regrew on release) |
 | **Model presets** | 36 profiles (`q8_0` K/V, temp `0.4`, 32K max out) | `131K × 3` · `262K × 29` · `500K × 4` (22 vision) |
-| **Test suite** | Full 423-test `ctest` (`v0.2.6.1` remediation run) | **422/423** passed (`#188` subsequently marked `***Skipped` via exit `77`: missing historical `phase9_critical.py`; see [v0.2.6.2 notes](docs/releases/v0.2.6.2-windows-hip.md)) |
+| **Test suite** | Full 423-test `ctest` (`v0.2.6.1` run) + `v0.2.6.4` targeted suites | **422/423** (`v0.2.6.1`, `#188` skipped) · `v0.2.6.4` storage `7/7`, feature registry `70/70`, episodic anchors `79/79`, launcher `672/672` (see [v0.2.6.4 notes](docs/releases/v0.2.6.4-windows-hip.md)) |
 
 <details>
 <summary><b>Charts</b> — all-model sweep, ROCm 7 vs 10, Qwen4, SSD pipeline</summary>
@@ -128,7 +128,8 @@ Benchmark host: **RX 6800 XT · Ryzen 7 7800X3D · 16 GB DDR5-5200 · Windows ·
 | [Build from Source](docs/build-windows-hip.md) | Windows HIP / ROCm 10.2 build and patch provenance |
 | [Measured Metrics](docs/rdna2/metrics-2026-12-21.md) | Full benchmark table and SVG charts |
 | [SSD Streaming](docs/ssd-streaming.md) · [Cache Limits](docs/auto-ssd-limitations.md) | Storage pipeline and checkpoint-quantized prefix reuse |
-| [v0.2.6.2 Release Notes](docs/releases/v0.2.6.2-windows-hip.md) | TGA/WebP validation fix, bundled `scripts/rdna2-media.py` CLI, doc/link/status reconciliation, and verification scope |
+| [v0.2.6.4 Release Notes](docs/releases/v0.2.6.4-windows-hip.md) | Published release: Argus native tools, LTX native-HIP `fsr3_of`/`rife_hip`, computer use, storage-engine speedup, default-on features with zero launcher flags, checksums, and known gaps |
+| [v0.2.6.2 Release Notes](docs/releases/v0.2.6.2-windows-hip.md) | Historical: TGA/WebP validation fix, bundled `scripts/rdna2-media.py` CLI, doc/link/status reconciliation |
 
 ---
 
