@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-param([string]$Preset,[switch]$NoBrowser,[switch]$ConsolePicker,[switch]$ListPresets,[switch]$ValidateOnly,[switch]$DryRun,[string]$ConfigFile,[switch]$Lan,[string]$BindAddress='127.0.0.1',[string]$ApiKey,[switch]$AllowNoKey,[switch]$NoTools,[switch]$NoHud)
+param([string]$Preset,[switch]$NoBrowser,[switch]$ConsolePicker,[switch]$ListPresets,[switch]$ValidateOnly,[switch]$DryRun,[string]$ConfigFile,[switch]$Lan,[string]$BindAddress='127.0.0.1',[string]$ApiKey,[switch]$AllowNoKey,[switch]$NoHud)
 if($Lan){if($PSBoundParameters.ContainsKey('BindAddress')){throw 'Use either -Lan or -BindAddress, not both.'};$BindAddress='0.0.0.0'}
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'RDNA2.Launcher.ps1')
@@ -25,8 +25,8 @@ try{
    if($ValidateOnly -or $DryRun){if(!$settings.models.ContainsKey($selected.model_id)){throw 'This preset has no saved paths yet. Run the launcher normally to choose its files.'};$paths=$settings.models[$selected.model_id];Test-Rdna2ModelPaths $selected $paths|Out-Null;Test-Rdna2Limits $settings.limits|Out-Null}
    else{$paths=Set-Rdna2ModelPaths $selected $settings -ConsoleOnly:$ConsolePicker;$settings.lastPreset=$selected.model_id;Write-Rdna2Settings $ConfigFile $settings}
    if($ValidateOnly){Write-Output "Configuration valid: $($selected.model_id); $($selected.ini.c) context; q8_0/q8_0 KV; temperature 0.4; 8 threads; 32768 maximum output; automatic SSD enabled at launch";break}
-   if($DryRun){$data=Get-Rdna2DataDirectory $PSScriptRoot;$argumentsList=New-Rdna2Arguments $selected $paths ([int]$settings.Port) (Join-Path $data 'webui') (Join-Path $data 'ui-config.json') $data $BindAddress $ApiKey -AllowNoKey:$AllowNoKey -NoTools:$NoTools;[pscustomobject]@{Executable=(Join-Path $PSScriptRoot 'bin\llama-server.exe');WorkingDirectory=(Join-Path $PSScriptRoot 'bin');Arguments=$argumentsList;AutomaticSSD=$true;CachePolicyGeneratedAtLaunch=$true}|ConvertTo-Json -Depth 5;break}
-   Start-Rdna2Runtime $PSScriptRoot $selected $paths $settings -NoBrowser:$NoBrowser -BindAddress $BindAddress -ApiKey $ApiKey -AllowNoKey:$AllowNoKey -NoTools:$NoTools -NoHud:$NoHud
+   if($DryRun){$data=Get-Rdna2DataDirectory $PSScriptRoot;$argumentsList=New-Rdna2Arguments $selected $paths ([int]$settings.Port) (Join-Path $data 'webui') (Join-Path $data 'ui-config.json') $data $BindAddress $ApiKey -AllowNoKey:$AllowNoKey;[pscustomobject]@{Executable=(Join-Path $PSScriptRoot 'bin\llama-server.exe');WorkingDirectory=(Join-Path $PSScriptRoot 'bin');Arguments=$argumentsList;AutomaticSSD=$true;CachePolicyGeneratedAtLaunch=$true}|ConvertTo-Json -Depth 5;break}
+   Start-Rdna2Runtime $PSScriptRoot $selected $paths $settings -NoBrowser:$NoBrowser -BindAddress $BindAddress -ApiKey $ApiKey -AllowNoKey:$AllowNoKey -NoHud:$NoHud
   }catch{if($Preset){throw};Write-Host "`n$($_.Exception.Message)" -ForegroundColor Yellow;Write-Host 'Files were not downloaded and context/quantization was not silently changed.'}
   if($Preset){break}
  }

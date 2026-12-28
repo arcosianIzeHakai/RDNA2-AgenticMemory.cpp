@@ -10,7 +10,19 @@
 	import { SHEET_CONTENT_CLASS } from '@ggml-org/llama-ui/constants';
 	import * as Drawer from '@ggml-org/llama-ui/ui/drawer';
 	import { Switch } from '@ggml-org/llama-ui/ui/switch';
-	import { AudioLines, Camera, Clapperboard, Film, Folder, Image, MessageSquare, Music, Paperclip, PencilRuler } from '@lucide/svelte';
+	import {
+		AudioLines,
+		Camera,
+		Clapperboard,
+		Film,
+		Folder,
+		Image,
+		MessageSquare,
+		Music,
+		Paperclip,
+		PencilRuler,
+		Server
+	} from '@lucide/svelte';
 	import { ChatFormCurrentWorkingDirectory } from '#lib/components/app/chat/index.ts';
 	import { McpLogo } from '#lib/components/app/misc/index.ts';
 	import SettingsSheetTools, {
@@ -29,10 +41,10 @@
 	import { useToolsPanel } from '#lib/hooks/use-tools-panel.svelte.ts';
 	import { toolsStore } from '#lib/stores/index.ts';
 	import { mediaDefaultsStore } from '#lib/stores/media-defaults.svelte.ts';
-	import type { MediaAction } from '#lib/utils/media-generation.mjs';
 	import type { ToolGroup } from '#lib/types/index.ts';
 	import { getToolDisplay } from '#lib/utils/index.ts';
-	import type { Snippet } from 'svelte';
+	import type { MediaAction } from '#lib/utils/media-generation.mjs';
+	import type { Component, Snippet } from 'svelte';
 
 	interface Props {
 		class?: string;
@@ -93,6 +105,7 @@
 	const toolCounts = $derived(toolsPanel.allToolCounts);
 	const allGroups = $derived([
 		...(computerGroup ? [computerGroup] : []),
+		...toolsPanel.serverGroups,
 		...toolsPanel.otherGroups
 	]);
 	const currentGroup = $derived(
@@ -117,6 +130,7 @@
 			if (a.capability === 'video_audio_conditioned' || a.capability === 'video_audio_joint') {
 				return a.available;
 			}
+
 			return true;
 		})
 	);
@@ -271,7 +285,8 @@
 						? Image
 						: action.capability === 'video'
 							? Clapperboard
-							: action.capability === 'video_audio_conditioned' || action.capability === 'video_audio_joint'
+							: action.capability === 'video_audio_conditioned' ||
+								  action.capability === 'video_audio_joint'
 								? Film
 								: action.capability === 'audio'
 									? Music
@@ -282,10 +297,20 @@
 					}}
 				>
 					<span class="flex-1 truncate">{action.label}</span>
+
 					{#if !action.available}
 						<span class="text-caption text-muted-foreground">No profile</span>
 					{/if}
 				</InsetListRow>
+			{/each}
+		</InsetList>
+	{/if}
+
+	<!-- llama-server's own named groups (Computer use, extended families), each with its switch -->
+	{#if toolsPanel.serverGroups.length > 0}
+		<InsetList>
+			{#each toolsPanel.serverGroups as group (group.key)}
+				{@render groupRow(group, Server)}
 			{/each}
 		</InsetList>
 	{/if}
@@ -353,7 +378,7 @@
 	/>
 {/snippet}
 
-{#snippet groupRow(group: ToolGroup)}
+{#snippet groupRow(group: ToolGroup, icon: Component = McpLogo)}
 	{@const isChecked = toolsPanel.getGroupCheckState(group).checked}
 	{@const favicon = toolsStore.getGroupIcon(group)}
 
@@ -364,7 +389,7 @@
 
 	<InsetListSplitRow
 		dimmed={toolsPanel.isGroupDisabled(group)}
-		icon={McpLogo}
+		{icon}
 		leading={favicon ? groupLogo : undefined}
 		onclick={() => push({ groupKey: group.key, id: AddSheetPage.TOOL_GROUP })}
 	>
@@ -396,12 +421,16 @@
 
 	<InsetList>
 		{#each group.tools as entry (entry.key)}
+			{@const display = getToolDisplay(entry)}
 			<InsetListRow
 				as="label"
 				class={toolsPanel.isToolParentDisabled(entry) ? 'opacity-50' : undefined}
 			>
-				<span class="min-w-0 flex-1 truncate font-mono text-body-sm">
-					{entry.definition.function.name}
+				<span class="flex min-w-0 flex-1 flex-col">
+					<span class="truncate">{display.label}</span>
+					{#if display.description}
+						<span class="truncate text-caption text-muted-foreground">{display.description}</span>
+					{/if}
 				</span>
 
 				<Switch

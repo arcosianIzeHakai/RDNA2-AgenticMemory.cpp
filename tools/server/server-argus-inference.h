@@ -20,6 +20,9 @@ void set_tool_backend(catalog_fn catalog, tool_fn invoke, tool_guard_factory gua
 void reset_backend();
 bool ready();
 json available_models();
+// OpenAI-style definitions for every tool in the dispatch catalog (server
+// tools registry + hub runtime tools), for member-generation tool lists.
+json available_tool_definitions();
 json generate(const std::string & model, const json & request, const stop_fn & stop = {}, const progress_fn & progress = {});
 
 // Construct an ordinary chat request with the same identity headers used by HTTP clients.

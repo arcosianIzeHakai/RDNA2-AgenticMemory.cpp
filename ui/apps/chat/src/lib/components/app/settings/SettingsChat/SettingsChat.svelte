@@ -5,12 +5,12 @@
 	import { SearchInput } from '#lib/components/app/index.ts';
 	import {
 		SettingsChatCpuModelsTab,
-		SettingsChatMediaTab,
 		SettingsChatDesktopSidebar,
 		SettingsChatEssentials,
 		SettingsChatFields,
 		SettingsChatImportExportTab,
 		SettingsChatLogsTab,
+		SettingsChatMediaTab,
 		SettingsChatMobileHeader,
 		SettingsChatRuntimeTab,
 		SettingsChatVoiceTab,

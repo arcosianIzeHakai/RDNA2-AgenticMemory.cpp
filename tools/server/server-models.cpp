@@ -1,8 +1,11 @@
 #include "server-common.h"
 #include "http.h"
 #include "server-models.h"
+#include "server-visual-receipt.h"
 #include "server-context.h"
 #include "server-argus-inference.h"
+#include "server-delegation-scope.h"
+#include "server-delegated-router.h"
 #include "server-router-flush.h"
 #include "server-stream.h"
 #include "server-auto-ssd-readiness.h"
@@ -1848,6 +1851,8 @@ void server_models::update_status(const std::string & name, const update_status_
         auto & meta = it->second.meta;
         const bool fresh_loaded = args.status == SERVER_MODEL_STATUS_LOADED &&
             meta.status != SERVER_MODEL_STATUS_LOADED && meta.status != SERVER_MODEL_STATUS_SLEEPING;
+        if (meta.status != args.status)
+            server_runtime_hub::RuntimeHub::instance().invalidate_visual_context();
         meta.status      = args.status;
         meta.exit_code   = args.exit_code;
         if (args.status == SERVER_MODEL_STATUS_UNLOADED) {
@@ -2221,6 +2226,27 @@ server_http_res_ptr server_models::proxy_request(const server_http_req & req, co
         }
     };
 
+    // Receipts from our own child connection prove actual visual evaluation.
+    // Neither a tool result nor assistant-generated JSON can acknowledge it.
+    if (method == "POST" && (req.path.find("completions") != std::string::npos ||
+            req.path.find("responses") != std::string::npos || req.path.find("messages") != std::string::npos)) {
+        const auto generation = server_runtime_hub::RuntimeHub::instance().visual_context_generation();
+        auto receive = std::move(proxy->next);
+        const bool sse = proxy->content_type.find("text/event-stream") != std::string::npos;
+        server_visual_consumption::receipt_stream receipts(sse, [generation](const nlohmann::json & receipt) {
+            const server_memory_archive::identity owner{receipt.at("profile_id").get<std::string>(),
+                    receipt.at("conversation_id").get<std::string>(), receipt.at("branch_id").get<std::string>()};
+            server_runtime_hub::RuntimeHub::instance().note_visual_completion(owner,
+                    receipt.at("image_ids").get<std::vector<std::string>>(),
+                    receipt.at("encoder_id").get<std::string>(), generation);
+        });
+        proxy->next = [receive = std::move(receive), receipts = std::move(receipts)](std::string & output) mutable {
+            output.clear();
+            const bool more = receive(output);
+            receipts.feed(output, more);
+            return more;
+        };
+    }
     return proxy;
 }
 
@@ -3447,6 +3473,7 @@ public:
         try {
             const nlohmann::json body = {
                 {"messages", nlohmann::json::array({{{"role", "user"}, {"content", prompt}}})},
+                {"n_predict", -1}, // unlimited; preset defaults cannot bind members
                 {"stream", true},
             };
             const auto result = server_argus_inference::generate(resolve(name), body);
@@ -3510,6 +3537,7 @@ public:
                         {{"type", "image_url"}, {"image_url", {{"url", payload}}}},
                     })},
                 }})},
+                {"n_predict", -1},
                 {"stream", true},
             };
             const auto result = server_argus_inference::generate(resolve(name), body);
@@ -3558,7 +3586,12 @@ void server_models_routes::install_board_host() {
             if (!models.has_model(name)) throw std::runtime_error("unknown model: " + name);
             // The Round Table runs one selected model at a time.
             for (const auto & meta : models.get_all_meta()) {
-                if (meta.name != name && meta.is_running()) models.unload(meta.name);
+                if (meta.name != name && meta.is_running()) {
+                    // No-orphan invariant: background tasks owned by the
+                    // unloading model hand off (or complete) before unload.
+                    server_runtime_hub::RuntimeHub::instance().argus_owner_unloaded(meta.name);
+                    models.unload(meta.name);
+                }
             }
             models.ensure_model_ready(name, stop);
             const auto meta = models.get_meta(name);
@@ -3571,6 +3604,99 @@ void server_models_routes::install_board_host() {
             else body.erase("stream_options");
             auto req = server_argus_inference::chat_request(body, stop);
             return server_argus_inference::consume_chat(models.proxy_request(req, "POST", name, true), stop, progress);
+        });
+    // fix17-finish2 (A5 router mode): hub-local delegated turns (Argus
+    // reason_, spawn_agent via /tools on the router port, and the other
+    // llm_query consumers) execute in THIS router process, whose hub never
+    // sees the single-model load_model install (server-context.cpp:8022).
+    // Install a router-delegated completion handler on the same in-process
+    // path as the board host above: resolve the resident (LOADED) model at
+    // call time, refuse honestly when none is loaded, and complete through
+    // server_argus_inference::generate (proxy pipe to the child process -
+    // no loopback HTTP to self, never the CPU helper). Tokens are the real
+    // usage total the chat path reports (0 only when the API returns none).
+    server_runtime_hub::RuntimeHub::instance().set_router_delegated_completion(
+        [this](const std::string & prompt, std::string & output, int64_t & tokens,
+                std::string & error) -> bool {
+            tokens = 0;
+            output.clear();
+            error.clear();
+            try {
+                const auto metas = models.get_all_meta();
+                const server_model_meta * resident = nullptr;
+                for (const auto & meta : metas) {
+                    if (meta.is_ready() && (!resident || meta.last_used > resident->last_used)) {
+                        resident = &meta;
+                    }
+                }
+                if (!resident) {
+                    error = "no resident model loaded in router; load a model first";
+                    return false;
+                }
+                const std::string name = resident->name;
+                // Mirror single-model run_delegated_completion: inherit the
+                // originating principal/profile from the delegation-scope
+                // lease (established by hub wrappers where no /tools scope
+                // exists, e.g. Argus reason_), give this call its own
+                // delegated-<us>-<seq> conversation on branch main, run it
+                // through the resident child with no tools, then release
+                // exactly that owned child sequence. Lock order: Argus
+                // mutex (reason_) -> router serial mutex (generate backend,
+                // released on return) -> child proxy pipe (release). The
+                // delegated body has no tools, so nothing re-enters the hub.
+                static std::atomic<uint64_t> next_sequence{0};
+                const auto owner = server_delegated_router::make_plan(
+                        server_delegation_scope::current.profile_id, ggml_time_us(),
+                        next_sequence.fetch_add(1));
+                const auto generate = [](const std::string & model, const nlohmann::json & body) {
+                    return server_argus_inference::generate(model, body);
+                };
+                const auto release = [this](const std::string & model, const nlohmann::json & body,
+                                             std::string & release_error) -> bool {
+                    try {
+                        static const server_argus_inference::stop_fn never_stop = [] { return false; };
+                        server_http_req req{{}, {}, "/internal/delegated-release", {}, body.dump(), {}, never_stop};
+                        auto res = models.proxy_request(req, "POST", model, true);
+                        if (!res) { release_error = "no response from child"; return false; }
+                        std::string data = res->data;
+                        if (res->next) {
+                            for (;;) {
+                                std::string part;
+                                const bool more = res->next(part);
+                                data += part;
+                                if (!more) break;
+                            }
+                        }
+                        res->on_complete();
+                        if (res->status != 200) {
+                            release_error = "child released rejected (status " +
+                                    std::to_string(res->status) + "): " + data.substr(0, 1024);
+                            return false;
+                        }
+                        SRV_INF("router delegated sequence release: conversation=%s child=%s\n",
+                                body.value("conversation_id", std::string()).c_str(), model.c_str());
+                        return true;
+                    } catch (const std::exception & e) {
+                        release_error = e.what();
+                        return false;
+                    } catch (...) {
+                        release_error = "unknown child release failure";
+                        return false;
+                    }
+                };
+                return server_delegated_router::run(name, prompt, owner, generate, release,
+                                                    output, tokens, error);
+            } catch (const std::exception & e) {
+                output.clear();
+                tokens = 0;
+                error = std::string("router chat failed: ") + e.what();
+                return false;
+            } catch (...) {
+                output.clear();
+                tokens = 0;
+                error = "router chat failed with an unknown exception";
+                return false;
+            }
         });
 }
 

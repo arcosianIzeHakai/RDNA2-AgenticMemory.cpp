@@ -241,3 +241,20 @@ floor before candidate KLD is interpreted.
   abstractions.
 - Do not treat old benchmark notes as current evidence without rerunning them.
 - Do not commit unless the user explicitly asks.
+
+## Shell discipline (all agents, all sessions — owner rule)
+
+Shell calls must never block a run waiting idle; sleep-polling and hung shells have repeatedly
+starved message delivery and stalled work on this project.
+
+- No `Start-Sleep`/`sleep` waits in shell calls (globally hard-denied by policy). Never sleep-poll.
+- Every shell call is a finite chunk finishing inside the call: explicit timeout (≤600 s; prefer
+  ≤120 s foreground chunks), incremental output flushed to a named log/receipt file.
+- Long-lived processes (servers, builds, proofs): launch detached with pid + log path recorded;
+  the launching shell returns immediately. Readiness via separate short checks (health probe,
+  process table, log growth) — at most ~3 checks, then a state report. Silent waiting is prohibited.
+- Verify completion from output files/process state, never assume a returned/backgrounded shell finished.
+  Flat output + flat CPU = hung: kill only your own pids, record it, restart chunked.
+- Clean up servers/workers you launched at chunk end; verify zero remain; check lock-owner liveness
+  before touching lock files. These are execution-shape rules, not budget caps — work itself is
+  never token/step/time-limited by default.

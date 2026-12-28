@@ -92,14 +92,16 @@ test.describe('settings runtime panels', () => {
 		// boundary, so it is retried while the turn runs.
 		const turn = request.post('/v1/chat/completions', {
 			data: {
-				messages: [{ role: 'user', content: 'Write a long, detailed essay about tide tables.' }],
 				max_tokens: 512,
+				messages: [{ content: 'Write a long, detailed essay about tide tables.', role: 'user' }],
 				temperature: 0.7
 			},
 			timeout: 180000
 		});
+
 		let seeded = false;
 		let seededBody = '';
+
 		const deadline = Date.now() + 60000;
 
 		try {
@@ -110,6 +112,7 @@ test.describe('settings runtime panels', () => {
 				});
 
 				seededBody = await answer.text();
+
 				if (answer.ok() && JSON.parse(seededBody).ok === true) {
 					seeded = true;
 

@@ -120,6 +120,29 @@ int main() {
                 client_hit.receipt.source_id == client_hit.source_id &&
                 client_hit.receipt.result_sha256 == hash_sha256_hex(exact_result_bytes.data(), exact_result_bytes.size()));
 
+        // 9.11 - an explicit failure result is never recorded as a successful
+        // replayable receipt, whichever failure shape it uses; a following
+        // valid result for the same observation still records and replays.
+        {
+            const std::string fail_args = "{\"path\":\"note.txt\",\"line\":9}";
+            const auto fail_observed = replay.capture_observation(id, "reviewed_read", fail_args, file.u8string());
+            CHECK(fail_observed.valid && fail_observed.error.empty());
+            std::string fail_source, fail_archive_error;
+            CHECK(!replay.record_result(fail_observed, "{\"ok\":false,\"error\":\"broken\"}", true,
+                                        fail_source, fail_archive_error));
+            CHECK(!replay.record_result(fail_observed, "{\"isError\":true,\"error\":\"broken\"}", true,
+                                        fail_source, fail_archive_error));
+            CHECK(!replay.record_result(fail_observed, "{\"ok\":true,\"isError\":true}", true,
+                                        fail_source, fail_archive_error));
+            CHECK(!replay.record_result(fail_observed, "not json at all", true,
+                                        fail_source, fail_archive_error));
+            CHECK(replay.record_result(fail_observed, "{\"ok\":true,\"error\":null,\"text\":\"fine\"}", true,
+                                       fail_source, fail_archive_error));
+            auto fail_hit = replay.lookup(id, "reviewed_read", fail_args, file.u8string());
+            CHECK(fail_hit.ok && fail_hit.hit &&
+                  fail_hit.bytes == "{\"ok\":true,\"error\":null,\"text\":\"fine\"}");
+        }
+
         const auto transcript_envelope = server_tool_replay::make_transcript_result_envelope(
                 exact_result_bytes, client_hit.receipt);
         server_tool_replay::transcript_result_envelope parsed_envelope;

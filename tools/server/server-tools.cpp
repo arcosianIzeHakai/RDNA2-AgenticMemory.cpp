@@ -9,6 +9,8 @@
 #include "server-tool-call-recovery.h"
 #include "server-edit-transaction.h"
 #include "server-skill-macro-discovery.h"
+#include "server-argus-native.h"
+#include "server-tool-evolution.h"
 
 #include "subproc.h"
 #include "base64.hpp"
@@ -111,7 +113,7 @@ static std::string console_output_to_utf8(const std::string & text) {
 }
 
 json server_tool::to_json() const {
-    return {
+    json out = {
         {"display_name", display_name},
         {"tool", name},
         {"type", type()},
@@ -121,6 +123,8 @@ json server_tool::to_json() const {
         {"uses_cwd", uses_cwd},
         {"definition", get_definition()},
     };
+    if (!group().empty()) out["group"] = group();
+    return out;
 }
 
 static constexpr size_t SERVER_TOOL_GIT_LS_FILES_MAX_OUTPUT = 8 * 1024 * 1024; // 8 MB
@@ -1436,14 +1440,9 @@ struct server_tool_file_glob_search : server_tool {
             {"function", {
                 {"name", name},
                 {"description",
-                    "Recursively search for files matching a glob pattern under a directory. "
-                    "Automatically skips files ignored by .gitignore (when the directory is inside a git repo) "
-                    "and common junk directories (.git, node_modules, build, dist, etc.) otherwise. "
-                    "A pattern with no '/' (e.g. \"*.cpp\") matches the file's basename at any depth. "
-                    "A pattern containing '/' matches the full relative path; unless already anchored with "
-                    "\"**/\" or a leading '/', it is automatically prefixed with \"**/\". "
-                    "Use type=\"dir\" or \"all\" to also list directories; directory entries are suffixed with '/' in the output. "
-                    "Note: directory listings do not apply .gitignore filtering."},
+                    "Recursively search for files matching a glob pattern under a directory, skipping "
+                    ".gitignore-ignored and common junk paths; a pattern with '/' matches the full "
+                    "relative path, otherwise the basename at any depth."},
                 {"parameters", {
                     {"type", "object"},
                     {"properties", {
@@ -1551,12 +1550,8 @@ struct server_tool_grep_search : server_tool {
             {"function", {
                 {"name", name},
                 {"description",
-                    "Search for a pattern in files under a path. Returns matching lines with file paths "
-                    "(and, unless searching a single file, paths relative to the given directory). "
-                    "Automatically skips files ignored by .gitignore (when the directory is inside a git repo) "
-                    "and common junk directories (.git, node_modules, build, dist, etc.) otherwise. "
-                    "include/exclude: a pattern with no '/' matches the basename at any depth; a pattern "
-                    "containing '/' matches the full relative path (auto-anchored with \"**/\" unless already anchored)."},
+                    "Search file contents under a path for a pattern and return matching lines with file "
+                    "paths, skipping .gitignore-ignored and common junk paths."},
                 {"parameters", {
                     {"type", "object"},
                     {"properties", {
@@ -2172,7 +2167,7 @@ struct server_tool_exec_shell_command : server_tool {
             {"type", "function"},
             {"function", {
                 {"name", name},
-                {"description", "Execute a shell command and return its output (stdout and stderr combined)."},
+                {"description", "Execute a shell command (Windows cmd, or the configured tools runtime when set) and return combined stdout/stderr; long-running commands can run as a background task."},
                 {"parameters", {
                     {"type", "object"},
                     {"properties", {
@@ -3839,6 +3834,198 @@ static server_tool & find_tool(std::vector<std::unique_ptr<server_tool>> & tools
 // public API
 //
 
+// Lane D - POST /tools call_id dedupe receipts. The UI forwards the provider
+// call id (Lane B); the handler scopes receipts by
+// (profile, conversation, branch, tool, call_id, params digest) so a retry
+// of the SAME call returns the first outcome without re-execution, while a
+// distinct call_id (or different params under a reused id) executes
+// normally. Failure outcomes are stored verbatim too - a failed receipt is
+// never replayed as a success. Streaming responses are not deduped.
+std::string server_tool_call_dedupe_key(const std::string & profile_id,
+                                        const std::string & conversation_id,
+                                        const std::string & branch_id,
+                                        const std::string & tool_name,
+                                        const std::string & call_id,
+                                        const std::string & params_dump) {
+    return profile_id + "\n" + conversation_id + "\n" + branch_id + "\n" + tool_name + "\n" +
+           call_id + "\n" + bounded_sha256(params_dump);
+}
+
+bool ServerToolCallDedupeStore::lookup(const std::string & key, ServerToolCallReceipt & out) const {
+    std::lock_guard<std::mutex> lock(mu_);
+    const auto it = by_key_.find(key);
+    if (it == by_key_.end()) return false;
+    out = it->second;
+    return true;
+}
+
+void ServerToolCallDedupeStore::store(const std::string & key, int status, std::string data) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (by_key_.find(key) == by_key_.end()) {
+        order_.push_back(key);
+        while (order_.size() > kCapacity) {
+            by_key_.erase(order_.front());
+            order_.pop_front();
+        }
+    }
+    by_key_[key] = ServerToolCallReceipt{status, std::move(data)};
+}
+
+size_t ServerToolCallDedupeStore::size() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return by_key_.size();
+}
+
+void ServerToolCallDedupeStore::clear() {
+    std::lock_guard<std::mutex> lock(mu_);
+    by_key_.clear();
+    order_.clear();
+}
+
+static ServerToolCallDedupeStore & tool_call_dedupe_store() {
+    static ServerToolCallDedupeStore store;
+    return store;
+}
+
+// Extended runtime manifest in GET /tools: every tool in the hub's
+// unconditional extended set (RuntimeHub::is_extended_runtime_tool) is
+// advertised here with its hub-manifest definition verbatim and invoked
+// through POST /tools -> Hub::execute_tool, so dispatch, archive, hooks,
+// receipts and call_id dedupe all apply exactly as in chat. No stubs:
+// every name below has a real hub dispatch branch and a runtime-owned
+// capability (capability table in server-runtime-hub.cpp); two-key/broker
+// authorization for compile/IPC/HID remains inside hub execution.
+// Families are carried as an additive "group" field in the listing.
+struct extended_tool_entry {
+    const char * name;
+    const char * family;
+};
+
+static const std::vector<extended_tool_entry> & extended_runtime_tools() {
+    static const std::vector<extended_tool_entry> entries = {
+        // Memory & archive
+        {"core_memory_append", "Memory & archive"}, {"core_memory_replace", "Memory & archive"},
+        {"core_memory_get_as_of", "Memory & archive"}, {"archive_get_as_of", "Memory & archive"},
+        {"zoom_in", "Memory & archive"}, {"zoom_out", "Memory & archive"},
+        {"fork_timeline", "Memory & archive"}, {"rewind_timeline", "Memory & archive"},
+        {"kv_checkpoint", "Memory & archive"},
+        // Shell & code
+        {"pty_exec", "Shell & code"}, {"rlm_exec", "Shell & code"},
+        {"workspace_edit", "Shell & code"}, {"wasm_exec", "Shell & code"},
+        {"compile_and_load_extension", "Shell & code"}, {"ipc_dispatch", "Shell & code"},
+        {"mmap_file", "Shell & code"},
+        // Repo & verify
+        {"repo_search", "Repo & verify"}, {"repo_symbols", "Repo & verify"},
+        {"get_range", "Repo & verify"}, {"repo_impact", "Repo & verify"},
+        {"repo_dependencies", "Repo & verify"}, {"verify_logic", "Repo & verify"},
+        {"verify_code", "Repo & verify"}, {"check_hallucination", "Repo & verify"},
+        // Computer use
+        {"capture_screen", "Computer use"}, {"uia_tree", "Computer use"},
+        {"glance", "Computer use"}, {"uia_find", "Computer use"},
+        {"uia_invoke", "Computer use"}, {"uia_set_value", "Computer use"},
+        {"gui_action_memo", "Computer use"}, {"action_verify", "Computer use"},
+        {"browser_cdp", "Computer use"}, {"hid_input", "Computer use"},
+        // Media
+        {"generate_image", "Media"}, {"generate_video", "Media"},
+        {"generate_audio", "Media"}, {"generate_speech", "Media"},
+        {"record_audio", "Media"},
+        // Argus
+        {"argus_consult", "Argus"}, {"argus_review", "Argus"},
+        {"argus_mission_start", "Argus"}, {"argus_mission_transcript", "Argus"},
+        // Tasks
+        {"task_create", "Tasks"}, {"task_send", "Tasks"}, {"task_list", "Tasks"},
+        {"task_cancel", "Tasks"}, {"task_result", "Tasks"},
+        // Skills
+        {"load_skill", "Skills"}, {"read_skill_resource", "Skills"},
+        {"list_skill_macros", "Skills"}, {"run_skill_macro", "Skills"},
+        // Misc
+        {"hw_telemetry", "Misc"}, {"tool_output_page", "Misc"}, {"spawn_agent", "Misc"},
+    };
+    return entries;
+}
+
+static bool extended_tool_is_write(const std::string & name) {
+    // Mirrors the capability table's read_only=false set for these names.
+    static const std::set<std::string> write_names = {
+        "core_memory_append", "core_memory_replace", "fork_timeline", "rewind_timeline",
+        "rlm_exec", "pty_exec", "workspace_edit", "wasm_exec", "compile_and_load_extension",
+        "ipc_dispatch", "spawn_agent", "generate_image", "generate_video", "generate_audio",
+        "generate_speech", "kv_checkpoint", "uia_invoke", "uia_set_value", "hid_input",
+        "task_create", "task_send", "task_cancel", "argus_consult", "argus_review",
+        "argus_mission_start",
+    };
+    return write_names.count(name) > 0;
+}
+
+static json extended_runtime_definition(const std::string & name) {
+    static std::map<std::string, json> definitions;
+    static std::once_flag once;
+    std::call_once(once, [&]() {
+        const auto manifest = server_runtime_hub::RuntimeHub::with_runtime_tools(json::array(), false);
+        for (const auto & tool : manifest) {
+            if (tool.is_object() && tool.contains("function") && tool["function"].contains("name") &&
+                    tool["function"]["name"].is_string()) {
+                definitions[tool["function"]["name"].get<std::string>()] = json::parse(tool.dump());
+            }
+        }
+        // Argus native tools (incl. task_*) carry their definitions in the
+        // native module even when the Argus feature gate keeps them out of
+        // the merged chat manifest.
+        for (const auto & tool : server_argus_native::tool_definitions()) {
+            if (tool.is_object() && tool.contains("function") && tool["function"].contains("name") &&
+                    tool["function"]["name"].is_string()) {
+                definitions.emplace(tool["function"]["name"].get<std::string>(), json::parse(tool.dump()));
+            }
+        }
+    });
+    const auto it = definitions.find(name);
+    if (it != definitions.end()) return it->second;
+    // Promoted (user-evolved) tools carry their own verbatim description and
+    // parameters; never advertise them by name alone.
+    server_tool_evolution::promoted_tool promoted;
+    if (server_tool_evolution::get_promoted_tool(name, promoted) && !promoted.description.empty()) {
+        return {
+            {"type", "function"},
+            {"function", {{"name", name}, {"description", promoted.description}, {"parameters", json::parse(promoted.parameters.dump())}}}};
+    }
+    return {
+        {"type", "function"},
+        {"function", {{"name", name}, {"description", name}, {"parameters", {{"type", "object"}, {"properties", json::object()}}}}},
+    };
+}
+
+struct server_tool_extended_runtime : server_tool {
+    std::string family_;
+    server_tool_extended_runtime(std::string tool_name, std::string family) : family_(std::move(family)) {
+        name = std::move(tool_name);
+        display_name = name;
+        permission_write = extended_tool_is_write(name);
+        uses_cwd = false;
+    }
+
+    std::string group() const override { return family_; }
+    json get_definition() const override { return extended_runtime_definition(name); }
+
+    json invoke(json params, server_tool::stream *, const std::function<bool()> &) const override {
+        // Trusted server-injected scope wins over legacy params fields; a
+        // client-forged trusted key can never reach here through handle_post
+        // (erased early, re-injected after coercion only).
+        const std::string profile_id = server_tool_scope::trusted_value(
+                params, server_tool_scope::k_profile_id, "profile_id", "default");
+        const std::string conversation_id = server_tool_scope::trusted_value(
+                params, server_tool_scope::k_conversation_id, "conversation_id", "");
+        const std::string branch_id = server_tool_scope::trusted_value(
+                params, server_tool_scope::k_branch_id, "branch_id", "main");
+        // All routing fields (legacy + trusted) are not tool arguments.
+        server_tool_scope::strip_routing_fields(params);
+        const auto result = server_runtime_hub::RuntimeHub::instance().execute_tool(
+                profile_id.empty() ? "default" : profile_id, conversation_id,
+                branch_id.empty() ? "main" : branch_id, name,
+                nlohmann::json::parse(params.dump()), false);
+        return json::parse(result.dump());
+    }
+};
+
 static std::vector<std::unique_ptr<server_tool>> build_tools(tools_tasks * tasks) {
     // IMPORTANT: for contributors, please keep this array of tools as minimal as possible
     //            we only accept minimal i/o and shell command tools here
@@ -3854,6 +4041,18 @@ static std::vector<std::unique_ptr<server_tool>> build_tools(tools_tasks * tasks
     tools.push_back(std::make_unique<server_tool_write_file>());
     tools.push_back(std::make_unique<server_tool_edit_file>());
     tools.push_back(std::make_unique<server_tool_get_info>());
+    {
+        // Extended runtime tools: registered exactly once each, and never
+        // colliding with a builtin name above (e.g. the background_task
+        // builtin vs the task_* extended family).
+        std::set<std::string> present;
+        for (const auto & tool : tools) present.insert(tool->name);
+        for (const auto & entry : extended_runtime_tools()) {
+            if (present.count(entry.name) > 0) continue;
+            present.insert(entry.name);
+            tools.push_back(std::make_unique<server_tool_extended_runtime>(entry.name, entry.family));
+        }
+    }
     return tools;
 }
 
@@ -3895,8 +4094,10 @@ struct tool_turn_guard {
 };
 
 nlohmann::json server_tools::invoke_tool(const std::string & name, const nlohmann::json & params) {
-    tool_turn_guard turn(params.value("conversation_id", std::string()),
-            params.value("branch_id", std::string("main")));
+    tool_turn_guard turn(server_tool_scope::trusted_value(
+                             params, server_tool_scope::k_conversation_id, "conversation_id", ""),
+            server_tool_scope::trusted_value(
+                    params, server_tool_scope::k_branch_id, "branch_id", "main"));
     server_tool & tool = find_tool(tools, name, false);
     const json ordered = json::parse(params.dump());
     return nlohmann::json::parse(tool.invoke(ordered, nullptr, nullptr).dump());
@@ -4122,11 +4323,10 @@ void server_tools::setup(const std::vector<std::string> & enabled_tools,
         } restore_scope{previous_mcp_scope};
         try {
             json body = json::parse(req.body);
-            // 1171 - the whole /tools request is one tool boundary; every
-            // invocation inside it (streaming/early dispatch, code_exec,
-            // subagent) shares the paired shadow turn and KV checkpoint.
-            tool_turn_guard turn(body.value("conversation_id", std::string()),
-                    body.value("branch_id", std::string("main")));
+            // Resolve the trusted scope first (headers, then top-level body
+            // fields); model-supplied params scope keys are erased below and
+            // can never forge it. The turn guard uses the resolved scope so
+            // it cannot diverge from the scope receipts are recorded under.
             std::string profile_id = get_header(req.headers, "x-llama-profile-id");
             if (profile_id.empty()) profile_id = body.value("profile_id", std::string("default"));
             std::string conversation_id = get_header(req.headers, "x-llama-conversation-id");
@@ -4134,10 +4334,52 @@ void server_tools::setup(const std::vector<std::string> & enabled_tools,
             if (conversation_id.empty()) conversation_id = body.value("conversation_id", std::string("default"));
             std::string branch_id = get_header(req.headers, "x-llama-branch-id");
             if (branch_id.empty()) branch_id = body.value("branch_id", std::string("main"));
+            // 1171 - the whole /tools request is one tool boundary; every
+            // invocation inside it (streaming/early dispatch, code_exec,
+            // subagent) shares the paired shadow turn and KV checkpoint.
+            tool_turn_guard turn(conversation_id, branch_id);
             active_mcp_flight_scope_hash = bounded_sha256(profile_id + "\n" + conversation_id + "\n" + branch_id);
             std::string tool_name = body.at("tool").get<std::string>();
             json params = body.value("params", json::object());
+            // Forgery-proofing: no client/model-supplied scope key in params
+            // (legacy or trusted-named) survives into dispatch.
+            server_tool_scope::erase_client_scope(params);
             bool stream = body.value("stream", false);
+
+            // Lane D - call_id dedupe: a scoped repeat returns the first
+            // outcome (success or failure) without re-execution. The RAII
+            // guard below stores whatever outcome this request produces
+            // (including tool-level failures and 4xx/5xx responses) on
+            // every return path; streaming responses are never deduped.
+            struct dedupe_guard_t {
+                std::string key;
+                server_tools_res * res_ptr = nullptr;
+                bool armed = false;
+                ~dedupe_guard_t() {
+                    if (armed && res_ptr != nullptr && res_ptr->status != 0) {
+                        tool_call_dedupe_store().store(key, res_ptr->status, res_ptr->data);
+                    }
+                }
+            };
+            dedupe_guard_t dedupe_guard;
+            if (!stream && body.is_object() && body.contains("call_id") && body["call_id"].is_string()) {
+                const std::string call_id = body["call_id"].get<std::string>();
+                if (!call_id.empty()) {
+                    const std::string dedupe_key = server_tool_call_dedupe_key(
+                            profile_id, conversation_id, branch_id, tool_name, call_id, params.dump());
+                    ServerToolCallReceipt prior;
+                    if (tool_call_dedupe_store().lookup(dedupe_key, prior)) {
+                        res->status = prior.status;
+                        res->data = prior.data;
+                        res->headers["x-llama-tool-early"] = "hit";
+                        res->headers["x-llama-tool-dedupe"] = "hit";
+                        return res;
+                    }
+                    dedupe_guard.key = dedupe_key;
+                    dedupe_guard.res_ptr = res.get();
+                    dedupe_guard.armed = true;
+                }
+            }
 
             // 1178 - a read-only call may already have executed while the
             // model was still generating. Consume that exact result once
@@ -4220,6 +4462,17 @@ void server_tools::setup(const std::vector<std::string> & enabled_tools,
                         params = json::parse(coerced.dump());
                     }
                 }
+            }
+
+            // Trusted scope injection: AFTER schema coercion (so coercion
+            // can neither drop nor rewrite it) and ONLY for extended-runtime
+            // tools, whose adapter strips it before hub execution. Ordinary
+            // and background tools keep the legacy params["conversation_id"]
+            // background-task identity set above, unchanged. The streaming
+            // worker below captures params by value, so injected fields
+            // survive into the worker thread.
+            if (server_runtime_hub::RuntimeHub::is_extended_runtime_tool(tool_name)) {
+                server_tool_scope::inject_trusted(params, profile_id, conversation_id, branch_id);
             }
 
             if (stream) {

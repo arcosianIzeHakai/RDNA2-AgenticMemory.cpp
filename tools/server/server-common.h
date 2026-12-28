@@ -236,6 +236,7 @@ public:
     // 0-based ordinal of the media chunk at idx among chunks sharing its
     // media ID; part of the persistent media-embedding cache key.
     uint32_t media_chunk_ordinal(size_t idx) const;
+    std::vector<std::string> media_content_ids() const;
 
     void push_back(llama_token tok);
 
@@ -548,6 +549,7 @@ json format_response_rerank(
 
 // shared between server_slot and server_task_result_*
 struct server_slot_stats {
+    json visual_input_receipt; // server-generated completion provenance, never model output
     uint64_t n_prompt_cached    = 0;
     uint64_t n_prompt_processed = 0;
     uint64_t n_gen              = 0;

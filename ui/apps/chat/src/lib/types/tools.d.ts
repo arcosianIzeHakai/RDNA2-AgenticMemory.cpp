@@ -24,6 +24,10 @@ export interface ToolEntry {
 	/** Stable selection identity: <source>:name, or <source>-<serverId>:name under a group */
 	key: string;
 	definition: OpenAIToolDefinition;
+	/** Friendly selection label overriding the function name, when the provider gives one */
+	label?: string;
+	/** One-line subtext under the label in tool lists, when the provider gives one */
+	description?: string;
 }
 
 export interface ToolGroup {
@@ -144,6 +148,8 @@ export interface OpenAIToolDefinition {
 
 export interface ServerToolInfo {
 	display_name: string;
+	/** UI family group label from the listing (e.g. "Shell & code"); absent on older servers */
+	group?: string;
 	/** The MCP server llama-server runs the tool from, for a tool of type `mcp`; missing on older servers. */
 	mcp_server?: string;
 	tool: string;

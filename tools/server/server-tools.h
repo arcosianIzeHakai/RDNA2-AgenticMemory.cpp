@@ -8,8 +8,11 @@
 #include "nlohmann/json.hpp"
 
 #include <atomic>
+#include <deque>
 #include <functional>
+#include <map>
 #include <memory>
+#include <mutex>
 
 struct server_tool {
     std::string name;
@@ -21,6 +24,9 @@ struct server_tool {
     virtual ~server_tool() = default;
     virtual json get_definition() const = 0;
     virtual std::string type() const { return "server"; }
+    // Optional UI grouping label carried in the /tools listing (additive;
+    // empty groups omit the field entirely).
+    virtual std::string group() const { return {}; }
 
     struct stream {
         server_response & qr;
@@ -43,6 +49,86 @@ struct tools_tasks;         // impl detail, defined in server-tools.cpp
 // the HTTP dispatcher without starting an MCP subprocess.
 bool server_tools_mcp_preflight(const server_mcp_tool_def & def, const json & params, json & receipt);
 bool server_tools_extract_raw_params(const std::string & body, std::string & raw_params);
+
+// Lane D - POST /tools call_id dedupe receipts. A call_id the client scopes
+// to (profile, conversation, branch, tool, params) executes once; a repeat
+// returns the first outcome verbatim (success OR failure) with the
+// x-llama-tool-early: hit header. Bounded FIFO store.
+struct ServerToolCallReceipt {
+    int         status = 0;
+    std::string data;
+};
+
+class ServerToolCallDedupeStore {
+public:
+    bool   lookup(const std::string & key, ServerToolCallReceipt & out) const;
+    void   store(const std::string & key, int status, std::string data);
+    size_t size() const;
+    void   clear();
+
+private:
+    static constexpr size_t kCapacity = 512;
+    mutable std::mutex                     mu_;
+    std::map<std::string, ServerToolCallReceipt> by_key_;
+    std::deque<std::string>                order_;
+};
+
+// Trusted /tools scope propagation for extended-runtime tools. The HTTP
+// handler resolves profile/conversation/branch from headers/body (never
+// from model tool arguments), erases every client-supplied scope key from
+// params, and only AFTER schema coercion injects these server-owned keys
+// for extended-runtime tools. Ordinary/background tools keep their legacy
+// params["conversation_id"] background-task identity untouched. The
+// extended adapter resolves trusted keys first, falls back to legacy
+// params fields, and strips all routing fields before hub execution.
+namespace server_tool_scope {
+inline constexpr const char * k_profile_id      = "__llama_profile_id";
+inline constexpr const char * k_conversation_id = "__llama_conversation_id";
+inline constexpr const char * k_branch_id       = "__llama_branch_id";
+// Templated on the JSON object type: this header's `json` is common_json,
+// while server-tools.cpp dispatch works in nlohmann::json.
+template <typename J> void erase_client_scope(J & params) {
+    if (!params.is_object()) return;
+    for (const char * key : {"profile_id", "conversation_id", "branch_id"}) params.erase(key);
+    params.erase(k_profile_id);
+    params.erase(k_conversation_id);
+    params.erase(k_branch_id);
+}
+template <typename J>
+void inject_trusted(J & params, const std::string & profile_id,
+                    const std::string & conversation_id, const std::string & branch_id) {
+    if (!params.is_object()) return;
+    params[k_profile_id]      = profile_id;
+    params[k_conversation_id] = conversation_id;
+    params[k_branch_id]       = branch_id;
+}
+template <typename J>
+std::string trusted_value(const J & params, const char * trusted, const char * legacy,
+                          const char * fallback) {
+    if (params.is_object()) {
+        if (params.contains(trusted) && params.at(trusted).is_string() &&
+                !params.at(trusted).get<std::string>().empty())
+            return params.at(trusted).get<std::string>();
+        if (params.contains(legacy) && params.at(legacy).is_string())
+            return params.at(legacy).get<std::string>();
+    }
+    return fallback;
+}
+template <typename J> void strip_routing_fields(J & params) {
+    erase_client_scope(params);
+    if (!params.is_object()) return;
+    params.erase("cwd");
+    params.erase("runtime");
+    params.erase("resp_type");
+}
+} // namespace server_tool_scope
+
+std::string server_tool_call_dedupe_key(const std::string & profile_id,
+                                        const std::string & conversation_id,
+                                        const std::string & branch_id,
+                                        const std::string & tool_name,
+                                        const std::string & call_id,
+                                        const std::string & params_dump);
 
 // Native code execution (code_exec tool). The plan validates the source before
 // any process exists and carries the exact interpreter invocation; the code is

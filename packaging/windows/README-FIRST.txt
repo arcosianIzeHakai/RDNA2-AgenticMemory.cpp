@@ -1,4 +1,4 @@
-RDNA2 Windows HIP Runtime v0.2.6.2 - Persistent Memory, Media Generation, and RDNA2 Runtime
+RDNA2 Windows HIP Runtime v0.2.6.4 - Persistent Memory, Media Generation, and RDNA2 Runtime
 
 This build integrates the 14 Navi21 optimization patches with upstream
 compatibility and kernel safety fixes. It includes Qwen4 model/tokenizer and
@@ -18,8 +18,11 @@ MCP tool definitions. Keep your model files where they are.
 
 GET STARTED
 
-1. Install a compatible AMD driver and Microsoft's Visual C++ 2015-2022 x64
-   Redistributable. Extract the complete ZIP to a writable folder on any drive.
+1. Install a compatible AMD driver and Microsoft's Visual C++ x64
+   Redistributable, at least the VS2026 / MSVC 14.51 generation (these
+   binaries were built with MSVC 14.51; an older 2015-2022-only
+   redistributable may be too old for the server to start). Extract the
+   complete ZIP to a writable folder on any drive.
 2. Double-click Start-RDNA2.cmd. Choose a saved model preset.
 3. Select the exact GGUF listed by that preset. For vision presets, also select
    the matching projector file named by the launcher.
@@ -36,6 +39,14 @@ profiles whose loads remain unverified. All use Q8_0 KV for
 both K and V, temperature 0.4, eight CPU threads, and 32768 maximum output
 tokens. Each model retains its configured GPU-layer count and matching
 projector requirement. The launcher does not silently lower these settings.
+
+RAM LIMITS
+
+The local staged install is seeded with this device's RAM caps in
+user-data/settings.json (`limits.MaxSystemRamBytes=14000000000`,
+`limits.MinFreeRamMiB=2048`). The downloadable GitHub ZIP contains no
+device settings at all: the server's own defaults apply there until you
+set limits yourself. In settings, 0 means Unlimited (0) — 0 = no cap.
 
 Automatic SSD checkpointing is configured for every preset before model start.
 Each model has its own cache allowance. Matching prefixes/checkpoints can be

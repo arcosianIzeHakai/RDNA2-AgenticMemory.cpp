@@ -13,6 +13,37 @@ import { apiFetch, buildCaseInsensitiveGlob, joinPath, lastPathSegment } from '#
 import { serverUrl } from '#lib/utils/server-config.ts';
 import { parseSseJsonStream, type SseJsonEvent } from '#lib/utils/sse.ts';
 
+/**
+ * Classify a `/tools` JSON result. Server tools disagree on shape: the
+ * computer-use ops always carry `ok` and an `error` string (empty on
+ * success, and non-empty even on success when an earlier glance source
+ * failed before a fallback source answered), so the mere presence of an
+ * `error` key says nothing. Explicit failure markers win — `ok: false` or
+ * `isError: true`, even with an empty error string — and `ok: true` wins
+ * over a leftover error string. A bare non-empty `error` (the plain server
+ * tools' shape) is a failure; anything else is a success whose full JSON
+ * is preserved for the model.
+ */
+export function classifyServerToolResult(result: Record<string, unknown>): ToolExecutionResult {
+	const errorValue = result[ToolResponseField.ERROR];
+	const errorMessage = typeof errorValue === 'string' && errorValue.trim() ? errorValue : '';
+	const explicitFailure = result.ok === false || result.isError === true;
+
+	if (explicitFailure || (errorMessage && result.ok !== true)) {
+		const bareError = errorMessage && Object.keys(result).length === 1;
+		return {
+			content: bareError ? errorMessage : JSON.stringify(result),
+			isError: true
+		};
+	}
+
+	if (ToolResponseField.PLAIN_TEXT in result) {
+		return { content: String(result[ToolResponseField.PLAIN_TEXT]), isError: false };
+	}
+
+	return { content: JSON.stringify(result), isError: false };
+}
+
 export class ToolsService {
 	/**
 	 * Execute a server tool on the server.
@@ -29,24 +60,23 @@ export class ToolsService {
 		params: Record<string, unknown>,
 		signal?: AbortSignal,
 		cwd?: string,
-		conversationId?: string
+		conversationId?: string,
+		callId?: string
 	): Promise<ToolExecutionResult> {
+		// An aborted fetch rejects with AbortError and propagates untouched:
+		// the harness reports cancellation distinctly from a tool failure.
 		const result = await apiFetch<Record<string, unknown>>(API_TOOLS.EXECUTE, {
-			body: JSON.stringify({ params, tool: toolName }),
+			body: JSON.stringify({
+				params,
+				tool: toolName,
+				...(callId ? { call_id: callId } : {})
+			}),
 			headers: toolHeaders(cwd, conversationId),
 			method: 'POST',
 			signal
 		});
 
-		if (ToolResponseField.ERROR in result) {
-			return { content: String(result[ToolResponseField.ERROR]), isError: true };
-		}
-
-		if (ToolResponseField.PLAIN_TEXT in result) {
-			return { content: String(result[ToolResponseField.PLAIN_TEXT]), isError: false };
-		}
-
-		return { content: JSON.stringify(result), isError: false };
+		return classifyServerToolResult(result);
 	}
 
 	/**

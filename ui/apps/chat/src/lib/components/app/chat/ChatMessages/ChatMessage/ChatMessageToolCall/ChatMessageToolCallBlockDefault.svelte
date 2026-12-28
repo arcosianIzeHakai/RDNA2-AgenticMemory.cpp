@@ -4,8 +4,6 @@
 	// shared chrome shell.
 
 	import ToolCallBlock from './ToolCallBlock.svelte';
-	import MediaJob from '#lib/components/app/settings/SettingsChat/MediaJob.svelte';
-	import { mediaReceiptFromText } from '#lib/utils/media-generation.mjs';
 	import ToolCallTitle from './ToolCallTitle.svelte';
 	import { simpleToolArgFields } from '@ggml-org/llama-harness';
 	import { Loader2 } from '@lucide/svelte';
@@ -14,6 +12,7 @@
 		MarkdownContent,
 		SyntaxHighlightedCode
 	} from '#lib/components/app/index.ts';
+	import MediaJob from '#lib/components/app/settings/SettingsChat/MediaJob.svelte';
 	import { MAX_HEIGHT_CODE_BLOCK } from '#lib/constants/index.ts';
 	import { AttachmentType, FileTypeText, MimeTypeAudio, ToolResultKind } from '#lib/enums/index.ts';
 	import { useFullHeightBlocks } from '#lib/hooks/use-full-height-blocks.svelte.ts';
@@ -24,6 +23,7 @@
 		formatJsonPretty,
 		parseToolResultWithMedia
 	} from '#lib/utils/index.ts';
+	import { mediaReceiptFromText } from '#lib/utils/media-generation.mjs';
 
 	interface Props {
 		section: AgenticSection;
@@ -74,6 +74,7 @@
 		{#if mediaJobId}
 			<MediaJob jobId={mediaJobId} />
 		{/if}
+
 		{#if ctx.isStreamingCall}
 			<div class="mb-2 flex items-center gap-2 text-caption text-muted-foreground/70">
 				<span>Input</span>

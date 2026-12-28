@@ -16,8 +16,8 @@
 	import type { MCPPromptInfo } from '#lib/extensions/mcp/types.ts';
 	import type { MCPServerSettingsEntry } from '#lib/types/index.ts';
 	import { debounce, uuid } from '#lib/utils/index.ts';
-	import { SvelteMap } from 'svelte/reactivity';
 	import { untrack } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
 
 	interface Props {
 		class?: string;

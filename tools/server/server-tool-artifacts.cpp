@@ -158,7 +158,10 @@ manager::manager(options config):config_(std::move(config)) {
     if(root_lock_==INVALID_HANDLE_VALUE) {root_lock_=nullptr;throw std::runtime_error("private artifact root already has an active owner");}
 #endif
     try {
-        sandbox_=config_.isolation_root.empty() ? root_.root_path()/(".rdna2-tool-isolation-"+sha(root_.u8string()).substr(0,32)) : fs::u8path(config_.isolation_root).lexically_normal();
+        // Keep the sandbox name short: fixture/user roots are already deep,
+        // and CreateProcessW fails (ERROR_DIRECTORY) once the compiler's
+        // working directory crosses MAX_PATH.
+        sandbox_=config_.isolation_root.empty() ? root_.parent_path()/(".ri-"+sha(root_.u8string()).substr(0,8)) : fs::u8path(config_.isolation_root).lexically_normal();
         if(!sandbox_.is_absolute() || sandbox_==sandbox_.root_path() || contains_path(sandbox_,root_) || contains_path(root_,sandbox_) || sandbox_.root_path()!=root_.root_path())
             throw std::runtime_error("native isolation stage must be a separate dedicated directory on the configured data volume");
         plain(sandbox_);
@@ -279,7 +282,7 @@ bool manager::prepare_locked(const candidate & c,std::string & error) {
     auto known=artifacts_.find(c.content_sha256);
     if(known!=artifacts_.end()) return (file_sha(known->second.path)==known->second.hash && file_sha(staging_/"bin"/"clang.exe")==known->second.compiler_hash && file_sha(worker_)==known->second.worker_hash) || fail(error,"compiled artifact or trusted executable hash changed");
     try {
-        const auto work=sandbox_/"build"/(c.content_sha256+"-"+nonce());
+        const auto work=sandbox_/"b"/(c.content_sha256.substr(0,8)+"-"+nonce().substr(0,16));
         fs::create_directories(work); plain(work);
         const auto src=work/"extension.cpp", dll=work/"extension.dll", obj=work/"extension.obj";
         write_new(src,c.source);
@@ -332,7 +335,7 @@ bool manager::execute_locked(const candidate & c,const json & args,json & out,js
         const auto & a=it->second;
         if(file_sha(a.path)!=a.hash || file_sha(worker_)!=a.worker_hash || file_sha(staging_/"bin"/"clang.exe")!=a.compiler_hash || file_sha(staging_/"bin"/"lld.exe")!=a.build.value("linker_sha256",std::string())) return fail(e,"artifact, compiler or worker identity mismatch");
         const auto input=args.dump(); if(input.empty() || input.size()>1024*1024) return fail(e,"worker input exceeds limit");
-        const auto run_artifact=sandbox_/"artifacts"/a.hash/"extension.dll";
+        const auto run_artifact=sandbox_/"a"/a.hash.substr(0,16)/"extension.dll";
         std::map<std::string,std::string> pin; pin_copy(a.path,run_artifact,pin);
         server_tool_isolation::Request r; r.exe=worker_.u8string(); r.private_root=sandbox_.u8string(); r.cwd=run_artifact.parent_path().u8string();
         r.read_only_paths={worker_.parent_path().u8string(),run_artifact.parent_path().u8string()};

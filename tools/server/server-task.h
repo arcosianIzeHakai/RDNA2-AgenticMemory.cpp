@@ -135,6 +135,7 @@ enum server_control_action {
     // the memory type (full/R-S rollback, SWA or MTP).
     SERVER_CONTROL_ACTION_CHECKPOINT,
     SERVER_CONTROL_ACTION_KV, // pin/unpin/query the slot's raw KV cells, or evict a causal suffix
+    SERVER_CONTROL_ACTION_DELEGATED_RELEASE, // trusted in-process scoped sequence cleanup
 };
 
 // a response of a realtime conversation
@@ -281,6 +282,7 @@ struct server_task {
 
     // Internal metadata only; never rendered into the model prompt or schema.
     server_memory_archive::identity trace_archive_identity;
+    server_memory_archive::identity trace_visual_identity; // caller scope before internal choice branches
     // Cache ownership can differ from archive ownership for internal workers.
     server_memory_archive::identity trace_cache_identity;
     std::vector<size_t> trace_frozen_checkpoint_tokens;

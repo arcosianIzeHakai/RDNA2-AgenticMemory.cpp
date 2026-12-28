@@ -224,6 +224,58 @@ int main() {
         assert(cs.submit(cws, "video", {{"prompt","talk"},{"action","create_video_from_audio"}}).at("ok")==false);
         // Invalid capability override is refused.
         assert(cs.submit(cws, "image", {{"prompt","bad"},{"profile_id","img-1"},{"capability","video_audio_joint"}}).at("ok")==false);
+        // The rh-noweights negative below is only valid while NO packaged
+        // fallback candidate exists at either server-resolved location
+        // (exe-adjacent licenses/rife/, or one level up). Assert that here so
+        // the fixture honestly lacks the candidate.
+        assert(!fs::exists(croot/"licenses"/"rife"/"rife-4.25.packed"));
+        assert(!fs::exists(root/"licenses"/"rife"/"rife-4.25.packed"));
+        // Removed rife_vulkan mode, rife_hip without weights, and rife_hip with a
+        // nonexistent weights file are all refused at submit (tampered negatives).
+        assert(cs.submit(cws, "video", {{"prompt","rv"},{"profile_id","ltx23-joint"},{"latent_interp_2x",true},{"latent_interp_mode","rife_vulkan"}}).at("ok")==false);
+        assert(cs.submit(cws, "video", {{"prompt","rh-noweights"},{"profile_id","ltx23-joint"},{"latent_interp_2x",true},{"latent_interp_mode","rife_hip"}}).at("ok")==false);
+        assert(cs.submit(cws, "video", {{"prompt","rh-missing"},{"profile_id","ltx23-joint"},{"latent_interp_2x",true},{"latent_interp_mode","rife_hip"},{"interp_rife_weights",(croot/"missing.packed").u8string()}}).at("ok")==false);
+        // Replay identity includes rife weights CONTENT: mutating the weights
+        // file at the same path must miss the replay cache (no stale replay).
+        write_file(croot/"weights.packed", "weights-v1-0123456789abcdef");
+        json rargs={{"prompt","rife-replay"},{"profile_id","ltx23-joint"},{"seed",42},{"latent_interp_2x",true},{"latent_interp_mode","rife_hip"},{"interp_rife_weights",(croot/"weights.packed").u8string()},{"replay",true}};
+        auto rsub=cs.submit(cws,"video",rargs);
+        if(rsub.at("ok")!=true) std::fprintf(stderr,"rife replay submit refused: %s\n",rsub.dump().c_str());
+        assert(rsub.at("ok")==true);
+        assert(wait_job(cs,rsub.at("job_id")).at("state")=="completed");
+        auto rsub2=cs.submit(cws,"video",rargs);
+        assert(wait_job(cs,rsub2.at("job_id")).at("replayed")==true);
+        write_file(croot/"weights.packed", "weights-v2-fedcba9876543210");
+        auto rsub3=cs.submit(cws,"video",rargs);
+        auto rjob3=wait_job(cs,rsub3.at("job_id"));
+        assert(rjob3.at("state")=="completed" && !rjob3.value("replayed",false));
+        // Packaged fallback: with the vendored file at the exe-adjacent
+        // candidate location, rife_hip without a weights key is accepted and
+        // replay identity tracks the packaged file CONTENT (mutating it
+        // misses the cache); an explicit path still wins over the packaged
+        // default (a later packaged mutation does not disturb explicit
+        // replay identity).
+        const auto packaged = croot/"licenses"/"rife"/"rife-4.25.packed";
+        fs::create_directories(packaged.parent_path());
+        write_file(packaged, "packaged-weights-v1-0123456789");
+        json pargs={{"prompt","rife-packaged"},{"profile_id","ltx23-joint"},{"seed",43},{"latent_interp_2x",true},{"latent_interp_mode","rife_hip"},{"replay",true}};
+        auto psub=cs.submit(cws,"video",pargs);
+        if(psub.at("ok")!=true) std::fprintf(stderr,"packaged fallback submit refused: %s\n",psub.dump().c_str());
+        assert(psub.at("ok")==true);
+        assert(wait_job(cs,psub.at("job_id")).at("state")=="completed");
+        auto psub2=cs.submit(cws,"video",pargs);
+        assert(wait_job(cs,psub2.at("job_id")).at("replayed")==true);
+        write_file(packaged, "packaged-weights-v2-fedcba98");
+        auto psub3=cs.submit(cws,"video",pargs);
+        auto pjob3=wait_job(cs,psub3.at("job_id"));
+        assert(pjob3.at("state")=="completed" && !pjob3.value("replayed",false));
+        json eargs={{"prompt","rife-explicit"},{"profile_id","ltx23-joint"},{"seed",44},{"latent_interp_2x",true},{"latent_interp_mode","rife_hip"},{"interp_rife_weights",(croot/"weights.packed").u8string()},{"replay",true}};
+        auto esub=cs.submit(cws,"video",eargs);
+        assert(esub.at("ok")==true);
+        assert(wait_job(cs,esub.at("job_id")).at("state")=="completed");
+        write_file(packaged, "packaged-weights-v3-3141592653");
+        auto esub2=cs.submit(cws,"video",eargs);
+        assert(wait_job(cs,esub2.at("job_id")).at("replayed")==true);
     }
 
     // Contract v0.2.6: explicit non-heuristic classification, profile CRUD security,
@@ -401,6 +453,9 @@ int main() {
                      {"queue", {{"max_jobs", 2}}},
                      {"retention", {{"max_jobs", 0}}},
                      {"limits", {{"min_free_disk_bytes", 0}, {"max_output_bytes_per_job", 1048576}}},
+                     // Hand-authored managed config: marker present so models()
+                     // friendly auto-create does not scan approved roots here.
+                     {"friendly_defaults_seeded", true},
                      {"profiles", json::array()}};
         const auto qcfg_path = qroot / "media-profiles.json";
         write_file(qcfg_path, qcfg.dump());
@@ -632,6 +687,154 @@ int main() {
             assert(webp_sub.at("ok") == false);
             assert(qs.upload_reference(qws, {{"kind","image"},{"filename","bad.webp"},{"data_base64","UklGRhAAAABXRUJQAAAAAAAA"}}).at("ok") == false);
         }
+    }
+
+    // H1 - smart media root ordering: roots actually containing model files
+    // (.gguf/.safetensors, shallow probe) sort before empty roots, stable
+    // within each group; cfg/env priority is kept within the group. The
+    // defaults endpoint (service::models()["model_roots"]) reflects it, so
+    // UI defaults scanning modelRoots[0] land on a populated root.
+    {
+        const fs::path rws = root / "roots-ws";
+        const fs::path rempty = root / "roots-empty";
+        const fs::path rpopulated = root / "roots-populated";
+        fs::create_directories(rws);
+        fs::create_directories(rempty);
+        fs::create_directories(rpopulated / "nested");
+        write_file(rpopulated / "nested" / "model.gguf", "fake-gguf");
+#ifdef _WIN32
+        _putenv_s("BEELLAMA_MEDIA_MODEL_ROOTS", (rempty.u8string() + ";" + rpopulated.u8string()).c_str());
+#else
+        setenv("BEELLAMA_MEDIA_MODEL_ROOTS", (rempty.u8string() + ":" + rpopulated.u8string()).c_str(), 1);
+#endif
+        service rs;
+        const auto roots = rs.models(rws.u8string()).at("model_roots");
+        assert(roots.is_array());
+        const auto canon = [](const fs::path & p) { return fs::weakly_canonical(p).u8string(); };
+        const size_t npos = std::string::npos;
+        size_t idx_empty = npos, idx_populated = npos, idx_workspace = npos;
+        for (size_t i = 0; i < roots.size(); ++i) {
+            const std::string entry = roots.at(i).get<std::string>();
+            if (entry == canon(rempty)) idx_empty = i;
+            if (entry == canon(rpopulated)) idx_populated = i;
+            if (entry == canon(rws)) idx_workspace = i;
+        }
+        assert(idx_empty != npos && idx_populated != npos && idx_workspace != npos);
+        assert(idx_populated < idx_empty);     // populated env root beats the earlier empty env root
+        assert(idx_populated < idx_workspace); // populated roots sort before the empty workspace
+#ifdef _WIN32
+        _putenv_s("BEELLAMA_MEDIA_MODEL_ROOTS", "");
+#else
+        unsetenv("BEELLAMA_MEDIA_MODEL_ROOTS");
+#endif
+    }
+
+    // fix17-profiles: friendly auto-create in models() when the config file
+    // is missing (or profiles empty without the marker). Complete catalog
+    // bundles under the env root seed image-1024 / video-720p-30-to-60 /
+    // video-1080p-30-to-60 (ltx2) / audio-music / speech, valid=true, marker
+    // persisted; user-deleted profiles are NOT resurrected (marker); an
+    // empty root seeds nothing and writes no marker.
+    {
+        const fs::path fws = root / "friendly-ws";
+        const fs::path fmodels = root / "friendly-models";
+        fs::create_directories(fws);
+        fs::create_directories(fmodels / "FLUX2");
+        fs::create_directories(fmodels / "wan");
+        fs::create_directories(fmodels / "ltx23");
+        fs::create_directories(fmodels / "audio");
+        write_file(fmodels / "FLUX2" / "flux-2-klein-9b-Q8_0.gguf", "d");
+        write_file(fmodels / "FLUX2" / "Qwen3-8B-Q8_0.gguf", "e");
+        write_file(fmodels / "FLUX2" / "flux2-vae.safetensors", "v");
+        write_file(fmodels / "wan" / "Wan2.2-TI2V-5B-Q8_0.gguf", "d");
+        write_file(fmodels / "wan" / "umt5-xxl-encoder-Q8_0.gguf", "e");
+        write_file(fmodels / "wan" / "wan2.2_vae.safetensors", "v");
+        write_file(fmodels / "ltx23" / "ltx-2.3-22b-distilled-1.1-Q8_0.gguf", "d");
+        write_file(fmodels / "ltx23" / "gemma-3-12b-it-Q8_0.gguf", "e");
+        write_file(fmodels / "ltx23" / "ltx-2.3-22b-distilled_video_vae.safetensors", "v");
+        write_file(fmodels / "ltx23" / "ltx-2.3-22b-distilled_audio_vae.safetensors", "a");
+        write_file(fmodels / "ltx23" / "ltx-2.3-22b-distilled_embeddings_connectors.safetensors", "c");
+        write_file(fmodels / "audio" / "stable-audio-3-medium-q8_0.gguf", "a");
+        write_file(fmodels / "audio" / "stable-audio-3-small-music-q8_0.gguf", "a");
+        write_file(fmodels / "audio" / "kokoro-82m-q8_0.gguf", "t");
+        write_file(fmodels / "audio" / "qwen3-tts-12hz-1.7b-customvoice-q8_0.gguf", "t");
+#ifdef _WIN32
+        _putenv_s("BEELLAMA_MEDIA_PROFILES_CONFIG", "");
+        _putenv_s("BEELLAMA_MEDIA_MODEL_ROOTS", fmodels.u8string().c_str());
+#else
+        unsetenv("BEELLAMA_MEDIA_PROFILES_CONFIG");
+        setenv("BEELLAMA_MEDIA_MODEL_ROOTS", fmodels.u8string().c_str(), 1);
+#endif
+        service fs_svc;
+        const auto fcat = fs_svc.models(fws.u8string());
+        assert(fcat.at("ok") == true);
+        assert(fcat.at("friendly_defaults_seeded") == true);
+        assert(fcat.at("profiles").size() == 5);
+        auto find_fp = [&](const std::string & id) -> json {
+            for (const auto & p : fcat.at("profiles")) {
+                if (p.at("id") == id) {
+                    assert(p.at("valid") == true);
+                    return p;
+                }
+            }
+            assert(false); return {};
+        };
+        const auto img = find_fp("image-1024");
+        assert(img.at("defaults").at("width") == 1024 && img.at("defaults").at("height") == 1024);
+        const auto v720 = find_fp("video-720p-30-to-60");
+        assert(v720.at("defaults").at("width") == 1280 && v720.at("defaults").at("height") == 720);
+        assert(v720.at("defaults").at("video_frames") == 81 && v720.at("defaults").at("fps") == 30);
+        assert(v720.at("defaults").at("latent_interp_2x") == true);
+        assert(v720.at("defaults").at("latent_interp_mode") == "rife_hip");
+        assert(v720.at("defaults").at("interp_rife_weights") == "");
+        const auto v1080 = find_fp("video-1080p-30-to-60");
+        assert(v1080.at("family") == "ltx2");
+        assert(v1080.at("defaults").at("width") == 1920 && v1080.at("defaults").at("height") == 1080);
+        assert(v1080.at("defaults").at("video_frames") == 81 && v1080.at("defaults").at("fps") == 30);
+        (void)find_fp("audio-music");
+        (void)find_fp("speech");
+        assert(fcat.at("defaults").at("image") == "image-1024");
+        assert(fcat.at("defaults").at("video") == "video-720p-30-to-60");
+        assert(fcat.at("defaults").at("video_audio_joint") == "video-1080p-30-to-60");
+        assert(fcat.at("defaults").at("audio") == "audio-music");
+        assert(fcat.at("defaults").at("speech") == "speech");
+        // Persisted with marker; second call does not duplicate.
+        const auto fcfg_path = fws / "media-profiles.json";
+        assert(fs::is_regular_file(fcfg_path));
+        {
+            const auto persisted = json::parse(read_file(fcfg_path));
+            assert(persisted.at("friendly_defaults_seeded") == true);
+            assert(persisted.at("profiles").size() == 5);
+        }
+        const auto fcat2 = fs_svc.models(fws.u8string());
+        assert(fcat2.at("ok") == true && fcat2.at("profiles").size() == 5);
+        // User deletes all profiles but keeps the marker: no resurrection.
+        {
+            auto persisted = json::parse(read_file(fcfg_path));
+            persisted["profiles"] = json::array();
+            write_file(fcfg_path, persisted.dump());
+        }
+        const auto fcat3 = fs_svc.models(fws.u8string());
+        assert(fcat3.at("ok") == true && fcat3.at("profiles").empty());
+        // Empty roots: nothing seeded, no marker written, response still ok.
+        const fs::path ews = root / "friendly-empty-ws";
+        const fs::path eroots = root / "friendly-empty-roots";
+        fs::create_directories(ews);
+        fs::create_directories(eroots);
+#ifdef _WIN32
+        _putenv_s("BEELLAMA_MEDIA_MODEL_ROOTS", eroots.u8string().c_str());
+#else
+        setenv("BEELLAMA_MEDIA_MODEL_ROOTS", eroots.u8string().c_str(), 1);
+#endif
+        const auto ecat = fs_svc.models(ews.u8string());
+        assert(ecat.at("ok") == true && ecat.at("profiles").empty());
+        assert(ecat.at("friendly_defaults_seeded") == false);
+        assert(!fs::exists(ews / "media-profiles.json"));
+#ifdef _WIN32
+        _putenv_s("BEELLAMA_MEDIA_MODEL_ROOTS", "");
+#else
+        unsetenv("BEELLAMA_MEDIA_MODEL_ROOTS");
+#endif
     }
 
     return 0;

@@ -197,18 +197,27 @@ bool parse_external_code_syntax(const std::string & language, const std::string 
                 "C:\\Program Files\\Microsoft Visual Studio\\2022\\Community\\VC\\Tools\\Llvm\\x64\\bin\\clang++.exe",
             };
             // Check exe-relative toolchain paths first, then PATH/well-known locations.
+            // Layouts: legacy <root>/toolchain/rocm-10.2.0-gfx103x/lib/llvm/bin and
+            // current <ws>/deps/rocm-10.2/lib/llvm/bin (workspace root is an
+            // ancestor of build\<cfg>\bin, within the 5-up search below).
             char exe_buf[MAX_PATH] = {};
             const DWORD exe_len = GetModuleFileNameA(nullptr, exe_buf, MAX_PATH);
             bool found_local = false;
             if (exe_len > 0 && exe_len < MAX_PATH) {
                 std::error_code ec;
                 fs::path p = fs::path(exe_buf).parent_path();
-                for (int up = 0; up < 5 && !p.empty(); ++up, p = p.parent_path()) {
-                    const fs::path cand = p / "toolchain" / "rocm-10.2.0-gfx103x" / "lib" / "llvm" / "bin" / "clang++.exe";
-                    if (fs::exists(cand, ec) && !ec) {
-                        cxx_parser = cand.string();
-                        found_local = true;
-                        break;
+                for (int up = 0; up < 5 && !p.empty() && !found_local; ++up, p = p.parent_path()) {
+                    const fs::path candidates[] = {
+                        p / "toolchain" / "rocm-10.2.0-gfx103x" / "lib" / "llvm" / "bin" / "clang++.exe",
+                        p / "deps" / "rocm-10.2" / "lib" / "llvm" / "bin" / "clang++.exe",
+                    };
+                    for (const fs::path & cand : candidates) {
+                        ec.clear();
+                        if (fs::exists(cand, ec) && !ec) {
+                            cxx_parser = cand.string();
+                            found_local = true;
+                            break;
+                        }
                     }
                 }
             }

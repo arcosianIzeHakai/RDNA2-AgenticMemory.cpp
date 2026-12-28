@@ -157,6 +157,7 @@ struct server_routes {
     // 1253 - one internal model completion for the generative authoring route:
     // `prompt` is sent as one user message and the answer text is returned.
     std::string run_internal_completion(const std::string & prompt, int32_t max_tokens = 512);
+    void install_delegated_host();
 
     // 1225 - on-demand KV checkpoint of one live slot. Posts a control task that
     // the slot loop handles at a batch boundary (never touching the model from
@@ -198,6 +199,7 @@ struct server_routes {
     server_http_context::handler_t post_runtime_endpoint;
     server_http_context::handler_t del_runtime_endpoint;
     server_http_context::handler_t post_cache_flush;
+    server_http_context::handler_t post_delegated_release;
     server_http_context::handler_t post_apply_template;
     server_http_context::handler_t get_models;
     server_http_context::handler_t post_tokenize;
@@ -241,6 +243,7 @@ private:
     std::unique_ptr<server_res_generator> handle_chat_archive(
             const server_http_req & req, json body, task_response_type res_type);
     std::string run_memory_worker_completion(const server_http_req & parent_req, const json & body);
+    std::string run_delegated_completion(const std::string & prompt, const std::string & slice);
     std::unique_ptr<server_res_generator> handle_slots_save(const server_http_req & req, int id_slot);
     std::unique_ptr<server_res_generator> handle_slots_restore(const server_http_req & req, int id_slot);
     std::unique_ptr<server_res_generator> handle_slots_erase(const server_http_req &, int id_slot);

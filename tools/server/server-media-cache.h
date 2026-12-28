@@ -17,9 +17,11 @@
 // beyond it. It starts at zero, grows by demand, and shrinks (possibly to zero)
 // whenever the RAM guard reports pressure - it is the first thing sacrificed.
 
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <list>
 #include <mutex>
 #include <set>
@@ -44,9 +46,11 @@ constexpr uint64_t memory_grow_step_bytes = 4ull * 1024 * 1024;
 constexpr uint64_t max_entry_bytes = 0ull; // 0 = unlimited
 constexpr size_t max_scan_entries = 4096;
 
-// Version identifier for an encoder file: changes whenever the file changes.
-// It hashes the canonical path, size, write time and bounded head/tail
-// samples of the file - a version identifier, not a full weight hash.
+// Strong identity for an encoder file: a streaming SHA-256 over the entire
+// file (bounded memory), so any content change - including a same-size,
+// same-timestamp mid-file rewrite - changes the identity. Production
+// callers compute it once per loaded context and cache it, tying cache
+// entries to the encoder that was actually loaded.
 std::string encoder_identity(const std::string & encoder_path);
 
 // A cache key is (encoder identity, content hash) plus the shape of the chunk
@@ -56,9 +60,14 @@ struct chunk_key {
     std::string encoder_id;
     std::string content_id;
     uint32_t chunk_type = 0;
-    uint32_t ordinal = 0; // position among chunks sharing content_id
+    uint32_t ordinal = 0; // input-local position among the chunks of one media input
     uint64_t n_tokens = 0;
     uint64_t n_embd = 0;
+    // 9.3 - geometry / pixel-format discriminator (e.g. "image:1920x1080:npos=64"
+    // or "rgb24:1920x1080"). Identical byte content under different geometry
+    // must never collide. Empty for legacy byte-artifact keys whose content
+    // hash already frames the payload (PNG bytes carry their own header).
+    std::string geometry;
 
     bool valid() const;
     std::string hex() const;
@@ -103,6 +112,26 @@ public:
     // Best effort. Never throws; a failure leaves any existing entry intact.
     void store(const chunk_key & key, const float * rows, size_t n_floats);
 
+    // 9.3 - single-flight encode sharing. Concurrent requests for the same
+    // key run `work` exactly once (the leader); followers wait for the
+    // leader's outcome instead of encoding a duplicate. Outcomes:
+    //   leader_ran_ok      - this caller ran work() and it succeeded
+    //   leader_ran_failed  - this caller ran work() and it failed; nothing
+    //                        was published and a later call may retry
+    //   follower_shared_ok - another caller encoded successfully; the
+    //                        result is now in the cache (lookup will hit)
+    //   follower_shared_failed - the leader failed; nothing was published,
+    //                        the caller may make one direct attempt of its own
+    // The flight registration is always cleaned up, success or failure, so
+    // a failed encode can never wedge future requests for the key.
+    enum class flight_outcome {
+        leader_ran_ok,
+        leader_ran_failed,
+        follower_shared_ok,
+        follower_shared_failed,
+    };
+    flight_outcome run_single_flight(const chunk_key & key, const std::function<bool()> & work);
+
     // Byte artifacts (an encoded image payload, a preprocessed form): the same
     // storage as the embedding rows. The caller owns the content hash in
     // content_id and verifies it on a hit; n_tokens * n_embd floats must cover
@@ -143,6 +172,15 @@ private:
     uint64_t available_ram_locked() const;
     uint64_t process_ram_locked() const;
     void publish_schema_marker_locked();
+
+    struct flight_state {
+        std::mutex              mu;
+        std::condition_variable cv;
+        bool                    done = false;
+        bool                    ok = false;
+    };
+    std::unordered_map<std::string, std::shared_ptr<flight_state>> flights_;
+    mutable std::mutex flights_mu_;
 
     config cfg_;
     bool enabled_ = false;

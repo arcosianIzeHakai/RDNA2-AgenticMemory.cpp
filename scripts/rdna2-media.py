@@ -145,6 +145,16 @@ def cmd_generate(client, args):
         params.update(json.loads(args.params_json))
     if args.seed is not None:
         params["seed"] = args.seed
+    if getattr(args, "latent_interp_2x", None) is not None:
+        params["latent_interp_2x"] = args.latent_interp_2x
+    if getattr(args, "latent_interp_alpha", None) is not None:
+        params["latent_interp_alpha"] = args.latent_interp_alpha
+    if getattr(args, "latent_interp_mode", None) is not None:
+        params["latent_interp_mode"] = args.latent_interp_mode
+    if getattr(args, "interp_flow_scale", None) is not None:
+        params["interp_flow_scale"] = args.interp_flow_scale
+    if getattr(args, "interp_rife_weights", None) is not None:
+        params["interp_rife_weights"] = args.interp_rife_weights
     if args.conversation:
         params["conversation_id"] = args.conversation
     if args.branch:
@@ -170,14 +180,19 @@ def cmd_generate(client, args):
             suffix = {"image/png": ".png", "audio/wav": ".wav", "video/x-msvideo": ".avi"}.get(artifact.get("mime"), "")
             total = int(result.get("total_bytes", len(raw)))
             offset = int(result.get("next_offset", len(raw)))
-            chunks = [raw]
-            while offset < total:
-                part = client.call("media.artifact", {"job_id": job_id, "index": index, "offset": offset, "length": 8 << 20})
-                chunk = base64.b64decode(part.get("data_base64", ""))
-                chunks.append(chunk)
-                offset = int(part.get("next_offset", offset + len(chunk)))
             output = outdir / f"{job_id}-{index}{suffix}"
-            output.write_bytes(b"".join(chunks))
+            # Stream chunks to disk instead of accumulating the whole artifact
+            # in memory; publish via a partial file so a failed fetch leaves
+            # no truncated output at the final path.
+            partial = output.with_name(output.name + ".partial")
+            with partial.open("wb") as fh:
+                fh.write(raw)
+                while offset < total:
+                    part = client.call("media.artifact", {"job_id": job_id, "index": index, "offset": offset, "length": 8 << 20})
+                    chunk = base64.b64decode(part.get("data_base64", ""))
+                    fh.write(chunk)
+                    offset = int(part.get("next_offset", offset + len(chunk)))
+            partial.replace(output)
             print("saved:", output)
 
 
@@ -225,6 +240,19 @@ def main():
     p.add_argument("prompt")
     p.add_argument("--profile", default=None, help="profile override; omitted uses the server default")
     p.add_argument("--seed", type=int, default=None)
+    p.add_argument("--latent-interp-2x", dest="latent_interp_2x", action="store_true", default=None,
+                   help="LTX latent 2x interpolation on (default: off unless set)")
+    p.add_argument("--no-latent-interp-2x", dest="latent_interp_2x", action="store_false",
+                   help="LTX latent 2x interpolation off")
+    p.add_argument("--latent-interp-alpha", dest="latent_interp_alpha", type=float, default=None,
+                   help="LTX latent interpolation alpha in [0,1] (default 0.70 when enabled)")
+    p.add_argument("--latent-interp-mode", dest="latent_interp_mode", default=None,
+                   choices=("slerp", "lerp", "cog", "block_flow", "dis_flow", "fsr3_of", "rife_hip"),
+                   help="LTX latent interpolation mode (default slerp when enabled)")
+    p.add_argument("--interp-flow-scale", dest="interp_flow_scale", type=float, default=None,
+                   choices=(0.25, 0.5, 1.0), help="motion pyramid scale for block_flow/dis_flow/fsr3_of (default 0.5)")
+    p.add_argument("--interp-rife-weights", dest="interp_rife_weights", default=None,
+                   help="packed flat-binary RIFE weights (tools/pack_rife_weights.py) (required for rife_hip; omit to use the packaged licenses/rife/rife-4.25.packed on the server)")
     p.add_argument("--conversation", default=None)
     p.add_argument("--branch", default=None)
     p.add_argument("--param", action="append", metavar="KEY=VALUE", help="generation field (repeatable)")

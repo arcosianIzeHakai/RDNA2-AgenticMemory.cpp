@@ -630,6 +630,84 @@ void test_budget_exhaustion(const std::string & dir) {
     std::cout << "[ok] tree mission, step, token and wall budgets stop the tree\n";
 }
 
+// A0/A1 - every cap defaults to 0 = unlimited; explicit values still bound;
+// narrowing treats 0 as infinity for all five caps; negatives are rejected.
+void test_unlimited_defaults(const std::string & dir) {
+    budgets defaults;
+    CHECK(defaults.max_steps == 0 && defaults.max_wall_ms == 0 && defaults.max_tokens == 0);
+    tree_budgets tree_defaults;
+    CHECK(tree_defaults.max_total_steps == 0 && tree_defaults.max_total_tokens == 0 &&
+          tree_defaults.max_total_wall_ms == 0);
+
+    std::string error;
+    budgets parsed;
+    CHECK(budgets_from_json({{"max_steps", 0}, {"max_wall_ms", 0}, {"max_tokens", 0}}, parsed, error));
+    CHECK(parsed.max_steps == 0 && parsed.max_wall_ms == 0 && parsed.max_tokens == 0);
+    CHECK(!budgets_from_json({{"max_steps", -1}}, parsed, error));
+    CHECK(!budgets_from_json({{"max_wall_ms", -1}}, parsed, error));
+    CHECK(!budgets_from_json({{"max_tokens", -1}}, parsed, error));
+    tree_budgets parsed_tree;
+    CHECK(tree_budgets_from_json({{"max_total_steps", 0}, {"max_total_tokens", 0}, {"max_total_wall_ms", 0}}, parsed_tree, error));
+    CHECK(!tree_budgets_from_json({{"max_total_steps", -1}}, parsed_tree, error));
+    CHECK(!tree_budgets_from_json({{"max_total_tokens", -1}}, parsed_tree, error));
+    CHECK(!tree_budgets_from_json({{"max_total_wall_ms", -1}}, parsed_tree, error));
+
+    runtime rt;
+    CHECK(rt.open(dir, &error));
+    scripted_backend backend;
+    backend.set_response(role::engineer, "unbounded answer", 1000);
+    rt.set_reason_backend(backend.function());
+    int64_t fake_now = 1000000;
+    rt.set_clock([&fake_now]() { return fake_now; });
+
+    budgets open_bounds;
+    open_bounds.allowed_tools = {"repo_search"};
+    auto started = rt.start_mission(role::manager, "Unbounded mission", open_bounds);
+    CHECK(started.ok);
+    // 12 steps (> old max_steps 8), 12000 tokens (> old 4096), far future clock:
+    // no default cap may bind.
+    for (int i = 0; i < 12; ++i) {
+        fake_now += 3600000;
+        CHECK(rt.step(role::engineer, started.mission_id, "repo_search").ok);
+    }
+    mission view;
+    CHECK(rt.get_mission(started.mission_id, view));
+    CHECK(view.state == mission_state::running && view.steps.size() == 12 && view.tokens_used == 12000);
+
+    // Narrowing: 0 (unlimited) never widens, and a finite narrow over an
+    // unlimited parent imposes the finite cap.
+    tree_budgets finite_tree;
+    finite_tree.max_total_steps = 3;
+    finite_tree.max_total_tokens = 7000;
+    finite_tree.max_total_wall_ms = 9000;
+    runtime rt2;
+    CHECK(rt2.open(dir + "-narrow", &error));
+    rt2.set_tree_budgets(finite_tree);
+    auto root2 = rt2.start_mission(role::manager, "Finite root", open_bounds);
+    CHECK(root2.ok);
+    tree_budgets unlimited_narrow; // all zeros
+    auto child2 = rt2.spawn_mission(role::manager, root2.mission_id, "Child under unlimited narrow",
+            open_bounds, std::string(), unlimited_narrow);
+    CHECK(child2.ok);
+    mission child_view;
+    CHECK(rt2.get_mission(child2.mission_id, child_view));
+    CHECK(child_view.tree.max_total_steps == 3 && child_view.tree.max_total_tokens == 7000 &&
+          child_view.tree.max_total_wall_ms == 9000);
+
+    runtime rt3;
+    CHECK(rt3.open(dir + "-narrow2", &error));
+    auto root3 = rt3.start_mission(role::manager, "Unlimited root", open_bounds);
+    CHECK(root3.ok);
+    auto child3 = rt3.spawn_mission(role::manager, root3.mission_id, "Child under finite narrow",
+            open_bounds, std::string(), finite_tree);
+    CHECK(child3.ok);
+    CHECK(rt3.get_mission(child3.mission_id, child_view));
+    CHECK(child_view.tree.max_total_steps == 3 && child_view.tree.max_total_tokens == 7000 &&
+          child_view.tree.max_total_wall_ms == 9000);
+
+    std::cout << "[ok] unlimited defaults, negative rejection, 0-narrowing (all five caps)\n";
+}
+
 // 1190 - malformed mission JSON is a refusal, never an exception, and nothing
 // is created by a refused spawn.
 void test_malformed_mission_input(const std::string & dir) {
@@ -650,7 +728,9 @@ void test_malformed_mission_input(const std::string & dir) {
     CHECK(refused_json(nlohmann::json::object()));
     CHECK(refused_json({{"goal", 5}}));
     CHECK(refused_json({{"goal", "   "}}));
-    CHECK(refused_json({{"goal", std::string(5000, 'x')}}));
+    // A goal longer than the old 4096 arbitrary clip is accepted in full.
+    CHECK(rt.spawn_mission_json(role::manager, root.mission_id,
+            {{"goal", std::string(5000, 'x')}}).ok);
     CHECK(refused_json({{"goal", "bad budgets"}, {"budgets", {{"max_steps", -1}}}}));
     CHECK(refused_json({{"goal", "bad tree"}, {"tree", {{"max_depth", 0}}}}));
     CHECK(refused_json({{"goal", "unknown tree"}, {"tree", {{"depth", 2}}}}));
@@ -669,7 +749,7 @@ void test_malformed_mission_input(const std::string & dir) {
     auto duplicate_cousin = rt.spawn_mission(role::manager, root.mission_id, "Duplicate cousin",
             default_budgets(), cousin.mission_id);
     CHECK(!duplicate_cousin.ok && contains(duplicate_cousin.reason, "duplicate"));
-    CHECK(rt.missions().size() == 2); // no refusal created a mission
+    CHECK(rt.missions().size() == 3); // no refusal created a mission (root + long-goal + cousin)
 
     // A child inherits the parent's budgets when the request omits them.
     auto inherited = rt.spawn_mission_json(role::manager, root.mission_id, {{"goal", "Inherited budgets"}});
@@ -811,6 +891,21 @@ void test_restart_and_replay(const std::string & dir) {
 
 } // namespace
 
+static void test_reason_callback_reentry(const std::string & dir) {
+    runtime rt;
+    std::string error, id;
+    CHECK(rt.open(dir, &error));
+    rt.set_reason_backend([&](role, const std::string &, std::string & output, int64_t & tokens, std::string &) {
+        mission current;
+        CHECK(rt.get_mission(id, current)); // callback may use normal runtime tools
+        output = "completed"; tokens = 1; return true;
+    });
+    const auto started = rt.start_mission(role::manager, "reentrant reasoning", default_budgets());
+    CHECK(started.ok); id = started.mission_id;
+    CHECK(rt.step(role::engineer, id, "repo_search").ok);
+    rt.close();
+}
+
 int main(int argc, char ** argv) {
     try {
         fs::path root;
@@ -823,6 +918,7 @@ int main(int argc, char ** argv) {
         root /= "run-" + std::to_string(nonce);
         fs::create_directories(root);
 
+        test_reason_callback_reentry((root / "reason-reentry").u8string());
         test_lifecycle_and_role_ownership((root / "lifecycle").u8string());
         test_bounds_stop_the_mission((root / "bounds").u8string());
         test_rejection_and_receipts((root / "receipts").u8string());
@@ -833,6 +929,7 @@ int main(int argc, char ** argv) {
         test_deep_chain((root / "deep-chain").u8string());
         test_cycle_attempt((root / "cycle").u8string());
         test_budget_exhaustion((root / "tree-budget").u8string());
+        test_unlimited_defaults((root / "unlimited").u8string());
         test_malformed_mission_input((root / "malformed").u8string());
         test_concurrent_spawn((root / "concurrent").u8string());
         test_restart_and_replay((root / "restart").u8string());

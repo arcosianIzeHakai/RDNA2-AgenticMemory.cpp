@@ -135,10 +135,11 @@ int main() {
         require(!first.capture_called && !second.capture_called, "a text/hit glance reports capture_called=false");
         require(second.structural_key == first.structural_key, "the structural key is stable");
         require(second.text == first.text, "the cached observation is served");
+        require(second.cache_hit && !first.cache_hit, "the unchanged-screen fast path marks only the hit");
 
         text = "Window \"editor\"\n  Edit \"other\"";
         const auto third = glance_collect(sources, 4096, &cache);
-        require(third.structural == "miss" && third.structural_key != first.structural_key, "changed text misses");
+        require(third.structural == "miss" && third.structural_key != first.structural_key && !third.cache_hit, "changed text misses");
         require(cache.size() == 2, "both observations are stored");
     }
 
@@ -415,6 +416,222 @@ int main() {
         require(verifier.size() <= 2, "the verifier is bounded");
     }
 
+    // 14b) 9.5 verifier matrix: empty/unavailable/throwing probes never
+    // verify; TextChange is target-specific; the memo executes only after
+    // binding revalidation and never double-dispatches. 9.2 observation
+    // versions are independent and geometry-framed.
+    {
+        ActionVerifier verifier(16);
+        const auto waitv = [](ActionVerifier & v, uint64_t h, int ms) {
+            ActionVerifyOutcome o;
+            for (int i = 0; i < ms; ++i) {
+                o = v.poll(h);
+                if (o.verdict != ActionVerdict::Pending) break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            return o;
+        };
+        ActionVerifyRequest base;
+        base.action_label = "probe";
+        base.timeout_ms = 5000;
+        base.before_hash = "h-before";
+        base.before_text = "hello world";
+
+        // Legacy empty probe with NoChange expectation: unavailable, NOT verified-no-change.
+        {
+            ActionVerifyRequest req = base;
+            req.expected = ActionExpectedEffect::NoChange;
+            const uint64_t h = verifier.start(req, []() { return std::string(); });
+            require(h != 0, "empty-probe verification starts");
+            const auto o = waitv(verifier, h, 1000);
+            require(o.verdict == ActionVerdict::Unverified && o.probe == "unavailable",
+                    "an empty probe is unavailable and never verifies no-change");
+        }
+        // Structured unavailable probe with Change expectation.
+        {
+            const uint64_t h = verifier.start(base, []() {
+                ProbeResult r;
+                r.outcome = ProbeOutcome::Unavailable;
+                r.detail = "UIA down";
+                return r;
+            });
+            const auto o = waitv(verifier, h, 1000);
+            require(o.verdict == ActionVerdict::Unverified && o.probe == "unavailable",
+                    "an unavailable probe is unverified");
+        }
+        // Throwing probe: caught, reported, no process termination.
+        {
+            const uint64_t h = verifier.start(base, []() -> ProbeResult {
+                throw std::runtime_error("probe boom");
+            });
+            const auto o = waitv(verifier, h, 1000);
+            require(o.verdict == ActionVerdict::Unverified && o.probe == "failure",
+                    "a throwing probe is a failed probe, not a crash");
+        }
+        // TextChange: structural change alone (same text) does not verify.
+        {
+            ActionVerifyRequest req = base;
+            req.expected = ActionExpectedEffect::TextChange;
+            req.target_text = "saved";
+            const uint64_t h = verifier.start(req, []() {
+                ProbeResult r;
+                r.outcome = ProbeOutcome::Success;
+                r.hash = "h-other";
+                r.text = "hello world";
+                return r;
+            });
+            require(waitv(verifier, h, 1000).verdict == ActionVerdict::Unverified,
+                    "TextChange requires target text, not any structural change");
+            const uint64_t h2 = verifier.start(req, []() {
+                ProbeResult r;
+                r.outcome = ProbeOutcome::Success;
+                r.hash = "h-other";
+                r.text = "hello world saved";
+                return r;
+            });
+            require(waitv(verifier, h2, 1000).verdict == ActionVerdict::Verified,
+                    "TextChange verifies when the target text appears");
+        }
+        // Async baseline: no sync sampling needed to start.
+        {
+            ActionVerifyRequest req = base;
+            req.before_hash.clear();
+            req.before_text.clear();
+            const uint64_t h = verifier.start(req,
+                    []() {
+                        ProbeResult r;
+                        r.outcome = ProbeOutcome::Success;
+                        r.hash = "h-after";
+                        r.text = "hello world";
+                        return r;
+                    },
+                    []() {
+                        ProbeResult r;
+                        r.outcome = ProbeOutcome::Success;
+                        r.hash = "h-before";
+                        r.text = "hello world";
+                        return r;
+                    });
+            require(h != 0, "async-baseline verification starts");
+            const auto o = waitv(verifier, h, 1000);
+            require(o.verdict == ActionVerdict::Verified && o.before_hash == "h-before",
+                    "the async baseline supplies the before hash");
+        }
+
+        // Executing memo: bound, dispatched once, then reconciled/confirmed.
+        {
+            GuiActionMemo memo(8);
+            GuiActionMemoEntry entry;
+            entry.ui_state_sha256 = "ui-exec";
+            entry.history_sha256 = "hist-exec";
+            entry.action.tool = "uia_invoke";
+            entry.action.args = {{"name", "Save"}};
+            entry.binding.source_id = "display:0";
+            entry.binding.action_state_version = 3;
+            entry.binding.visual_version = 3;
+            entry.binding.uia_version = 2;
+            entry.binding.transform = "identity";
+            memo.store(entry);
+
+            int dispatches = 0;
+            const auto dispatch_ok = [&](const GuiActionSpec &, std::string &) {
+                ++dispatches;
+                return true;
+            };
+            GuiActionBinding current = entry.binding;
+            GuiActionReceipt receipt;
+            require(memo.execute("ui-exec", "hist-exec", current, dispatch_ok, receipt),
+                    "a bound memo executes");
+            require(dispatches == 1 && receipt.state == GuiActionState::Dispatched && receipt.dispatched,
+                    "the first execute dispatches exactly once");
+
+            require(!memo.execute("ui-exec", "hist-exec", current, dispatch_ok, receipt),
+                    "a second execute does not re-dispatch");
+            require(dispatches == 1 && receipt.state == GuiActionState::NeedsReconcile,
+                    "already-dispatched needs reconcile, never blind retry");
+
+            require(memo.complete_verification("ui-exec", "hist-exec", true, "verified", receipt),
+                    "verification completion is recorded");
+            require(receipt.state == GuiActionState::Verified &&
+                    memo.state_of("ui-exec", "hist-exec") == GuiActionState::Verified,
+                    "the memo reaches verified state");
+
+            // Stale binding: version moved on -> no dispatch.
+            GuiActionMemoEntry stale;
+            stale.ui_state_sha256 = "ui-stale";
+            stale.history_sha256 = "hist-stale";
+            stale.action.tool = "uia_invoke";
+            stale.binding = entry.binding;
+            memo.store(stale);
+            GuiActionBinding moved = entry.binding;
+            moved.visual_version = 99;
+            moved.action_state_version = 99;
+            require(!memo.execute("ui-stale", "hist-stale", moved, dispatch_ok, receipt),
+                    "a stale binding refuses dispatch");
+            require(dispatches == 1 && receipt.state == GuiActionState::Stale,
+                    "stale is reported, not dispatched");
+
+            // Throwing executor: outcome unknown -> needs reconcile.
+            GuiActionMemoEntry boom;
+            boom.ui_state_sha256 = "ui-boom";
+            boom.history_sha256 = "hist-boom";
+            boom.action.tool = "uia_invoke";
+            boom.binding = entry.binding;
+            memo.store(boom);
+            const auto dispatch_boom = [](const GuiActionSpec &, std::string &) -> bool {
+                throw std::runtime_error("executor died mid-dispatch");
+            };
+            require(!memo.execute("ui-boom", "hist-boom", current, dispatch_boom, receipt),
+                    "a throwing executor does not report success");
+            require(receipt.state == GuiActionState::NeedsReconcile,
+                    "a mid-dispatch throw is needs-reconcile");
+        }
+
+        // Observation service: independent versions, geometry framing, health.
+        {
+            ObservationService observations;
+            const auto make_frame = [](uint32_t w, uint32_t h, uint8_t fill) {
+                ScreenFrame frame;
+                frame.ok = true;
+                frame.width = w;
+                frame.height = h;
+                frame.rgb.assign(size_t(w) * h * 3, fill);
+                frame.backend = "fixture";
+                frame.source_epoch = 1;
+                frame.captured_unix_ms = 1000;
+                return frame;
+            };
+            const auto first = observations.update_visual(make_frame(2, 2, 7));
+            require(first.visual_version == 1 && first.healthy && !first.unchanged,
+                    "the first observation is a change at version 1");
+            const auto again = observations.update_visual(make_frame(2, 2, 7));
+            require(again.visual_version == 1 && again.unchanged,
+                    "an identical frame is unchanged at the same version");
+            const auto reshaped = observations.update_visual(make_frame(4, 1, 7));
+            require(reshaped.visual_version == 2 && reshaped.visual_hash != again.visual_hash,
+                    "same bytes at different geometry bump the version (no geometry collision)");
+
+            const auto uia1 = observations.update_uia("display:0", "uia-hash-1", true);
+            require(uia1.uia_version == 1 && uia1.visual_version == 2,
+                    "a UIA change bumps only the UIA version");
+            const auto uia_same = observations.update_uia("display:0", "uia-hash-1", true);
+            require(uia_same.uia_version == 1, "an identical UIA hash does not bump");
+
+            const auto failed_probe = observations.update_uia("display:0", "", false, "UIA down");
+            require(!failed_probe.healthy, "a failed UIA probe is unhealthy, not unchanged");
+
+            const auto lost = observations.mark_unavailable("display:0", "display removed");
+            require(!lost.healthy && !lost.available && lost.source_epoch == 2,
+                    "source loss bumps the epoch and marks unavailable");
+
+            const auto primed = observations.update_visual(make_frame(2, 2, 9));
+            ObservationSnapshot waited;
+            require(observations.wait_for_change("display:0", primed.visual_version,
+                    primed.uia_version, 1, waited) == false,
+                    "wait_for_change times out cleanly with no change");
+        }
+    }
+
     // 15) multi-window cache: focus switches alternate hits, a changed window
     // refreshes only itself, and the bound evicts the LRU window.
     {
@@ -494,6 +711,120 @@ int main() {
             std::printf("explicit screenshot after glance: %ux%u backend=%s\n",
                     frame.width, frame.height, frame.backend.c_str());
         }
+    }
+
+    // 17) Lane D - window selector matcher + frame identity header (pure).
+    {
+        WindowSelector by_title;
+        by_title.title = "notepad";
+        require(uia_window_selector_matches(by_title, "fix10-notepad.txt - Notepad", 4242, "777"),
+                "title substring matches case-insensitively");
+        require(!uia_window_selector_matches(by_title, "OpenCode", 4242, "777"),
+                "a different title does not match");
+        WindowSelector by_pid;
+        by_pid.pid = 4242;
+        require(uia_window_selector_matches(by_pid, "anything", 4242, "1"), "pid matches");
+        require(!uia_window_selector_matches(by_pid, "anything", 99, "1"), "wrong pid does not match");
+        WindowSelector by_hwnd;
+        by_hwnd.hwnd = "777";
+        require(uia_window_selector_matches(by_hwnd, "x", 1, "777"), "hwnd matches");
+        require(!uia_window_selector_matches(by_hwnd, "x", 1, "778"), "wrong hwnd does not match");
+        WindowSelector combined;
+        combined.title = "notepad";
+        combined.pid = 4242;
+        require(uia_window_selector_matches(combined, "NOTEPAD", 4242, "9"), "combined selector matches");
+        require(!uia_window_selector_matches(combined, "NOTEPAD", 5, "9"),
+                "combined selector requires every set field");
+        require(!by_title.has_any() == false, "a set selector reports has_any");
+
+        const std::string desktop = frame_identity_header("display:0", 2560, 1440, "rgb24");
+        const std::string window = frame_identity_header("window:777", 2560, 1440, "rgb24");
+        const std::string reshaped = frame_identity_header("display:0", 1440, 2560, "rgb24");
+        require(desktop != window, "desktop and window sources frame apart");
+        require(desktop != reshaped, "same bytes at different geometry frame apart");
+        require(frame_identity_header("display:0", 2560, 1440, "rgb24") == desktop,
+                "the frame identity header is stable");
+        require(window_selector_describe(combined).find("window_title~notepad") != std::string::npos &&
+                window_selector_describe(combined).find("window_pid=4242") != std::string::npos,
+                "the selector describe echoes the request");
+    }
+
+    // 18) Lane D - live targeted failures are explicit (never a focused or
+    // desktop substitution), and a targeted capture of a stationary window
+    // repeats with identical frame identity when the window exists.
+    {
+        BrokerPolicy policy;
+        CapabilityBroker broker(policy);
+        PhysicalController phys(broker);
+        const uint64_t frames_before = phys.capture_stats().frames_captured;
+
+        GlanceQuery bogus;
+        bogus.window.title = "rdna2-no-such-window-xyzzy";
+        const GlanceResult res = phys.glance(bogus);
+        require(!res.ok, "an unresolved targeted glance fails");
+        require(res.error.find("window_target_not_found") != std::string::npos,
+                "the targeted glance failure names window_target_not_found");
+        require(!res.capture_called, "a failed targeted glance captures nothing");
+        require(res.requested_window.find("rdna2-no-such-window-xyzzy") != std::string::npos,
+                "the targeted glance echoes the request");
+        require(phys.capture_stats().frames_captured == frames_before,
+                "a failed targeted glance takes no frame");
+
+        WindowSelector desktop_sel;
+        desktop_sel.title = "Program Manager";
+        const ScreenFrame first = phys.capture_window_rgb(desktop_sel);
+        if (!first.ok) {
+            std::printf("SKIP window capture live: %s\n", first.error.c_str());
+        } else {
+            require(first.source_id.rfind("window:", 0) == 0, "the window frame names its source");
+            require(first.captures_total == frames_before + 1, "the window capture is counted");
+            const ScreenFrame second = phys.capture_window_rgb(desktop_sel);
+            require(second.ok, "the second targeted window capture succeeds");
+            require(frame_identity_header(first.source_id, first.width, first.height, first.pixel_format) ==
+                    frame_identity_header(second.source_id, second.width, second.height, second.pixel_format),
+                    "the stationary window identity repeats");
+            require(first.rgb == second.rgb, "the stationary window pixels repeat byte-identically");
+            require(second.captures_total == first.captures_total + 1,
+                    "the second window capture is counted truthfully");
+            std::printf("live window capture: %s %ux%u captures_total=%llu\n",
+                        first.source_id.c_str(), first.width, first.height,
+                        static_cast<unsigned long long>(second.captures_total));
+        }
+    }
+
+    // 19) Lane F - cross-instance recurrence: the structural identity is
+    // stable proc|title (HWND/pid live only in reported fields), so a
+    // recreated window with the same title and text hits the prior key,
+    // while a different title misses.
+    {
+        const std::string ctx = "Notepad.exe|fix11-notepad.txt - Notepad";
+        const std::string text = "Window \"fix11-notepad.txt - Notepad\"\n  Document \"Text editor\"";
+        const auto k1 = GlanceStructuralCache::make_key("uia", ctx, text);
+        const auto k2 = GlanceStructuralCache::make_key("uia", ctx, text);
+        require(k1 == k2 && !k1.empty(), "same proc|title + text keys identically across instances");
+        const auto k_other = GlanceStructuralCache::make_key(
+            "uia", "Notepad.exe|other.txt - Notepad", text);
+        require(k_other != k1, "a different window title keys apart");
+
+        WindowObservationCache windows(4);
+        int captures = 0;
+        const auto capture = [&captures, &text]() {
+            ++captures;
+            GlanceObservation o;
+            o.ok = true;
+            o.text = text;
+            o.context = "Notepad.exe|fix11-notepad.txt - Notepad";
+            return o;
+        };
+        GlanceObservation out;
+        require(!windows.resolve(ctx, k1, capture, out) && captures == 1,
+                "the first instance misses and captures");
+        // Recreated window: new HWND/pid are NOT part of the context, so
+        // the same context + hash resolves from cache without recapture.
+        require(windows.resolve(ctx, k1, capture, out) && captures == 1 && out.text == text,
+                "the recreated instance hits the prior observation without recapture");
+        require(!windows.resolve("Notepad.exe|other.txt - Notepad", k_other, capture, out),
+                "a different title is a different window context");
     }
 
     std::printf("PASS glance no_GPU=true\n");

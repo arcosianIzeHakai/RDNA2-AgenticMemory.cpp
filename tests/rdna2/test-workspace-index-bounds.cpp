@@ -53,6 +53,31 @@ int main() {
         check(st["stats"].contains("page_size") && st["stats"].contains("page_count") &&
               st["stats"].contains("freelist_count"), "page stats present");
 
+        // 9.15 - an injected mid-transaction failure (trigger abort on the
+        // prune DELETE) must roll back: ok=false, the duplicate index and
+        // all 20 coverage rows survive, and no durable prune is claimed.
+        {
+            sqlite3 * raw2 = nullptr;
+            check(sqlite3_open(db_path.string().c_str(), &raw2) == SQLITE_OK, "raw sqlite reopen for trigger");
+            check(sqlite3_exec(raw2,
+                    "CREATE TRIGGER fail_prune BEFORE DELETE ON coverage_log "
+                    "BEGIN SELECT RAISE(ABORT, 'injected prune failure'); END;",
+                    nullptr, nullptr, nullptr) == SQLITE_OK, "create failing trigger");
+            sqlite3_close(raw2);
+            const auto failed_pr = idx.maintenance("prune", {{"max_coverage_log", 5}});
+            check(!failed_pr.value("ok", true), "failed prune does not claim ok");
+            check(failed_pr.value("rolled_back", false), "failed prune reports rollback");
+            const auto after = idx.maintenance("stats");
+            check(after["stats"]["tables"]["coverage_log"].get<int64_t>() == 20,
+                    "rollback preserves all coverage rows");
+            check(after["stats"]["duplicate_trigram_index"].get<bool>(),
+                    "rollback preserves the duplicate index too");
+            check(sqlite3_open(db_path.string().c_str(), &raw2) == SQLITE_OK, "raw sqlite reopen to drop trigger");
+            check(sqlite3_exec(raw2, "DROP TRIGGER fail_prune;", nullptr, nullptr, nullptr) == SQLITE_OK,
+                    "drop failing trigger");
+            sqlite3_close(raw2);
+        }
+
         const auto pr = idx.maintenance("prune", {{"max_coverage_log", 5}});
         check(pr.value("ok", false), "prune ok");
         check(pr["deleted"]["dropped_duplicate_trigram_index"].get<bool>(), "dropped dup index");
@@ -62,6 +87,12 @@ int main() {
         const auto ck = idx.maintenance("checkpoint");
         check(ck.value("ok", false), "checkpoint ok");
         check(ck.contains("checkpoint"), "checkpoint info present");
+
+        // 9.15 - embedding-space switching is transactional: a committed
+        // switch is idempotent, an empty identity is refused.
+        check(idx.set_embedding_space_id("space-a"), "embedding space switch commits");
+        check(idx.set_embedding_space_id("space-a"), "same embedding space is a no-op success");
+        check(!idx.set_embedding_space_id(""), "empty embedding space is refused");
 
         const auto vac = idx.maintenance("vacuum");
         check(vac.value("ok", false), "vacuum ok");

@@ -10,18 +10,20 @@ function Write-Rdna2RouterIni([string]$Path,[string]$Text) {
  }finally{if([IO.File]::Exists($temp)){[IO.File]::Delete($temp)}}
 }
 function New-Rdna2RouterCatalog([string]$Root,$Settings,[string]$DataDirectory,[string[]]$SearchRoots=@()) {
- $rows=@(Get-Rdna2PresetList $Root $Settings)
+ $rows=@(Get-Rdna2PresetList $Root $Settings $DataDirectory)
  $sections=New-Object Collections.Generic.List[string];$ids=New-Object Collections.Generic.List[string];$skipped=New-Object Collections.Generic.List[string]
  $aliases=@{c='ctx-size';b='batch-size';ub='ubatch-size';np='parallel';temp='temp'}
  foreach($preset in $rows){
   $id=[string]$preset.model_id
   if($id -match '[\r\n\[\]#;]' -or [string]::IsNullOrWhiteSpace($id)){throw 'Invalid router model ID.'}
-  $paths=@{model='';projector='';template='';ple=''}
+  $paths=@{model='';projector='';template='';ple='';draft=''}
   if($Settings.models.ContainsKey($id)){foreach($key in @($paths.Keys)){if($Settings.models[$id].ContainsKey($key)){$paths[$key]=[string]$Settings.models[$id][$key]}}}
+  if(!$paths.model){$storePaths=Get-Rdna2StoreCustomPresetPaths $DataDirectory $id;if($null -ne $storePaths){foreach($key in @($paths.Keys)){if($storePaths.ContainsKey($key)){$paths[$key]=[string]$storePaths[$key]}}}}
   $needed=@{model=$id}
   if(Test-Rdna2PresetValue $preset.ini 'mmproj'){$needed.projector=[IO.Path]::GetFileName(([string]$preset.ini.mmproj).Replace('/','\'))}
   if(Test-Rdna2PresetValue $preset.ini 'ple'){$needed.ple=([string]$preset.ini.ple).Substring(13)}
   if(Test-Rdna2PresetValue $preset.ini 'chat-template-file'){$needed.template='glm4-openai-tools.jinja'}
+  if(Test-Rdna2PresetValue $preset.ini 'spec-draft-model'){$needed.draft=[IO.Path]::GetFileName(([string]$preset.ini.'spec-draft-model').Replace('/','\'))}
   foreach($key in $needed.Keys){
    if($paths[$key] -and (Test-Path -LiteralPath $paths[$key] -PathType Leaf)){continue}
    $paths[$key]=''
@@ -41,6 +43,7 @@ function New-Rdna2RouterCatalog([string]$Root,$Settings,[string]$DataDirectory,[
     elseif($key -eq 'mmproj'){$value=$paths.projector}
     elseif($key -eq 'chat-template-file'){$value=$paths.template}
     elseif($key -eq 'ple'){$value=$paths.ple}
+    elseif($key -eq 'spec-draft-model'){$value=$paths.draft}
     if($aliases.ContainsKey($key)){$key=$aliases[$key]}
     if($value -match '[\r\n#;]' -or $key -notmatch '^[a-zA-Z_][a-zA-Z0-9_.-]*$'){throw 'Unsupported INI value or key.'}
     $lines.Add($key+' = '+$value.Replace('\','/'))
@@ -50,6 +53,8 @@ function New-Rdna2RouterCatalog([string]$Root,$Settings,[string]$DataDirectory,[
     if($paths.template -match '[\r\n#;]'){throw 'Unsupported template path.'}
     $lines.Add('chat-template-file = '+$paths.template.Replace('\','/'))
    }
+   $presetAlias=[string](Get-Rdna2CacheValue $preset 'alias' '')
+   if($presetAlias -and $presetAlias -cne $id){$lines.Add('alias = '+$presetAlias)}
    $sections.Add(($lines -join "`n"));$ids.Add($id)
   }catch{$skipped.Add($id+': '+$_.Exception.Message)}
  }
@@ -105,7 +110,7 @@ function Start-Rdna2Router([string]$Root,[switch]$NoHud) {
   $stamp=[DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ')
   $routerOut=Join-Path $logs "$stamp-router.stdout.log"
   $routerErr=Join-Path $logs "$stamp-router.stderr.log"
-  $argsList=@('--host','127.0.0.1','--port',[string]$port,'--models-preset',$ini,'--models-max','1','--models-autoload','--jinja','--webui','--path',$webRoot,'--tools','all','--runtime-extended-tools')
+  $argsList=@('--host','127.0.0.1','--port',[string]$port,'--models-preset',$ini,'--models-max','1','--models-autoload','--jinja','--webui','--path',$webRoot,'--tools','all')
   $process=Start-Process -FilePath $exe -ArgumentList (($argsList|ForEach-Object{ConvertTo-Rdna2Argument $_}) -join ' ') -WorkingDirectory (Join-Path $Root 'bin') -WindowStyle Hidden -PassThru -RedirectStandardOutput $routerOut -RedirectStandardError $routerErr
   try{$null=$process.Handle;$process.ProcessorAffinity=[IntPtr]255;$process.PriorityClass='BelowNormal';$job.Assign($process.Handle)}catch{if(!$process.HasExited){$process.Kill()};throw}
   $ready=$false
@@ -118,7 +123,7 @@ function Start-Rdna2Router([string]$Root,[switch]$NoHud) {
    Start-Sleep -Milliseconds 250;$process.Refresh()
   }
   if(!$ready){throw "The managed router did not become ready. Check router logs: $routerErr"}
-  if(!$NoHud){$hudProcess=Start-Rdna2Hud -Root $Root -ServerUrl "http://127.0.0.1:$port/" -DataDirectory $data -ParentProcessId $PID}
+  $hudProcess=Start-Rdna2Hud -Root $Root -ServerUrl "http://127.0.0.1:$port/" -DataDirectory $data -ParentProcessId $PID -Hidden:$NoHud
   Write-Host "Shared router: http://127.0.0.1:$port/v1"
   Write-Host "Router logs: $routerOut | $routerErr"
   Write-Host 'Configure this URL in the Msty local llama.cpp provider. Press S to stop this router.'

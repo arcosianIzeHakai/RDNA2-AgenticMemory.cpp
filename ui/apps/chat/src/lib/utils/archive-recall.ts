@@ -1,6 +1,6 @@
+import { searchableTexts } from './conversation-search';
 import { MessageRole, MessageType } from '#lib/enums/index.ts';
 import type { DatabaseMessage } from '#lib/types/database.js';
-import { searchableTexts } from './conversation-search';
 
 export interface ArchiveRecallOptions {
 	limit?: number;
@@ -115,6 +115,7 @@ export function buildArchiveRecall(
 		)
 		.map((message) => {
 			const texts = searchableTexts(message);
+
 			let score = 0;
 			let bestText = '';
 

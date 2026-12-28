@@ -40,27 +40,28 @@ $selfTestOutput=& $hostExe -NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File
 Check ($LASTEXITCODE -eq 0) "SelfTest exit code ($LASTEXITCODE)"
 $selfTestResult=Get-JsonOutput $selfTestOutput
 Check ([bool]$selfTestResult.pass) 'SelfTest reports pass'
-foreach($name in @('ModelList','ToolsCheckBox','HudCheckBox','BindAddressBox','ApiKeyBox','PortLabel','StartButton','StopButton','OpenUiButton','StatusLabel','LogBox')){Check (@($selfTestResult.controls) -contains $name) "SelfTest control: $name"}
+foreach($name in @('ModelList','HudCheckBox','BindAddressBox','ApiKeyBox','PortLabel','StartButton','StopButton','OpenUiButton','StatusLabel','LogBox')){Check (@($selfTestResult.controls) -contains $name) "SelfTest control: $name"}
 Check ($selfTestResult.script -eq 'RDNA2.Gui.ps1') 'SelfTest reports its script'
 Check ($selfTestResult.model_rows -eq 36) 'SelfTest lists the 36 catalog presets'
 Check ($selfTestResult.bind_default -eq '127.0.0.1') 'SelfTest default bind address'
-Check ([bool]$selfTestResult.tools_default) 'SelfTest reports tools enabled by default'
 Check ([bool]$selfTestResult.hud_default) 'SelfTest reports Argus HUD enabled by default'
 Check ($selfTestResult.apartment -eq 'STA') 'SelfTest runs in STA'
-Check (!(Test-Path -LiteralPath (Join-Path $selfTestData 'settings.json'))) 'SelfTest does not write settings'
+$selfTestSettingsPath=Join-Path $selfTestData 'settings.json'
+$selfTestLeftover=$false
+if(Test-Path -LiteralPath $selfTestSettingsPath){$selfTestSettings=Get-Content -LiteralPath $selfTestSettingsPath -Raw|ConvertFrom-Json;$selfTestModelNames=@($selfTestSettings.models.PSObject.Properties|ForEach-Object{$_.Name});$selfTestLeftover=$selfTestModelNames -contains 'selftest-preset.gguf'}
+Check (!$selfTestLeftover) 'SelfTest store round-trip leaves no preset behind in scratch settings'
 
 # Form construction in this process: controls exist, the window stays hidden.
 $state=New-Rdna2GuiState -Root $root -ConfigFile (Join-Path $work 'settings.json') -DataDirectory (Join-Path $work 'data')
 Check ($state.Rows.Count -eq 36 -and $state.SelectedIndex -eq 0) 'GUI state lists the presets'
 Check ($state.Presets.Count -eq $state.Rows.Count) 'One row per preset'
-Check ($state.ToolsEnabled) 'GUI state enables tools by default'
+Check ($state.LoadingPresetId -eq '') 'GUI state starts with no loading preset'
 Check ($state.HudEnabled) 'GUI state enables Argus HUD by default'
 $form=New-Rdna2GuiForm $state
 try{
  Check (!$form.Visible) 'The form is constructed but not shown'
  Check ((Get-Rdna2GuiControl $form 'ModelList').Items.Count -eq 36) 'The list shows every preset'
  Check ((Get-Rdna2GuiControl $form 'BindAddressBox').Text -eq '127.0.0.1') 'Bind box defaults to loopback'
- Check ((Get-Rdna2GuiControl $form 'ToolsCheckBox').Checked) 'Tools checkbox starts checked'
  Check ((Get-Rdna2GuiControl $form 'HudCheckBox').Checked) 'Argus HUD checkbox starts checked'
  Check (!(Get-Rdna2GuiControl $form 'StopButton').Enabled -and !(Get-Rdna2GuiControl $form 'OpenUiButton').Enabled) 'Stop and Open UI start disabled'
  Reject {Get-Rdna2GuiControl $form 'NoSuchControl'} 'A missing control is rejected'
@@ -85,10 +86,30 @@ $badge=New-Rdna2GuiBadge '#7C4DFF' 'Qwen'
 try{Check ($badge.Width -eq 16 -and $badge.Height -eq 16 -and $badge.GetPixel(8,8).A -gt 0) 'Badge bitmap is drawn'}finally{$badge.Dispose()}
 $customPreset=New-Rdna2CustomPreset 'D:\virtual\GuiCustom.gguf' @{architecture='qwen2';context_length=[long]4096;vision=$false}
 $customRows=@(Get-Rdna2GuiModelRows @($customPreset))
-Check ($customRows.Count -eq 1 -and $customRows[0].Custom -and $customRows[0].Family -eq 'qwen2' -and $customRows[0].Label -like '*(custom)') 'Custom preset row carries its architecture and marker'
+Check ($customRows.Count -eq 1 -and $customRows[0].Custom -and $customRows[0].Family -eq 'qwen2' -and $customRows[0].Label -like '*(custom)*') 'Custom preset row carries its architecture and marker'
 
-# Saved model paths: missing paths refuse headless; the picker is only used
-# interactively, and the result is persisted.
+# Missing-file badge: a preset whose model file is under neither saved paths
+# nor the model roots (env LLAMA_RUNTIME_MODELS_DIR, then D:\models) is
+# suffixed in the row label only; model_id stays intact either way.
+$badgeDir=Join-Path $work 'badge-models';New-Item -ItemType Directory -Force $badgeDir|Out-Null
+[IO.File]::WriteAllBytes((Join-Path $badgeDir 'badge-present.gguf'),[Text.Encoding]::ASCII.GetBytes('GGUF'+('x'*20)))
+$previousBadgeDir=$env:LLAMA_RUNTIME_MODELS_DIR
+$env:LLAMA_RUNTIME_MODELS_DIR=$badgeDir
+try{
+ $presentPreset=[pscustomobject]@{model_id='badge-present.gguf';custom=$false;vision=$false;ini=[pscustomobject]@{}}
+ $absentPreset=[pscustomobject]@{model_id='badge-absent-9f3k2.gguf';custom=$false;vision=$false;ini=[pscustomobject]@{}}
+ $badgeRows=@(Get-Rdna2GuiModelRows @($presentPreset,$absentPreset))
+ Check ($badgeRows.Count -eq 2) 'Badge rows are built for present and absent presets'
+ Check (!$badgeRows[0].Missing -and $badgeRows[0].Label -notlike '*not on this PC*' -and $badgeRows[0].ModelId -ceq 'badge-present.gguf') 'Present model row is unchanged with model_id intact'
+ Check ($badgeRows[1].Missing -and $badgeRows[1].Label -like '*(not on this PC)' -and $badgeRows[1].ModelId -ceq 'badge-absent-9f3k2.gguf') 'Absent model row is badged in the label only'
+ $badgeSettings=New-Rdna2Settings
+ $badgeSettings.models['badge-absent-9f3k2.gguf']=@{model=(Join-Path $badgeDir 'badge-present.gguf')}
+ $savedRows=@(Get-Rdna2GuiModelRows @($absentPreset) @() $badgeSettings)
+ Check (!$savedRows[0].Missing -and $savedRows[0].Label -notlike '*not on this PC*') 'Saved model path counts as found without the roots'
+}finally{$env:LLAMA_RUNTIME_MODELS_DIR=$previousBadgeDir}
+
+# Model paths: catalog filenames resolve in the model folders (and saved
+# paths win) with no file picker anywhere; unknown files refuse plainly.
 $settingsFile=Join-Path $work 'paths-settings.json'
 Write-Rdna2Settings $settingsFile (New-Rdna2Settings)
 $pathState=New-Rdna2GuiState -Root $root -ConfigFile $settingsFile -DataDirectory (Join-Path $work 'data')
@@ -99,16 +120,26 @@ for($index=0;$index -lt $pathState.Presets.Count;$index++){
 }
 Check ($null -ne $simple) 'A preset without extra files exists'
 Set-Rdna2GuiSelection $pathState $simpleIndex | Out-Null
-Reject {Resolve-Rdna2GuiModelPaths $pathState $simple} 'Missing saved paths are refused without a dialog'
 $modelDirectory=Join-Path $work 'models';New-Item -ItemType Directory -Force $modelDirectory|Out-Null
 $modelPath=Join-Path $modelDirectory $simple.model_id
 [IO.File]::WriteAllBytes($modelPath,[Text.Encoding]::ASCII.GetBytes('GGUF'+('x'*20)))
-$script:guiModelPick=$modelPath
-function Select-Rdna2File([string]$Title,[string]$Expected,[switch]$Template,[switch]$ConsoleOnly){return $script:guiModelPick}
-$paths=Resolve-Rdna2GuiModelPaths $pathState $simple -Interactive
-Check ($paths.model -eq $modelPath) 'Interactive resolution uses the picker'
-Check ((Read-Rdna2Settings $settingsFile).models.ContainsKey($simple.model_id)) 'Interactive resolution saves settings'
-Check ((Resolve-Rdna2GuiModelPaths $pathState $simple).model -eq $modelPath) 'Saved paths resolve without the picker'
+$script:guiModelPick=$modelPath;$script:guiPickCalls=0
+function Select-Rdna2File([string]$Title,[string]$Expected,[switch]$Template,[switch]$ConsoleOnly){$script:guiPickCalls++;return $script:guiModelPick}
+$previousModelsDir=$env:LLAMA_RUNTIME_MODELS_DIR
+$env:LLAMA_RUNTIME_MODELS_DIR=$modelDirectory
+try{
+ $paths=Resolve-Rdna2GuiModelPaths $pathState $simple
+ Check ($paths.model -eq $modelPath) 'Catalog filename resolves in model folders without the picker'
+ Check ($script:guiPickCalls -eq 0) 'Known-path resolution never calls the file picker'
+ Check ((Read-Rdna2Settings $settingsFile).models.ContainsKey($simple.model_id)) 'Resolved paths are saved for the runner'
+ Check ((Resolve-Rdna2GuiModelPaths $pathState $simple).model -eq $modelPath) 'Saved paths resolve on the next load'
+ $absent=[pscustomobject]@{model_id='absent-local-model.gguf';custom=$false;vision=$false;ini=[pscustomobject]@{'model'='@MODEL_ROOT@/absent-local-model.gguf';c='4096'}}
+ $refused=$false;$message=''
+ try{Resolve-Rdna2GuiModelPaths $pathState $absent|Out-Null}catch{$refused=$true;$message=$_.Exception.Message}
+ Check $refused 'Unknown preset files are refused'
+ Check ($message -match 'Edit preset') 'Refusal explains where to choose the file'
+ Check ($script:guiPickCalls -eq 0) 'Unknown-path refusal never calls the file picker'
+}finally{$env:LLAMA_RUNTIME_MODELS_DIR=$previousModelsDir}
 
 # Bind address and API key rules (the launcher validates the final arguments).
 Check ((Assert-Rdna2GuiBindInput '' '') -eq '127.0.0.1') 'Blank bind defaults to loopback'
@@ -130,13 +161,12 @@ Check (($lanArguments -join ' ') -notmatch 'gui-sekret-42') 'API key never appea
 $state.BindAddress='0.0.0.0';$state.ApiKey='gui-sekret-42'
 $config=New-Rdna2GuiLaunchConfig $state $simple $paths
 Check ($config.BindAddress -eq '0.0.0.0' -and $config.ApiKey -eq 'gui-sekret-42' -and $config.PresetId -eq $simple.model_id) 'Launch config carries preset, bind and key'
-Check ($config.ToolsEnabled) 'Launch config enables tools by default'
+Check ($config.HudTrayOff) 'Launch config carries HUD tray-off (GUI owns the tray)'
 Check ($config.HudEnabled) 'Launch config enables Argus HUD by default'
-$state.ToolsEnabled=$false;$state.HudEnabled=$false
+$state.HudEnabled=$false
 $optOutConfig=New-Rdna2GuiLaunchConfig $state $simple $paths
-Check (!$optOutConfig.ToolsEnabled) 'Launch config carries the tools opt-out'
 Check (!$optOutConfig.HudEnabled) 'Launch config carries the HUD opt-out'
-$state.ToolsEnabled=$true;$state.HudEnabled=$true
+$state.HudEnabled=$true
 $state.ApiKey=''
 Reject {New-Rdna2GuiLaunchConfig $state $simple $paths} 'Launch config refuses LAN bind without a key'
 $state.BindAddress='127.0.0.1'
@@ -146,12 +176,12 @@ $spec=New-Rdna2GuiLaunchSpec $state $loopbackConfig $hostExe
 Check (Test-Path -LiteralPath $spec.RunnerPath -PathType Leaf) 'Runner script is written'
 Check (Test-Path -LiteralPath $spec.ConfigPath -PathType Leaf) 'Launch config file is written'
 Check ((Get-Content -LiteralPath $spec.RunnerPath -Raw) -match 'Start-Rdna2Runtime') 'Runner calls Start-Rdna2Runtime'
-Check ((Get-Content -LiteralPath $spec.RunnerPath -Raw) -match 'NoTools') 'Runner forwards the tools opt-out'
+Check ((Get-Content -LiteralPath $spec.RunnerPath -Raw) -match 'HudTrayOff') 'Runner forwards the HUD tray-off (GUI owns tray)'
 Check ((Get-Content -LiteralPath $spec.RunnerPath -Raw) -match 'NoHud') 'Runner forwards the HUD opt-out'
 Check ($spec.CommandLine -match '\-File' -and $spec.CommandLine -match 'gui-run-') 'Runner path is on the command line'
 $savedConfig=Get-Content -LiteralPath $spec.ConfigPath -Raw|ConvertFrom-Json
 Check ($savedConfig.PresetId -eq $simple.model_id -and $savedConfig.BindAddress -eq '127.0.0.1') 'Launch config file carries preset and bind'
-Check ($savedConfig.ToolsEnabled) 'Launch config file carries tools by default'
+Check ($savedConfig.HudTrayOff) 'Launch config file carries HUD tray-off'
 Check ($savedConfig.HudEnabled) 'Launch config file carries Argus HUD by default'
 Check ($spec.LogFile -like '*\logs\*' -and $spec.ErrorLogFile -like '*\logs\*') 'Runtime logs live under the data directory'
 Check ($spec.FilePath -eq $hostExe -and $spec.WorkingDirectory -eq ([IO.Path]::GetFullPath($root))) 'Child spec uses this host and the package root'
@@ -222,12 +252,12 @@ Check ($null -eq (Get-Process -Id $childId -ErrorAction SilentlyContinue)) 'Stop
 Check ((Update-Rdna2GuiProcessState $processState) -eq $false) 'Exited process updates the state to stopped'
 
 # Start error paths through thin control stubs (no real window).
-$stubControls=@{BindAddressBox=[pscustomobject]@{Text='0.0.0.0'};ApiKeyBox=[pscustomobject]@{Text=''};ToolsCheckBox=[pscustomobject]@{Checked=$false};StartButton=[pscustomobject]@{Enabled=$true};StopButton=[pscustomobject]@{Enabled=$false};OpenUiButton=[pscustomobject]@{Enabled=$false};StatusLabel=[pscustomobject]@{Text=''};LogBox=$null}
+$stubControls=@{BindAddressBox=[pscustomobject]@{Text='0.0.0.0'};ApiKeyBox=[pscustomobject]@{Text=''};StartButton=[pscustomobject]@{Enabled=$true};StopButton=[pscustomobject]@{Enabled=$false};OpenUiButton=[pscustomobject]@{Enabled=$false};StatusLabel=[pscustomobject]@{Text=''};LogBox=$null}
 $errorState=New-Rdna2GuiState -Root $root -ConfigFile $settingsFile -DataDirectory (Join-Path $work 'data')
 Set-Rdna2GuiSelection $errorState $simpleIndex|Out-Null
 $status=Invoke-Rdna2GuiStart $errorState $stubControls
 Check ($status -match 'API key') 'Start refuses a LAN bind without a key'
-Check (!$errorState.ToolsEnabled) 'Unchecked tools box reaches the state'
+Check ($errorState.HudEnabled) 'Missing HUD checkbox defaults to enabled in state'
 Check (!$errorState.Running) 'No process starts on invalid bind input'
 Reject {Invoke-Rdna2GuiOpenUi $errorState} 'Open UI refuses before the server is ready'
 

@@ -1,7 +1,7 @@
+import { buildArchiveRecall } from '../../src/lib/utils/archive-recall';
 import { AttachmentType, MessageRole, MessageType } from '#lib/enums/index.ts';
 import type { DatabaseMessage } from '#lib/types/database.js';
 import { describe, expect, it } from 'vitest';
-import { buildArchiveRecall } from '../../src/lib/utils/archive-recall';
 
 function message(
 	id: string,
@@ -78,6 +78,7 @@ describe('buildArchiveRecall', () => {
 		expect(recall?.match(/\[local chat record id=/g)).toHaveLength(2);
 		expect(recall).not.toContain('[source id=');
 		const excerpts = recall?.split('\n\n').slice(1) ?? [];
+
 		expect(excerpts).toHaveLength(2);
 		for (const excerpt of excerpts) {
 			expect(excerpt.split('\n')[1]?.length).toBeLessThanOrEqual(102);

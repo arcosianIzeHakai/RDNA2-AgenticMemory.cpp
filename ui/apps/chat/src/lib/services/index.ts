@@ -347,3 +347,11 @@ export { VoiceService } from './voice.service';
  * @see runtimeLogsStore in stores/runtime-logs.svelte.ts - the live tail's state
  */
 export { RuntimeService } from './runtime.service';
+
+/**
+ * **PresetsService** - shared custom-preset store (`/rdna2/presets`)
+ *
+ * Lists catalog + custom presets and creates/updates/deletes customs in
+ * the server-side store the launcher GUI also reads. Built-ins are read-only.
+ */
+export { PresetsService } from './presets.service';

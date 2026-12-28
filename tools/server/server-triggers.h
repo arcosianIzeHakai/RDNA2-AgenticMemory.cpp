@@ -52,9 +52,9 @@ struct bounds {
 struct mission_template {
     std::string goal;
     std::string role = "manager";
-    int     max_steps   = 4;
-    int64_t max_wall_ms = 60000;
-    int64_t max_tokens  = 2048;
+    int     max_steps   = 0; // 0 = unlimited (opt-in budgets only)
+    int64_t max_wall_ms = 0;
+    int64_t max_tokens  = 0;
     std::vector<std::string> allowed_tools;
 
     nlohmann::json to_json() const;

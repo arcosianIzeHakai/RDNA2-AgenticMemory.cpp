@@ -56,6 +56,7 @@
 #include "server-rolling-capture.h"
 #include "server-idle-ssd-edit-check.h"
 #include "server-runtime-hub.h"
+#include "server-delegation-scope.h"
 #include "server-activity.h"
 #include "server-hook-bus.h"
 #include "server-eta.h"
@@ -1094,6 +1095,21 @@ request_archive_state archive_and_retrieve(json & body, const server_http_req & 
     json current_tools = request_supplied_tools
             ? server_runtime_hub::RuntimeHub::with_runtime_tools(body.at("tools"), true)
             : server_runtime_hub::RuntimeHub::with_runtime_tools(json::array(), false);
+    // fix17-review item 4: internal mission allowlist, applied LAST
+    // after runtime injection so the final visible tool list is filtered.
+    // Stripped from the body here — before templating/manifest hashing —
+    // so it never reaches the model prompt. Bare chat (no field) is
+    // unchanged: runtime injection there is identical.
+    if (body.contains("__argus_allowed_tools")) {
+        std::vector<std::string> mission_allowed;
+        if (body.at("__argus_allowed_tools").is_array()) {
+            for (const auto & entry : body.at("__argus_allowed_tools"))
+                if (entry.is_string()) mission_allowed.push_back(entry.get<std::string>());
+        }
+        body.erase("__argus_allowed_tools");
+        if (!mission_allowed.empty())
+            current_tools = server_runtime_hub::RuntimeHub::filter_tools_by_allowed(current_tools, mission_allowed);
+    }
     const json current_tools_ordered = request_supplied_tools ? current_tools : json::array();
     body["tools"] = current_tools;
     json current_prefix = leading_static_prefix_messages(body.at("messages"));
@@ -5393,6 +5409,7 @@ struct server_slot {
     // not in server_slot_stats to avoid copying to every task result
     std::vector<uint64_t> n_accepted_per_pos;
 
+    server_memory_archive::identity cached_archive_owner;
     std::function<void(int /* id_slot */)>   callback_on_release;
     std::function<void(const server_slot &)> callback_on_reset; // called before reset()
 
@@ -5865,7 +5882,6 @@ struct server_slot {
             callback_on_reset(*this);
 
             reset();
-
             callback_on_release(id);
         }
     }
@@ -6155,6 +6171,21 @@ static bool media_cache_key(const server_slot & slot, size_t idx, const std::str
     key.ordinal = slot.task->tokens.media_chunk_ordinal(idx);
     key.n_tokens = mtmd_input_chunk_get_n_tokens(chunk.get());
     key.n_embd = uint64_t(llama_model_n_embd_inp(llama_get_model(slot.ctx_tgt)));
+    // 9.3 - complete the representation identity with geometry/format: the
+    // chunk type, its token count, its position grid size and (for images)
+    // the token-grid dimensions. Same content bytes reshaped to different
+    // geometry produce a different key and can never hit a wrong entry.
+    {
+        std::string geometry = "t" + std::to_string(key.chunk_type) +
+                ":npos=" + std::to_string(mtmd_input_chunk_get_n_pos(chunk.get()));
+        if (key.chunk_type == uint32_t(MTMD_INPUT_CHUNK_TYPE_IMAGE)) {
+            if (const mtmd_image_tokens * image_tokens = mtmd_input_chunk_get_tokens_image(chunk.get())) {
+                geometry += ":grid=" + std::to_string(mtmd_image_tokens_get_nx(image_tokens)) + "x" +
+                            std::to_string(mtmd_image_tokens_get_ny(image_tokens));
+            }
+        }
+        key.geometry = std::move(geometry);
+    }
     return key.valid();
 }
 
@@ -6251,7 +6282,7 @@ static int process_mtmd_chunk(const server_slot & slot, mtmd::batch_ptr & mbatch
     std::vector<float> cached_embd;
     server_media_cache::chunk_key cache_key;
     const bool have_cache_key = media_cache_key(slot, idx, encoder_id, cache_key);
-    const bool cached = have_cache_key &&
+    bool cached = have_cache_key &&
             server_runtime_hub::RuntimeHub::instance().media_cache().lookup(cache_key, cached_embd);
 
     auto try_decode = [&]() -> int32_t {
@@ -6317,7 +6348,30 @@ static int process_mtmd_chunk(const server_slot & slot, mtmd::batch_ptr & mbatch
 
     // otherwise, the batch is either uninitialized or is used up
     // we need to create & encode a new batch
-    if (encode_mtmd_chunk(slot, mbatch, idx, encoder_id) != 0) {
+    // 9.3 - single-flight: concurrent identical chunks share ONE encode. The
+    // leader encodes (batching as before) and stores; followers wait for the
+    // shared outcome and then consume the stored embedding. A leader failure
+    // publishes nothing: followers make one direct attempt of their own, and
+    // the flight registration is cleaned up either way so nothing wedges.
+    if (have_cache_key) {
+        auto & media_cache = server_runtime_hub::RuntimeHub::instance().media_cache();
+        const auto outcome = media_cache.run_single_flight(cache_key, [&]() {
+            return encode_mtmd_chunk(slot, mbatch, idx, encoder_id) == 0;
+        });
+        using flight_outcome = server_media_cache::cache::flight_outcome;
+        if (outcome == flight_outcome::leader_ran_failed) {
+            return -1;
+        }
+        if (outcome == flight_outcome::follower_shared_ok) {
+            cached = media_cache.lookup(cache_key, cached_embd);
+            if (!cached) return -1; // shared encode claimed success but stored nothing usable
+        } else if (outcome == flight_outcome::follower_shared_failed) {
+            if (encode_mtmd_chunk(slot, mbatch, idx, encoder_id) != 0) {
+                return -1;
+            }
+            cached = media_cache.lookup(cache_key, cached_embd);
+        }
+    } else if (encode_mtmd_chunk(slot, mbatch, idx, encoder_id) != 0) {
         return -1;
     }
 
@@ -7142,68 +7196,8 @@ private:
 
     llama_context * ctx_tgt = nullptr;
 
-    // 1226 - isolated same-model sub-agent slot. A second context on the same
-    // loaded model with its own sequence id, so delegated inference never
-    // shares the parent slot's KV or checkpoint state.
-    std::unique_ptr<llama_context, void (*)(llama_context *)> subagent_ctx{nullptr, llama_free};
-    std::mutex subagent_mu;
-
-    std::string run_subagent_inference(const std::string & prompt, const std::string & slice) {
-        std::lock_guard<std::mutex> lock(subagent_mu);
-        if (!subagent_ctx) {
-            llama_context_params cp = llama_context_default_params();
-            cp.n_ctx     = 2048;
-            cp.n_batch   = 512;
-            cp.n_ubatch  = 512;
-            cp.n_seq_max = 1;
-            cp.n_threads = params_base.cpuparams.n_threads;
-            cp.n_threads_batch = params_base.cpuparams_batch.n_threads == -1
-                    ? params_base.cpuparams.n_threads : params_base.cpuparams_batch.n_threads;
-            cp.n_rs_seq  = 0;
-            subagent_ctx.reset(llama_init_from_model(model_tgt, cp));
-            if (!subagent_ctx) {
-                SRV_WRN("%s", "subagent slot: could not create the second context\n");
-                return {};
-            }
-            SRV_INF("subagent slot: isolated context created (n_ctx=%u, seq=0)\n",
-                    (unsigned) llama_n_ctx(subagent_ctx.get()));
-        }
-        llama_context * ctx = subagent_ctx.get();
-        // The slot owns sequence 0 of its own memory; the parent slot id is
-        // never used here, so parent checkpoints stay untouched.
-        llama_memory_seq_rm(llama_get_memory(ctx), 0, -1, -1);
-        std::string text = prompt;
-        if (!slice.empty()) text += "\n" + slice;
-        llama_tokens tokens = common_tokenize(ctx, text, true, true);
-        if (tokens.size() > 1600) tokens.erase(tokens.begin(), tokens.end() - 1600);
-        if (tokens.empty()) return {};
-        const int n_batch = llama_n_batch(ctx);
-        llama_pos pos = 0;
-        for (size_t i = 0; i < tokens.size(); i += size_t(n_batch)) {
-            common_batch batch(ctx);
-            const size_t end = std::min(tokens.size(), i + size_t(n_batch));
-            for (size_t j = i; j < end; ++j) {
-                batch.add(tokens[j], pos++, 0, j + 1 == tokens.size());
-            }
-            if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) return {};
-        }
-        std::string out;
-        const int n_vocab = llama_vocab_n_tokens(vocab);
-        for (int step = 0; step < 96; ++step) {
-            const float * logits = llama_get_logits_ith(ctx, -1);
-            if (!logits) break;
-            llama_token best = 0;
-            for (llama_token id = 1; id < n_vocab; ++id) {
-                if (logits[id] > logits[best]) best = id;
-            }
-            if (llama_vocab_is_eog(vocab, best)) break;
-            out += common_token_to_piece(ctx, best);
-            common_batch batch(ctx);
-            batch.add(best, pos++, 0, true);
-            if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) break;
-        }
-        return out;
-    }
+    // Delegated inference uses a normal serving-sequence lease on ctx_tgt;
+    // it never allocates a second miniature context.
 
     server_batch batch;
 
@@ -7978,13 +7972,8 @@ private:
 
         vocab = llama_model_get_vocab(model_tgt);
 
-        // 1226 - the isolated same-model slot is the RLM sub-agent backend:
-        // spawn_agent now runs real inference on its own context/sequence
-        // instead of the excerpt callback or the CPU helper.
-        server_runtime_hub::RuntimeHub::instance().set_rlm_subcall_handler(
-                [this](const std::string & prompt, const std::string & slice) {
-                    return run_subagent_inference(prompt, slice);
-                });
+        server_runtime_hub::RuntimeHub::instance().invalidate_visual_context();
+        // The routes install the queue-backed delegated host after model load.
 
         try {
             decision.init(model_tgt);
@@ -9056,6 +9045,7 @@ private:
             }
         }
 
+        slot.cached_archive_owner = task.trace_archive_identity;
         slot.task = std::make_unique<const server_task>(std::move(task));
         archive_index_prepare(*slot.task);
 
@@ -10322,6 +10312,20 @@ private:
             slot.replay_memo_capture_active = false;
         }
 
+        // A completed generation has evaluated its entire request, including
+        // restored media-prefix KV. Only its actual input image IDs may
+        // acknowledge a presented observation; tool output is not evidence.
+        if (slot.stats.n_gen > 0 && slot.stop != STOP_TYPE_NONE && slot.mctx) {
+            const auto image_ids = slot.task->tokens.media_content_ids();
+            const auto & owner = slot.task->trace_visual_identity;
+            const auto encoder = media_encoder_identity();
+            server_runtime_hub::RuntimeHub::instance().note_visual_completion(owner, image_ids, encoder);
+            // Forward evaluation proof across the router/child process boundary.
+            // This is generated here, outside assistant content/tool arguments.
+            res->stats.visual_input_receipt = {{"schema", 1}, {"profile_id", owner.profile_id},
+                    {"conversation_id", owner.conversation_id}, {"branch_id", owner.branch_id},
+                    {"encoder_id", encoder}, {"image_ids", image_ids}};
+        }
         queue_results.send(std::move(res));
     }
 
@@ -13185,6 +13189,30 @@ private:
                     auto res = std::make_unique<server_task_result_control>();
                     res->id = task.id;
 
+                    if (task.params.control_action == SERVER_CONTROL_ACTION_DELEGATED_RELEASE) {
+                        const auto expected = json::parse(task.params.control_text);
+                        const auto profile = expected.at("profile_id").get<std::string>();
+                        const auto conversation = expected.at("conversation_id").get<std::string>();
+                        std::vector<int> owned;
+                        bool active = false;
+                        for (const auto & candidate : slots) {
+                            if (candidate.cached_archive_owner.profile_id != profile ||
+                                    candidate.cached_archive_owner.conversation_id != conversation) continue;
+                            owned.push_back(candidate.id);
+                            active = active || candidate.is_processing();
+                        }
+                        if (active) { queue_tasks.defer(std::move(task)); break; }
+                        if (!owned.empty() && !auto_ssd_flush_pending("delegated sequence release", false, res->message)) {
+                            res->success = false; // keep uncommitted KV recoverable
+                        } else {
+                            for (const int id : owned) slots.at(size_t(id)).prompt_clear();
+                            res->success = true;
+                            res->data = json({{"released_sequences", owned}, {"cache_sealed", true},
+                                    {"wiped", true}}).dump();
+                        }
+                        queue_results.send(std::move(res));
+                        break;
+                    }
                     server_slot * slot = task.params.control_slot_id >= 0
                             ? get_slot_by_id(task.params.control_slot_id)
                             : get_slot_by_cmpl_id(task.params.control_cmpl_id);
@@ -14635,7 +14663,13 @@ private:
                 prefill.add(evidence_tokens[i], pos, slot.id, i + 1 == evidence_tokens.size());
                 slot.prompt.tokens.push_back(evidence_tokens[i]);
             }
-            if (llama_process(ctx_tgt, LLAMA_PROCESS_TYPE_DECODE, prefill.get()) != 0) {
+            const int32_t prefill_batch = std::max<int32_t>(1, llama_n_batch(ctx_tgt));
+            int32_t prefill_rc = 0;
+            for (int32_t off = 0; off < prefill.size() && prefill_rc == 0; off += prefill_batch) {
+                const int32_t n_cur = std::min(prefill_batch, prefill.size() - off);
+                prefill_rc = llama_process(ctx_tgt, LLAMA_PROCESS_TYPE_DECODE, prefill.get_sub_batch(off, n_cur));
+            }
+            if (prefill_rc != 0) {
                 SLT_WRN(slot, "%s", "uncertainty rollback: evidence prefill failed; stopping unsafe continuation\n");
                 send_error(slot, "uncertainty rollback failed; native state cannot be continued safely", ERROR_TYPE_SERVER);
                     slot.release();
@@ -17855,6 +17889,9 @@ std::unique_ptr<server_res_generator> server_routes::prepare_completion_turn(
             server_task task = server_task(type);
 
             task.id = rd.get_new_id();
+            task.trace_visual_identity = server_memory_archive::archive::identity_from_request(
+                    req.headers, json::parse(req.body));
+            if (!task.trace_visual_identity) task.trace_visual_identity = archive_state.id;
 
             task.tokens = std::move(inputs[i]);
             task.params = server_schema::eval_llama_cmpl_schema(
@@ -20143,6 +20180,59 @@ std::string server_routes::run_memory_worker_completion(const server_http_req & 
             {"cancelled", cancelled}}).dump();
 }
 
+void server_routes::install_delegated_host() {
+    server_runtime_hub::RuntimeHub::instance().set_rlm_subcall_handler(
+            [this](const std::string & prompt, const std::string & slice) {
+                return run_delegated_completion(prompt, slice);
+            });
+}
+
+std::string server_routes::run_delegated_completion(const std::string & prompt, const std::string & slice) {
+    static std::atomic<uint64_t> next_sequence{0};
+    static const std::function<bool()> never_stop = [] { return false; };
+    const auto parent = server_delegation_scope::current;
+    const std::string conversation = "delegated-" + std::to_string(ggml_time_us()) + "-" +
+            std::to_string(next_sequence.fetch_add(1));
+    json messages = json::array({{{"role", "user"}, {"content", prompt +
+            (slice.empty() ? std::string() : "\n\n" + slice)}}});
+    const json body = {{"model", meta->model_name}, {"messages", messages}, {"stream", false},
+            {"n_predict", -1}, {"cache_prompt", true},
+            {"profile_id", parent.profile_id.empty() ? "default" : parent.profile_id},
+            {"conversation_id", conversation}, {"branch_id", "main"}};
+    server_http_req request{{}, {}, "/internal/delegated-completion", {}, body.dump(), {}, never_stop};
+    auto release = [&] {
+        server_response_reader reader(queue_tasks, queue_results, HTTP_POLLING_SECONDS);
+        server_task cleanup(SERVER_TASK_TYPE_CONTROL);
+        cleanup.id = reader.get_new_id();
+        cleanup.params.control_action = SERVER_CONTROL_ACTION_DELEGATED_RELEASE;
+        cleanup.params.control_text = json({{"profile_id", body.at("profile_id")},
+                {"conversation_id", conversation}}).dump();
+        reader.post_task(std::move(cleanup));
+        const auto result = reader.next(never_stop);
+        const auto * control = result ? dynamic_cast<const server_task_result_control *>(result.get()) : nullptr;
+        if (!control || !control->success) throw std::runtime_error(
+                "delegated sequence cleanup failed: " + (control ? control->message : "no result"));
+        SRV_INF("delegated sequence release: conversation=%s %s\n", conversation.c_str(), control->data.c_str());
+    };
+    std::unique_ptr<server_res_generator> response;
+    try {
+        response = handle_chat_with_memory_archive_tools(request, body, TASK_RESPONSE_TYPE_OAI_CHAT);
+    } catch (...) { release(); throw; }
+    release();
+    if (!response || response->status != 200)
+        throw std::runtime_error("delegated main-context request failed: " +
+                (response ? response->data : std::string("no response")));
+    const auto result = json::parse(response->data);
+    if (!result.contains("choices") || result.at("choices").empty())
+        throw std::runtime_error("delegated main-context request has no completed choice");
+    const auto & choice = result.at("choices").front();
+    const auto content = json_value(choice.at("message"), "content", std::string());
+    if (content.empty()) throw std::runtime_error("delegated main-context request returned no answer");
+    SRV_INF("delegated main-context sequence completed: conversation=%s context=%u archive=true compaction=normal wiped=true\n",
+            conversation.c_str(), meta->slot_n_ctx);
+    return content;
+}
+
 // 1253 - one internal model completion for the generative authoring route.
 // The prompt is one user message; the answer text is returned. The caller
 // (RuntimeHub) has no model, so this is the model-call path it is handed.
@@ -20476,6 +20566,58 @@ void server_routes::init_routes() {
     };
     this->del_runtime_endpoint = [handle_runtime_http](const server_http_req & req) {
         return handle_runtime_http("DELETE", req);
+    };
+
+    // Router-called ownership-checked release of one delegated sequence:
+    // posts SERVER_CONTROL_ACTION_DELEGATED_RELEASE, whose handler seals
+    // pending SSD checkpoints and clears only slots whose cached archive
+    // owner exactly matches this profile + delegated conversation. No
+    // other conversation's sequence is ever touched (no mini-context, no
+    // clipping). Registered only for managed workers (see server.cpp),
+    // i.e. router children on loopback child ports.
+    this->post_delegated_release = [this](const server_http_req & req) {
+        auto res = create_response(true);
+        const json body = req.body.empty() ? json::object() : json::parse(req.body);
+        const std::string profile_id = json_value(body, "profile_id", std::string());
+        const std::string conversation_id = json_value(body, "conversation_id", std::string());
+        if (!body.is_object() || profile_id.empty() ||
+                conversation_id.rfind("delegated-", 0) != 0) {
+            res->error(format_error_response(
+                    "delegated release requires profile_id and a delegated-<us>-<seq> conversation_id",
+                    ERROR_TYPE_INVALID_REQUEST));
+            return res;
+        }
+        if (!queue_tasks.try_hold_awake()) {
+            const bool asleep = queue_tasks.is_sleeping();
+            res->ok({{"success", asleep},
+                     {"released", json{{"released_sequences", json::array()},
+                                       {"cache_sealed", true}, {"wiped", true}}},
+                     {"message", asleep ? "worker already asleep; no delegated sequence resident"
+                                        : "worker is stopping"}});
+            return res;
+        }
+        res->queue_awake = &queue_tasks;
+        server_task task(SERVER_TASK_TYPE_CONTROL);
+        task.id = res->rd.get_new_id();
+        task.params.control_action = SERVER_CONTROL_ACTION_DELEGATED_RELEASE;
+        task.params.control_text = json({{"profile_id", profile_id},
+                                         {"conversation_id", conversation_id}}).dump();
+        res->rd.post_task(std::move(task), true);
+        auto result = res->rd.next(req.should_stop);
+        if (!result) return res;
+        const auto * control = dynamic_cast<const server_task_result_control *>(result.get());
+        if (!control) {
+            res->error(format_error_response("unexpected delegated release result", ERROR_TYPE_SERVER));
+        } else if (!control->success) {
+            res->error(format_error_response(
+                    control->message.empty() ? "delegated sequence release failed" : control->message,
+                    ERROR_TYPE_UNAVAILABLE));
+        } else {
+            auto out = result->to_json();
+            if (out.is_object()) out["conversation_id"] = conversation_id;
+            res->ok(out);
+        }
+        return res;
     };
 
     this->post_cache_flush = [this](const server_http_req & req) {

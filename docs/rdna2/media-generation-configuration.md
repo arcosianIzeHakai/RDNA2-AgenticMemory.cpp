@@ -41,6 +41,63 @@ profile default may also include:
   the validator rejects that profile-default combination, and the runtime and
   worker reject it explicitly for requests so the approximate step cache is
   never mixed with exact resumed latent state.
+- `latent_interp_2x` (boolean, default `false`), `latent_interp_alpha` (number in
+  `[0,1]`, default `0.70`), `latent_interp_mode` (`slerp`, `lerp`, `cog`,
+  `block_flow`, `dis_flow`, `fsr3_of` or `rife_hip`,
+  default `slerp`),
+  `interp_flow_scale` (one of `0.25`, `0.5` or `1.0`, default `0.5`; motion
+  pyramid working resolution for the flow modes) and `interp_rife_weights`
+  (string, default `""`): opt-in
+  LTX-2.x video-only latent interpolation. When enabled,
+  a latent midpoint is inserted between adjacent latent frames, the doubled
+  latent sequence is decoded, and each odd output frame blends the decoded
+  midpoint with the pixel midpoint of its neighbors
+  (`alpha * decoded + (1-alpha) * pixel_midpoint`, clamped to `0..1` and
+  quantized last); even frames are the base decode. `slerp` preserves latent
+  norm per pair, `lerp` is the plain `0.5*(z0+z1)` midpoint, and `cog` is the
+  correlation-aware Gaussian midpoint (`w = 1/sqrt(2*(1+dot))` with the cosine
+  clamped as in slerp). The motion modes (`block_flow`, `dis_flow`, `fsr3_of`)
+  estimate forward/backward optical flow between adjacent base frames and warp
+  a bidirectional midpoint at `t=0.5`; `rife_hip` runs the native HIP RIFE
+  interpolator over the base frames and uses `slerp` for its
+  latent midpoint. With a motion mode and `alpha > 0`, the blend is per-pixel
+  adaptive: `alpha_eff(x,y) = clamp(alpha + (1-alpha)*(1-w_occ(x,y)), 0, 1)`
+  with `w_occ = clamp(1-(err_fb-1.5)/4, 0, 1)` the forward-backward consistency
+  weight (`err_fb` in pixels), so clean rigid motion keeps the base alpha toward
+  the motion midpoint while occluded edges (`w_occ` near 0) shift fully to the
+  latent midpoint. With a motion mode and `alpha == 0`, the doubled latent is
+  not decoded at all: a single base decode produces the output, with odd frames
+  taken directly from the motion midpoint (pure-motion short-circuit). `fsr3_of`
+  is a native HIP port in this build (no Vulkan SDK needed; gate
+  `RDNA2_ENABLE_FSR3_OF` defaults ON for HIP builds, `SD_HIPBLAS=ON`); a
+  CPU-only build fails the request fast with that error and never silently
+  falls back. The vendored FidelityFX optical-flow headers/shaders live under
+  `thirdparty/fidelityfx`.
+  `rife_hip` requires `interp_rife_weights` to name an existing packed
+  flat-binary weights file (produced by `tools/pack_rife_weights.py`;
+  validated before sampling — existence, magic, tensor table and shapes — and
+  fails fast rather than silently falling back). The packed weights are a
+  local-only runtime input; see `thirdparty/rife/README.md` for provenance.
+  Frame math (LTX causal temporal stride 8, anchor frame
+  1): `T_lat_dbl = 2*T_lat - 1` and `N_dec_dbl = 8*(T_lat_dbl-1)+1 =
+  2*N_base - 1` (for example 25 base frames become 49), and the result fps
+  doubles (for example 24 becomes 48, 30 becomes 60). At least 2 latent frames
+  are required. Memory: interpolation decodes the base latent sequence first,
+  copies those frames to host RAM, frees the activations, then decodes the
+  doubled sequence, so peak host memory holds one base frame set plus the
+  doubled decode. Absent fields or `false` leave output unchanged; the LTX
+  catalog profiles carry the fields defaulting off (`false`/`0.70`/`slerp`).
+  Through Argus, these fields ride `request_options` on the canonical native
+  `argus_mission_start` path, which preserves and merges them into member
+  generation requests at parity with the legacy start (deprecated alias).
+  The `rdna2-media.py` CLI exposes `--latent-interp-2x` /
+  `--no-latent-interp-2x`, `--latent-interp-alpha`, `--latent-interp-mode`
+  (all seven modes), `--interp-flow-scale` and `--interp-rife-weights`.
+  Through Argus `request_options`, all seven modes and
+  the interp keys survive native `argus_mission_start` end-to-end (stored
+  and merged into member requests); an unknown mode is refused loudly there too.
+  Non-LTXAV models, a non-video request, an out-of-range alpha or an unknown
+  mode are rejected before sampling.
 
 Supported options depend on the model and worker. Profile defaults and runtime
 media API requests can set these options; the chat form overrides the standard
@@ -306,6 +363,11 @@ secondary ceiling**:
 
 ## Cache, offloading mechanics & relationship to LLM MoE
 
+For the dedicated explanation of how media disk placement differs from LLM
+MoE expert offloading (`--moe-cache-mib`, `--fit-plan`) and from the LLM
+auto-SSD/memory archive, see [`cache-offload-vs-moe.md`](cache-offload-vs-moe.md).
+The placement mechanics recorded here are:
+
 Media generation maintains **separate** cache and offloading layers from the
 main LLM runtime:
 
@@ -337,19 +399,19 @@ automatically reuse each other's allocations.
 > in `audio-compliance-source-v0.2.6.zip`. Runtime support is **not** a license
 > grant. Users must obtain weights directly under each model's own license.
 
-| Family / Checkpoint | Status in `v0.2.6` | Upstream License / Access | Notes |
-|---|---|---|---|
-| **FLUX.2 Klein 9B Q8** (`unsloth/FLUX.2-klein-9B-GGUF`) | Qualified live | FLUX Non-Commercial License | Encoder `Qwen3-8B-GGUF` & VAE `Flux-2-Klein-4B` are Apache-2.0. Non-commercial restrictions apply to diffusion weights. |
-| **Qwen-Image** | Schema supported (not bundled) | Apache-2.0 (verify specific checkpoint) | Check upstream model card before commercial use. |
-| **Wan 2.2 TI2V 5B Q8** | Qualified live | Apache-2.0 (Wan 2.2) | Uses `wan2.2_vae.safetensors` and `umt5-xxl-encoder-Q8_0.gguf` (Apache-2.0). |
-| **Wan 2.2 S2V 14B Q8** | Qualified live | Apache-2.0 (Wan 2.2) | Uses `wan_2.1_vae.safetensors` and `wav2vec2_large_english_fp16.safetensors` (Apache-2.0). |
-| **LTX-2.3 22B distilled 1.1 Q8_0** | Smoke-qualified live | LTX-2.x Community License | Community license has revenue/use conditions (< \$10M USD rev threshold). Gemma 3 12B encoder carries Gemma Terms of Use. |
-| **LTX-2.5 22B** | **Gated (not qualified)** | LTX-2.x Community License + gated HF access | Requires HF account license acceptance & `HF_TOKEN`; not downloaded or tested here. |
-| **Stable Audio 3 (Small / Medium)** | Qualified live | Stability AI Community License | Verify commercial revenue/registration thresholds under Stability AI Community License. |
-| **Qwen3-TTS 12Hz 1.7B CustomVoice** | Qualified live | Apache-2.0 | Permissive; no external `espeak-ng` needed. |
-| **Kokoro 82M Q8_0** | Qualified live | Apache-2.0 (weights) | Runtime frontend uses statically linked **GPL-3.0-or-later eSpeak-ng 1.52.0** (`audiocpp.dll`). |
-| **JoyAI-Echo 1.5** | **Deferred (not supported)** | Restricted academic / non-commercial | Not ported, not bundled, not qualified. |
-| **TaoMate-HD / MiniMax H3** | **Deferred (not supported)** | Regional license restrictions (US/EU/UK/KR) | Not ported, not bundled, not qualified. |
+The authoritative per-family matrix — every `media-model-catalog.json`
+family, its components, license as verifiable in-tree, redistribution status,
+source/revision evidence, and explicit unknowns — is
+[`model-family-license-matrix.md`](model-family-license-matrix.md). Summary:
+FLUX.2 Klein 9B Q8 is the only fully pinned family (FLUX Non-Commercial
+diffusion; Apache-2.0 Qwen3-8B encoder and FLUX.2 VAE); Wan 2.2, LTX-2.3,
+Stable Audio 3, Qwen3-TTS and Kokoro weights carry in-tree license
+assertions without in-tree license texts or revision pins; Qwen-Image's
+per-checkpoint license is not verifiable in-tree. LTX-2.5 is gated
+(HF license acceptance + `HF_TOKEN`); JoyAI-Echo 1.5 and TaoMate-HD / MiniMax
+H3 are deferred/not supported. Kokoro speech additionally uses the statically
+linked **GPL-3.0-or-later eSpeak-ng 1.52.0** runtime phonemizer in
+`audiocpp.dll` (see [`AUDIO-LICENSES.md`](../../AUDIO-LICENSES.md)).
 
 - **Queue:** one active media job at a time; additional `media.generate_*`
   calls are accepted into a durable FIFO queue and return `queue_position`

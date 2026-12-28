@@ -1,6 +1,7 @@
 <script lang="ts">
 	import ModelLoadHighlight from '../ModelLoadHighlight.svelte';
 	import ModelsSelectorReasoning from './ModelsSelectorReasoning.svelte';
+	import ModelsSelectorEmpty from './ModelsSelectorEmpty.svelte';
 	import ModelsSelectorReasoningBadge from './ModelsSelectorReasoningBadge.svelte';
 	import { buttonVariants } from '@ggml-org/llama-ui/ui/button';
 	import * as DropdownMenu from '@ggml-org/llama-ui/ui/dropdown-menu';
@@ -301,7 +302,11 @@ manager's other entry points -->
 		{/if}
 
 		{#if ms.isEmpty}
-			<p class="px-4 py-3 text-body-sm text-muted-foreground">{ms.emptyMessage}</p>
+			{#if ms.searchTerm}
+				<p class="px-4 py-3 text-body-sm text-muted-foreground">{ms.emptyMessage}</p>
+			{:else}
+				<ModelsSelectorEmpty />
+			{/if}
 		{/if}
 
 		<ModelsSelectorList

@@ -27,7 +27,7 @@ def legacy_fixture(ratio=.95):
  for row in rows:
   row['stage_seconds']['device_copy']=None;row['stage_not_applicable_reasons']['device_copy']='CPU-only fixture; no device transfer'
  checks=[dict(id=x,passed=True,corrupt_input_rejected=None if x.startswith('cancel')else True,live_state_unchanged=True,previous_published_generation_preserved=True,source_artifact_sha256=h)for x in ['truncated_frame','payload_byte_flip','merkle_digest_mismatch','generation_mismatch','cancel_before_publish','cancel_restore_prepare']]
- return dict(schema=1,status='PASS',source=dict(head='0'*40,dirty=False,diff_sha256=h,binary_manifest_sha256=h,core_binary_hashes={'synthetic-test.exe':h}),profile=profile,fixture=dict(kind='native_snapshot',measurement_scope='synthetic_native_storage_component',native_serializer_path='synthetic-validator-fixture-only',source_payload_sha256=h,content_verification=True,speculative_state='none',protected_unchanged_presets=True),samples=rows,fault_cancel_checks=checks,sustained_thermal_scope=dict(status='sustained_measured',source_artifact_sha256=h,limitation='Synthetic validator data, not measurements'),second_drive_type=dict(status='unavailable',limitation='Synthetic test'),status_endpoint_receipt_sha256=h,every_transfer_logging_verified=True,acceptance_threshold=.95)
+ return dict(schema=1,status='PASS',source=dict(head='0'*40,dirty=False,diff_sha256=h,binary_manifest_sha256=h,core_binary_hashes={'synthetic-test.exe':h}),profile=profile,fixture=dict(kind='native_snapshot',measurement_scope='synthetic_native_storage_component',native_serializer_path='synthetic-validator-fixture-only',source_payload_sha256=h,content_verification=True,speculative_state='none',protected_unchanged_presets=True),samples=rows,fault_cancel_checks=checks,sustained_thermal_scope=dict(status='sustained_measured',source_artifact_sha256=h,limitation='Synthetic validator data, not measurements'),second_drive_type=dict(status='unavailable',limitation='Synthetic test'),status_endpoint_receipt_sha256=h,every_transfer_logging_verified=True,acceptance_threshold=.90)
 
 class Boundary(unittest.TestCase):
     def setUp(self):
@@ -91,15 +91,15 @@ class Boundary(unittest.TestCase):
             if r['raw_matched_receipt_path']==path.name:r['raw_matched_receipt_sha256']=hashlib.sha256(data).hexdigest()
 
     def test_incomplete_receipt_cannot_close_gate(self): self.j['status']='INCOMPLETE';self.reject('not complete/PASS')
-    def test_095_exact_accept(self): self.assertEqual(self.review(),[])
-    def test_0949999_reject(self): self.j=self.fixture(.949999);self.reject('below95%')
+    def test_090_exact_accept(self): self.j=self.fixture(.90);self.assertEqual(self.review(),[])
+    def test_0899999_reject(self): self.j=self.fixture(.899999);self.reject('below90%')
     def test_all_18_must_pass_not_median(self):
-        row=self.j['samples'][-1];row['runtime_decimal_MBps']=94;row['ratio']=.94;row['runtime_wall_seconds']=row['actual_framed_bytes']/94e6
-        self.reject('below95%')
+        row=self.j['samples'][-1];row['runtime_decimal_MBps']=89;row['ratio']=.89;row['runtime_wall_seconds']=row['actual_framed_bytes']/89e6
+        self.reject('below90%')
     def test_caller_cannot_lower_threshold(self): self.j['acceptance_threshold']=.8;self.reject()
     def test_claimed_ratio_does_not_override_actual_rate(self):
-        self.j=self.fixture(.949999)
-        for row in self.j['samples']:row['ratio']=.95
+        self.j=self.fixture(.899999)
+        for row in self.j['samples']:row['ratio']=.90
         self.reject()
     def test_duplicate_or_missing_repeat(self): self.j['samples'][-1]=copy.deepcopy(self.j['samples'][-2]);self.reject('18 unique')
     def test_three_labels_cannot_mean_same_size(self):

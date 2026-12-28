@@ -67,6 +67,41 @@ json available_models() {
     call_lease lease;
     try { return fn(); } catch (...) { return json::array(); }
 }
+json available_tool_definitions() {
+    catalog_fn tools;
+    {
+        std::lock_guard<std::mutex> lock(backend_mutex);
+        if (!tool_catalog) return json::array();
+        tools = tool_catalog;
+        ++active;
+    }
+    call_lease lease;
+    json out = json::array();
+    try {
+        const json catalog = tools();
+        if (!catalog.is_array()) return out;
+        for (const auto & entry : catalog) {
+            if (!entry.is_object()) continue;
+            if (entry.contains("definition") && entry.at("definition").is_object()) {
+                out.push_back(entry.at("definition"));
+            } else if (entry.contains("tool") && entry.at("tool").is_string()) {
+                out.push_back({{"type", "function"},
+                               {"function", {{"name", entry.at("tool").get<std::string>()},
+                                             {"description", ""},
+                                             {"parameters", {{"type", "object"}, {"properties", json::object()}}}}}});
+            }
+        }
+    } catch (const std::exception & e) {
+        std::fprintf(stderr, "argus available_tool_definitions error: %s\n", e.what());
+        std::fflush(stderr);
+        return json::array();
+    } catch (...) {
+        std::fprintf(stderr, "argus available_tool_definitions unknown error\n");
+        std::fflush(stderr);
+        return json::array();
+    }
+    return out;
+}
 json generate(const std::string & model, const json & request, const stop_fn & stop, const progress_fn & progress) {
     generate_fn fn;
     catalog_fn tools;
@@ -96,6 +131,7 @@ json generate(const std::string & model, const json & request, const stop_fn & s
         if (body.contains("messages")) last_out["continuation_messages"] = body.at("messages");
         return last_out;
     };
+    const char * stage = "start";
     try {
         auto guard = make_guard ? make_guard() : tool_guard_fn{};
         for (;;) {
@@ -104,13 +140,17 @@ json generate(const std::string & model, const json & request, const stop_fn & s
                 cancelled["stopped"] = true;
                 return cancelled;
             }
+            stage = "call_fn";
             json out = fn(model, body, stop, progress);
             last_out = out;
             if (out.contains("branch_id") && out.at("branch_id").is_string() &&
                     !out.at("branch_id").get<std::string>().empty())
                 body["branch_id"] = out.at("branch_id");
-            const auto turn_content = out.value("content", std::string());
-            const auto turn_reasoning = out.value("reasoning", std::string());
+            stage = "merge_out";
+            const auto turn_content = out.contains("content") && out.at("content").is_string()
+                    ? out.at("content").get<std::string>() : std::string();
+            const auto turn_reasoning = out.contains("reasoning") && out.at("reasoning").is_string()
+                    ? out.at("reasoning").get<std::string>() : std::string();
             content += turn_content;
             reasoning += turn_reasoning;
             if (out.contains("tool_activity")) for (const auto & item : out.at("tool_activity")) activity.push_back(item);
@@ -132,9 +172,18 @@ json generate(const std::string & model, const json & request, const stop_fn & s
                 out["usage"] = std::move(total);
             }
             if (!out.contains("pending_tool_calls") || out.at("pending_tool_calls").empty()) return out;
-            if (out.value("finish_reason", std::string()) != "tool_calls" || !tools || !invoke) {
-                out["error"] = "unexecuted tool calls: normal tool backend unavailable";
-                return out;
+            stage = "check_tools";
+            if ((out.contains("finish_reason") && out.at("finish_reason").is_string()
+                    ? out.at("finish_reason").get<std::string>() : std::string()) != "tool_calls" || !tools || !invoke) {
+                // 9.9 - unresolved pending calls are an explicit
+                // unsuccessful/interrupted outcome, never a prose success.
+                // Reasoning/content, the pending calls and the continuation
+                // messages are preserved so the member can resume.
+                auto res = failed("unexecuted tool calls: normal tool backend unavailable");
+                res["pending_tool_calls"] = out.at("pending_tool_calls");
+                res["interrupted"] = true;
+                res["resumable"] = true;
+                return res;
             }
             const json definitions = tools();
             if (!definitions.is_array()) throw std::runtime_error("invalid tool catalog");
@@ -150,6 +199,7 @@ json generate(const std::string & model, const json & request, const stop_fn & s
                     {"branch_id", body.value("branch_id", std::string())},
                     {"messages", body.at("messages")}, {"tool_activity", activity}, {"pending_calls", pending}}}});
             };
+            stage = "announce_start";
             announce(calls);
             for (size_t i = 0; i < calls.size(); ++i) {
                 if (stop && stop()) {
@@ -157,34 +207,71 @@ json generate(const std::string & model, const json & request, const stop_fn & s
                     cancelled["stopped"] = true;
                     return cancelled;
                 }
+                stage = "parse_call";
                 const auto & call = calls.at(i);
                 if (!call.is_object() || !call.contains("id") || !call.at("id").is_string() ||
                         call.at("id").get<std::string>().empty() || !call.contains("function") ||
                         !call.at("function").is_object()) throw std::runtime_error("invalid tool call");
                 const auto & function = call.at("function");
+                if (!function.contains("name") || !function.at("name").is_string())
+                    throw std::runtime_error("invalid tool call name");
                 const auto name = function.at("name").get<std::string>();
-                const auto args = json::parse(function.at("arguments").get<std::string>());
+                if (!function.contains("arguments"))
+                    throw std::runtime_error("missing tool call arguments for " + name);
+                const auto & raw_args = function.at("arguments");
+                const auto args = raw_args.is_object() ? raw_args
+                        : (raw_args.is_string() ? json::parse(raw_args.get<std::string>())
+                                                : json::object());
+                if (!raw_args.is_object() && !raw_args.is_string())
+                    throw std::runtime_error("tool arguments must be an object or JSON string for " + name);
                 if (!args.is_object()) throw std::runtime_error("tool arguments must be an object");
+                // fix17-review item 4: dispatch-time mission allowlist
+                // enforcement. A disallowed call is refused with a receipt
+                // and is NEVER invoked, even if the model calls a tool that
+                // injection-site filtering could not have hidden.
+                if (body.contains("__argus_allowed_tools") &&
+                    body.at("__argus_allowed_tools").is_array()) {
+                    bool allowed = false;
+                    for (const auto & entry : body.at("__argus_allowed_tools"))
+                        if (entry.is_string() && entry.get<std::string>() == name) allowed = true;
+                    if (!allowed) {
+                        const json receipt = {{"result", {{"ok", false}, {"refused", true},
+                                {"error", "tool is outside the mission allowed_tools: " + name}}},
+                                {"status", 403}, {"headers", json::object()}};
+                        activity.push_back({{"call", call}, {"result", receipt}});
+                        body["messages"].push_back({{"role", "tool"}, {"tool_call_id", call.at("id")},
+                                {"name", name}, {"content", receipt.at("result").dump()}});
+                        json pending = json::array();
+                        for (size_t j = i + 1; j < calls.size(); ++j) pending.push_back(calls.at(j));
+                        announce(pending);
+                        continue;
+                    }
+                }
+                stage = "lookup_tool";
                 bool registered = false;
                 for (const auto & def : definitions)
                     if (def.is_object() && def.contains("tool") && def.at("tool") == name) registered = true;
                 if (!registered) throw std::runtime_error("tool is not registered: " + name);
+                stage = "invoke_tool";
                 const json receipt = invoke(body, name, args, stop);
+                stage = "record_result";
                 activity.push_back({{"call", call}, {"result", receipt}});
                 body["messages"].push_back({{"role", "tool"}, {"tool_call_id", call.at("id")},
                         {"name", name}, {"content", receipt.at("result").dump()}});
                 json pending = json::array();
                 for (size_t j = i + 1; j < calls.size(); ++j) pending.push_back(calls.at(j));
+                stage = "announce_after";
                 announce(pending);
                 if (guard) {
+                    stage = "loop_guard";
                     const auto reason = guard(name, args, receipt.at("result"));
                     if (!reason.empty()) return failed("tool loop guard: " + reason);
                 }
             }
         }
     }
-    catch (const std::exception & e) { return failed(e.what()); }
-    catch (...) { return failed("unknown normal chat failure"); }
+    catch (const std::exception & e) { return failed(std::string(stage) + ": " + e.what()); }
+    catch (...) { return failed(std::string(stage) + ": unknown normal chat failure"); }
 }
 
 server_http_req chat_request(const json & body, const stop_fn & stop) {

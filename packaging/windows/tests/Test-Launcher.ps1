@@ -78,16 +78,15 @@ $auxPaths=@{model=(Join-Path $auxRoot $aux.model_id);ple=(Join-Path $auxRoot 'co
 $auxArgs=New-Rdna2Arguments $aux $auxPaths 8080 $work (Join-Path $work 'aux-ui.json')
 $pleAt=[array]::IndexOf($auxArgs,'--ple');Check ($pleAt -ge 0 -and $auxArgs[$pleAt+1] -eq $auxPaths.ple -and ($auxArgs -notmatch '@MODEL_ROOT@').Count -eq $auxArgs.Count) 'PLE resolves to selected companion file'
 $toolsAt=[array]::IndexOf($auxArgs,'--tools');Check ($toolsAt -ge 0 -and $auxArgs[$toolsAt+1] -eq 'all') 'all built-in tools are enabled by default'
-Check ($auxArgs -contains '--runtime-extended-tools') 'extended runtime tools (skills) are enabled by default'
+Check (@($auxArgs | Where-Object { $_ -match 'extend' }).Count -eq 0) 'no extended-tools feature flag is passed (manifest is unconditional)'
 Check ($auxArgs -notcontains '--allow-unauthenticated-tools') 'loopback tools need no unauthenticated acknowledgement'
-$noToolsArgs=New-Rdna2Arguments $aux $auxPaths 8080 $work (Join-Path $work 'aux-ui.json') $work '127.0.0.1' '' -NoTools
-Check ($noToolsArgs -notcontains '--tools' -and $noToolsArgs -notcontains '--runtime-extended-tools') 'explicit opt-out removes every tool flag'
+Check ($auxArgs -contains '--tools' -and @($auxArgs | Where-Object { $_ -match 'extend' }).Count -eq 0) 'tool flags are unconditional (no opt-out path remains)'
 $trustedArgs=New-Rdna2Arguments $aux $auxPaths 8080 $work (Join-Path $work 'aux-ui.json') $work '0.0.0.0' '' -AllowNoKey
 Check ($trustedArgs -contains '--allow-unauthenticated-tools') 'trusted LAN without a key acknowledges unauthenticated tools'
 $keyedArgs=New-Rdna2Arguments $aux $auxPaths 8080 $work (Join-Path $work 'aux-ui.json') $work '0.0.0.0' 'lan-key'
 Check ($keyedArgs -notcontains '--allow-unauthenticated-tools') 'API-key LAN needs no unauthenticated acknowledgement'
-$optOutLanArgs=New-Rdna2Arguments $aux $auxPaths 8080 $work (Join-Path $work 'aux-ui.json') $work '0.0.0.0' '' -AllowNoKey -NoTools
-Check ($optOutLanArgs -notcontains '--allow-unauthenticated-tools') 'opt-out LAN start needs no unauthenticated acknowledgement'
+$lanArgs=New-Rdna2Arguments $aux $auxPaths 8080 $work (Join-Path $work 'aux-ui.json') $work '0.0.0.0' '' -AllowNoKey
+Check ($lanArgs -contains '--tools' -and @($lanArgs | Where-Object { $_ -match 'extend' }).Count -eq 0 -and $lanArgs -contains '--allow-unauthenticated-tools') 'LAN trusted args always carry the tool flags'
 $auxPaths.ple=Join-Path $auxRoot 'missing.gguf_file';Reject {New-Rdna2Arguments $aux $auxPaths 8080 $work (Join-Path $work 'aux-ui.json')} 'missing PLE companion rejected'
 $settings=New-Rdna2Settings;Check ($settings.schema -eq 2) 'version 2 settings';Check ($settings.limits.MaxSystemRamBytes -eq 0 -and $settings.limits.MinFreeRamMiB -eq 0) 'unlocked RAM defaults (0 = disabled)';Check (Test-Rdna2Limits $settings.limits) 'default limits'
 Check ((Test-Rdna2Budget 500 32000 $settings.limits) -eq '') 'unlocked defaults allow >14 GB and <2 GiB free'
@@ -137,5 +136,8 @@ Check ($readyIdx -gt 0 -and $hudStartIdx -gt $readyIdx) 'HUD starts after Ready:
 Check ($finallyIdx -gt $hudStartIdx) 'HUD stops cleanly in finally with server'
 $hudHelperMatch=[regex]::Match($launcherText,'function Start-Rdna2Hud[\s\S]*?\n\}')
 Check ($hudHelperMatch.Success -and $hudHelperMatch.Value -match 'LLAMA_API_KEY' -and $hudHelperMatch.Value -notmatch "'-ApiKey'") 'HUD receives API key via LLAMA_API_KEY env var, not argv'
+$hudHiddenIdx=$launcherText.IndexOf('-Hidden:$NoHud')
+Check ($hudHiddenIdx -gt $hudStartIdx) 'HUD always starts; -NoHud forwards as bubble-hidden only'
+Check ($launcherText.IndexOf('if(!$NoHud){$hudProcess=Start-Rdna2Hud') -lt 0) 'HUD spawn is no longer gated by -NoHud (tray always shown)'
 $result=@{pass=$true;assertions=$script:checks;server_or_model_started=$false;job_created=$false;GPU_calls=$false;fixture_scope='tiny synthetic headers and Jinja text only';work_directory=$work}
 $result|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $work 'launcher-tests.json') -Encoding UTF8;$result|ConvertTo-Json

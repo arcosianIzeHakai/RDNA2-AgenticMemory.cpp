@@ -118,6 +118,32 @@ int main(int argc,char **argv) {
         int loopcalls=0;
         r=w.run(task("loop"),request,[&](const std::string &,const json &,const execution_context &) -> json { ++loopcalls; return {{"ok",true}}; });
         CHECK(r.state=="bounded"); CHECK(loopcalls==2);
+        // fix17-review item 6: over-budget estimate is recorded UNCAPPED
+        // in tokens_used with an explicit reason (never clamped).
+        r=w.run(task("overbudget"),[](const json &,const execution_context &) -> inference_result {
+            return {"{\"final\":\"done\"}",3000};
+        },tool);
+        CHECK(r.state=="bounded"); CHECK(r.evidence["tokens_used"]==3000);
+        CHECK(r.reason.find("uncapped")!=std::string::npos);
+        // fix17-review item 6: evidence overflow windows the transcript
+        // (omission marker + cumulative count in the receipt) and the run
+        // CONTINUES to completion instead of terminating bounded.
+        {
+            auto bigjob=task("windowed"); bigjob.max_steps=20; bigjob.max_tokens=100000;
+            int calls=0; bool saw_marker=false;
+            auto bigtool=[](const std::string &,const json &,const execution_context &) -> json {
+                return {{"ok",true},{"text",std::string(60000,'y')}};
+            };
+            r=w.run(bigjob,[&](const json & transcript,const execution_context &) -> inference_result {
+                ++calls;
+                for (const auto & e : transcript["events"])
+                    if (e.value("kind","")=="transcript_windowed") saw_marker=true;
+                if (calls<=8) return {"{\"tool\":\"read_fact\",\"arguments\":{}}",1};
+                return {"{\"final\":\"windowed done\"}",1};
+            },bigtool);
+            CHECK(r.succeeded()); CHECK(saw_marker);
+            CHECK(r.evidence.value("transcript_omitted_events",size_t(0))>0);
+        }
         std::atomic<bool> entered{false},release{false}; result threaded;
         std::thread owner([&] {
             threaded=w.run(task("busy"),[&](const json &,const execution_context &) -> inference_result {

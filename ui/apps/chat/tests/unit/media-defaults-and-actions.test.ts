@@ -8,20 +8,21 @@ vi.mock('#lib/services/index.ts', () => ({
 	}
 }));
 
-import { mediaDefaultsStore } from '#lib/stores/media-defaults.svelte.ts';
 import { mediaChatJobsStore } from '#lib/stores/media-chat-jobs.svelte.ts';
+import { mediaDefaultsStore } from '#lib/stores/media-defaults.svelte.ts';
 
 function makeLocalStorage() {
 	const map = new Map<string, string>();
+
 	return {
+		clear: () => map.clear(),
 		getItem: (k: string) => map.get(k) ?? null,
-		setItem: (k: string, v: string) => {
-			map.set(k, String(v));
-		},
 		removeItem: (k: string) => {
 			map.delete(k);
 		},
-		clear: () => map.clear()
+		setItem: (k: string, v: string) => {
+			map.set(k, String(v));
+		}
 	};
 }
 
@@ -29,9 +30,10 @@ describe('mediaDefaultsStore (server-owned defaults)', () => {
 	beforeEach(() => {
 		postOpMock.mockReset();
 		const ls = makeLocalStorage();
+
 		Object.defineProperty(globalThis, 'window', {
-			value: { localStorage: ls },
 			configurable: true,
+			value: { localStorage: ls },
 			writable: true
 		});
 		mediaDefaultsStore.profiles = [];
@@ -47,47 +49,47 @@ describe('mediaDefaultsStore (server-owned defaults)', () => {
 			JSON.stringify({ image: 'stale-browser-id' })
 		);
 		postOpMock.mockResolvedValueOnce({
-			ok: true,
-			profiles: [
-				{ id: 'flux2', kind: 'image', valid: true, capabilities: ['image'] },
-				{
-					id: 'wan-s2v',
-					kind: 'video',
-					valid: true,
-					capabilities: ['video', 'video_audio_conditioned']
-				}
-			],
 			actions: [
 				{
+					available: true,
+					capability: 'image',
+					default_profile: 'flux2',
+					icon: 'image',
 					id: 'create_image',
 					label: 'Create image',
-					capability: 'image',
 					op: 'media.generate_image',
-					icon: 'image',
-					output_mime: ['image/png'],
-					required_fields: ['prompt'],
 					optional_fields: ['seed'],
-					default_profile: 'flux2',
-					available: true
+					output_mime: ['image/png'],
+					required_fields: ['prompt']
 				},
 				{
+					available: true,
+					capability: 'video_audio_conditioned',
+					default_profile: 'wan-s2v',
+					icon: 'clapperboard-audio',
 					id: 'create_video_from_audio',
 					label: 'Create video from audio',
-					capability: 'video_audio_conditioned',
 					op: 'media.generate_video',
-					icon: 'clapperboard-audio',
-					output_mime: ['video/x-msvideo'],
-					required_fields: ['prompt', 'reference_image', 'ref_audio'],
 					optional_fields: ['fps'],
-					default_profile: 'wan-s2v',
-					available: true
+					output_mime: ['video/x-msvideo'],
+					required_fields: ['prompt', 'reference_image', 'ref_audio']
 				}
 			],
 			defaults: {
 				image: 'flux2',
 				video: 'wan-s2v',
 				video_audio_conditioned: 'wan-s2v'
-			}
+			},
+			ok: true,
+			profiles: [
+				{ capabilities: ['image'], id: 'flux2', kind: 'image', valid: true },
+				{
+					capabilities: ['video', 'video_audio_conditioned'],
+					id: 'wan-s2v',
+					kind: 'video',
+					valid: true
+				}
+			]
 		});
 
 		await mediaDefaultsStore.refresh();
@@ -103,23 +105,23 @@ describe('mediaDefaultsStore (server-owned defaults)', () => {
 		mediaDefaultsStore.defaults = { image: 'flux2' };
 		mediaDefaultsStore.actions = [
 			{
+				available: true,
+				capability: 'image',
+				default_profile: 'flux2',
+				icon: 'image',
 				id: 'create_image',
 				label: 'Create image',
-				capability: 'image',
 				op: 'media.generate_image',
-				icon: 'image',
-				output_mime: ['image/png'],
-				required_fields: ['prompt'],
 				optional_fields: [],
-				default_profile: 'flux2',
-				available: true
+				output_mime: ['image/png'],
+				required_fields: ['prompt']
 			}
 		];
 
 		postOpMock.mockResolvedValueOnce({
-			ok: true,
+			actions: [{ ...mediaDefaultsStore.actions[0], default_profile: 'qwen-image' }],
 			defaults: { image: 'qwen-image' },
-			actions: [{ ...mediaDefaultsStore.actions[0], default_profile: 'qwen-image' }]
+			ok: true
 		});
 		await mediaDefaultsStore.setDefault('image', 'qwen-image');
 		expect(postOpMock).toHaveBeenCalledWith('media.set_default', {
@@ -129,8 +131,8 @@ describe('mediaDefaultsStore (server-owned defaults)', () => {
 		expect(mediaDefaultsStore.get('image')).toBe('qwen-image');
 
 		postOpMock.mockResolvedValueOnce({
-			ok: false,
-			error: 'invalid media profile'
+			error: 'invalid media profile',
+			ok: false
 		});
 		await expect(mediaDefaultsStore.setDefault('image', 'broken')).rejects.toThrow(
 			/invalid media profile/i
@@ -150,21 +152,21 @@ describe('mediaChatJobsStore', () => {
 
 	it('scopes direct media jobs per conversation and dismisses cleanly', () => {
 		mediaChatJobsStore.add({
-			jobId: 'j1',
-			convKey: 'conv-a',
 			actionId: 'create_image',
 			actionLabel: 'Create image',
 			capability: 'image',
+			convKey: 'conv-a',
+			jobId: 'j1',
 			op: 'media.generate_image',
 			profileId: 'flux2',
 			prompt: 'teapot'
 		});
 		mediaChatJobsStore.add({
-			jobId: 'j2',
-			convKey: 'conv-b',
 			actionId: 'generate_speech',
 			actionLabel: 'Generate speech',
 			capability: 'speech',
+			convKey: 'conv-b',
+			jobId: 'j2',
 			op: 'media.generate_speech',
 			profileId: 'tts',
 			prompt: 'hello world'
@@ -177,28 +179,28 @@ describe('mediaChatJobsStore', () => {
 
 	it('syncs durable server jobs and migrates draft jobs on first conversation id', async () => {
 		postOpMock.mockResolvedValueOnce({
-			ok: true,
 			jobs: {
 				j9: {
-					id: 'j9',
-					state: 'completed',
-					kind: 'image',
-					capability: 'image',
 					action: 'create_image',
+					capability: 'image',
+					conversation_id: 'draft-test1',
+					id: 'j9',
+					kind: 'image',
 					profile_id: 'flux2',
 					prompt: 'server job',
-					conversation_id: 'draft-test1',
-					started_at: 100
+					started_at: 100,
+					state: 'completed'
 				}
-			}
+			},
+			ok: true
 		});
 		await mediaChatJobsStore.sync(undefined, true);
 		expect(mediaChatJobsStore.forConversation(undefined).map((j) => j.jobId)).toEqual(['j9']);
 
 		postOpMock.mockResolvedValueOnce({
-			ok: true,
+			attached_job_ids: ['j9'],
 			conversation_id: 'conv-real',
-			attached_job_ids: ['j9']
+			ok: true
 		});
 		await mediaChatJobsStore.attachDraftToConversation('conv-real');
 		expect(postOpMock).toHaveBeenLastCalledWith('media.attach_conversation', {

@@ -1,6 +1,8 @@
 #include "server-media-cache.h"
 
+#include <atomic>
 #include <chrono>
+#include <thread>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -85,6 +87,19 @@ static int run() {
     CHECK(identity_a != identity_b);
     CHECK(encoder_identity("") == std::string());
 
+    // 9.3 - strong identity: a same-size mid-file rewrite with the original
+    // timestamp restored is still detected (head/tail sampling missed this).
+    {
+        const fs::path strong = root / "encoder-strong.gguf";
+        write_bytes(strong, std::string(4096, 'a'));
+        const auto stamp = fs::last_write_time(strong);
+        const std::string before = encoder_identity(strong.u8string());
+        flip_byte(strong, 2048);
+        fs::last_write_time(strong, stamp);
+        CHECK(fs::file_size(strong) == 4096);
+        CHECK(encoder_identity(strong.u8string()) != before);
+    }
+
     // Key derivation is deterministic and field-sensitive.
     CHECK(make_key().hex() == make_key().hex());
     CHECK(make_key().hex() != make_key(1).hex());
@@ -93,6 +108,13 @@ static int run() {
         chunk_key bad = make_key();
         bad.content_id = "not-a-hash";
         CHECK(!bad.valid());
+        // 9.3 - geometry is part of the representation identity.
+        chunk_key shaped = make_key();
+        shaped.geometry = "t1:npos=4:grid=2x2";
+        chunk_key reshaped = shaped;
+        reshaped.geometry = "t1:npos=4:grid=4x1";
+        CHECK(shaped.hex() != reshaped.hex());
+        CHECK(shaped.hex() != make_key().hex());
         bad = make_key();
         bad.n_tokens = 0;
         CHECK(!bad.valid());
@@ -229,6 +251,53 @@ static int run() {
         const auto st = fresh.snapshot();
         CHECK(st.ssd_bytes <= small.ssd_limit_bytes);
         CHECK(c.snapshot().evictions >= 1); // eviction happened in the writer instance
+    }
+
+    // 9.3 - single-flight: concurrent identical encodes run the work once;
+    // a shared failure publishes nothing and the next attempt can succeed.
+    {
+        cache c(cfg);
+        const auto key = make_key(0, 'f', '9');
+        std::atomic<int> runs{0};
+        const std::function<bool()> work = [&]() {
+            ++runs;
+            std::this_thread::sleep_for(std::chrono::milliseconds(60));
+            const auto rows = make_rows(key.n_tokens * key.n_embd, 1.0f);
+            c.store(key, rows.data(), rows.size());
+            return true;
+        };
+        cache::flight_outcome outcomes[4];
+        std::vector<std::thread> threads;
+        for (int i = 0; i < 4; ++i) {
+            threads.emplace_back([&, i]() { outcomes[i] = c.run_single_flight(key, work); });
+        }
+        for (auto & thread : threads) thread.join();
+        CHECK(runs.load() == 1);
+        int leaders = 0, followers_ok = 0;
+        for (const auto outcome : outcomes) {
+            if (outcome == cache::flight_outcome::leader_ran_ok) ++leaders;
+            if (outcome == cache::flight_outcome::follower_shared_ok) ++followers_ok;
+        }
+        CHECK(leaders == 1 && followers_ok == 3);
+        std::vector<float> loaded;
+        CHECK(c.lookup(key, loaded) && loaded.size() == key.n_tokens * key.n_embd);
+
+        const auto fail_key = make_key(0, 'f', '8');
+        std::atomic<int> fail_runs{0};
+        const auto fail_outcome = c.run_single_flight(fail_key, [&]() {
+            ++fail_runs;
+            return false;
+        });
+        CHECK(fail_outcome == cache::flight_outcome::leader_ran_failed && fail_runs.load() == 1);
+        CHECK(!c.lookup(fail_key, loaded)); // failure published no valid entry
+        const auto retry_outcome = c.run_single_flight(fail_key, [&]() {
+            ++fail_runs;
+            const auto rows = make_rows(fail_key.n_tokens * fail_key.n_embd, 2.0f);
+            c.store(fail_key, rows.data(), rows.size());
+            return true;
+        });
+        CHECK(retry_outcome == cache::flight_outcome::leader_ran_ok && fail_runs.load() == 2);
+        CHECK(c.lookup(fail_key, loaded)); // the key was not wedged by the failure
     }
 
     fs::remove_all(root);

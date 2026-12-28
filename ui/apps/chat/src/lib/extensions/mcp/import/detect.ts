@@ -363,6 +363,7 @@ export function createFileListFileSystem(files: File[]): {
 	rootName: string;
 } {
 	const byPath = new Map<string, File>();
+
 	let rootName = '';
 
 	for (const file of files) {
@@ -391,6 +392,7 @@ export function createFileListFileSystem(files: File[]): {
 		fs: {
 			async kind(path) {
 				if (!path) return 'dir';
+
 				if (byPath.has(path.toLowerCase())) return 'file';
 
 				return directoryExists(path) ? 'dir' : 'missing';

@@ -67,6 +67,30 @@ _VER_FILE = Path(__file__).resolve().parent / 'version.json'
 VERSION = json.loads(_VER_FILE.read_text(encoding='utf-8')) if _VER_FILE.is_file() else {'release': 'v0.2.5-HIP-Runtime'}
 
 
+# Lane G - device-cap split (see create_portable_release.py): the staged
+# DIRECTORY is seeded with user-data/settings.json carrying this device's
+# RAM limits; the ZIP artifact must contain no user-data/ at all.
+DEVICE_RAM_CEILING_BYTES = 14000000000
+DEVICE_MIN_FREE_RAM_MIB = 2048
+
+
+def validate_seeded_device_settings(settings):
+    if not isinstance(settings, dict) or settings.get('schema') != 2:
+        raise ValueError('Seeded user-data/settings.json must be schema 2')
+    limits = settings.get('limits')
+    if not isinstance(limits, dict):
+        raise ValueError('Seeded user-data/settings.json is missing limits')
+    if (limits.get('MaxSystemRamBytes') != DEVICE_RAM_CEILING_BYTES or
+            limits.get('MinFreeRamMiB') != DEVICE_MIN_FREE_RAM_MIB):
+        raise ValueError(
+            'Seeded device RAM limits mismatch: ' + repr(limits) +
+            f' (expected MaxSystemRamBytes={DEVICE_RAM_CEILING_BYTES}, MinFreeRamMiB={DEVICE_MIN_FREE_RAM_MIB})')
+
+
+def zip_user_data_entries(names):
+    return [n for n in names if n.startswith('user-data/')]
+
+
 def validate_owner_accepted_gate(gate):
     authorization = gate.get('owner_authorization')
     date = gate.get('owner_authorization_date')
@@ -99,6 +123,11 @@ def main():
     a = ap.parse_args()
     p = Path(a.archive)
     is_directory = p.is_dir()
+    # Lane G seeded-settings mode: a freshly staged directory must carry
+    # user-data/settings.json with the device RAM limits, while user-data/
+    # stays out of the manifest/archive view exactly like the ZIP split.
+    # --ignore-user-data keeps the legacy installed-package semantics.
+    seeded_mode = is_directory and not a.ignore_user_data
     if is_directory:
         # Directory deliverable: there is no single archive digest and no
         # external .sha256 sidecar, so the tree itself is the validated input.
@@ -106,12 +135,13 @@ def main():
         for f in sorted(p.rglob('*')):
             if f.is_file():
                 rel = f.relative_to(p).as_posix()
-                if a.ignore_user_data and rel.startswith('user-data/'):
+                if (a.ignore_user_data or seeded_mode) and rel.startswith('user-data/'):
                     continue
                 h.update(rel.encode() + b'\0')
                 h.update(f.read_bytes())
         digest = h.hexdigest()
-        archive_context = contextlib.nullcontext(DirectoryArchive(p, ignore_user_data=a.ignore_user_data))
+        archive_context = contextlib.nullcontext(
+            DirectoryArchive(p, ignore_user_data=seeded_mode or a.ignore_user_data))
     else:
         h = hashlib.sha256()
         with p.open('rb') as f:
@@ -124,6 +154,12 @@ def main():
         archive_context = zipfile.ZipFile(p)
     with archive_context as z:
         files = z.namelist()
+        if not is_directory:
+            device_entries = zip_user_data_entries(files)
+            if device_entries:
+                raise ValueError(
+                    'ZIP must not contain device-local user-data (settings/state stay staged-dir only): ' +
+                    ', '.join(sorted(device_entries)[:5]))
         if len(files) != len(set(n.casefold() for n in files)):
             raise ValueError('Duplicate/case-colliding ZIP paths')
         for n in files:
@@ -136,6 +172,13 @@ def main():
             if re.search(r'(^|/)(tests?|benchmarks?|historical)/', n, re.I) or n.lower().endswith('.gguf'):
                 raise ValueError('Forbidden package content: ' + n)
         manifest = json.loads(z.read('package-manifest.json'))
+        if seeded_mode:
+            seeded_path = p / 'user-data' / 'settings.json'
+            if not seeded_path.is_file():
+                raise ValueError('Staged directory is missing seeded user-data/settings.json (device RAM caps)')
+            validate_seeded_device_settings(json.loads(seeded_path.read_text(encoding='utf-8-sig')))
+            if manifest.get('user_data_in_zip') is not False:
+                raise ValueError('Manifest must declare user_data_in_zip=false (dir/zip split)')
         provenance = json.loads(z.read('build-provenance.json'))
         validate_worker_image(z.read('bin/llama-tool-worker.exe'))
         if manifest['schema'] != 1 or manifest['release'] != VERSION['release']:

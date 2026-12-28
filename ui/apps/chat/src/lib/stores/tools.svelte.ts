@@ -53,6 +53,8 @@ class ToolsStore {
 	// server tools that resolve their paths against the working directory,
 	// as declared by the server in its `/tools` listing
 	private cwdAwareTools = $state(new SvelteSet<string>());
+	// declared `/tools` family group label per tool name (older servers declare none)
+	private _serverToolGroups = $state<Record<string, string>>({});
 
 	get allToolDefinitions(): OpenAIToolDefinition[] {
 		return this.allTools.map((t) => t.definition);
@@ -72,7 +74,7 @@ class ToolsStore {
 		};
 
 		for (const provider of this.enabledProviders) {
-			for (const { definition, groupId, groupLabel } of provider.entries()) {
+			for (const { definition, groupId, groupLabel, label, description } of provider.entries()) {
 				const name = definition.function.name;
 
 				push({
@@ -80,7 +82,9 @@ class ToolsStore {
 					key: this.getToolKey(provider.source, name, groupId),
 					serverId: groupId,
 					serverName: groupLabel,
-					source: provider.source
+					source: provider.source,
+					...(label ? { label } : {}),
+					...(description ? { description } : {})
 				});
 			}
 		}
@@ -191,6 +195,11 @@ class ToolsStore {
 			agentMode.serverHasTools = toolInfos.length > 0;
 			this.cwdAwareTools = new SvelteSet(
 				toolInfos.filter((info) => info.uses_cwd).map((info) => info.tool)
+			);
+			this._serverToolGroups = Object.fromEntries(
+				toolInfos
+					.filter((info) => typeof info.group === 'string' && info.group.trim())
+					.map((info) => [info.tool, info.group as string])
 			);
 		} catch (err) {
 			this._error = err instanceof Error ? err.message : String(err);
@@ -326,6 +335,11 @@ class ToolsStore {
 				this.cwdAwareTools.has(name) && !disabledTools.has(this.getToolKey(ToolSource.SERVER, name))
 			);
 		});
+	}
+
+	/** The family group label the server declares for a tool, when it declares one */
+	serverToolGroupOf(name: string): string | undefined {
+		return this._serverToolGroups[name];
 	}
 
 	hasServerTool(name: BuiltInTool): boolean {

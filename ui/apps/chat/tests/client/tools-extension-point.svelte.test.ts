@@ -92,6 +92,25 @@ describe('tools panel', () => {
 		});
 	});
 
+	it('keeps llama-server groups out of the MCP servers list', () => {
+		(toolsStore as unknown as { _serverTools: unknown[] })._serverTools = [
+			{ function: { name: 'glance', parameters: {} }, type: 'function' }
+		];
+
+		try {
+			withPanel((panel) => {
+				// Computer use is llama-server's own group: listed in the main tools
+				// list (serverGroups/providerGroups), never among the MCP servers.
+				expect(panel.serverGroups.map((g) => g.serverId)).toContain('computer-use');
+				expect(panel.otherGroups.map((g) => g.serverId)).not.toContain('computer-use');
+				expect(panel.otherGroups.map((g) => g.serverId)).toEqual([serverId]);
+				expect(panel.providerGroups.map((g) => g.serverId)).toContain('computer-use');
+			});
+		} finally {
+			(toolsStore as unknown as { _serverTools: unknown[] })._serverTools = [];
+		}
+	});
+
 	it('grays an MCP server group out while the MCP category is off', async () => {
 		await conversationsStore.preferences.toggleCategory(ToolSource.MCP);
 

@@ -10,6 +10,7 @@
 <script lang="ts">
 	import ModelAvatar from '../ModelAvatar.svelte';
 	import ModelId from '../ModelId.svelte';
+	import ModelsSelectorEmpty from './ModelsSelectorEmpty.svelte';
 	import ModelsSelectorReasoning from './ModelsSelectorReasoning.svelte';
 	import { SearchInput } from '@ggml-org/llama-ui/app/forms';
 	import {
@@ -395,7 +396,11 @@
 
 			{#if showFull}
 				{#if isEmpty}
-					<p class="px-4 py-3 text-body-sm text-muted-foreground">{emptyMessage}</p>
+					{#if searchTerm}
+						<p class="px-4 py-3 text-body-sm text-muted-foreground">{emptyMessage}</p>
+					{:else}
+						<ModelsSelectorEmpty />
+					{/if}
 				{:else}
 					{#each fullGroups as group (group.key)}
 						<InsetList title={group.title}>
@@ -414,7 +419,11 @@
 						{/each}
 					</InsetList>
 				{:else if isEmpty}
-					<p class="px-4 text-body-sm text-muted-foreground">{emptyMessage}</p>
+					{#if searchTerm}
+						<p class="px-4 text-body-sm text-muted-foreground">{emptyMessage}</p>
+					{:else}
+						<ModelsSelectorEmpty />
+					{/if}
 				{/if}
 
 				<InsetList>

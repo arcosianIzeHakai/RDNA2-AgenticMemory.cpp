@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ContextGaugeDrawer from './ChatFormContextGauge/ContextGaugeDrawer.svelte';
+	import ChatFormMediaBar from './ChatFormMediaBar.svelte';
 	import { microphoneUnavailableReason, warmUpVoiceCapture } from '@ggml-org/llama-voice';
 	import { VoiceRecorder } from '@ggml-org/llama-voice/svelte';
 	import { Maximize, Minimize } from '@lucide/svelte';
@@ -47,28 +48,13 @@
 		SpecialFileType
 	} from '#lib/enums/index.ts';
 	import { type ComposerHandle, extensions } from '#lib/extensions/index.ts';
-	import { mediaDefaultsStore } from '#lib/stores/media-defaults.svelte.ts';
-	import { mediaChatJobsStore } from '#lib/stores/media-chat-jobs.svelte.ts';
-	import { RuntimeService } from '#lib/services/index.ts';
-	import {
-		mediaActionPlaceholder,
-		mediaKindFromOp,
-		mediaOptions,
-		mediaProfilesForCapability,
-		mediaReceipt,
-		mediaRecord,
-		mediaRequest,
-		mediaValidateActionFields,
-		type MediaAction
-	} from '#lib/utils/media-generation.mjs';
-	import ChatFormMediaBar from './ChatFormMediaBar.svelte';
-	import { page } from '$app/state';
 	import { useChatFormExpansion } from '#lib/hooks/use-chat-form-expansion.svelte.ts';
 	import { useChatFormPickers } from '#lib/hooks/use-chat-form-pickers.svelte.ts';
 	import {
 		useChatFormVoice,
 		type VoiceRecorderLike
 	} from '#lib/hooks/use-chat-form-voice.svelte.ts';
+	import { RuntimeService } from '#lib/services/index.ts';
 	import { agentMode } from '#lib/stores/agent-mode.svelte.ts';
 	import {
 		backgroundTasksStore,
@@ -83,6 +69,8 @@
 		uiStore,
 		voiceTranscriptsStore
 	} from '#lib/stores/index.ts';
+	import { mediaChatJobsStore } from '#lib/stores/media-chat-jobs.svelte.ts';
+	import { mediaDefaultsStore } from '#lib/stores/media-defaults.svelte.ts';
 	import type { FileMentionEntry } from '#lib/types/index.ts';
 	import {
 		buildMentionInsertion,
@@ -92,6 +80,17 @@
 		parseClipboardContent,
 		uuid
 	} from '#lib/utils/index.ts';
+	import {
+		type MediaAction,
+		mediaActionPlaceholder,
+		mediaKindFromOp,
+		mediaOptions,
+		mediaProfilesForCapability,
+		mediaReceipt,
+		mediaRecord,
+		mediaRequest,
+		mediaValidateActionFields	} from '#lib/utils/media-generation.mjs';
+	import { page } from '$app/state';
 	import { onMount, tick, untrack } from 'svelte';
 	import type { ClassValue } from 'svelte/elements';
 	import { toast } from 'svelte-sonner';
@@ -408,6 +407,7 @@
 			true
 		);
 		const preferred = action.default_profile || mediaDefaultsStore.get(action.capability);
+
 		mediaProfileId =
 			preferred && validMatches.some((p) => p.id === preferred)
 				? preferred
@@ -424,6 +424,7 @@
 
 	async function setMediaDefault() {
 		if (!activeMediaAction || !mediaProfileId) return;
+
 		try {
 			await mediaDefaultsStore.setDefault(activeMediaAction.capability, mediaProfileId);
 			mediaError = '';
@@ -434,39 +435,53 @@
 
 	async function submitDirectMedia(): Promise<void> {
 		const action = activeMediaAction;
+
 		if (!action || mediaSubmitting) return;
+
 		const validationError = mediaValidateActionFields(action, value, mediaFields);
+
 		if (validationError) {
 			mediaError = validationError;
+
 			return;
 		}
+
 		const chosenProfile = mediaProfileId || mediaDefaultsStore.get(action.capability);
+
 		if (!chosenProfile) {
 			mediaError = `No valid profile configured for ${action.label.toLowerCase()}. Configure one in Settings.`;
+
 			return;
 		}
+
 		try {
 			let parsedSeed: number | undefined;
+
 			if (mediaSeed.trim()) {
 				parsedSeed = Number(mediaSeed);
+
 				if (!Number.isSafeInteger(parsedSeed) || parsedSeed < 0) {
 					mediaError = 'Enter a nonnegative integer seed or leave it blank.';
+
 					return;
 				}
 			} else {
 				const buf = new Uint32Array(1);
+
 				crypto.getRandomValues(buf);
 				parsedSeed = buf[0] & 0x7fffffff;
 			}
+
 			const kind = mediaKindFromOp(action.op);
 			const opts = mediaOptions(mediaFields, kind);
 			const promptText = value.trim();
 			const params = mediaRequest(chosenProfile, promptText, {
-				seed: parsedSeed,
 				replay: false,
+				seed: parsedSeed,
 				values: opts
 			});
 			const convKey = mediaChatJobsStore.activeKey(page.params.id);
+
 			params.action = action.id;
 			params.capability = action.capability;
 			params.conversation_id = convKey;
@@ -474,21 +489,24 @@
 			mediaError = '';
 			const answer = await RuntimeService.postOp(action.op, params);
 			const jobId = mediaReceipt(answer);
+
 			if (!jobId) {
 				mediaError = String(mediaRecord(answer).error || 'Generation was refused.');
+
 				return;
 			}
+
 			mediaChatJobsStore.add({
-				jobId,
-				convKey,
 				actionId: action.id,
 				actionLabel: action.label,
 				capability: action.capability,
+				convKey,
+				jobId,
 				op: action.op,
 				profileId: chosenProfile,
 				prompt: promptText,
-				values: opts,
-				seed: parsedSeed
+				seed: parsedSeed,
+				values: opts
 			});
 			value = '';
 			onValueChange?.('');
@@ -931,6 +949,7 @@
 	async function submit() {
 		if (activeMediaAction) {
 			await submitDirectMedia();
+
 			return;
 		}
 
@@ -1223,14 +1242,14 @@
 							isVoiceRefining={voice.isRefining}
 							micWarning={micUnavailableReason ?? micError}
 							onAddMenuOpen={() => (isToolsPanelOpen = false)}
+							onCreateMedia={(action) => {
+								enterMediaMode(action);
+							}}
 							onFileUpload={handleFileUpload}
 							onFilesSelect={handleFileSelect}
 							onMicClick={handleMicClick}
 							{onStop}
 							onSystemModeExit={systemMode ? onSystemModeExit : undefined}
-							onCreateMedia={(action) => {
-								enterMediaMode(action);
-							}}
 							onSystemPromptClick={() =>
 								onSystemPromptClick?.({ files: uploadedFiles, message: value })}
 							onToolsClick={() => (isToolsPanelOpen = true)}

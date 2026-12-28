@@ -296,12 +296,14 @@ static void test_branch_store_fork_fallback() {
         CHECK(forked_meta.visible_after == source_meta.visible_after);
         // Copy, not alias: a later write to the source store leaves the fork
         // metadata untouched.
-        std::ifstream before_stream(forked_db, std::ios::binary);
-        const std::string before((std::istreambuf_iterator<char>(before_stream)), std::istreambuf_iterator<char>());
+        const auto read_all = [](const fs::path & path) {
+            std::ifstream stream(path, std::ios::binary);
+            return std::string((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+        };
+        const std::string before = read_all(forked_db);
         const auto mutation = store.capture_messages(id, json::array({{{"role", "user"}, {"content", "Mutation after the fork."}}}));
         CHECK(mutation.enabled);
-        std::ifstream after_stream(forked_db, std::ios::binary);
-        const std::string after((std::istreambuf_iterator<char>(after_stream)), std::istreambuf_iterator<char>());
+        const std::string after = read_all(forked_db);
         CHECK(before == after);
         const branch_metadata reread = read_branch_metadata(forked_db, forked_branch);
         CHECK(reread.source_ids == source_meta.source_ids);
@@ -359,10 +361,43 @@ static void test_branch_store_fork_fallback() {
             CHECK(!fs::exists(root / "refused-root" / hash_sha256_hex(id.profile_id.data(), id.profile_id.size())));
         }
 
+        // 9.7 - sentinels: an unrelated file in the fork destination survives
+        // a re-fork (only the fork's own files are replaced), and a
+        // pre-existing profile directory without a database (holding an
+        // unrelated sentinel) refuses the restore with the sentinel intact.
+        {
+            {
+                std::ofstream out(dest / "keep-sentinel.txt", std::ios::binary);
+                out << "do not delete";
+            }
+            const fs::path sentinel_root = root / "sentinel-root";
+            const fs::path sentinel_profile =
+                    sentinel_root / hash_sha256_hex(id.profile_id.data(), id.profile_id.size());
+            fs::create_directories(sentinel_profile);
+            {
+                std::ofstream out(sentinel_profile / "sentinel.txt", std::ios::binary);
+                out << "pre-existing profile content";
+            }
+            server_memory_archive::archive::branch_store_restore refused_sentinel;
+            CHECK(!store.restore_branch_store_fork(id, forked_branch, dest.u8string(),
+                    sentinel_root.u8string(), refused_sentinel, error));
+            CHECK(!error.empty());
+            CHECK(fs::is_regular_file(sentinel_profile / "sentinel.txt"));
+            std::ifstream sentinel(sentinel_profile / "sentinel.txt");
+            const std::string sentinel_bytes((std::istreambuf_iterator<char>(sentinel)),
+                                             std::istreambuf_iterator<char>());
+            CHECK(sentinel_bytes == "pre-existing profile content");
+        }
+
         // Idempotent: re-forking overwrites cleanly with the same accounting.
         server_memory_archive::archive::branch_store_fork again;
-        CHECK(store.fork_branch_store(id, forked_branch, dest.u8string(), again, error));
+        const bool reforked = store.fork_branch_store(id, forked_branch, dest.u8string(), again, error);
+        if (!reforked) {
+            std::fprintf(stderr, "re-fork failed: %s\n", error.c_str());
+        }
+        CHECK(reforked);
         CHECK(again.files == fork.files && again.bytes == fork.bytes);
+        CHECK(fs::is_regular_file(dest / "keep-sentinel.txt"));
 
         // An unknown branch has nothing to fork.
         server_memory_archive::archive::branch_store_fork missing;

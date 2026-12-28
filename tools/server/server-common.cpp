@@ -149,6 +149,7 @@ json format_error_response(const std::string & message, const enum error_type ty
 
 json server_slot_stats::to_json() const {
     json base = {
+        {"visual_input_receipt", visual_input_receipt},
         {"cache_n",                n_prompt_cached},
         {"cache_lcp_n",            cache_lcp_n},
         {"cache_planned_n",        cache_planned_n},
@@ -659,20 +660,37 @@ std::pair<const mtmd::input_chunk_ptr *, size_t> server_tokens::find_next_media_
     return { nullptr, 0 };
 }
 
+std::vector<std::string> server_tokens::media_content_ids() const {
+    std::vector<std::string> ids;
+    for (const auto & item : map_idx_to_media) {
+        const char * id = mtmd_input_chunk_get_id(item.second.get());
+        if (id && *id && std::find(ids.begin(), ids.end(), id) == ids.end()) ids.emplace_back(id);
+    }
+    return ids;
+}
+
 uint32_t server_tokens::media_chunk_ordinal(size_t idx) const {
-    // Deterministic position of this chunk among the chunks of the same media
-    // input (one media can split into several chunks: image slices, audio
-    // tracks). Identical requests produce identical ordinals, so it can be
-    // part of a persistent cache key without depending on processing order.
+    // 9.3 - input-local ordinal: position of this chunk among the chunks of
+    // the SAME media input instance. One media input expands to a contiguous
+    // run of chunks sharing one content id, so the ordinal counts only the
+    // contiguous same-id run ending at idx. The same media appearing again
+    // later in the request (a new input instance with identical content)
+    // restarts at ordinal 0 for its first chunk, so repeated identical media
+    // at different request positions produce identical cache keys instead of
+    // missing because earlier identical chunks shifted the ordinal.
     const auto target = map_idx_to_media.find(idx);
     if (target == map_idx_to_media.end() || !target->second) return 0;
     const char * target_id = mtmd_input_chunk_get_id(target->second.get());
     if (!target_id || !*target_id) return 0;
     uint32_t ordinal = 0;
-    for (auto it = map_idx_to_media.begin(); it != target; ++it) {
-        if (!it->second) continue;
-        const char * id = mtmd_input_chunk_get_id(it->second.get());
-        if (id && std::strcmp(id, target_id) == 0) ++ordinal;
+    auto it = target;
+    while (it != map_idx_to_media.begin()) {
+        auto prev = std::prev(it);
+        if (!prev->second) break;
+        const char * id = mtmd_input_chunk_get_id(prev->second.get());
+        if (!id || std::strcmp(id, target_id) != 0) break;
+        ++ordinal;
+        it = prev;
     }
     return ordinal;
 }

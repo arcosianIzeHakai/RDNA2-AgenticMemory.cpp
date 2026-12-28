@@ -233,16 +233,22 @@ export type { SplashDimensions } from './splash';
 // Argus missions and the Round Table board
 export type {
 	ArgusActionResult,
+	ArgusConsultResult,
+	ArgusContextSource,
+	ArgusSubjectKind,
 	BoardCriterionVerdict,
 	BoardMemberTake,
 	BoardReview,
 	DoDCriterion,
 	DoDTask,
+	InvocationActor,
 	Mission,
+	MissionBackgroundTask,
 	MissionBudgets,
 	MissionDetail,
-	MissionDriveRound,
 	MissionDraft,
+	MissionDraftMode,
+	MissionDriveRound,
 	MissionMember,
 	MissionNode,
 	MissionRoundTable,
@@ -250,5 +256,6 @@ export type {
 	MissionStatus,
 	MissionStep,
 	MissionSuggestion,
+	MissionTaskState,
 	MissionTreeUsage
 } from './missions';

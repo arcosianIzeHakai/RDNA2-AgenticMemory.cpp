@@ -35,6 +35,11 @@ target_link_libraries(rdna2-media-worker PRIVATE stable-diffusion hip::host adva
 if(MSVC)
     target_compile_options(rdna2-media-worker PRIVATE /utf-8 /EHsc)
 endif()
+if(MSVC)
+    target_link_options(rdna2-media-worker PRIVATE /Brepro)
+elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    target_link_options(rdna2-media-worker PRIVATE "LINKER:/Brepro")
+endif()
 
 add_executable(rdna2-conditioning-store-test EXCLUDE_FROM_ALL
     conditioning_store_test.cpp rdna2_conditioning_store.cpp)

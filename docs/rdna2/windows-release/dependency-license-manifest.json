@@ -231,6 +231,14 @@
       "sha256": "89860eba470df892c1e7d713b357a648626d0717c150f5f72cd12f29ecb1d8a0",
       "primary_source": "https://github.com/Anbeeld/beellama.cpp/tree/6e10ebe3a87e712911b7c9e0f9f36d7abd2a3552/vendor/sheredom/subprocess.h",
       "provenance": "Exact license block extracted from pinned native source header; no application code"
+    },
+    {
+      "component": "Practical-RIFE IFNet_HDv3 (rife_hip weights + architecture)",
+      "license": "MIT",
+      "notice_file": "licenses/rife-LICENSE.txt",
+      "sha256": "7932fb49341512b959b1744a6d9cbb39e5a1ec89da438a34d0454d5d8df9fecd",
+      "primary_source": "https://raw.githubusercontent.com/hzwer/Practical-RIFE/main/LICENSE",
+      "provenance": "Upstream MIT license text verbatim; weights from mlx-community/RIFE-4.25 (commit 6b650eaa5664aab280119511fe944861491aa15e); full text also in deps thirdparty/rife/README.md"
     }
   ],
   "redistribution_basis": "Verbatim MIT, Apache-2.0/LLVM-exception, BSD and component notice files retained for included public upstream/TheRock/native components",

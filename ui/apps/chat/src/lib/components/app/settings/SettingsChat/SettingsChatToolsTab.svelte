@@ -118,7 +118,16 @@
 										<IconComponent class={ICON_CLASS_DEFAULT} />
 									{/if}
 
-									<TruncatedText class="min-w-0" showTooltip={true} text={displayLabel} />
+									<span class="flex min-w-0 flex-col">
+										<TruncatedText class="min-w-0" showTooltip={true} text={displayLabel} />
+										{#if display.description}
+											<TruncatedText
+												class="min-w-0 text-caption text-muted-foreground"
+												showTooltip={true}
+												text={display.description}
+											/>
+										{/if}
+									</span>
 
 									{#if environment}
 										{@const where = TOOL_ENVIRONMENT_UI[environment]}

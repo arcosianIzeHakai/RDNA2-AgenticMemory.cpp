@@ -146,6 +146,54 @@ int main() {
             CHECK(d.stats().consumed == 1);
         }
 
+        // 9.10 - a callback that returns a failure shape (or sets error) is a
+        // FAILED early execution with a failure receipt: no success counter,
+        // no completed state. Cancellation distinctions are unchanged above.
+        {
+            auto failing = [](const call &, std::string & error) -> json {
+                error = "backend unavailable";
+                return {{"isError", true}, {"error", error}};
+            };
+            config c;
+            c.enabled = true;
+            c.max_early_dispatches = 8;
+            dispatcher d(c, read_only, failing);
+            CHECK(d.submit(call{"fail-1", "count_tool", {{"x", 1}}}));
+            result r;
+            CHECK(d.wait("fail-1", r, 5000));
+            CHECK(r.state_value == state::failed);
+            CHECK(!r.error.empty());
+            const auto stats = d.stats();
+            CHECK(stats.failed == 1 && stats.executed == 0);
+            CHECK(d.consume("fail-1", r) && r.state_value == state::failed); // failure receipt, consumable once
+            CHECK(!d.consume("fail-1", r));
+
+            auto ok_false = [](const call &, std::string &) -> json {
+                return {{"ok", false}, {"error", "nope"}};
+            };
+            dispatcher d2(c, read_only, ok_false);
+            CHECK(d2.submit(call{"fail-2", "count_tool", {{"x", 2}}}));
+            CHECK(d2.wait("fail-2", r, 5000));
+            CHECK(r.state_value == state::failed && d2.stats().failed == 1 && d2.stats().executed == 0);
+
+            auto error_only = [](const call &, std::string &) -> json {
+                return {{"error", "plain failure"}};
+            };
+            dispatcher d3(c, read_only, error_only);
+            CHECK(d3.submit(call{"fail-3", "count_tool", {{"x", 3}}}));
+            CHECK(d3.wait("fail-3", r, 5000));
+            CHECK(r.state_value == state::failed && r.error.find("plain failure") != std::string::npos);
+
+            // error:null with ok:true stays a success (consistent classifier).
+            auto null_error = [](const call &, std::string &) -> json {
+                return {{"ok", true}, {"error", nullptr}, {"value", 7}};
+            };
+            dispatcher d4(c, read_only, null_error);
+            CHECK(d4.submit(call{"ok-1", "count_tool", {{"x", 4}}}));
+            CHECK(d4.wait("ok-1", r, 5000));
+            CHECK(r.state_value == state::completed && d4.stats().executed == 1);
+        }
+
         // Flag off: nothing dispatches and nothing waits.
         {
             config off;

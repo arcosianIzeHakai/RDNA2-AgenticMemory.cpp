@@ -676,14 +676,30 @@ public:
     bool unload_all(std::string &) override { events.push_back("unload_all"); return true; }
 };
 
+// Small generative fixture model this host actually has. The historical
+// qwen2.5-0.5b path under D:/models was removed, which silently broke every
+// real-model dependency in this test (CPU small-reasoning worker, board
+// catalogue installed-member filtering). Resolve once, use everywhere.
+std::string small_model_fixture() {
+    const char * candidates[] = {
+        "D:/models/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "D:/models/Qwen3-0.6B-Q8_0.gguf",
+    };
+    std::error_code ec;
+    for (const char * cand : candidates) {
+        if (std::filesystem::exists(cand, ec)) return cand;
+    }
+    return candidates[0];
+}
+
 void test_board_controller(server_runtime_hub::RuntimeHub & hub, const std::string & workspace) {
     const auto catalogue = std::filesystem::path(workspace) / "board-catalogue.json";
     {
         std::ofstream out(catalogue);
-        out << R"({"models":[
-            {"model_id":"small.gguf","ini":{"model":"D:/models/qwen2.5-0.5b-instruct-q4_k_m.gguf","c":"4096"}},
-            {"model_id":"absent.gguf","ini":{"model":"D:/models/does-not-exist.gguf","c":"4096"}}
-        ]})";
+        out << "{\"models\":["
+            << "{\"model_id\":\"small.gguf\",\"ini\":{\"model\":\"" << small_model_fixture() << "\",\"c\":\"4096\"}},"
+            << "{\"model_id\":\"absent.gguf\",\"ini\":{\"model\":\"D:/models/does-not-exist.gguf\",\"c\":\"4096\"}}"
+            << "]}";
     }
     fake_board_host host;
     hub.set_board_model_host(&host);
@@ -715,9 +731,7 @@ void test_board_dod_review(server_runtime_hub::RuntimeHub & hub, const std::stri
     const auto catalogue = std::filesystem::path(workspace) / "board-dod-catalogue.json";
     {
         std::ofstream out(catalogue);
-        out << R"({"models":[
-            {"model_id":"small.gguf","ini":{"model":"D:/models/qwen2.5-0.5b-instruct-q4_k_m.gguf","c":"4096"}}
-        ]})";
+        out << "{\"models\":[{\"model_id\":\"small.gguf\",\"ini\":{\"model\":\"" << small_model_fixture() << "\",\"c\":\"4096\"}}]}";
     }
     const std::string nonce = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
     const std::string task = "board-dod-" + nonce;
@@ -1005,7 +1019,8 @@ void test_argus_runtime_surface(server_runtime_hub::RuntimeHub & hub) {
                     "http-test-reviewer", &credential_error),
             "could not install the reviewer credential: " + credential_error);
     // The feature registry drives the dashboard tile: registered once,
-    // enabled by default (the owner's default), conservative budgets.
+    // enabled by default (the owner's default), budgets unlimited-by-default
+    // (0 = no cap; explicit operator values still bound).
     const auto features_reply = hub.handle_http("GET", "/v1/runtime?op=features", "");
     require(features_reply.status == 200, "GET /v1/runtime/features failed");
     const auto features = nlohmann::json::parse(features_reply.body).at("features");
@@ -1014,12 +1029,15 @@ void test_argus_runtime_surface(server_runtime_hub::RuntimeHub & hub) {
         if (feature.value("name", std::string()) != "argus") continue;
         found_argus = true;
         require(feature.value("enabled", false), "argus must be enabled by default");
-        require(feature.at("config").value("max_steps", 0) == 8 &&
-                feature.at("config").value("max_wall_ms", 0) == 120000 &&
-                feature.at("config").value("max_tokens", 0) == 4096 &&
+        require(feature.at("config").value("max_steps", -1) == 0 &&
+                feature.at("config").value("max_wall_ms", int64_t(-1)) == 0 &&
+                feature.at("config").value("max_tokens", int64_t(-1)) == 0 &&
+                feature.at("config").value("sweep_max_steps", -1) == 0 &&
+                feature.at("config").value("sweep_max_wall_ms", int64_t(-1)) == 0 &&
+                feature.at("config").value("sweep_max_tokens", int64_t(-1)) == 0 &&
                 feature.at("config").at("allowed_tools").is_array() &&
                 feature.at("config").at("allowed_tools").empty(),
-                "argus default budgets are not the conservative ones");
+                "argus default budgets must be unlimited (0)");
     }
     require(found_argus, "argus is not registered in the feature registry");
     const auto bad_patch = post_op(hub, "features",
@@ -1030,7 +1048,7 @@ void test_argus_runtime_surface(server_runtime_hub::RuntimeHub & hub) {
             nlohmann::json{{"name", "argus"}, {"config", {{"max_steps", 999}}}});
     require(large_patch.status == 200, "argus rejected a large budget with an invented ceiling");
     post_op(hub, "features",
-            nlohmann::json{{"name", "argus"}, {"config", {{"max_steps", 8}}}});
+            nlohmann::json{{"name", "argus"}, {"config", {{"max_steps", 0}}}});
 
     const auto status_reply = hub.handle_http("GET", "/v1/runtime?op=argus", "");
     require(status_reply.status == 200, "GET /v1/runtime/argus failed");
@@ -1136,9 +1154,13 @@ void test_argus_runtime_surface(server_runtime_hub::RuntimeHub & hub) {
 
     // 1261 - the bounded mission driver executes model steps for a mission the
     // runtime launched (a trigger's mission has no external stepper).
+    // The token budget must fit the fixture model's actual note length: the
+    // Argus reason backend estimates tokens as output_bytes/4 (generation is
+    // capped at 128 tokens), and the substitute Qwen3-0.6B fixture writes a
+    // longer note than qwen2.5-0.5b-instruct did (145 estimated > old 128).
     const auto drive_started = post(hub, "argus", {
         {"op", "start"}, {"role", "manager"}, {"goal", "driven mission " + nonce},
-        {"budgets", {{"max_steps", 2}, {"max_wall_ms", 60000}, {"max_tokens", 128},
+        {"budgets", {{"max_steps", 2}, {"max_wall_ms", 60000}, {"max_tokens", 512},
                      {"allowed_tools", {"repo_search"}}}}});
     require(drive_started.value("ok", false), "manager could not open the driven mission: " + drive_started.dump());
     const std::string drive_id = drive_started.at("mission_id").get<std::string>();
@@ -2483,9 +2505,10 @@ int main() {
         std::filesystem::create_directories(workspace);
         // The release ships no CPU-helper defaults: this device-level file is
         // how a machine points the small-reasoning worker at a model it has.
+        // Resolve via small_model_fixture() (see test_board_controller).
         {
             std::ofstream cpu_models(workspace / "cpu-models.json");
-            cpu_models << R"({"reason":"D:/models/qwen2.5-0.5b-instruct-q4_k_m.gguf"})";
+            cpu_models << "{\"reason\":\"" << small_model_fixture() << "\"}";
         }
         set_env("LOCALAPPDATA", local_app_data.u8string());
         set_env("LLAMA_RUNTIME_WORKSPACE", workspace.u8string());

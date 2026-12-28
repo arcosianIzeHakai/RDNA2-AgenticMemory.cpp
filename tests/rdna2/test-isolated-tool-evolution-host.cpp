@@ -81,8 +81,6 @@ extern "C" __declspec(dllexport) int __cdecl rdna2_ext_entry(const char *, char 
         post({{"action", "fixture"}, {"id", id}, {"source_id", source}, {"expected_result", {{"value", 8}}}}, 409);
         post({{"action", "fixture"}, {"id", id}, {"source_id", source}});
         post({{"action", "review"}, {"id", id}, {"approve", true}, {"note", "reviewed"}}, 403);
-        post({{"action", "replay"}, {"id", id}}, 403);
-        server_runtime_hub::RuntimeHub::configure_runtime_tools(true, true, false);
         post({{"action", "invoke"}, {"id", id}, {"input", {{"number", 7}}}}, 409);
         post({{"action", "replay"}, {"id", id}});
         post({{"action", "review"}, {"id", id}, {"approve", true}, {"note", "Verified exact archived result"}}, 200, reviewer);

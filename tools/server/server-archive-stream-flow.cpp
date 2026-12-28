@@ -164,7 +164,7 @@ struct flow::impl {
         : expected_choices(count), protocol(wire_protocol), outer_id(std::move(id)),
           model(std::move(model_name)), include_usage(usage), handlers(std::move(cb)),
           max_rounds(rounds), max_payload_bytes(payload_cap), emit_wire(wire),
-          state(count, rounds, 8, payload_cap),
+          state(count, rounds, rounds == 0 ? 0 : 8, payload_cap),
           format(wire_protocol, outer_id, model, count, usage) {
         if (count == 0 || payload_cap == 0 || count > payload_cap / (sizeof(choice_state) + 64)) {
             throw std::invalid_argument("invalid archive stream choice count or retained-payload budget");

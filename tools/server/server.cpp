@@ -5,6 +5,7 @@
 #include "server-loop-guard.h"
 #include "server-http.h"
 #include "server-models.h"
+#include "server-presets.h"
 #include "server-cors-proxy.h"
 #include "server-stream.h"
 #include "server-tools.h"
@@ -239,6 +240,9 @@ static void server_register_routes(server_http_context & ctx_http, server_routes
     if (!model_selection_enabled && managed_worker) {
         // Native worker durability barrier; normal API authentication applies.
         ctx_http.post("/internal/cache/flush", ex_wrapper(routes.post_cache_flush));
+        // Router-owned delegated sequence release (ownership-checked on the
+        // child slot loop; only the exact delegated-<us>-<seq> sequence).
+        ctx_http.post("/internal/delegated-release", ex_wrapper(routes.post_delegated_release));
     }
     ctx_http.post("/infill",                   ex_wrapper(routes.post_infill));
     ctx_http.post("/embedding",                ex_wrapper(routes.post_embeddings)); // legacy
@@ -338,6 +342,18 @@ static bool server_setup_features(
         ctx_http.post("/cors-proxy",      ex_wrapper(res_403));
     }
 
+    // Shared custom-preset store (user-data/custom-presets.json): the
+    // browser editor and the launcher GUI read/write the same file. The
+    // handlers enforce the loopback/API-key posture themselves (writes
+    // name server-side file paths); reads are guarded the same way.
+    {
+        const bool presets_has_keys = !params.api_keys.empty();
+        ctx_http.get ("/rdna2/presets", ex_wrapper(server_presets::make_list_handler(loopback_only, presets_has_keys)));
+        ctx_http.post("/rdna2/presets", ex_wrapper(server_presets::make_create_handler(loopback_only, presets_has_keys)));
+        ctx_http.put ("/rdna2/presets", ex_wrapper(server_presets::make_update_handler(loopback_only, presets_has_keys)));
+        ctx_http.del ("/rdna2/presets", ex_wrapper(server_presets::make_delete_handler(loopback_only, presets_has_keys)));
+    }
+
     try {
         mcp_mgr.start(params);
     } catch (const std::exception & e) {
@@ -364,7 +380,26 @@ static bool server_setup_features(
                 req.path = "/tools";
                 auto response = tools.handle_get(req);
                 if (!response || response->status != 200) throw std::runtime_error("tool catalog unavailable");
-                return nlohmann::json::parse(response->data);
+                auto catalog = nlohmann::json::parse(response->data);
+                // Member loops dispatch through this catalog: merge the hub's
+                // runtime-owned tools (incl. Argus natives) so members can
+                // execute the same tools the chat pipeline offers any client.
+                if (catalog.is_array()) {
+                    std::set<std::string> present;
+                    for (const auto & entry : catalog)
+                        if (entry.is_object() && entry.contains("tool")) present.insert(entry.value("tool", std::string()));
+                    const auto runtime_tools = nlohmann::json::parse(
+                        server_runtime_hub::RuntimeHub::with_runtime_tools(common_json::array(), false).dump());
+                    for (const auto & tool : runtime_tools) {
+                        if (!tool.is_object() || !tool.contains("function")) continue;
+                        const std::string tool_name = tool.at("function").value("name", std::string());
+                        if (!tool_name.empty() && !present.count(tool_name)) {
+                            catalog.push_back({{"tool", tool_name}, {"definition", tool}});
+                            present.insert(tool_name);
+                        }
+                    }
+                }
+                return catalog;
             },
             [&tools](const nlohmann::json & scope, const std::string & name, const nlohmann::json & args,
                     const server_argus_inference::stop_fn & stop) {
@@ -375,7 +410,19 @@ static bool server_setup_features(
                     {"profile_id", scope.value("profile_id", std::string("default"))},
                     {"branch_id", scope.value("branch_id", std::string("main"))}}.dump();
                 auto response = tools.handle_post(req);
-                if (!response || response->next) throw std::runtime_error("invalid tool response");
+                if (!response || response->next || response->status != 200) {
+                    // Hub runtime-owned tools are not /tools-registry entries;
+                    // dispatch them through the same hub path chat uses.
+                    auto & hub = server_runtime_hub::RuntimeHub::instance();
+                    if (server_runtime_hub::RuntimeHub::is_runtime_tool_enabled(name)) {
+                        auto result = hub.execute_tool(
+                            scope.value("profile_id", std::string("default")),
+                            scope.value("conversation_id", std::string()),
+                            scope.value("branch_id", std::string("main")), name, args, false);
+                        return nlohmann::json{{"result", result}, {"status", 200}, {"headers", nlohmann::json::object()}};
+                    }
+                    if (!response || response->next) throw std::runtime_error("invalid tool response");
+                }
                 nlohmann::json result = nlohmann::json::parse(response->data);
                 if (response->status != 200) result = {{"isError", true}, {"response", result}};
                 nlohmann::json receipt = {{"result", result}, {"status", response->status}, {"headers", response->headers}};
@@ -652,10 +699,6 @@ static int server_run_router(common_params & params, int argc, char ** argv, con
     // note: this is guaranteed to out-live ctx_http and tools
     server_mcp mcp_mgr;
     server_runtime_hub::RuntimeHub::instance().set_mcp_host(&mcp_mgr);
-    server_runtime_hub::RuntimeHub::instance().configure_runtime_tools(
-            params.server_runtime_extended_tools,
-            params.server_runtime_extended_tools_allow_compile,
-            params.server_runtime_extended_tools_allow_ipc);
 
     // the router loads no model, its context stays empty; the routes it does not proxy still need one
     server_context ctx_server;
@@ -853,10 +896,6 @@ static int server_run_instance(common_params & params, server_role & role, commo
     // note: this is guaranteed to out-live ctx_http and tools
     server_mcp mcp_mgr;
     server_runtime_hub::RuntimeHub::instance().set_mcp_host(&mcp_mgr);
-    server_runtime_hub::RuntimeHub::instance().configure_runtime_tools(
-            params.server_runtime_extended_tools,
-            params.server_runtime_extended_tools_allow_compile,
-            params.server_runtime_extended_tools_allow_ipc);
 
     // 1264 - runtime LoRA loading by path: LLAMA_LORA_PATH (with an optional
     // LLAMA_LORA_SCALE) is applied through the ordinary adapter path. Default
@@ -929,6 +968,7 @@ static int server_run_instance(common_params & params, server_role & role, commo
         server_stream_session_manager_stop();
         sse_stopping.store(true); // disconnect the SSE clients
         ctx_http.stop();
+        server_runtime_hub::RuntimeHub::instance().set_rlm_subcall_handler({});
         ctx_server.terminate();
         mcp_mgr.shutdown();
         llama_backend_free();
@@ -1016,6 +1056,7 @@ static int server_run_instance(common_params & params, server_role & role, commo
     }
 
     routes.update_meta(ctx_server);
+    routes.install_delegated_host();
     server_media_gen::lifecycle local_media{
         [&ctx_server](const nlohmann::json &, nlohmann::json & checkpoint, std::string & error) {
             return ctx_server.park_for_media(checkpoint, error);
@@ -1206,10 +1247,10 @@ static int server_run(common_params & params, int argc, char ** argv, server_rol
         return 1;
     }
 
-    // Extended-tool standalone launches use the existing router supervisor for
-    // the Round Table. Router children and embedded CLI instances stay single-model.
+    // Standalone launches use the existing router supervisor for the Round
+    // Table. Router children and embedded CLI instances stay single-model.
     if (role_type == SERVER_ROLE_INSTANCE && !role.is_managed_by_router() &&
-            opts.install_signal_handlers && opts.resolve_model && params.server_runtime_extended_tools &&
+            opts.install_signal_handlers && opts.resolve_model &&
             !params.model.path.empty() && params.model.url.empty() && params.model.hf_repo.empty()) {
         params.models_max = 1;
         return server_run_router(params, argc, argv, opts, true);

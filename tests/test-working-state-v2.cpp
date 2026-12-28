@@ -28,8 +28,9 @@ static std::string digest(const std::string & value) {
     return hash_sha256_hex(value.data(), value.size());
 }
 
-static std::string replay_request_digest(const std::vector<std::string> & fields) {
-    std::string material = "tool_replay_v1";
+static std::string replay_request_digest(const std::vector<std::string> & fields,
+        const char * prefix = "tool_replay_v1") {
+    std::string material = prefix;
     for (const auto & field : fields) {
         material += std::to_string(field.size());
         material.push_back(':');
@@ -624,13 +625,22 @@ int main() {
         }
 
         // A client that strips _llama_tool_result_v1 wrappers still gets its
-        // matching read_only_tool_replay_v2 receipt linked automatically.
+        // matching read_only_tool_replay_v2 receipt linked automatically and
+        // published through publish_revision().
         {
             const std::string stripped_branch = "stripped-receipt";
             const std::string stripped_call_id = "call-stripped-replay";
             json v2_replay = exact_replay_event;
             v2_replay["schema"] = "read_only_tool_replay_v2";
             v2_replay["branch_id"] = stripped_branch;
+            const std::string v2_req_sha = replay_request_digest({id.profile_id, id.conversation_id,
+                    stripped_branch, "read_file", v2_replay.at("arguments_bytes").get<std::string>(),
+                    receipt_canonical_path, receipt_file_sha, receipt_cwd,
+                    v2_replay.at("context_bytes").get<std::string>()}, "tool_replay_v2");
+            const std::string v2_result_sha = digest(receipt_result_bytes);
+            const std::string v2_receipt_sha = replay_receipt_digest(v2_req_sha, receipt_file_sha, v2_result_sha, true);
+            v2_replay["receipt"]["request_sha256"] = v2_req_sha;
+            v2_replay["receipt"]["receipt_sha256"] = v2_receipt_sha;
             std::string v2_receipt_source, stripped_call_source, stripped_result_source;
             CHECK(reopened.append_auxiliary_event(id, stripped_branch, "tool", "read_only_tool_replay_v2",
                     "success", "stripped-exact", v2_replay, v2_receipt_source, error));
@@ -650,8 +660,188 @@ int main() {
                 return entry.kind == state_v2::activity_kind::tool_result &&
                         entry.value_utf8 == receipt_result_bytes &&
                         entry.replay_receipt_source_id == v2_receipt_source &&
-                        entry.replay_receipt_sha256 == exact_receipt_sha;
+                        entry.replay_receipt_sha256 == v2_receipt_sha;
             }));
+            state_v2::head stripped_head;
+            CHECK(state_v2::publish_revision(reopened, id, stripped_branch, {},
+                    {digest("stripped-frontier"), 2}, {}, stripped_head, error, false, stripped_activity));
+        }
+
+        // Member-scoped /tools read_only_tool_replay_v2 receipts use the
+        // canonicalized replay envelope (no native_wire_request_bytes) with a
+        // tool_replay_v2 digest and wrapped _llama_tool_result_v1 transcript
+        // result on a forked choice-* branch. Verify both direct-branch and
+        // inherited child-branch publish_revision() pass, while mismatched
+        // args, result, or scope still fail closed.
+        {
+            server_memory_archive::identity member_id;
+            member_id.profile_id = "argus";
+            member_id.conversation_id = "mission-v2-member-0";
+            member_id.branch_id = "branch-parent";
+            std::string seed_source;
+            CHECK(reopened.append_event(member_id, member_id.branch_id, "user", "message", "success",
+                    json{{"role", "user"}, {"content", "read receipt.txt"}}, seed_source, error));
+            server_memory_archive::branch_view parent_view;
+            CHECK(reopened.snapshot_current_branch(member_id, member_id.branch_id, {seed_source}, parent_view, error));
+            server_memory_archive::capture_result choice1_fork;
+            CHECK(reopened.fork_branch_view(member_id, parent_view, "outer-turn-1", "0", choice1_fork, error));
+            const std::string choice1 = choice1_fork.branch_id;
+
+            std::string fwd_path = receipt_canonical_path;
+            std::replace(fwd_path.begin(), fwd_path.end(), '\\', '/');
+            const json member_call_args = {{"path", fwd_path}};
+            const std::string member_call_id = "call-member-read-file";
+            std::string member_call_source, member_result_source;
+            CHECK(reopened.append_event(member_id, choice1, "assistant", "message", "success",
+                    json{{"role", "assistant"}, {"content", ""}, {"tool_calls", json::array({
+                            json{{"id", member_call_id}, {"type", "function"},
+                                    {"function", json{{"name", "read_file"}, {"arguments", member_call_args.dump()}}}}})}},
+                    member_call_source, error));
+            const std::string member_ctx = json::array({receipt_cwd, ""}).dump();
+            auto make_v2_member_event = [&](const json & env_extra, const std::string & res_bytes,
+                    const std::string & conv_id, const std::string & ev_branch) {
+                json env = {{"path", receipt_canonical_path}, {"effective_cwd", receipt_cwd},
+                        {"response_type", ""}, {"start_line", 1}, {"end_line", -1}, {"append_loc", false}};
+                for (auto it = env_extra.begin(); it != env_extra.end(); ++it) env[it.key()] = it.value();
+                const std::string args_bytes = env.dump();
+                const std::string req_sha = replay_request_digest({member_id.profile_id, conv_id,
+                        ev_branch, "read_file", args_bytes, receipt_canonical_path,
+                        receipt_file_sha, receipt_cwd, member_ctx}, "tool_replay_v2");
+                const std::string res_sha = digest(res_bytes);
+                const std::string rc_sha = replay_receipt_digest(req_sha, receipt_file_sha, res_sha, true);
+                return json{{"schema", "read_only_tool_replay_v2"}, {"profile_id", member_id.profile_id},
+                        {"conversation_id", conv_id}, {"branch_id", ev_branch},
+                        {"tool_name", "read_file"}, {"arguments_bytes", args_bytes},
+                        {"canonical_path", receipt_canonical_path}, {"workspace_root", receipt_cwd},
+                        {"file_sha256", receipt_file_sha}, {"context_bytes", member_ctx},
+                        {"result_success", true}, {"result_bytes", res_bytes},
+                        {"receipt", json{{"schema", "read_only_tool_receipt_v1"},
+                                {"request_sha256", req_sha}, {"file_sha256", receipt_file_sha},
+                                {"result_sha256", res_sha}, {"receipt_sha256", rc_sha},
+                                {"replayable", true}, {"replayed", false}}}};
+            };
+            const json member_v2_ev = make_v2_member_event(json::object(), receipt_result_bytes,
+                    member_id.conversation_id, choice1);
+            std::string member_rc_source;
+            CHECK(reopened.append_auxiliary_event(member_id, choice1, "tool", "read_only_tool_replay_v2",
+                    "success", "member-v2-exact", member_v2_ev, member_rc_source, error));
+            const std::string member_rc_sha = member_v2_ev.at("receipt").at("receipt_sha256").get<std::string>();
+            const std::string member_wrapped = json{{"_llama_tool_result_v1", {
+                    {"result_bytes", receipt_result_bytes}, {"receipt_source_id", member_rc_source},
+                    {"receipt_sha256", member_rc_sha}}}}.dump();
+            CHECK(reopened.append_event(member_id, choice1, "tool", "tool_result", "success",
+                    json{{"role", "tool"}, {"name", "read_file"}, {"tool_call_id", member_call_id},
+                            {"isError", false}, {"content", member_wrapped}},
+                    member_result_source, error));
+
+            std::vector<state_v2::activity_entry> member_activity;
+            CHECK(state_v2::derive_activity_for_sources(reopened, member_id, choice1,
+                    {seed_source, member_call_source, member_result_source}, member_activity, error));
+            state_v2::head member_head;
+            CHECK(state_v2::publish_revision(reopened, member_id, choice1, {},
+                    {digest("member-choice1-frontier"), 3}, {}, member_head, error, false, member_activity));
+
+            // Fork a child choice-* branch inheriting the parent's v2 receipt;
+            // publish_revision() with reset_lineage must still verify ancestry.
+            server_memory_archive::branch_view choice1_view;
+            CHECK(reopened.snapshot_current_branch(member_id, choice1,
+                    {seed_source, member_call_source, member_result_source}, choice1_view, error));
+            server_memory_archive::capture_result choice2_fork;
+            CHECK(reopened.fork_branch_view(member_id, choice1_view, "outer-turn-2", "0", choice2_fork, error));
+            state_v2::head child_head;
+            CHECK(state_v2::publish_revision(reopened, member_id, choice2_fork.branch_id, member_head.source_id,
+                    {digest("member-choice2-frontier"), 3}, {}, child_head, error, true, member_activity));
+
+            // Verify capture_messages() prefers the requested forked choice-*
+            // branch on an equal-length prefix tie instead of falling back to
+            // the parent branch-* (which does not hold the choice's replay receipt).
+            {
+                server_memory_archive::identity tie_id;
+                tie_id.profile_id = "argus";
+                tie_id.conversation_id = "mission-v2-tie-member-0";
+                tie_id.branch_id = "branch-parent";
+                const json user_msg = json{{"role", "user"}, {"content", "read part1.txt"}};
+                const auto cap1 = reopened.capture_messages(tie_id, json::array({user_msg}));
+                CHECK(cap1.enabled && cap1.error.empty());
+                server_memory_archive::branch_view tie_view;
+                CHECK(reopened.snapshot_current_branch(tie_id, cap1.branch_id, cap1.source_ids, tie_view, error));
+                server_memory_archive::capture_result tie_fork;
+                CHECK(reopened.fork_branch_view(tie_id, tie_view, "tie-outer-1", "0", tie_fork, error));
+                tie_id.branch_id = tie_fork.branch_id;
+                const json call_msg = json{{"role", "assistant"}, {"content", ""}, {"tool_calls", json::array({
+                        json{{"id", "call-tie-1"}, {"type", "function"},
+                                {"function", json{{"name", "read_file"}, {"arguments", member_call_args.dump()}}}}})}};
+                const auto cap2 = reopened.capture_messages(tie_id, json::array({user_msg, call_msg}));
+                CHECK(cap2.enabled && cap2.error.empty());
+                CHECK(cap2.branch_id == tie_fork.branch_id);
+
+                // Also verify an assistant_output saved with reasoning_content
+                // and different key order matches when echoed back verbatim,
+                // keeping capture_messages() on the choice-* branch.
+                server_memory_archive::identity echo_id;
+                echo_id.profile_id = "argus";
+                echo_id.conversation_id = "mission-v2-echo-member-0";
+                echo_id.branch_id = "branch-parent";
+                const auto ecap1 = reopened.capture_messages(echo_id, json::array({user_msg}));
+                CHECK(ecap1.enabled && ecap1.error.empty());
+                server_memory_archive::branch_view eview;
+                CHECK(reopened.snapshot_current_branch(echo_id, ecap1.branch_id, ecap1.source_ids, eview, error));
+                server_memory_archive::capture_result efork;
+                CHECK(reopened.fork_branch_view(echo_id, eview, "echo-outer-1", "0", efork, error));
+                std::string asst_src;
+                CHECK(reopened.append_event(echo_id, efork.branch_id, "assistant", "assistant_output", "completed",
+                        json{{"role", "assistant"}, {"content", "Reading now."},
+                                {"reasoning_content", "Let me read part1."},
+                                {"tool_calls", json::array({json{{"type", "function"},
+                                        {"function", json{{"name", "read_file"}, {"arguments", member_call_args.dump()}}},
+                                        {"id", "call-echo-1"}}})}},
+                        asst_src, error));
+                echo_id.branch_id = efork.branch_id;
+                const json echoed_asst = json::parse(
+                        std::string(R"({"content":"Reading now.","reasoning_content":"Let me read part1.","role":"assistant","tool_calls":[{"function":{"arguments":)") +
+                        json(member_call_args.dump()).dump() +
+                        R"(,"name":"read_file"},"id":"call-echo-1","type":"function"}]})");
+                const json tool_msg = json{{"role", "tool"}, {"name", "read_file"},
+                        {"tool_call_id", "call-echo-1"}, {"content", receipt_result_bytes}};
+                const auto ecap2 = reopened.capture_messages(echo_id, json::array({user_msg, echoed_asst, tool_msg}));
+                CHECK(ecap2.enabled && ecap2.error.empty());
+                CHECK(ecap2.branch_id == efork.branch_id);
+            }
+
+            // Mismatched args (start_line), result bytes, and conversation scope fail closed.
+            const json bad_args_ev = make_v2_member_event({{"start_line", 2}}, receipt_result_bytes,
+                    member_id.conversation_id, choice1);
+            const json bad_res_ev = make_v2_member_event(json::object(), R"({"plain_text_response":"tampered"})",
+                    member_id.conversation_id, choice1);
+            const json bad_scope_ev = make_v2_member_event(json::object(), receipt_result_bytes,
+                    "other-member-conv", choice1);
+            size_t bad_idx = 0;
+            for (const auto & bad_ev : {bad_args_ev, bad_res_ev, bad_scope_ev}) {
+                const std::string cid = "call-member-bad-" + std::to_string(bad_idx++);
+                std::string bad_rc_src, bad_call_src, bad_res_src;
+                CHECK(reopened.append_auxiliary_event(member_id, choice1, "tool", "read_only_tool_replay_v2",
+                        "success", "member-v2-bad-" + std::to_string(bad_idx), bad_ev, bad_rc_src, error));
+                CHECK(reopened.append_event(member_id, choice1, "assistant", "message", "success",
+                        json{{"role", "assistant"}, {"content", ""}, {"tool_calls", json::array({
+                                json{{"id", cid}, {"type", "function"},
+                                        {"function", json{{"name", "read_file"}, {"arguments", member_call_args.dump()}}}}})}},
+                        bad_call_src, error));
+                const std::string bad_wrap = json{{"_llama_tool_result_v1", {
+                        {"result_bytes", receipt_result_bytes}, {"receipt_source_id", bad_rc_src},
+                        {"receipt_sha256", bad_ev.at("receipt").at("receipt_sha256")}}}}.dump();
+                CHECK(reopened.append_event(member_id, choice1, "tool", "tool_result", "success",
+                        json{{"role", "tool"}, {"name", "read_file"}, {"tool_call_id", cid},
+                                {"isError", false}, {"content", bad_wrap}},
+                        bad_res_src, error));
+                std::vector<state_v2::activity_entry> bad_activity;
+                CHECK(state_v2::derive_activity_for_sources(reopened, member_id, choice1,
+                        {bad_call_src, bad_res_src}, bad_activity, error));
+                state_v2::head bad_head;
+                error.clear();
+                CHECK(!state_v2::publish_revision(reopened, member_id, choice1, member_head.source_id,
+                        {digest("member-bad-" + bad_rc_src), 2}, {}, bad_head, error, false, bad_activity));
+                CHECK(error.find("does not match the exact archived tool call") != std::string::npos);
+            }
         }
 
         const std::string small_goal_preview = "Goal preview with exact Unicode 🙂 and a preserved ending.";

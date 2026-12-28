@@ -4,14 +4,14 @@
 
 **Local AI runtime for Windows & 16 GB AMD RDNA 2 GPUs (`gfx1030`)**
 
-[![Release](https://img.shields.io/badge/release-v0.2.6.2-e8501a)](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest)
+[![Release](https://img.shields.io/badge/release-v0.2.6.4-e8501a)](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest)
 [![Platform](https://img.shields.io/badge/Windows-ROCm%2010.2%20%7C%20gfx1030-0078D6)](docs/hardware-facts.md)
 [![Runtime API](https://img.shields.io/badge/%2Fv1%2Fruntime-105%20ops-3a82f6)](docs/rdna2/features-explained.md)
 [![Presets](https://img.shields.io/badge/presets-36%20models-2e7d32)](docs/presets.md)
-[![Tests](https://img.shields.io/badge/ctest-422%2F423%20(%23188%20skipped)-brightgreen)](docs/releases/v0.2.6.2-windows-hip.md)
+[![Tests](https://img.shields.io/badge/ctest-421%2F424%20(%23188%20skipped)-brightgreen)](docs/releases/v0.2.6.4-windows-hip.md)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[**Download v0.2.6.2**](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/download/v0.2.6.2-RDNA2-Runtime/RDNA2-16GB-Windows-HIP-gfx1030-v0.2.6.2.zip) ·
+[**Download v0.2.6.4**](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/download/v0.2.6.4-RDNA2-Runtime/RDNA2-16GB-Windows-HIP-gfx1030-v0.2.6.4.zip) ·
 [**Quick Start**](#quick-start) ·
 [**Features**](#features) ·
 [**Performance**](#measured-performance) ·
@@ -27,7 +27,7 @@ A **Windows-native** HIP fork of [`llama.cpp`](https://github.com/ggml-org/llama
 
 ## Quick Start
 
-1. Extract **`RDNA2-16GB-Windows-HIP-gfx1030-v0.2.6.2.zip`** from [Releases](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest).
+1. Extract **`RDNA2-16GB-Windows-HIP-gfx1030-v0.2.6.4.zip`** from [Releases](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest).
 2. Run **`Start-RDNA2.cmd`** and pick a preset. For the **`RDNA2 Runtime`** GUI shortcut, first run **`Create-Shortcuts.ps1`**.
 3. Point it at your local GGUF file(s) — models, projectors, and PLE tables are kept locally and not bundled.
 
@@ -45,7 +45,7 @@ Full op-by-op reference in [**Features Explained**](docs/rdna2/features-explaine
 
 | Category | Capabilities |
 | --- | --- |
-| **Memory & Compaction** | Append-only archive of original messages, tool outputs, and documents with hash-verified source IDs; automatic evidence retrieval; 85% context compaction with frozen summaries; `POST /v1/memory/search` & `/v1/memory/get`. |
+| **Memory & Compaction** | Append-only archive of original messages, tool outputs, and documents with hash-verified source IDs; automatic evidence retrieval; 85% context compaction with frozen summaries; archive maintenance and related memory operations use `/v1/runtime` ops such as `archive/maintenance`, `experience`, and `rewind`. |
 | **SSD Cache & Checkpoints** | Per-model prefix cache with atomic writes and SHA-256 verification; KV checkpoint registry, `rewind`, durable `game-mode` (unload/reload), and preemptive `scheduler`. |
 | **KV, Attention & MoE** | `q8_0` K/V presets, KVarN precision tails (`--kv-tail-tokens`), activation steering (`steer`), cascade `advisory`/`whiflash`, per-model MoE expert cache (`--moe-cache-mib`), placement planner (`--fit-plan`), and `--moe-router-delta`. |
 | **Speculation & Sampling** | SSSD suffix-automaton decoding, `spork` planner, `speculative/plan`, and `best-of-n`. *(MTP & Palette KV remain default-off.)* |
@@ -59,7 +59,7 @@ Full op-by-op reference in [**Features Explained**](docs/rdna2/features-explaine
 
 ## Runtime API
 
-All 105 runtime operations share **one** endpoint (`/v1/runtime`, 130 method combinations). Inference uses OpenAI Chat Completions (`/v1/chat/completions`, `/v1/models`, `/props`, `/health`) plus `/v1/memory/*` (no Anthropic Messages / Responses endpoints). Media generation, defaults, profile CRUD, model scanning, reference uploads, and media jobs all use the same `/v1/runtime` op surface; no separate image/video/audio generation endpoints are added (refer to `docs/rdna2/media-generation-configuration.md` and `scripts/rdna2-media.py`).
+All 105 runtime operations share **one** endpoint (`/v1/runtime`, 130 method combinations), including memory archive, maintenance, experience, and rewind ops. Inference uses OpenAI Chat Completions (`/v1/chat/completions`, `/v1/models`, `/props`, `/health`; no Anthropic Messages / Responses endpoints). Media generation, defaults, profile CRUD, model scanning, reference uploads, and media jobs all use the same `/v1/runtime` op surface; no separate image/video/audio generation endpoints are added (refer to `docs/rdna2/media-generation-configuration.md` and `scripts/rdna2-media.py`).
 
 ```http
 GET    /v1/runtime                                   # Op index {op, methods, args, summary}
@@ -120,6 +120,8 @@ Benchmark host: **RX 6800 XT · Ryzen 7 7800X3D · 16 GB DDR5-5200 · Windows ·
 | [Installation](docs/install.md) | Requirements, launch modes, checksums, and shortcuts |
 | [Memory Quickstart](docs/memory-quickstart.md) | Archive search/get examples and automatic compaction |
 | [Media Generation](docs/rdna2/media-generation-configuration.md) | Local media setup, `/v1/runtime` media ops, opt-in vs format-inherent bounds (`0` = unlimited), cache/offloading vs LLM MoE separation, model-family license matrix, and `scripts/rdna2-media.py` CLI |
+| [Model-Family Licenses](docs/rdna2/model-family-license-matrix.md) | Per-family license/redistribution matrix for the 8 catalog families (no weights bundled); explicit unknowns where in-tree evidence is missing |
+| [Cache/Offload vs MoE](docs/rdna2/cache-offload-vs-moe.md) | Media disk placement vs LLM auto-SSD/memory archive vs LLM MoE expert offloading (`--moe-cache-mib`) — separate processes, configs and caches |
 | [Audio Licenses & Source](AUDIO-LICENSES.md) | Combined-work GPL-3.0-or-later notice for `audiocpp.dll` (static eSpeak-ng 1.52.0 + `audio.cpp`), MIT `rdna2-audio-worker.exe`, and `audio-compliance-source-v0.2.6.zip` written offer |
 | [App Integration](docs/app-integration.md) | Msty Studio, `opencode`, browser extension, phone PWA, and OpenAI clients |
 | [Model Presets](docs/presets.md) | The 36 configured model profiles |

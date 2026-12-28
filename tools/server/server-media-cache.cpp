@@ -1,6 +1,7 @@
 #include "server-media-cache.h"
 
 #include "hash/hash.h"
+#include "hash/sha256/sha256.h"
 #include "miniz.h"
 
 #include <algorithm>
@@ -228,9 +229,9 @@ bool chunk_key::valid() const {
 }
 
 std::string chunk_key::hex() const {
-    const std::string canonical = "media-cache-v1\n" + encoder_id + "\n" + content_id + "\n" +
+    const std::string canonical = "media-cache-v2\n" + encoder_id + "\n" + content_id + "\n" +
             std::to_string(chunk_type) + "\n" + std::to_string(ordinal) + "\n" +
-            std::to_string(n_tokens) + "\n" + std::to_string(n_embd);
+            std::to_string(n_tokens) + "\n" + std::to_string(n_embd) + "\n" + geometry;
     return digest_hex(canonical.data(), canonical.size());
 }
 
@@ -239,27 +240,34 @@ std::string encoder_identity(const std::string & encoder_path) {
     std::error_code ec;
     const auto path = fs::absolute(fs::u8path(encoder_path), ec);
     const uint64_t size = fs::file_size(path, ec);
-    const auto stamp = fs::last_write_time(path, ec);
-    const int64_t stamp_count = stamp.time_since_epoch().count();
 
-    // Bounded head/tail samples make an in-place rewrite with a preserved
-    // timestamp and size still change the identity.
-    std::string samples;
+    // 9.3 - strong content identity: a streaming SHA-256 over the ENTIRE
+    // encoder file. Head/tail sampling (the previous scheme) missed
+    // same-size/same-timestamp mid-file rewrites. The file is streamed in
+    // bounded chunks (never held whole in RAM), and production callers
+    // compute this once per loaded context and cache it for the context
+    // lifetime, so multi-GB encoders are not re-read per observation.
+    // Because the identity describes the file that fed the loaded encoder
+    // pipeline at load/first use, it is tied to the actually loaded model:
+    // a later on-disk rewrite does not relabel embeddings the loaded
+    // encoder produced, and a reload re-derives the identity.
+    sha256_t state{};
+    sha256_init(&state);
     std::ifstream file(path, std::ios::binary);
     if (file) {
-        constexpr uint64_t sample_bytes = 4ull * 1024 * 1024;
-        std::vector<char> buffer(sample_bytes);
-        file.read(buffer.data(), std::streamsize(buffer.size()));
-        samples.append(buffer.data(), size_t(file.gcount()));
-        if (size > sample_bytes) {
-            file.clear();
-            file.seekg(std::streamoff(size - sample_bytes));
+        // Heap buffer: a 1 MiB stack array can overflow caller thread stacks.
+        std::vector<char> buffer(1024u * 1024u);
+        while (file) {
             file.read(buffer.data(), std::streamsize(buffer.size()));
-            samples.append(buffer.data(), size_t(file.gcount()));
+            const std::streamsize got = file.gcount();
+            if (got > 0) sha256_update(&state, reinterpret_cast<const unsigned char *>(buffer.data()), size_t(got));
         }
     }
-    const std::string canonical = "media-encoder-v1\n" + path.generic_u8string() + "\n" +
-            std::to_string(size) + "\n" + std::to_string(stamp_count) + "\n" + samples;
+    std::array<uint8_t, 32> digest_bytes{};
+    sha256_final(&state, digest_bytes.data());
+    const std::string full_hash = digest_hex(digest_bytes.data(), digest_bytes.size());
+    const std::string canonical = "media-encoder-v2\n" + path.generic_u8string() + "\n" +
+            std::to_string(size) + "\n" + full_hash;
     return digest_hex(canonical.data(), canonical.size());
 }
 
@@ -408,6 +416,50 @@ void cache::rebalance_memory_locked() {
         memory_target_ = memory_cap_;
         memory_trim_locked(memory_target_);
     }
+}
+
+cache::flight_outcome cache::run_single_flight(const chunk_key & key, const std::function<bool()> & work) {
+    const std::string flight_key = key.hex();
+    std::shared_ptr<flight_state> flight;
+    bool leader = false;
+    {
+        std::lock_guard<std::mutex> lock(flights_mu_);
+        auto it = flights_.find(flight_key);
+        if (it != flights_.end()) {
+            flight = it->second;
+        } else {
+            flight = std::make_shared<flight_state>();
+            flights_.emplace(flight_key, flight);
+            leader = true;
+        }
+    }
+    if (!leader) {
+        std::unique_lock<std::mutex> lock(flight->mu);
+        flight->cv.wait(lock, [&] { return flight->done; });
+        return flight->ok ? flight_outcome::follower_shared_ok
+                          : flight_outcome::follower_shared_failed;
+    }
+    bool ok = false;
+    try {
+        ok = work && work();
+    } catch (...) {
+        ok = false;
+    }
+    {
+        std::lock_guard<std::mutex> lock(flight->mu);
+        flight->ok = ok;
+        flight->done = true;
+    }
+    {
+        // Cleanup before waking followers: the entry (if work stored one) is
+        // already visible to fresh lookups, and a failure leaves the key
+        // free for the next attempt instead of wedging it forever.
+        std::lock_guard<std::mutex> lock(flights_mu_);
+        auto it = flights_.find(flight_key);
+        if (it != flights_.end() && it->second == flight) flights_.erase(it);
+    }
+    flight->cv.notify_all();
+    return ok ? flight_outcome::leader_ran_ok : flight_outcome::leader_ran_failed;
 }
 
 void cache::rebalance_memory() {

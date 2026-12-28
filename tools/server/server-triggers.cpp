@@ -218,9 +218,9 @@ bool mission_template::from_json(const nlohmann::json & value, std::string & err
     }
     goal = value.value("goal", std::string());
     role = value.value("role", std::string("manager"));
-    max_steps = value.value("max_steps", 4);
-    max_wall_ms = value.value("max_wall_ms", int64_t(60000));
-    max_tokens = value.value("max_tokens", int64_t(2048));
+    max_steps = value.value("max_steps", 0);
+    max_wall_ms = value.value("max_wall_ms", int64_t(0));
+    max_tokens = value.value("max_tokens", int64_t(0));
     if (value.contains("allowed_tools")) {
         if (!value.at("allowed_tools").is_array()) { error = "allowed_tools must be an array"; return false; }
         allowed_tools.clear();
@@ -230,9 +230,10 @@ bool mission_template::from_json(const nlohmann::json & value, std::string & err
         }
     }
     if (goal.empty() || goal.size() > 16384) { error = "mission goal must be 1..16384 bytes"; return false; }
-    if (max_steps < 1 || max_steps > 64) { error = "max_steps is out of range"; return false; }
-    if (max_wall_ms < 1 || max_wall_ms > 3600000) { error = "max_wall_ms is out of range"; return false; }
-    if (max_tokens < 1 || max_tokens > 1048576) { error = "max_tokens is out of range"; return false; }
+    // 0 = unlimited for every cap; explicit positive values keep their bounds.
+    if (max_steps < 0 || max_steps > 64) { error = "max_steps is out of range"; return false; }
+    if (max_wall_ms < 0 || max_wall_ms > 3600000) { error = "max_wall_ms is out of range"; return false; }
+    if (max_tokens < 0 || max_tokens > 1048576) { error = "max_tokens is out of range"; return false; }
     return true;
 }
 

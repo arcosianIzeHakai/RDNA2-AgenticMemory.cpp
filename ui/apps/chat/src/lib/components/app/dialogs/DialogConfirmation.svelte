@@ -20,8 +20,8 @@
 	let {
 		cancelText = 'Cancel',
 		children,
-		confirmText = 'Confirm',
 		confirmDisabled = false,
+		confirmText = 'Confirm',
 		description,
 		onCancel,
 		onConfirm,
@@ -34,8 +34,10 @@
 	function handleKeydown(event: KeyboardEvent) {
 		if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement ||
 			event.target instanceof HTMLButtonElement) return;
+
 		if (event.key === KeyboardKey.ENTER) {
 			event.preventDefault();
+
 			if (!confirmDisabled) onConfirm();
 		}
 

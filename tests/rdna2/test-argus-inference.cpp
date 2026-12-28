@@ -117,6 +117,22 @@ int main() {
         CHECK(announced == 2);
         CHECK(continued.at("tool_activity").size() == 1);
         CHECK(continued.at("usage").at("completion_tokens") == 12);
+        // fix17-review item 4: a call outside the mission allowlist is
+        // refused at dispatch (receipt recorded, tool never invoked) and
+        // the loop continues with the refusal as the tool result.
+        set_tool_backend([] { return json::array({{{"tool", "read_file"}}}); },
+            [&](const json &, const std::string &, const json &, const stop_fn &) -> json {
+                ++dispatched;
+                return json{{"result", {{"text", "should not run"}}}};
+            });
+        auto refused = generate("model", {{"conversation_id", "conv"},
+            {"__argus_allowed_tools", json::array({"some_other_tool"})},
+            {"messages", {{{"role", "user"}, {"content", "read"}}}}}, stop, {});
+        CHECK(refused.at("ok") == true);
+        CHECK(dispatched == 1); // unchanged by the refused leg
+        CHECK(refused.at("tool_activity").size() == 1);
+        CHECK(refused.at("tool_activity").at(0).at("result").at("result").at("refused") == true);
+        CHECK(refused.at("tool_activity").at(0).at("call").at("function").at("name") == "read_file");
         set_tool_backend([] { return json::array({{{"tool", "read_file"}}}); },
             [](const json &, const std::string &, const json &, const stop_fn &) -> json {
                 throw std::runtime_error("tool failed");
@@ -125,6 +141,18 @@ int main() {
             {"messages", {{{"role", "user"}, {"content", "read"}}}}}, stop, {});
         CHECK(failed.at("ok") == false);
         CHECK(failed.at("continuation_messages").size() == 2);
+        // 9.9 - pending tool calls with no usable backend are an explicit
+        // unsuccessful/interrupted/resumable outcome: ok=false, the pending
+        // calls and continuation are preserved, never a prose success.
+        set_tool_backend({}, {});
+        auto unresolved = generate("model", {{"conversation_id", "conv"},
+            {"messages", {{{"role", "user"}, {"content", "read"}}}}}, stop, {});
+        CHECK(unresolved.at("ok") == false);
+        CHECK(unresolved.at("interrupted") == true);
+        CHECK(unresolved.at("resumable") == true);
+        CHECK(unresolved.at("pending_tool_calls").size() == 1);
+        CHECK(unresolved.at("pending_tool_calls").at(0).at("id") == "call-1");
+        CHECK(unresolved.contains("continuation_messages"));
         set_tool_backend({}, {});
         auto malformed = consume_chat(stream({"data: broken-json\n\n"}), stop, {});
         CHECK(malformed.at("ok") == false);

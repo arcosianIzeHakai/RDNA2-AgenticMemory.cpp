@@ -1970,23 +1970,41 @@ nlohmann::json WorkspaceIndexer::maintenance(const std::string & action, const n
             sqlite3_free(err_msg);
             return out;
         }
+        // 9.15 - every step of this transaction is checked; any failure rolls
+        // back so the prior usable index is preserved and no durable prune is
+        // claimed before a successful COMMIT.
+        bool txn_failed = false;
+        std::string txn_error;
         // Drop redundant index duplicating PRIMARY KEY(trigram, chunk_id).
         const bool had_dup = query_i64(db_,
                 "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_chunk_trigrams_tri';") > 0;
         if (had_dup) {
-            sqlite3_exec(db_, "DROP INDEX IF EXISTS idx_chunk_trigrams_tri;", nullptr, nullptr, nullptr);
+            char * drop_err = nullptr;
+            if (sqlite3_exec(db_, "DROP INDEX IF EXISTS idx_chunk_trigrams_tri;", nullptr, nullptr, &drop_err) != SQLITE_OK) {
+                txn_failed = true;
+                txn_error = drop_err ? drop_err : sqlite3_errmsg(db_);
+                if (drop_err) sqlite3_free(drop_err);
+            }
         }
         deleted["dropped_duplicate_trigram_index"] = had_dup;
 
         auto prune_table = [&](const char * name, const char * sql, int64_t cap) {
-            if (cap < 0) return;
+            if (cap < 0 || txn_failed) return;
             sqlite3_stmt * pst = nullptr;
-            if (sqlite3_prepare_v2(db_, sql, -1, &pst, nullptr) == SQLITE_OK) {
-                sqlite3_bind_int64(pst, 1, cap);
-                sqlite3_step(pst);
-                deleted[name] = sqlite3_changes(db_);
-                sqlite3_finalize(pst);
+            if (sqlite3_prepare_v2(db_, sql, -1, &pst, nullptr) != SQLITE_OK) {
+                txn_failed = true;
+                txn_error = sqlite3_errmsg(db_);
+                return;
             }
+            int rc = sqlite3_bind_int64(pst, 1, cap);
+            if (rc == SQLITE_OK) rc = sqlite3_step(pst);
+            if (rc != SQLITE_DONE) {
+                txn_failed = true;
+                txn_error = sqlite3_errmsg(db_);
+            } else {
+                deleted[name] = sqlite3_changes(db_);
+            }
+            sqlite3_finalize(pst);
         };
         prune_table("coverage_log",
                 "DELETE FROM coverage_log WHERE id NOT IN ("
@@ -2001,22 +2019,48 @@ nlohmann::json WorkspaceIndexer::maintenance(const std::string & action, const n
                 "SELECT e.id FROM edges e LEFT JOIN files f ON f.id=e.from_file_id "
                 "ORDER BY COALESCE(f.indexed_at,0) DESC, e.id DESC LIMIT ?1);",
                 max_edges);
-        if (max_trigrams >= 0 && query_i64(db_, "SELECT COUNT(*) FROM chunk_trigrams;") > max_trigrams) {
+        if (!txn_failed && max_trigrams >= 0 && query_i64(db_, "SELECT COUNT(*) FROM chunk_trigrams;") > max_trigrams) {
             sqlite3_stmt * tst = nullptr;
             if (sqlite3_prepare_v2(db_,
                     "DELETE FROM chunk_trigrams WHERE rowid NOT IN ("
                     "SELECT t.rowid FROM chunk_trigrams t JOIN chunks c ON c.id=t.chunk_id "
                     "JOIN files f ON f.id=c.file_id ORDER BY f.indexed_at DESC, t.chunk_id DESC LIMIT ?1);",
-                    -1, &tst, nullptr) == SQLITE_OK) {
-                sqlite3_bind_int64(tst, 1, max_trigrams);
-                sqlite3_step(tst);
-                deleted["chunk_trigrams"] = sqlite3_changes(db_);
+                    -1, &tst, nullptr) != SQLITE_OK) {
+                txn_failed = true;
+                txn_error = sqlite3_errmsg(db_);
+            } else {
+                int rc = sqlite3_bind_int64(tst, 1, max_trigrams);
+                if (rc == SQLITE_OK) rc = sqlite3_step(tst);
+                if (rc != SQLITE_DONE) {
+                    txn_failed = true;
+                    txn_error = sqlite3_errmsg(db_);
+                } else {
+                    deleted["chunk_trigrams"] = sqlite3_changes(db_);
+                }
                 sqlite3_finalize(tst);
             }
         } else {
             deleted["chunk_trigrams"] = 0;
         }
-        sqlite3_exec(db_, "COMMIT;", nullptr, nullptr, nullptr);
+        if (txn_failed) {
+            sqlite3_exec(db_, "ROLLBACK;", nullptr, nullptr, nullptr);
+            out["ok"] = false;
+            out["error"] = txn_error.empty() ? "prune transaction failed" : txn_error;
+            out["rolled_back"] = true;
+            return out;
+        }
+        {
+            char * commit_err = nullptr;
+            const int rc = sqlite3_exec(db_, "COMMIT;", nullptr, nullptr, &commit_err);
+            if (rc != SQLITE_OK) {
+                sqlite3_exec(db_, "ROLLBACK;", nullptr, nullptr, nullptr);
+                out["ok"] = false;
+                out["error"] = commit_err ? commit_err : sqlite3_errmsg(db_);
+                out["rolled_back"] = true;
+                if (commit_err) sqlite3_free(commit_err);
+                return out;
+            }
+        }
         out["ok"] = true;
         out["deleted"] = deleted;
         out["stats"] = collect_stats();
@@ -2801,8 +2845,14 @@ IndexStats WorkspaceIndexer::index_workspace(const std::function<bool()> & shoul
         if (!db_) {
             return stats;
         }
-        sqlite3_exec(db_, "BEGIN IMMEDIATE;", nullptr, nullptr, nullptr);
+        if (sqlite3_exec(db_, "BEGIN IMMEDIATE;", nullptr, nullptr, nullptr) != SQLITE_OK) {
+            stopped = true;
+            break;
+        }
         const auto batch_start = std::chrono::steady_clock::now();
+        const size_t batch_remove_pos = remove_pos;
+        const size_t batch_upsert_pos = upsert_pos;
+        bool batch_failed = false;
         size_t ops = 0;
         if (!removal_prepared) {
             removal_prepared = true;
@@ -2861,13 +2911,23 @@ IndexStats WorkspaceIndexer::index_workspace(const std::function<bool()> & shoul
                         "INSERT INTO git_state(key, value) VALUES('head_commit', ?) "
                         "ON CONFLICT(key) DO UPDATE SET value=excluded.value;",
                         -1, &st, nullptr) == SQLITE_OK) {
-                    sqlite3_bind_text(st, 1, current_head.c_str(), -1, SQLITE_TRANSIENT);
-                    sqlite3_step(st);
+                    int rc = sqlite3_bind_text(st, 1, current_head.c_str(), -1, SQLITE_TRANSIENT);
+                    if (rc == SQLITE_OK) rc = sqlite3_step(st);
+                    if (rc != SQLITE_DONE) batch_failed = true;
                     sqlite3_finalize(st);
+                } else {
+                    batch_failed = true;
                 }
             }
         }
-        sqlite3_exec(db_, "COMMIT;", nullptr, nullptr, nullptr);
+        if (batch_failed || sqlite3_exec(db_, "COMMIT;", nullptr, nullptr, nullptr) != SQLITE_OK) {
+            sqlite3_exec(db_, "ROLLBACK;", nullptr, nullptr, nullptr);
+            remove_pos = batch_remove_pos;
+            upsert_pos = batch_upsert_pos;
+            lock.unlock();
+            stopped = true;
+            break;
+        }
         lock.unlock();
         // Leave a scheduling gap between batches: request-path readers block
         // on mu_ and would otherwise be starved by this thread re-acquiring it
@@ -2879,10 +2939,11 @@ IndexStats WorkspaceIndexer::index_workspace(const std::function<bool()> & shoul
     // transaction so it cannot extend the last data batch.
     if (!stopped && (!git_delta_ready || !discovered.empty() || stats.delta_removed > 0)) {
         std::lock_guard<std::mutex> lock(mu_);
-        if (db_) {
-            sqlite3_exec(db_, "BEGIN IMMEDIATE;", nullptr, nullptr, nullptr);
+        if (db_ && sqlite3_exec(db_, "BEGIN IMMEDIATE;", nullptr, nullptr, nullptr) == SQLITE_OK) {
             recompute_pagerank_locked();
-            sqlite3_exec(db_, "COMMIT;", nullptr, nullptr, nullptr);
+            if (sqlite3_exec(db_, "COMMIT;", nullptr, nullptr, nullptr) != SQLITE_OK) {
+                sqlite3_exec(db_, "ROLLBACK;", nullptr, nullptr, nullptr);
+            }
         }
     }
 
@@ -2934,13 +2995,16 @@ bool WorkspaceIndexer::index_file(const std::string & path, bool * reindexed_out
     }
     int64_t sz = static_cast<int64_t>(fs::file_size(p, ec));
     int64_t mt = get_file_mtime_ns(p);
-    sqlite3_exec(db_, "BEGIN IMMEDIATE;", nullptr, nullptr, nullptr);
+    if (sqlite3_exec(db_, "BEGIN IMMEDIATE;", nullptr, nullptr, nullptr) != SQLITE_OK) return false;
     bool ok = upsert_file_locked(rel, p.string(), "", mt, sz, reindexed_out);
     if (ok && reindexed_out && *reindexed_out) {
         recompute_pagerank_locked();
     }
-    sqlite3_exec(db_, "COMMIT;", nullptr, nullptr, nullptr);
-    return ok;
+    if (!ok || sqlite3_exec(db_, "COMMIT;", nullptr, nullptr, nullptr) != SQLITE_OK) {
+        sqlite3_exec(db_, "ROLLBACK;", nullptr, nullptr, nullptr);
+        return false;
+    }
+    return true;
 }
 
 bool WorkspaceIndexer::remove_file(const std::string & path) {
@@ -3212,9 +3276,11 @@ bool WorkspaceIndexer::get_file_version(
 void WorkspaceIndexer::recompute_pagerank() {
     std::lock_guard<std::mutex> lock(mu_);
     if (!db_) return;
-    sqlite3_exec(db_, "BEGIN IMMEDIATE;", nullptr, nullptr, nullptr);
+    if (sqlite3_exec(db_, "BEGIN IMMEDIATE;", nullptr, nullptr, nullptr) != SQLITE_OK) return;
     recompute_pagerank_locked();
-    sqlite3_exec(db_, "COMMIT;", nullptr, nullptr, nullptr);
+    if (sqlite3_exec(db_, "COMMIT;", nullptr, nullptr, nullptr) != SQLITE_OK) {
+        sqlite3_exec(db_, "ROLLBACK;", nullptr, nullptr, nullptr);
+    }
 }
 
 void WorkspaceIndexer::recompute_pagerank_locked() {
@@ -3639,11 +3705,20 @@ bool WorkspaceIndexer::set_embedding_space_id(const std::string & identity) {
         sqlite3_exec(db_, "ROLLBACK;", nullptr, nullptr, nullptr);
         return false;
     }
-    sqlite3_bind_text(st, 1, identity.c_str(), -1, SQLITE_TRANSIENT);
-    const bool ok = sqlite3_step(st) == SQLITE_DONE;
+    // 9.15 - bind/step/commit are all checked; failure rolls back so the
+    // previous embedding space and its vectors stay authoritative.
+    bool ok = sqlite3_bind_text(st, 1, identity.c_str(), -1, SQLITE_TRANSIENT) == SQLITE_OK;
+    if (ok) ok = sqlite3_step(st) == SQLITE_DONE;
     sqlite3_finalize(st);
-    sqlite3_exec(db_, ok ? "COMMIT;" : "ROLLBACK;", nullptr, nullptr, nullptr);
-    return ok;
+    if (!ok) {
+        sqlite3_exec(db_, "ROLLBACK;", nullptr, nullptr, nullptr);
+        return false;
+    }
+    if (sqlite3_exec(db_, "COMMIT;", nullptr, nullptr, nullptr) != SQLITE_OK) {
+        sqlite3_exec(db_, "ROLLBACK;", nullptr, nullptr, nullptr);
+        return false;
+    }
+    return true;
 }
 
 size_t WorkspaceIndexer::embedded_chunk_count() const {
@@ -5054,6 +5129,14 @@ RlmStepResult RlmSandbox::llm_query(const std::string & prompt, const std::strin
     bytes_examined_ += context_slice.size();
     g.subcalls_used = subcalls_used_;
     g.output = truncate_output(subcall_fn_(prompt, context_slice));
+    // fix17-review item 5: an empty backend reply is a failure, never a
+    // success (context-exceeded refusal, backend unavailable, or an
+    // empty generation). Callers (spawn_agent via isolated_slot) key off
+    // ok, so empty must not masquerade as a completed answer.
+    if (g.output.empty()) {
+        g.ok = false;
+        g.error = "subcall backend returned no output (refused, context exceeded, or generation failed)";
+    }
     g.coverage = coverage();
     return g;
 }

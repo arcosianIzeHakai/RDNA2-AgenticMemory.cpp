@@ -18,6 +18,7 @@ export function getToolUi(toolName: string | undefined): ToolUiEntry | null {
  * function names, the others show the function name.
  */
 export function getToolDisplay(entry: ToolEntry): {
+	description?: string;
 	icon: ToolUiEntry['icon'] | null;
 	label: string;
 } {
@@ -27,7 +28,11 @@ export function getToolDisplay(entry: ToolEntry): {
 			? getToolUi(name)
 			: null;
 
-	return { icon: ui?.icon ?? null, label: ui?.label ?? name };
+	return {
+		description: entry.description,
+		icon: ui?.icon ?? null,
+		label: entry.label ?? ui?.label ?? name
+	};
 }
 
 /** The names of the arguments a tool takes. */

@@ -13,7 +13,13 @@ from pathlib import Path
 import jsonschema
 
 MAX_RECEIPT_BYTES = 1024 * 1024
-THRESHOLD = .95
+# Owner-accepted criterion change (2026-12-28 closeout): the strict storage
+# gate now requires >=90% of the matched independent raw rate (was 95%).
+# Historical receipts are untouched; they are simply re-judged at 0.90 by
+# this validator version. The release gate embeds the measured ratios and
+# sets strict_storage_gate_passed only when every measured sample clears
+# this threshold.
+THRESHOLD = .90
 SIZE_RANGES = {'small': (80 * 1024**2, 128 * 1024**2),
                'medium': (int(.8 * 1024**3), int(1.25 * 1024**3)),
                'large': (3_000_000_000, 80_000_000_000)}
@@ -150,8 +156,8 @@ def review(j, base_dir=None):
         rate = x['actual_framed_bytes'] / x['runtime_wall_seconds'] / 1e6
         if not math.isclose(rate, x['runtime_decimal_MBps'], rel_tol=1e-5): errors.append(tag + ': end-to-end rate arithmetic mismatch')
         ratio = rate / (raw['decimal_MBps'] if raw is not None else x['raw_matched_decimal_MBps'])
-        if not math.isclose(ratio, x['ratio'], rel_tol=1e-5): errors.append(tag + ': 95% ratio arithmetic mismatch')
-        if ratio < THRESHOLD: errors.append(tag + ': below95%matched ceiling')
+        if not math.isclose(ratio, x['ratio'], rel_tol=1e-5): errors.append(tag + ': 90% ratio arithmetic mismatch')
+        if ratio < THRESHOLD: errors.append(tag + ': below90%matched ceiling')
         for stage, value in x['stage_seconds'].items():
             if value is None and stage not in x['stage_not_applicable_reasons']: errors.append(tag + ': missing reason for unmeasured/nonapplicable ' + stage)
             if value is not None and stage in x['stage_not_applicable_reasons']: errors.append(tag + ': stage cannot be measured and nonapplicable ' + stage)

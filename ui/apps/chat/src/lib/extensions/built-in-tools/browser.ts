@@ -64,7 +64,11 @@ function definitions(): OpenAIToolDefinition[] {
 }
 
 export const browserToolProvider: ToolProvider = {
-	entries: () => definitions().map((definition) => ({ definition })),
+	entries: () =>
+		definitions().map((definition) => ({
+			definition,
+			description: definition.function.description
+		})),
 
 	async execute(call, { conversationId, model, signal }) {
 		const args = parseToolArguments(call.arguments);

@@ -281,6 +281,33 @@ std::vector<fs::path> approved_model_roots(const std::string & workspace, const 
 #ifdef _WIN32
     push_if_abs(fs::u8path("D:\\models"));
 #endif
+    // Smart ordering (H1): roots that actually contain model files sort
+    // first so UI defaults scanning modelRoots[0] land somewhere populated
+    // instead of an empty workspace. Stable within each group, so cfg/env
+    // roots keep their priority among populated (and among empty) roots.
+    // Membership is unchanged: approved roots still gate every scan path.
+    const auto has_model_files = [](const fs::path & root) {
+        std::error_code ec;
+        if (!fs::is_directory(root, ec)) return false;
+        // Shallow bounded probe: breadth-first to depth 2, capped scan.
+        std::vector<std::pair<fs::path, int>> pending{{root, 0}};
+        size_t scanned = 0;
+        while (!pending.empty() && scanned < 512) {
+            auto [dir, depth] = pending.back();
+            pending.pop_back();
+            fs::directory_iterator it(dir, ec);
+            if (ec) continue;
+            for (const auto & entry : it) {
+                if (++scanned > 512) break;
+                std::error_code entry_ec;
+                const std::string ext = entry_ec ? std::string() : to_lower(entry.path().extension().u8string());
+                if (entry.is_regular_file(entry_ec) && (ext == ".gguf" || ext == ".safetensors")) return true;
+                if (depth < 2 && entry.is_directory(entry_ec)) pending.emplace_back(entry.path(), depth + 1);
+            }
+        }
+        return false;
+    };
+    std::stable_partition(roots.begin(), roots.end(), has_model_files);
     return roots;
 }
 bool has_allowed_model_extension(const fs::path & p) {
@@ -347,6 +374,9 @@ json family_schemas() {
             {"capabilities", json::array({"video"})},
             {"required_fields", json::array({"diffusion_path", "encoder_path", "vae_path"})},
             {"optional_fields", json::array()},
+            {"placement", {{"params_backend", "diffusion=disk,te=disk"}, {"max_vram_bytes", 16106127360ULL},
+                           {"max_ram_bytes", 2147483648ULL}, {"segmented_compute", "on"},
+                           {"disable_prefetch", false}, {"enable_mmap", false}, {"auto_fit", false}}},
             {"defaults", {{"width", 512}, {"height", 512}, {"steps", 12}, {"guidance", 1.0}, {"video_frames", 17}, {"fps", 16}}},
         },
         {
@@ -364,7 +394,9 @@ json family_schemas() {
             {"placement", {{"params_backend", "diffusion=disk,te=disk"}, {"max_vram_bytes", 16106127360ULL},
                            {"max_ram_bytes", 6442450944ULL}, {"segmented_compute", "on"},
                            {"disable_prefetch", false}, {"enable_mmap", false}, {"auto_fit", false}}},
-            {"defaults", {{"width", 512}, {"height", 512}, {"steps", 8}, {"guidance", 1.0}, {"video_frames", 25}, {"fps", 24}}},
+            {"defaults", {{"width", 512}, {"height", 512}, {"steps", 8}, {"guidance", 1.0}, {"video_frames", 25}, {"fps", 24},
+                          {"latent_interp_2x", false}, {"latent_interp_alpha", 0.70}, {"latent_interp_mode", "slerp"},
+                          {"interp_flow_scale", 0.5}, {"interp_rife_weights", ""}}},
         },
         {
             {"family", "stable_audio"}, {"label", "Stable Audio 3 (Music / SFX)"}, {"kind", "audio"},
@@ -671,13 +703,13 @@ const std::vector<action_spec> & action_specs() {
             {"reference_image","width","height","steps","guidance","sampler","scheduler","seed","negative_prompt"}},
         {"create_video", "Create video", "video", "media.generate_video", "clapperboard",
             {"video/x-msvideo"}, {"prompt"},
-            {"reference_image","video_frames","fps","width","height","steps","guidance","sampler","scheduler","seed","negative_prompt"}},
+            {"reference_image","video_frames","fps","width","height","steps","guidance","sampler","scheduler","seed","negative_prompt","latent_interp_2x","latent_interp_alpha","latent_interp_mode","interp_flow_scale","interp_rife_weights"}},
         {"create_video_from_audio", "Create video from audio", "video_audio_conditioned", "media.generate_video", "clapperboard-audio",
             {"video/x-msvideo"}, {"prompt","reference_image","ref_audio"},
             {"video_frames","fps","width","height","steps","guidance","seed","negative_prompt"}},
         {"create_video_with_audio", "Create video + audio", "video_audio_joint", "media.generate_video", "film-audio",
             {"video/x-msvideo"}, {"prompt"},
-            {"reference_image","video_frames","fps","width","height","steps","guidance","seed","negative_prompt"}},
+            {"reference_image","video_frames","fps","width","height","steps","guidance","seed","negative_prompt","latent_interp_2x","latent_interp_alpha","latent_interp_mode","interp_flow_scale","interp_rife_weights"}},
         {"create_audio", "Create audio / music", "audio", "media.generate_audio", "music",
             {"audio/wav"}, {"prompt"},
             {"duration_seconds","steps","guidance","seed","negative_prompt"}},
@@ -848,6 +880,12 @@ int64_t timeout_setting(const char * key, int64_t fallback, int64_t maximum) {
 int64_t protocol_timeout() { return timeout_setting("BEELLAMA_MEDIA_PROTOCOL_TIMEOUT_MS",600000,3600000); }
 int64_t generation_timeout() { return timeout_setting("BEELLAMA_MEDIA_GENERATION_TIMEOUT_MS",7200000,86400000); }
 int64_t cancel_grace() { return timeout_setting("BEELLAMA_MEDIA_CANCEL_GRACE_MS",10000,60000); }
+// RAM ceiling env is passed through only when explicitly configured in
+// this process's environment (launcher/profile); otherwise it stays unset
+// so the worker's own settings resolution (env, then settings.json limits)
+// governs, including saved lower limits. Never inject a default here.
+void ensure_ram_ceiling_env() {
+}
 
 #ifdef _WIN32
 std::wstring wide(const std::string & s) {
@@ -1146,6 +1184,7 @@ struct held_guard {
 };
 
 json probe_worker(const std::string & executable, const json & trusted, const cancelled_fn & cancelled) {
+    ensure_ram_ceiling_env();
     owned_process proc;
     if (!proc.create(executable))
         throw std::runtime_error("cannot start media worker health probe");
@@ -1200,13 +1239,54 @@ json probe_worker(const std::string & executable, const json & trusted, const ca
 }
 json run_worker(const std::string & executable, const json & profile, const json & request,
         const progress_fn & progress, const cancelled_fn & cancelled) {
-    owned_process proc;
-    if (!proc.create(executable))
-        throw std::runtime_error("cannot start media worker");
+    // Persistent worker-process session: jobs are serialized by the service
+    // chain, so one idle worker process is reused across jobs with the same
+    // executable+profile (including trusted identities). The model is still
+    // unloaded after every job below, so the GPU lease/park-restore contract
+    // and resident_after_unload receipts are unchanged; reuse only avoids a
+    // process spawn and HIP context rebuild per job. Any error, profile
+    // change, or dead process discards the session and the next job respawns.
+    struct worker_session {
+        owned_process proc;
+        std::string key;
+        std::thread stderr_reader;
+    };
+    static std::mutex session_mu;
+    static std::unique_ptr<worker_session> session;
+    std::lock_guard<std::mutex> session_lock(session_mu);
+    auto teardown_session = [&]() {
+        if (!session) return;
+        session->proc.terminate();
+        if (session->stderr_reader.joinable()) session->stderr_reader.join();
+        session->proc.join();
+        session.reset();
+    };
+    const std::string session_key = executable + "|" + digest(profile.dump());
+    bool fresh_session = false;
 #ifdef _WIN32
-    _setmode(_fileno(proc.stdin_file()), _O_BINARY);
-    _setmode(_fileno(proc.stdout_file()), _O_BINARY);
+    const bool session_dead = session && session->key == session_key && session->proc.process &&
+        WaitForSingleObject(session->proc.process, 0) != WAIT_TIMEOUT;
+#else
+    const bool session_dead = false;
 #endif
+    if (!session || session->key != session_key || session_dead) {
+        teardown_session();
+        session = std::make_unique<worker_session>();
+        session->key = session_key;
+        ensure_ram_ceiling_env();
+        if (!session->proc.create(executable)) {
+            session.reset();
+            throw std::runtime_error("cannot start media worker");
+        }
+#ifdef _WIN32
+        _setmode(_fileno(session->proc.stdin_file()), _O_BINARY);
+        _setmode(_fileno(session->proc.stdout_file()), _O_BINARY);
+#endif
+        worker_session * raw = session.get();
+        session->stderr_reader = std::thread([raw] { char buf[4096]; while (fread(buf,1,sizeof(buf),raw->proc.stderr_file())) {} });
+        fresh_session = true;
+    }
+    owned_process & proc = session->proc;
     std::mutex write_mu;
     auto send = [&](const std::string & id, const std::string & cmd, const json & params) {
         auto line = json{{"protocol",1},{"id",id},{"command",cmd},{"params",params}}.dump() + "\n";
@@ -1214,7 +1294,6 @@ json run_worker(const std::string & executable, const json & profile, const json
         if (fwrite(line.data(),1,line.size(),proc.stdin_file()) != line.size() || fflush(proc.stdin_file()) != 0)
             throw std::runtime_error("media worker input closed");
     };
-    std::thread stderr_reader([&] { char buf[4096]; while (fread(buf,1,sizeof(buf),proc.stderr_file())) {} });
     std::atomic<bool> done{false};
     std::atomic<int> forced{0};
     std::atomic<int64_t> deadline{monotonic_ms() + protocol_timeout()};
@@ -1322,15 +1401,19 @@ json run_worker(const std::string & executable, const json & profile, const json
                 result["metrics"]["resident_after_unload"] = post_status.value("resident",json(true));
             }
         } catch (...) {}
-        send("shutdown","shutdown",json::object());
-        read_result("shutdown");
+        // Model is unloaded above (GPU released for park/restore); keep the
+        // idle process for the next job with the same session key instead of
+        // shutting it down. Teardown happens on key change or any error.
+        if (result.is_object() && result.contains("metrics")) {
+            result["metrics"]["worker_session_reused"] = !fresh_session;
+            result["metrics"]["worker_process_persistent"] = true;
+        }
     } catch (...) {
         done = true; cancel_reader.join();
-        proc.terminate(); stderr_reader.join(); proc.join();
+        teardown_session();
         throw;
     }
     done = true; cancel_reader.join();
-    proc.close_stdin(); stderr_reader.join(); proc.join();
     return result;
 }
 } // namespace
@@ -1345,15 +1428,17 @@ json tool_schemas() {
         {"generate_image", "Generate visual media with a configured profile (or server default when profile_id is omitted) and return verified artifact receipts after restoring the model.", {"create_image"}},
         {"generate_video", "Generate video with a configured video profile (plain, S2V audio-conditioned, or LTX joint video+audio) using a server default when profile_id is omitted and return verified artifact receipts after restoring the model.", {"create_video", "create_video_from_audio", "create_video_with_audio"}},
         {"generate_audio", "Generate standalone audio or TTS speech with a configured audio.cpp profile (or server default when profile_id is omitted) and return verified WAV artifact receipts after restoring the model.", {"create_audio"}},
-        {"generate_speech", "Generate standalone audio or TTS speech with a configured audio.cpp profile (or server default when profile_id is omitted) and return verified WAV artifact receipts after restoring the model.", {"generate_speech"}},
+        {"generate_speech", "Generate speech with a configured TTS audio.cpp profile (or server default when profile_id is omitted) and return verified WAV artifact receipts after restoring the model.", {"generate_speech"}},
     };
     auto field_type = [](const std::string & key) -> const char * {
         if (key == "width" || key == "height" || key == "steps" || key == "video_frames" || key == "seed")
             return "integer";
         if (key == "guidance" || key == "fps" || key == "duration_seconds")
             return "number";
-        if (key == "replay" || key == "checkpoint" || key == "resume")
+        if (key == "replay" || key == "checkpoint" || key == "resume" || key == "latent_interp_2x")
             return "boolean";
+        if (key == "latent_interp_alpha" || key == "interp_flow_scale")
+            return "number";
         return "string";
     };
     json out = json::array();
@@ -1418,6 +1503,7 @@ struct service::impl {
     std::deque<std::string> queue;
     std::map<std::string,std::shared_ptr<std::function<void()>>> launches;
     std::string last_workspace;
+    std::map<std::string,int64_t> reconcile_at_ms;
     fs::path last_root;
     bool chain_running = false;
     bool recovery_required = false;
@@ -1643,13 +1729,151 @@ void service::reconcile(const std::string & workspace) {
     }
     std::lock_guard<std::mutex> lk(p->mu);
     for (auto & entry : loaded) {
-        if (p->jobs.count(entry.first) == 0) p->jobs[entry.first] = std::move(entry.second);
+        // Do not resurrect a job that retention pruned while this scan was
+        // running: prune erases the map entry and removes the directory
+        // under p->mu, so re-check the record file under the same lock.
+        std::error_code exist_ec;
+        if (p->jobs.count(entry.first) != 0 || !fs::is_regular_file(job_record_path(root, entry.first), exist_ec)) continue;
+        p->jobs[entry.first] = std::move(entry.second);
     }
 }
+namespace {
+// Friendly-defaults auto-create (fix17-profiles): when the config file is
+// missing (config() synthetic empty-profiles path) or the profiles array is
+// empty with no friendly_defaults_seeded marker, models() seeds the same
+// friendly profiles the packaging creator writes (create_portable_release.py
+// seed_local_media_profiles) from complete catalog bundles discovered by
+// scan_models. The marker is persisted only after a successful seed, so
+// profiles the user later deletes are never resurrected. Templates are
+// mirrored in the creator — keep the two in sync; validation here is the
+// server's validate_profile, the runtime source of truth.
+void ensure_server_owned_config_fields(json & cfg, const std::string & workspace);
+std::string friendly_candidate_key(const json & cand) {
+    std::string key = cand.value("family", std::string()) + "|";
+    if (has_nonempty_string(cand, "diffusion_path")) key += cand.at("diffusion_path").get<std::string>();
+    else if (has_nonempty_string(cand, "model_path")) key += cand.at("model_path").get<std::string>();
+    return key;
+}
+json friendly_pick(const json & discovered, const std::string & family, const std::string & prefer_token) {
+    std::vector<json> pool;
+    for (const auto & cand : discovered) {
+        if (cand.is_object() && cand.value("family", std::string()) == family) pool.push_back(cand);
+    }
+    if (pool.empty()) return {};
+    if (!prefer_token.empty()) {
+        std::vector<json> tagged;
+        for (const auto & cand : pool) {
+            if (to_lower(friendly_candidate_key(cand)).find(prefer_token) != std::string::npos) tagged.push_back(cand);
+        }
+        if (!tagged.empty()) pool = tagged;
+    }
+    std::sort(pool.begin(), pool.end(), [](const json & a, const json & b) {
+        return friendly_candidate_key(a) < friendly_candidate_key(b);
+    });
+    return pool.front();
+}
+json friendly_make_profile(const json & candidate, const std::string & id, const json & default_overrides) {
+    if (candidate.is_null()) return {};
+    json p = candidate;
+    p.erase("label"); p.erase("already_configured");
+    p.erase("valid"); p.erase("validation"); p.erase("error");
+    p["id"] = id;
+    json defs = p.value("defaults", json::object());
+    if (!defs.is_object()) defs = json::object();
+    for (auto it = default_overrides.begin(); it != default_overrides.end(); ++it) defs[it.key()] = it.value();
+    p["defaults"] = defs;
+    try { validate_profile(p); } catch (const std::exception &) { return {}; }
+    return p;
+}
+json build_friendly_profiles(const json & discovered) {
+    const json interp = {{"latent_interp_2x", true}, {"latent_interp_alpha", 0.7},
+                         {"latent_interp_mode", "rife_hip"}, {"interp_flow_scale", 0.5},
+                         {"interp_rife_weights", ""}};
+    json profiles = json::array();
+    auto add = [&](const json & p) { if (!p.is_null() && p.is_object()) profiles.push_back(p); };
+    add(friendly_make_profile(friendly_pick(discovered, "flux2", ""), "image-1024",
+                              {{"width", 1024}, {"height", 1024}, {"steps", 4}}));
+    const json wan = friendly_pick(discovered, "wan_ti2v", "");
+    add(friendly_make_profile(wan, "video-720p-30-to-60",
+                              {{"width", 1280}, {"height", 720}, {"video_frames", 81}, {"fps", 30},
+                               {"steps", 12}, {"latent_interp_2x", true}, {"latent_interp_alpha", 0.7},
+                               {"latent_interp_mode", "rife_hip"}, {"interp_flow_scale", 0.5},
+                               {"interp_rife_weights", ""}}));
+    json hi = friendly_pick(discovered, "ltx2", "");
+    if (hi.is_null()) hi = wan;
+    json hi_overrides = {{"width", 1920}, {"height", 1080}, {"video_frames", 81}, {"fps", 30}};
+    for (auto it = interp.begin(); it != interp.end(); ++it) hi_overrides[it.key()] = it.value();
+    add(friendly_make_profile(hi, "video-1080p-30-to-60", hi_overrides));
+    add(friendly_make_profile(friendly_pick(discovered, "stable_audio", "medium"), "audio-music", json::object()));
+    json speech = friendly_pick(discovered, "kokoro_tts", "");
+    if (speech.is_null()) speech = friendly_pick(discovered, "qwen3_tts", "");
+    add(friendly_make_profile(speech, "speech", json::object()));
+    return profiles;
+}
+bool friendly_marker_on(const json & cfg) {
+    return cfg.is_object() && cfg.contains("friendly_defaults_seeded") &&
+           cfg.at("friendly_defaults_seeded").is_boolean() && cfg.at("friendly_defaults_seeded").get<bool>();
+}
+bool friendly_profiles_empty(const json & cfg) {
+    return !cfg.contains("profiles") || !cfg.at("profiles").is_array() || cfg.at("profiles").empty();
+}
+} // namespace
 json service::models(const std::string & workspace) {
     reconcile(workspace);
     try {
         auto cfg = config(workspace);
+        std::string friendly_error;
+        // Fail-soft friendly auto-create: discovery/persist errors record an
+        // error field and still return the (empty) models response.
+        if (!friendly_marker_on(cfg) && friendly_profiles_empty(cfg)) {
+            static std::mutex friendly_mu;
+            std::lock_guard<std::mutex> friendly_lock(friendly_mu);
+            try {
+                auto cfg2 = config(workspace);
+                if (!friendly_marker_on(cfg2) && friendly_profiles_empty(cfg2)) {
+                    json discovered = json::array();
+                    std::set<std::string> seen_keys;
+                    std::vector<fs::path> scanned_roots = approved_model_roots(workspace, cfg2);
+                    auto merge_scan = [&](const json & scan) {
+                        if (!scan.is_object() || !scan.value("ok", false) || !scan.contains("discovered")) return;
+                        for (const auto & cand : scan.at("discovered")) {
+                            if (seen_keys.insert(friendly_candidate_key(cand)).second) discovered.push_back(cand);
+                        }
+                    };
+                    merge_scan(scan_models(workspace, json::object()));
+                    if (const char * env_root = std::getenv("LLAMA_RUNTIME_MODELS_DIR"); env_root && *env_root) {
+                        const fs::path extra = fs::u8path(env_root);
+                        std::error_code ec;
+                        const fs::path canon = fs::weakly_canonical(extra, ec);
+                        if (!ec && fs::is_directory(canon, ec)) {
+                            bool already = false;
+                            for (const auto & r : scanned_roots) if (r == canon) already = true;
+                            if (!already) {
+                                scanned_roots.push_back(canon);
+                                merge_scan(scan_models(workspace, {{"directory", canon.u8string()}}));
+                            }
+                        }
+                    }
+                    auto seeded = build_friendly_profiles(discovered);
+                    if (!seeded.empty()) {
+                        ensure_server_owned_config_fields(cfg2, workspace);
+                        if (!cfg2.contains("model_roots") || !cfg2.at("model_roots").is_array() || cfg2.at("model_roots").empty()) {
+                            json roots = json::array();
+                            for (const auto & r : scanned_roots) roots.push_back(r.u8string());
+                            cfg2["model_roots"] = roots;
+                        }
+                        cfg2["profiles"] = seeded;
+                        cfg2["friendly_defaults_seeded"] = true;
+                        publish(default_config_path(workspace), cfg2.dump(2));
+                        cfg = cfg2;
+                    } else {
+                        friendly_error = "no complete media model bundles found under approved model roots";
+                    }
+                }
+            } catch (const std::exception & e) {
+                friendly_error = e.what();
+            }
+        }
         auto profiles = build_validated_profiles(cfg);
         auto saved = load_saved_defaults(defaults_file_path(workspace, cfg));
         auto resolved = resolve_defaults_map(profiles, saved);
@@ -1678,6 +1902,8 @@ json service::models(const std::string & workspace) {
             {"model_roots", model_roots},
             {"policy", media_policy_json(policy)},
             {"queue", {{"active", active_queue}, {"queued", queue_ids.size()}, {"job_ids", queue_ids}}},
+            {"friendly_defaults_seeded", friendly_marker_on(cfg)},
+            {"friendly_auto_create_error", friendly_error.empty() ? json(nullptr) : json(friendly_error)},
             {"worker_info", {
                 {"config_path", default_config_path(workspace).u8string()},
                 {"worker_path", media_exe},
@@ -2216,7 +2442,28 @@ json service::set_default(const std::string & workspace, const json & params) {
     } catch (const std::exception & e) { return failure(e.what()); }
 }
 json service::status(const json & params, const std::string & workspace) {
-    reconcile(workspace);
+    // Reconcile scans and parses every durable job record, so polling it on
+    // every status call is O(retained jobs) per poll. Throttle it per
+    // workspace: in-memory job state (the hot poll path) is authoritative
+    // for known jobs, and an unknown job id always forces a reconcile so
+    // disk-only records after a restart are still discovered immediately.
+    {
+        const std::string queried = params.value("job_id", std::string());
+        bool must_reconcile = false;
+        {
+            std::lock_guard<std::mutex> lock(p->mu);
+            if (!queried.empty() && !p->jobs.count(queried) && p->active != queried) must_reconcile = true;
+            if (!must_reconcile) {
+                const auto now = monotonic_ms();
+                auto it = p->reconcile_at_ms.find(workspace);
+                if (it == p->reconcile_at_ms.end() || now - it->second >= 5000) {
+                    p->reconcile_at_ms[workspace] = now;
+                    must_reconcile = true;
+                }
+            }
+        }
+        if (must_reconcile) reconcile(workspace);
+    }
     std::lock_guard<std::mutex> lock(p->mu);
     json queue_ids = json::array();
     for (const auto & queued : p->queue) queue_ids.push_back(queued);
@@ -2368,7 +2615,8 @@ json service::submit(const std::string & workspace, const std::string & kind,
         const std::set<std::string> allowed = is_audio
             ? std::set<std::string>{"prompt","text","negative_prompt","seed","duration","duration_seconds","steps","guidance","speaker","voice","language","instruct","format"}
             : std::set<std::string>{"prompt","negative_prompt","seed","width","height","steps",
-                "sampler","scheduler","guidance","video_frames","fps","reference_image","ref_audio","cache","checkpoint","resume"};
+                "sampler","scheduler","guidance","video_frames","fps","reference_image","ref_audio","cache","checkpoint","resume",
+                "latent_interp_2x","latent_interp_alpha","latent_interp_mode","interp_flow_scale","interp_rife_weights"};
         for (auto it=args.begin(); it!=args.end(); ++it)
             if (!allowed.count(it.key())) return failure("unsupported media parameter: " + it.key());
         if (is_audio) {
@@ -2484,6 +2732,65 @@ json service::submit(const std::string & workspace, const std::string & kind,
                 !std::isfinite(args.at("guidance").get<double>()) ||
                 args.at("guidance").get<double>() < 0.0))
             return failure("invalid guidance");
+        if (args.contains("latent_interp_2x") || args.contains("latent_interp_alpha") || args.contains("latent_interp_mode") ||
+            args.contains("interp_flow_scale") || args.contains("interp_rife_weights")) {
+            if (kind != "video") return failure("latent_interp_2x requires an LTXAV video model");
+            if (args.contains("latent_interp_2x") && !args.at("latent_interp_2x").is_boolean())
+                return failure("latent_interp_2x must be a boolean");
+            if (args.contains("latent_interp_alpha") && (!args.at("latent_interp_alpha").is_number() ||
+                    !std::isfinite(args.at("latent_interp_alpha").get<double>()) ||
+                    args.at("latent_interp_alpha").get<double>() < 0.0 || args.at("latent_interp_alpha").get<double>() > 1.0))
+                return failure("latent_interp_alpha must be in [0,1]");
+            if (args.contains("latent_interp_mode") && args.at("latent_interp_mode").is_string() &&
+                    args.at("latent_interp_mode").get<std::string>() == "rife_vulkan")
+                return failure("latent_interp_mode 'rife_vulkan' is unsupported and removed; use 'rife_hip' with interp_rife_weights instead");
+            if (args.contains("latent_interp_mode") && (!args.at("latent_interp_mode").is_string() ||
+                    (args.at("latent_interp_mode").get<std::string>() != "slerp" &&
+                     args.at("latent_interp_mode").get<std::string>() != "lerp" &&
+                     args.at("latent_interp_mode").get<std::string>() != "cog" &&
+                     args.at("latent_interp_mode").get<std::string>() != "block_flow" &&
+                     args.at("latent_interp_mode").get<std::string>() != "dis_flow" &&
+                     args.at("latent_interp_mode").get<std::string>() != "fsr3_of" &&
+                     args.at("latent_interp_mode").get<std::string>() != "rife_hip")))
+                return failure("latent_interp_mode must be slerp, lerp, cog, block_flow, dis_flow, fsr3_of, or rife_hip");
+            if (args.contains("interp_flow_scale") && (!args.at("interp_flow_scale").is_number() ||
+                    !std::isfinite(args.at("interp_flow_scale").get<double>())))
+                return failure("interp_flow_scale must be one of 0.25, 0.5, or 1.0");
+            if (args.value("latent_interp_2x", false) && args.contains("interp_flow_scale")) {
+                const double fs_val = args.at("interp_flow_scale").get<double>();
+                if (std::abs(fs_val - 0.25) > 1e-6 && std::abs(fs_val - 0.5) > 1e-6 && std::abs(fs_val - 1.0) > 1e-6)
+                    return failure("interp_flow_scale must be one of 0.25, 0.5, or 1.0");
+            }
+            if (args.contains("interp_rife_weights") && !args.at("interp_rife_weights").is_string())
+                return failure("interp_rife_weights must be a string");
+            if (args.value("latent_interp_2x", false) &&
+                args.value("latent_interp_mode", std::string("slerp")) == "rife_hip") {
+                std::string rife_weights = args.value("interp_rife_weights", std::string());
+                if (rife_weights.empty()) {
+                    // Packaged default (licenses/rife/rife-4.25.packed shipped with the
+                    // runtime): beside the executable, or one level up (bin/ layout).
+                    // Resolved into args here so replay identity and worker dispatch
+                    // both see the concrete content path.
+                    const auto exe_dir = fs::u8path(exe).parent_path();
+                    for (const auto& cand : {exe_dir / "licenses" / "rife" / "rife-4.25.packed",
+                                             exe_dir / ".." / "licenses" / "rife" / "rife-4.25.packed"}) {
+                        std::error_code cec;
+                        const auto resolved = fs::weakly_canonical(cand, cec);
+                        if (!cec && fs::is_regular_file(resolved, cec)) { rife_weights = resolved.u8string(); break; }
+                    }
+                    if (!rife_weights.empty()) args["interp_rife_weights"] = rife_weights;
+                }
+                if (rife_weights.empty())
+                    return failure("interp_rife_weights is required when latent_interp_mode=rife_hip (packed flat-binary weights from tools/pack_rife_weights.py, or the packaged licenses/rife/rife-4.25.packed)");
+                std::error_code rec_ec;
+                if (!fs::is_regular_file(fs::u8path(rife_weights), rec_ec))
+                    return failure("interp_rife_weights '" + rife_weights + "' does not exist or is not a regular file");
+            }
+            if (args.value("latent_interp_2x", false) && args.contains("video_frames") &&
+                    args.at("video_frames").is_number_integer() &&
+                    (args.at("video_frames").get<int64_t>() - 1) / 8 + 1 < 2)
+                return failure("latent_interp_2x requires at least 2 latent frames");
+        }
         args["command"] = kind == "speech" ? "generate_speech" : (kind == "audio" ? "generate_audio" : "generate_" + kind);
         {
             std::error_code space_ec;
@@ -2586,8 +2893,26 @@ json service::submit(const std::string & workspace, const std::string & kind,
                             identities[k] = hash_file_held(fs::u8path(profile.at(k).get<std::string>()),cancelled_now,held);
                         }
                     }
+                    // 9.12 - every output-affecting optional component is
+                    // content-hashed BEFORE the replay/checkpoint lookup: a
+                    // same-path content replacement is a miss, never a false
+                    // replay hit. Files stay held (bound) through the job.
+                    for (const char * k : {"audio_encoder_path","audio_vae_path","embeddings_connectors_path"}) {
+                        if (profile.contains(k) && profile.at(k).is_string() &&
+                                !profile.at(k).get<std::string>().empty()) {
+                            if (p->cancelled) throw std::runtime_error("cancelled");
+                            identities[k] = hash_file_held(fs::u8path(profile.at(k).get<std::string>()),cancelled_now,held);
+                        }
+                    }
+                    if (args.contains("ref_audio") && args.at("ref_audio").is_string() &&
+                            !args.at("ref_audio").get<std::string>().empty()) {
+                        if (p->cancelled) throw std::runtime_error("cancelled");
+                        identities["ref_audio"] = hash_file_held(fs::u8path(args.at("ref_audio").get<std::string>()),cancelled_now,held);
+                    }
                     if (args.contains("reference_image"))
                         identities["reference_image"] = hash_file_held(fs::u8path(args.at("reference_image").get<std::string>()),cancelled_now,held);
+                    if (args.contains("interp_rife_weights"))
+                        identities["interp_rife_weights"] = hash_file_held(fs::u8path(args.at("interp_rife_weights").get<std::string>()),cancelled_now,held);
                     auto keyed_args = args;
                     keyed_args.erase("output_root");
                     auto key = digest(json{{"schema",1},{"profile",profile},{"request",keyed_args},{"identities",identities}}.dump());
@@ -2656,12 +2981,16 @@ json service::submit(const std::string & workspace, const std::string & kind,
                             {"worker_libraries", identities.at("worker_libraries")},
                             {"components", {{"model", identities.at("model_path")}}}};
                     } else {
+                        json components = {{"diffusion", identities.at("diffusion_path")},
+                                           {"encoder", identities.at("encoder_path")},
+                                           {"vae", identities.at("vae_path")}};
+                        for (const char * k : {"audio_encoder_path","audio_vae_path","embeddings_connectors_path"}) {
+                            if (identities.contains(k)) components[k] = identities.at(k);
+                        }
                         worker_profile["trusted_identities"] = {
                             {"worker_sha256", identities.at("worker_sha256")},
                             {"worker_libraries", identities.at("worker_libraries")},
-                            {"components", {{"diffusion", identities.at("diffusion_path")},
-                                            {"encoder", identities.at("encoder_path")},
-                                            {"vae", identities.at("vae_path")}}}};
+                            {"components", std::move(components)}};
                     }
                     json worker_args = args;
                     worker_args.erase("checkpoint");
@@ -2816,7 +3145,34 @@ json service::artifact(const json & params) {
         const uint64_t length = chunked ? params.value("length",uint64_t(8 << 20)) : size;
         if (offset > size || (chunked && (length == 0 || length > (8ull << 20))) ||
                 (!chunked && size > (64ull << 20))) return failure("invalid artifact range; use chunks up to 8 MiB");
-        if (file_hash(path) != a.at("sha256")) return failure("artifact hash mismatch");
+        // Verifying the whole artifact on every <=8 MiB chunk makes retrieval
+        // quadratic in artifact size. Cache the verified digest keyed by the
+        // recorded hash plus file size and modification time (the same
+        // metadata-bound trust model as hash_file_held's digest cache above);
+        // any size/mtime change falls back to a full re-hash below.
+        {
+            const std::string expected_sha = a.at("sha256").get<std::string>();
+            std::error_code stat_ec;
+            const auto mtime = fs::last_write_time(path, stat_ec);
+            const auto key = fs::weakly_canonical(path).u8string();
+            struct verified_artifact { uint64_t size = 0; int64_t mtime = 0; std::string sha256; };
+            static std::mutex verified_mu;
+            static std::map<std::string, verified_artifact> verified;
+            const int64_t mtime_ticks = stat_ec ? int64_t(-1) : static_cast<int64_t>(mtime.time_since_epoch().count());
+            bool cached = false;
+            {
+                std::lock_guard<std::mutex> lock(verified_mu);
+                const auto it = verified.find(key);
+                cached = !stat_ec && it != verified.end() && it->second.size == size &&
+                    it->second.mtime == mtime_ticks && it->second.sha256 == expected_sha;
+            }
+            if (!cached) {
+                if (file_hash(path) != expected_sha) return failure("artifact hash mismatch");
+                std::lock_guard<std::mutex> lock(verified_mu);
+                if (verified.size() > 1024) verified.clear();
+                verified[key] = {size, mtime_ticks, expected_sha};
+            }
+        }
         const size_t count = static_cast<size_t>(std::min(length,size-offset));
         std::string bytes(count, char(0));
         std::ifstream in(path,std::ios::binary);

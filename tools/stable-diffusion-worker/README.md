@@ -10,12 +10,26 @@ Diagnostics go to standard error. The contract is in
 Use stable-diffusion.cpp commit `d38b39e93e556918208dbebd7c749d957ade1ed8`
 and its pinned ggml submodule `26f3353cd91d165d3668419079b8e79e33454747`.
 Apply `stable-diffusion-conditioning.patch` and then
-`stable-diffusion-features.patch` to the pinned upstream checkout using
+`stable-diffusion-features.patch`, followed by `stable-diffusion-loader.patch`, to the pinned upstream checkout using
 `git apply --check` followed by `git apply` before configuring. The
 conditioning patch adds a guarded text-encoder cache hook supplied by this
 worker. The features patch adds deterministic Euler sampling
 checkpoint/resume options, frozen first-frame `init_latent` injection for the
 separate VAE-latent cache, and the C-API option plumbing for both.
+The loader patch uses Windows `ReadFile` calls of up to 8 MiB for non-mapped
+tensor payloads. It avoids the MSVC `basic_filebuf` path that divides large
+reads into 4,095-byte `fread` calls. Each loading thread retains its own file
+handle. Mapped and ZIP loading paths and the non-Windows stream path retain
+their existing behavior. No model format or numerical operations change.
+An isolated LTX-2.3 comparison measured 9.8% lower median total time and 16.5%
+lower median generation time with byte-identical output. Two runs per arm and
+variable system/cache conditions limit the timing conclusion. The
+[benchmark report](../../benchmarks/rx6800xt/media-loader-2026-12-25.md)
+contains the settings, exact worker hashes and process I/O measurements.
+Later runs also found output-hash variation in the unchanged published worker.
+The [follow-up diagnostics](../../benchmarks/rx6800xt/media-loader-followup-2026-12-25.md)
+record that unresolved reproducibility limit. Hash-startup experiments were
+removed from active source, and no broader performance qualification is claimed.
 
 The Windows build uses AMD TheRock 10.2.0 gfx103X, clang 24, VS 2022
 Build Tools and Ninja. Configure with the SDK extracted to an isolated D: path.

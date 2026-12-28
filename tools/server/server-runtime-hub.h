@@ -9,6 +9,7 @@
 #include "server-workspace-index.h"
 #include "server-cpu-models.h"
 #include "server-os-ipc.h"
+#include "server-visual-consumption.h"
 #include "server-edit-transaction.h"
 #include "server-memory-archive.h"
 #include "server-runtime-dashboard.h"
@@ -27,6 +28,7 @@
 #include "server-weight-scrubber.h"
 #include "server-otel.h"
 #include "server-argus.h"
+#include "server-argus-native.h"
 #include "server-approval-queue.h"
 #include "server-duplex.h"
 #include "server-hidden-probes.h"
@@ -99,6 +101,10 @@ struct board_signal {
     std::string last_tool;
     std::string loop_detector;
     double      helper_verdict = -1.0;
+    // User-designated evaluator model for this board run. Empty falls back
+    // to the LLAMA_RUNTIME_BOARD_EVALUATOR_MODEL environment variable; empty
+    // after both means agreement-only selection.
+    std::string evaluator_model;
     int64_t     timestamp = 0;
 };
 
@@ -195,9 +201,11 @@ struct board_decision {
     double      mean_agreement = 0.0;
     std::string selected_member;
     std::string selected_answer;
-    int         helper_choice = 0;             // 1-based candidate the CPU helper picked, 0 = none
-    std::string selection_basis;              // helper | agreement
-    std::string helper_verdict;
+    int         helper_choice = 0;             // compat: 1-based candidate the designated evaluator picked, 0 = none
+    std::string selection_basis;              // designated_model | agreement
+    std::string helper_verdict;               // compat: designated evaluator's reason sentence
+    std::string evaluator_model;              // designated evaluator model, empty when undesignated
+    std::string evaluator_error;              // why the designated evaluator did not decide (agreement stands)
     std::string unload_status;
     std::string error;
     int64_t     timestamp = 0;
@@ -225,28 +233,20 @@ public:
     void record_visible_experience(const server_memory_archive::identity & id, const std::string & query,
             const std::vector<server_memory_intel::source_record> & sources);
 
-    // Opt-in extended runtime tools manifest injection (preserves default 2-tool hash when env var is unset).
+    // The extended runtime tool manifest is always injected (no feature flag).
     static bool extended_tools_enabled();
     static common_json with_runtime_tools(const common_json & client_tools, bool preserve_order = false);
+    // fix17-review item 4: filter a merged tool list to an allowlist by
+    // function name. Empty allowlist = no filtering (list unchanged).
+    // Applied LAST, after runtime injection, at the injection site.
+    static common_json filter_tools_by_allowed(const common_json & tools,
+                                               const std::vector<std::string> & allowed);
     static bool is_extended_runtime_tool(const std::string & name);
     static bool is_runtime_tool_enabled(const std::string & name);
     // True when the runtime executes this call itself (archive retrieval tools
     // and hub tools declared execution_owner: runtime in the capability
     // manifest). Everything else is returned to the client.
     static bool is_runtime_owned_tool(const std::string & name);
-
-    // Explicit runtime configuration for the extended tool surface.
-    //
-    // `extended`         - inject the extended runtime tool manifest into chat requests.
-    // `allow_compile`    - permit the ExtensionLoad capability (compile_and_load_extension).
-    // `allow_ipc`        - permit the shared-memory IPC capability (ipc_dispatch).
-    //
-    // The privileged capabilities are refused unless explicitly enabled, so an
-    // operator that turns on the extended manifest does not silently gain
-    // in-process native code loading or cross-process shared-memory dispatch.
-    static void configure_runtime_tools(bool extended, bool allow_compile, bool allow_ipc);
-    static bool runtime_tools_allow_compile();
-    static bool runtime_tools_allow_ipc();
 
     // Read-only request preflight telemetry (memory, VRAM, DVFS phase, game mode,
     // cascade routing statistics). Never mutates runtime state.
@@ -660,6 +660,20 @@ public:
     void set_mcp_host(server_mcp * mcp);
     void set_rlm_subcall_handler(server_workspace_index::RlmSandbox::LlmSubcallFn fn);
 
+    // fix17-finish2 (A5 router mode): rich delegated-completion handler the
+    // ROUTER process installs (server_models_routes::install_board_host).
+    // The router loads no model itself, so server_context_impl::load_model
+    // (the single-model install site) never runs there; this handler instead
+    // resolves the resident child model at call time and completes through
+    // the in-process server_argus_inference::generate path. Unlike
+    // LlmSubcallFn it also returns a real token count (0 = unknown).
+    // Installing it also installs a string adapter as the RLM subcall
+    // handler, so spawn_agent and the other llm_query consumers delegate
+    // exactly as on the single-model host path. Never the CPU helper.
+    using router_completion_fn = std::function<bool(const std::string & prompt,
+            std::string & output, int64_t & tokens, std::string & error)>;
+    void set_router_delegated_completion(router_completion_fn fn);
+
     // 1266 - bounded self-quiz recall monitor. `run` executes one bounded quiz
     // (the idle consumer) and returns the latest measured recall status;
     // `run=false` only reads it.
@@ -870,11 +884,26 @@ public:
     server_triggers::registry * triggers() { return triggers_.get(); }
     // 1190 - persistent mission runtime (roles, bounded loop, admission store).
     server_argus::runtime & argus() { return argus_; }
+    // Argus native tools + background tasks (server-side, client-agnostic).
+    server_argus_native::task_store & argus_tasks() { return argus_tasks_; }
+    nlohmann::json execute_argus_native_tool(const std::string & profile_id, const std::string & conversation_id,
+            const std::string & branch_id, const std::string & tool_name, const nlohmann::json & args,
+            const std::string & actor = std::string());
+    void argus_owner_unloaded(const std::string & model);
+    void argus_tasks_tick();
+    nlohmann::json argus_mission_tasks_json(const std::string & mission_id);
+    static bool argus_native_enabled();
 
     // Failure aggregation for the board of directors (A). Objective signals
     // only: consecutive tool errors, a loop-guard trip and an optional
     // CPU-helper verdict. A trigger arms the board; it never changes
     // generation by itself.
+    void note_visual_completion(const server_memory_archive::identity & owner,
+            const std::vector<std::string> & image_ids, const std::string & encoder_id);
+    void note_visual_completion(const server_memory_archive::identity & owner,
+            const std::vector<std::string> & image_ids, const std::string & encoder_id, uint64_t generation);
+    uint64_t visual_context_generation() const { return backend_generation_.load(); }
+    void invalidate_visual_context() { backend_generation_.fetch_add(1); }
     void note_tool_result(const std::string & conversation_id, const std::string & branch_id,
             const std::string & tool_name, bool ok);
     void note_loop_trip(const std::string & conversation_id, const std::string & branch_id,
@@ -887,8 +916,9 @@ public:
     bool reset_board_trigger(const std::string & conversation_id, const std::string & branch_id);
 
     // Board controller (B): selects members from the preset catalogue, runs
-    // them one at a time through the installed model host, evaluates the
-    // answers with the CPU helper and records a decision receipt.
+    // them one at a time through the installed model host, optionally lets a
+    // user-designated evaluator model pick the winner (agreement otherwise),
+    // and records a decision receipt.
     nlohmann::json media_telemetry_snapshot() const;
     void stop_media() { media_gen_.stop(); }
     void set_media_lifecycle(server_media_gen::lifecycle hooks) {
@@ -1148,7 +1178,21 @@ private:
     std::map<std::string, std::string> preempt_payloads_;
     uint64_t scheduler_serial_ = 0;
     server_argus::runtime argus_;
+    server_argus_native::task_store argus_tasks_;
+    void inject_argus_completion(const server_argus::mission & mission);
+    void execute_native_panel_mission(const std::string & mission_id);
     std::atomic<bool> argus_worker_stopping_{false};
+    // fix17-review item 7: hub-owned continuous observation producer.
+    // Joined in the destructor (never detached); polls the retained DXGI
+    // capture and refreshes UIA independent of tool calls.
+    std::thread observer_producer_thread_;
+    std::atomic<bool> observer_producer_stopping_{false};
+    std::atomic<bool> observer_producer_started_{false};
+    std::atomic<uint64_t> observer_producer_ticks_{0};
+    std::atomic<int64_t> observer_producer_last_ms_{0};
+    void start_observer_producer();
+    void stop_observer_producer();
+    void observer_producer_loop();
     std::mutex argus_worker_mu_;
     std::condition_variable argus_worker_cv_;
     std::thread argus_worker_thread_;
@@ -1224,6 +1268,7 @@ private:
     // 130 - coordinate/selector cache for recurring controls. Default off
     // (LLAMA_UIA_SELECTOR_CACHE); bounded LRU.
     server_os_ipc::UiaSelectorCache uia_selector_cache_{64};
+    mutable std::mutex uia_selector_cache_mu_;
     // 131 - parallel action verifier. Default off (LLAMA_ACTION_VERIFY).
     server_os_ipc::ActionVerifier action_verifier_{16};
     // 1138 - WhiFlash per-token routing state: one controller and its last
@@ -1232,13 +1277,51 @@ private:
     std::map<std::string, server_speculative_ext::WhiFlashRouteDecision> whiflash_last_;
 
     // Extended runtime tool surface configuration (explicit operator opt-in).
-    static std::atomic<bool> runtime_tools_extended_;
-    static std::atomic<bool> runtime_tools_allow_compile_;
-    static std::atomic<bool> runtime_tools_allow_ipc_;
+    // Per-session last computer-use observation (unchanged-screen cache fast
+    // path). Guarded by state_mu_ via execute_tool_impl's lock.
+    struct glance_cache_entry {
+        std::string structural_key;
+        nlohmann::json result;
+    };
+    std::map<std::string, glance_cache_entry> last_glance_by_scope_;
+    struct frame_cache_entry {
+        std::string frame_sha256;
+        std::vector<uint8_t> png;
+    };
+    std::map<std::string, frame_cache_entry> last_frame_by_scope_;
+    // 9.4 - per-scope record of which observation was actually supplied to
+    // the conversation: the first supply carries the visual representation,
+    // later unchanged observations reference the retained observation
+    // instead of appending a duplicate. Guarded by observation_mu_ because
+    // computer-use I/O no longer holds state_mu_ while it runs (9.2).
+    server_visual_consumption::tracker visual_consumption_;
 
     // Set only after a real model-backed sub-agent backend is available. The
     // default CPU worker is marked available only after its model loads.
     std::atomic<bool> subagent_backend_real_{false};
+    // fix17-finish1 (A5): hub-side copy of the host RLM subcall handler, so the
+    // Argus reason backend can resolve it at call time (the host installs it at
+    // model load, after hub init). Guarded by rlm_subcall_mu_; that mutex is
+    // only ever held to copy the std::function out, never across invocation.
+    mutable std::mutex rlm_subcall_mu_;
+    server_workspace_index::RlmSandbox::LlmSubcallFn rlm_subcall_fn_;
+    // fix17-finish2: router-mode rich delegated handler (see
+    // set_router_delegated_completion). Same copy-out discipline as
+    // rlm_subcall_fn_: the mutex is never held across invocation.
+    mutable std::mutex router_completion_mu_;
+    router_completion_fn router_completion_fn_;
+    // fix17-review item 3: origin tracking for the two delegated-backend
+    // sources. Availability = (single-model handler OR router handler),
+    // recomputed on each setter; clearing one source never clears the
+    // other (the surviving source's fn is restored into rlm_). Guarded by
+    // state_mu_ (both setters already serialize on it via the RLM setter).
+    bool single_subcall_installed_ = false;
+    bool router_completion_installed_ = false;
+    server_workspace_index::RlmSandbox::LlmSubcallFn router_adapter_fn_;
+    // fix17-review item 8: bumped whenever a new subcall handler is
+    // installed (host model load/reload installs one); presented
+    // observations bind to the generation at presentation time.
+    std::atomic<uint64_t> backend_generation_{0};
     std::atomic<uint64_t> subagent_spawn_seq_{1};
 
     // Cached scheduling-backoff state (updated by evaluate_scheduling_backoff).

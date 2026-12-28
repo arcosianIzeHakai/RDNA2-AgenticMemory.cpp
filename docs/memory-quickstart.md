@@ -23,13 +23,7 @@ There is no special "save memory" phrase. The archive retains original messages,
 
 ## Extended runtime tool surface and read-only telemetry
 
-The runtime exposes an **opt-in** extended tool manifest and a read-only telemetry surface. Nothing here changes the default tool manifest, the pinned tool-schema hash, or the archive/cache behavior.
-
-| Server flag | Effect |
-| --- | --- |
-| `--runtime-extended-tools` | Injects the extended runtime tool manifest into chat requests. Without it the manifest stays at the default set. `LLAMA_RUNTIME_EXTENDED_TOOLS=1` remains supported for existing launch scripts. |
-| `--runtime-extended-tools-allow-compile` | Permits the `compile_and_load_extension` capability. It is **refused** without this flag. It compiles and loads a native DLL into the server process, so it also requires a C++ compiler on `PATH` and a dual-key confirmation. |
-| `--runtime-extended-tools-allow-ipc` | Permits the `ipc_dispatch` capability over the runtime shared-memory bus. It is **refused** without this flag and requires a dual-key confirmation. |
+The runtime exposes an extended tool manifest and a read-only telemetry surface. The manifest is always injected (there is no feature flag); the compile and IPC capabilities below additionally require a dual-key confirmation.
 
 The extended handlers are `mmap_file` (bounded read of a workspace file), `ipc_dispatch` (one checksum-verified shared-memory round trip), `record_audio` (bounded PCM capture, returned as a digest plus peak/RMS), `compile_and_load_extension` (compile, load and invoke a native extension, after a static AST pre-check) and `spawn_agent` (a bounded delegated turn in an isolated scope). `spawn_agent` **refuses** with `subagent_backend_unavailable` unless a model-backed sub-agent backend is registered; it never returns a fabricated answer. `ipc_dispatch` and `compile_and_load_extension` are destructive-class actions: the dual-key grant is required and is consumed on use.
 

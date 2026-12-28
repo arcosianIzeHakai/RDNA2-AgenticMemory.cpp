@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ModelsManagerModelsTable from './ModelsManagerModelsTable.svelte';
+	import ModelsPresetsPanel from './ModelsPresetsPanel.svelte';
 	import {
 		downloadGroups,
 		findModelOption,
@@ -175,17 +176,20 @@
 <svelte:window onkeydown={handleKeydown} />
 
 <div class={['relative flex min-h-0 flex-1', className]}>
-	<div class="min-h-0 min-w-0 flex-1">
-		<ModelsManagerModelsTable
-			bind:capabilities={capabilityFilter}
-			bind:contextLimit
-			bind:filter
-			bind:modalities={modalityFilter}
-			{groups}
-			{isFavorite}
-			onSelect={(option) => uiStore.openModelDetails(option.id)}
-			{selectedId}
-			{toolbarEnd}
-		/>
+	<div class="flex min-h-0 min-w-0 flex-1 flex-col">
+		<div class="min-h-0 flex-1">
+			<ModelsManagerModelsTable
+				bind:capabilities={capabilityFilter}
+				bind:contextLimit
+				bind:filter
+				bind:modalities={modalityFilter}
+				{groups}
+				{isFavorite}
+				onSelect={(option) => uiStore.openModelDetails(option.id)}
+				{selectedId}
+				{toolbarEnd}
+			/>
+		</div>
+		<ModelsPresetsPanel class="max-h-[45%] shrink-0 overflow-y-auto" />
 	</div>
 </div>

@@ -32,8 +32,8 @@
 	} from '#lib/extensions/mcp/import/index.ts';
 	import { mcpStore } from '#lib/extensions/mcp/stores/index.svelte.ts';
 	import { RuntimeService } from '#lib/services/index.ts';
-	import { SvelteSet } from 'svelte/reactivity';
 	import { untrack } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 
 	interface Props {
 		open: boolean;

@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <string>
 
 namespace {
@@ -69,6 +70,16 @@ bool log_contains(const char * needle) {
 
 int main(int argc, char ** argv) {
     require(argc == 2, "usage: test-default-path-audit <model.gguf>");
+
+    // Host-local fixture model outside the repo: absence is an explicit skip
+    // (CTest SKIP_RETURN_CODE 77), matching test-prompt-ram-budget-live.
+    // Registration used to depend on a configure-time EXISTS check, which
+    // silently dropped this test when the file was removed after configure.
+    std::error_code ec;
+    if (!std::filesystem::exists(argv[1], ec)) {
+        std::printf("SKIP live model fixture missing: %s\n", argv[1]);
+        return 77;
+    }
 
     for (const char * name : feature_env) {
         clear_env(name);

@@ -2086,6 +2086,35 @@ bool load_event_payload(sqlite_db & db, const fs::path & profile, const stored_e
     return true;
 }
 
+bool json_equal_unordered(const json & a, const json & b) {
+    if (a.is_object()) {
+        if (!b.is_object() || a.size() != b.size()) {
+            return false;
+        }
+        for (auto it = a.begin(); it != a.end(); ++it) {
+            if (!b.contains(it.key()) || !json_equal_unordered(it.value(), b.at(it.key()))) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (a.is_array()) {
+        if (!b.is_array() || a.size() != b.size()) {
+            return false;
+        }
+        for (size_t i = 0; i < a.size(); ++i) {
+            if (!json_equal_unordered(a.at(i), b.at(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (b.is_object() || b.is_array()) {
+        return false;
+    }
+    return a == b;
+}
+
 bool assistant_echo_matches(sqlite_db &          db,
                             const fs::path &     profile,
                             const stored_event & saved,
@@ -2094,13 +2123,21 @@ bool assistant_echo_matches(sqlite_db &          db,
         json_string(incoming_msg, "role") != "assistant") {
         return false;
     }
-    if (incoming_msg.contains("reasoning_content") && incoming_msg.at("reasoning_content").is_string() &&
-        !incoming_msg.at("reasoning_content").get<std::string>().empty()) {
-        return false;
-    }
     try {
         json saved_json;
         if (!load_event_payload(db, profile, saved, saved_json)) {
+            return false;
+        }
+        // Key-order-independent exact match accepts clients (such as Argus
+        // member loops) that echo reasoning_content verbatim alongside
+        // tool_calls, without relaxing non-matching reasoning rejections.
+        // Note: server_memory_archive::json is ordered_json, whose operator==
+        // is key-order-sensitive.
+        if (json_equal_unordered(saved_json, incoming_msg)) {
+            return true;
+        }
+        if (incoming_msg.contains("reasoning_content") && incoming_msg.at("reasoning_content").is_string() &&
+            !incoming_msg.at("reasoning_content").get<std::string>().empty()) {
             return false;
         }
         auto saved_echo    = normalize_assistant_echo(saved_json);
@@ -4955,9 +4992,13 @@ capture_result archive::capture_messages(const identity & id, const json & messa
 
         candidate * best = nullptr;
         for (auto & item : candidates) {
-            if (item.full_prefix && item.events.size() <= hashes.size() &&
-                (!best || item.events.size() > best->events.size())) {
-                best = &item;
+            if (item.full_prefix && item.events.size() <= hashes.size()) {
+                const bool longer = !best || item.events.size() > best->events.size();
+                const bool tie_prefers_requested = best && item.events.size() == best->events.size() &&
+                    item.branch == id.branch_id && best->branch != id.branch_id;
+                if (longer || tie_prefers_requested) {
+                    best = &item;
+                }
             }
         }
         // An identityless client cannot prove that a shorter exact transcript
@@ -5481,19 +5522,38 @@ bool archive::fork_branch_store(const identity &    id,
         error = "branch store fork identity or destination is invalid";
         return false;
     }
+    // 9.7 - the export is built in an operation-owned staging directory and
+    // only published file-by-file at the end. A failure while staging never
+    // touches the destination; publication replaces only the fork's own
+    // files (<hash>.blob / archive.sqlite) and never deletes unrelated or
+    // sentinel contents that happen to live in the destination directory.
+    fs::path staging;
+    std::vector<fs::path> published;
+    const auto cleanup_staging = [&]() {
+        std::error_code cleanup;
+        if (!staging.empty()) fs::remove_all(staging, cleanup);
+        for (const auto & file : published) fs::remove(file, cleanup);
+    };
     try {
         const auto profile = profile_dir(id);
         if (!fs::is_regular_file(profile / "archive.sqlite")) {
             throw std::runtime_error("branch store fork source archive does not exist");
         }
-        const fs::path dest = fs::u8path(dest_dir);
+        const fs::path dest = fs::absolute(fs::u8path(dest_dir)).lexically_normal();
         std::error_code ec;
-        fs::create_directories(dest, ec);
+        const fs::path dest_parent = dest.parent_path().empty() ? fs::current_path() : dest.parent_path();
+        fs::create_directories(dest_parent, ec);
         if (ec) {
-            throw std::runtime_error("branch store fork destination could not be created: " + ec.message());
+            throw std::runtime_error("branch store fork destination parent could not be created: " + ec.message());
+        }
+        staging = dest_parent / (dest.filename().u8string() + ".staging-" +
+                digest(dest.u8string() + ":" + anonymous_branch_nonce()).substr(0, 16));
+        fs::create_directories(staging, ec);
+        if (ec) {
+            throw std::runtime_error("branch store fork staging could not be created: " + ec.message());
         }
 
-        const auto caps = server_speculative_ext::ReFSBlockCloneHelper::probe_path(dest_dir);
+        const auto caps = server_speculative_ext::ReFSBlockCloneHelper::probe_path(dest_parent.u8string());
         result.block_cloning   = caps.supports_block_ref_counting;
         result.filesystem_name = caps.filesystem_name;
 
@@ -5516,9 +5576,7 @@ bool archive::fork_branch_store(const identity &    id,
                     throw std::runtime_error("branch store payload file is missing");
                 }
                 const uint64_t file_bytes = fs::file_size(source);
-                const auto     target     = dest / (hash + ".blob");
-                fs::remove(target, ec);
-                ec.clear();
+                const auto     target     = staging / (hash + ".blob");
                 const auto clone = server_speculative_ext::ReFSBlockCloneHelper::clone_file_extents(
                         source.u8string(), target.u8string(), 0, 0, file_bytes, true);
                 if (clone.cloned_via_refs) {
@@ -5546,9 +5604,7 @@ bool archive::fork_branch_store(const identity &    id,
         // source links and compaction receipt references - exactly as of this
         // fork, with no parallel format.
         {
-            const fs::path metadata_target = dest / "archive.sqlite";
-            fs::remove(metadata_target, ec);
-            ec.clear();
+            const fs::path metadata_target = staging / "archive.sqlite";
             sqlite3 * dst = nullptr;
             const std::string target = metadata_target.u8string();
             if (sqlite3_open_v2(target.c_str(), &dst, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) !=
@@ -5572,8 +5628,52 @@ bool archive::fork_branch_store(const identity &    id,
                 throw std::runtime_error("branch store metadata fork size could not be read");
             }
         }
+        // Publication: move each staged file into the destination. Only the
+        // fork's own filenames are replaced; unrelated destination contents
+        // are preserved. Track published files so a mid-publication failure
+        // removes exactly what this operation placed.
+        fs::create_directories(dest, ec);
+        if (ec) {
+            throw std::runtime_error("branch store fork destination could not be created: " + ec.message());
+        }
+        std::vector<fs::path> staged_files;
+        for (const auto & entry : fs::directory_iterator(staging)) {
+            if (entry.is_regular_file()) staged_files.push_back(entry.path());
+        }
+        for (const auto & staged_file : staged_files) {
+            const fs::path target = dest / staged_file.filename();
+            // Bounded retry: on Windows a just-closed destination file can
+            // be transiently locked (antivirus/indexer), which must not fail
+            // an otherwise valid publication. The retry is on the rename of
+            // THIS operation's own staged file only.
+            bool placed = false;
+            std::string place_error;
+            for (int attempt = 0; attempt < 5 && !placed; ++attempt) {
+                ec.clear();
+                fs::remove(target, ec);
+                ec.clear();
+                fs::rename(staged_file, target, ec);
+                if (!ec) {
+                    placed = true;
+                } else {
+                    place_error = ec.message();
+                    std::this_thread::sleep_for(std::chrono::milliseconds(25));
+                }
+            }
+            if (!placed) {
+                throw std::runtime_error("branch store fork publication failed for " +
+                        target.filename().u8string() + ": " + place_error);
+            }
+            published.push_back(target);
+        }
+        {
+            std::error_code cleanup;
+            fs::remove(staging, cleanup);
+        }
+        staging.clear();
         return true;
     } catch (const std::exception & e) {
+        cleanup_staging();
         result = {};
         error  = e.what();
         return false;
@@ -5594,9 +5694,21 @@ bool archive::restore_branch_store_fork(const identity &    id,
         error = "branch store restore identity or directory is invalid";
         return false;
     }
+    // 9.7 - the restore is assembled in an operation-owned staging directory
+    // inside the destination root and published only after every payload has
+    // been validated. Cleanup removes only that staging directory (and, for
+    // a pre-existing empty profile dir, exactly the entries this operation
+    // published) - never a possibly pre-existing profile tree.
     std::error_code ec;
-    fs::path profile;
-    bool created_profile = false;
+    fs::path profile;       // staging profile under construction
+    fs::path final_profile; // publication target
+    fs::path staging_root;
+    std::vector<fs::path> published;
+    const auto cleanup_staging = [&]() {
+        std::error_code cleanup;
+        if (!staging_root.empty()) fs::remove_all(staging_root, cleanup);
+        for (const auto & file : published) fs::remove_all(file, cleanup);
+    };
     try {
         const fs::path fork = fs::u8path(fork_dir);
         const fs::path dest = fs::u8path(dest_root);
@@ -5608,15 +5720,25 @@ bool archive::restore_branch_store_fork(const identity &    id,
         if (ec) {
             throw std::runtime_error("branch store restore destination could not be created: " + ec.message());
         }
-        profile = dest / digest(id.profile_id);
-        if (fs::exists(profile / "archive.sqlite")) {
+        final_profile = dest / digest(id.profile_id);
+        if (fs::exists(final_profile / "archive.sqlite")) {
             throw std::runtime_error("branch store restore target already has a live archive profile");
         }
+        const bool final_preexists = fs::exists(final_profile, ec);
+        if (final_preexists && fs::is_directory(final_profile, ec) &&
+                !fs::is_empty(final_profile, ec)) {
+            // A profile directory without a database may still hold unrelated
+            // files; refuse rather than ever deleting or overwriting them.
+            throw std::runtime_error(
+                "branch store restore target profile directory is not empty; refusing to touch its contents");
+        }
+        staging_root = dest / (digest(id.profile_id) + ".restore-staging-" +
+                digest(dest.u8string() + ":" + anonymous_branch_nonce()).substr(0, 16));
+        profile = staging_root;
         fs::create_directories(profile, ec);
         if (ec) {
-            throw std::runtime_error("branch store restore profile could not be created: " + ec.message());
+            throw std::runtime_error("branch store restore staging could not be created: " + ec.message());
         }
-        created_profile = true;
         const fs::path target_db = profile / "archive.sqlite";
         // Copy the snapshot (and any WAL sidecars) so the fork directory stays a
         // pure input.
@@ -5729,13 +5851,40 @@ bool archive::restore_branch_store_fork(const identity &    id,
                 throw std::runtime_error("branch store restore payload size could not be read");
             }
         }
-        result.profile_dir = profile.u8string();
+        // Publication (9.7): the fully validated staging tree becomes the
+        // profile. A pre-existing empty profile directory receives the
+        // staged top-level entries one by one (tracked for cleanup); a
+        // nonexistent profile is a single rename of the staging root.
+        // The staged database must be closed first: Windows refuses to
+        // rename a directory tree containing an open sqlite handle.
+        sqlite3_close(db);
+        closer.handle = nullptr;
+        if (!final_preexists) {
+            fs::rename(staging_root, final_profile, ec);
+            if (ec) {
+                throw std::runtime_error("branch store restore publication failed: " + ec.message());
+            }
+        } else {
+            std::vector<fs::path> staged_entries;
+            for (const auto & entry : fs::directory_iterator(staging_root)) {
+                staged_entries.push_back(entry.path());
+            }
+            for (const auto & staged_entry : staged_entries) {
+                const fs::path target = final_profile / staged_entry.filename();
+                fs::rename(staged_entry, target, ec);
+                if (ec) {
+                    throw std::runtime_error("branch store restore publication failed: " + ec.message());
+                }
+                published.push_back(target);
+            }
+            std::error_code cleanup;
+            fs::remove(staging_root, cleanup);
+        }
+        staging_root.clear();
+        result.profile_dir = final_profile.u8string();
         return true;
     } catch (const std::exception & e) {
-        if (created_profile) {
-            std::error_code cleanup;
-            fs::remove_all(profile, cleanup);
-        }
+        cleanup_staging();
         result = {};
         error = e.what();
         return false;
@@ -7416,6 +7565,40 @@ bool archive::get_json(const identity &    id,
                        json &              payload,
                        std::string &       error) {
     return get_json_bounded(id, branch_id, source_id, max_payload_bytes > 0 ? max_payload_bytes : std::numeric_limits<size_t>::max(), payload, error);
+}
+
+bool archive::is_branch_or_ancestor(const identity &    id,
+                                    const std::string & ancestor_branch_id,
+                                    const std::string & descendant_branch_id,
+                                    std::string &       error) {
+    error.clear();
+    if (!id || !valid_identity_part(ancestor_branch_id, 512) || !valid_identity_part(descendant_branch_id, 512)) {
+        error = "invalid branch ancestry identity";
+        return false;
+    }
+    if (ancestor_branch_id == descendant_branch_id) return true;
+    try {
+        const auto profile = profile_dir(id);
+        if (!fs::is_regular_file(profile / "archive.sqlite")) return false;
+        sqlite_db db(profile / "archive.sqlite");
+        std::string current = descendant_branch_id;
+        std::set<std::string> visited;
+        for (size_t depth = 0; depth < 256 && !current.empty(); ++depth) {
+            if (!visited.insert(current).second) return false;
+            statement stmt(db, "SELECT parent_branch_id FROM branches WHERE conversation_id=?1 AND branch_id=?2");
+            bind_text(stmt.value, 1, id.conversation_id);
+            bind_text(stmt.value, 2, current);
+            if (sqlite3_step(stmt.value) != SQLITE_ROW) return false;
+            const auto * parent = sqlite3_column_text(stmt.value, 0);
+            if (!parent) return false;
+            current = reinterpret_cast<const char *>(parent);
+            if (current == ancestor_branch_id) return true;
+        }
+        return false;
+    } catch (const std::exception & e) {
+        error = e.what();
+        return false;
+    }
 }
 
 json archive::diff_branch_tail(const identity &    id,

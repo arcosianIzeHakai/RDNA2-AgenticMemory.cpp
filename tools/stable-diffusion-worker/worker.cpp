@@ -6,6 +6,7 @@
 #include "ggml-backend.h"
 #include "gguf.h"
 #include "model_io/gguf_reader_ext.h"
+#include "dgl/interp/motion_interp.hpp"
 #include <hip/hip_runtime_api.h>
 #include "json.hpp"
 #define STB_IMAGE_STATIC
@@ -22,6 +23,8 @@
 #include <filesystem>
 #include <fstream>
 #include <thread>
+#include <future>
+#include <map>
 #include <mutex>
 #include <atomic>
 #include <algorithm>
@@ -142,12 +145,21 @@ static std::string sha(const fs::path& p) {
  HCRYPTPROV prov=0; HCRYPTHASH h=0;
  if(!CryptAcquireContextW(&prov,nullptr,nullptr,PROV_RSA_AES,CRYPT_VERIFYCONTEXT)) throw std::runtime_error("crypto provider");
  if(!CryptCreateHash(prov,CALG_SHA_256,0,0,&h)){CryptReleaseContext(prov,0);throw std::runtime_error("SHA256");}
- std::ifstream f(p,std::ios::binary); char b[65536];
- if(!f) {CryptDestroyHash(h);CryptReleaseContext(prov,0);throw std::runtime_error("hash read");}
- while(f){
-  if(cancelled){CryptDestroyHash(h);CryptReleaseContext(prov,0);throw cancel_error();}
-  f.read(b,sizeof b); if(f.gcount()) CryptHashData(h,(BYTE*)b,(DWORD)f.gcount(),0);
+ HANDLE file=CreateFileW(p.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
+ if(file==INVALID_HANDLE_VALUE) {CryptDestroyHash(h);CryptReleaseContext(prov,0);throw std::runtime_error("hash read");}
+ std::vector<char> buf(8u<<20);
+ for(;;){
+  if(cancelled){CloseHandle(file);CryptDestroyHash(h);CryptReleaseContext(prov,0);throw cancel_error();}
+  DWORD got=0;
+  if(!ReadFile(file,buf.data(),DWORD(buf.size()),&got,nullptr)){
+   DWORD e=GetLastError();
+   if(e==ERROR_HANDLE_EOF)break;
+   CloseHandle(file);CryptDestroyHash(h);CryptReleaseContext(prov,0);throw std::runtime_error("hash read failed (Win32 "+std::to_string(e)+")");
+  }
+  if(got==0)break;
+  if(!CryptHashData(h,(BYTE*)buf.data(),got,0)){CloseHandle(file);CryptDestroyHash(h);CryptReleaseContext(prov,0);throw std::runtime_error("hash data failed");}
  }
+ CloseHandle(file);
  BYTE out[32]; DWORD len=32; BOOL ok=CryptGetHashParam(h,HP_HASHVAL,out,&len,0);
  CryptDestroyHash(h);CryptReleaseContext(prov,0); if(!ok)throw std::runtime_error("hash failed");
  const char* hex="0123456789abcdef"; std::string s; for(auto c:out){s+=hex[c>>4];s+=hex[c&15];}return s;
@@ -163,7 +175,7 @@ static std::string sha_memory(const void* data,size_t size) {
  if(!CryptCreateHash(prov,CALG_SHA_256,0,0,&h)){CryptReleaseContext(prov,0);throw std::runtime_error("SHA256");}
  const BYTE* p=static_cast<const BYTE*>(data);
  size_t remaining=size;
- while(remaining){ const DWORD chunk=DWORD(std::min<size_t>(remaining,1u<<30)); CryptHashData(h,p,chunk,0); p+=chunk; remaining-=chunk; }
+ while(remaining){ const DWORD chunk=DWORD(std::min<size_t>(remaining,1u<<30)); if(!CryptHashData(h,p,chunk,0)){CryptDestroyHash(h);CryptReleaseContext(prov,0);throw std::runtime_error("hash data failed");} p+=chunk; remaining-=chunk; }
  BYTE out[32]; DWORD len=32; BOOL ok=CryptGetHashParam(h,HP_HASHVAL,out,&len,0);
  CryptDestroyHash(h);CryptReleaseContext(prov,0); if(!ok)throw std::runtime_error("hash failed");
  return hex_digest(out,len);
@@ -362,6 +374,45 @@ static uint64_t env_bytes(const char* key) {
  const char* p=std::getenv(key);if(!p||!*p)return 0;uint64_t n=0;
  for(;*p;++p){if(*p<'0'||*p>'9'||n>(UINT64_MAX-uint64_t(*p-'0'))/10)throw std::runtime_error(std::string("Invalid memory guard: ")+key);n=n*10+uint64_t(*p-'0');}return n;
 }
+struct RamLimits { uint64_t ceiling=0,floor_bytes=0; std::string source; };
+static bool ram_limits_from_settings(const fs::path& path,uint64_t& ceiling,uint64_t& min_free_mib) {
+ std::ifstream f(path);if(!f)return false;
+ try{
+  auto j=json::parse(f);
+  if(!j.contains("limits")||!j.at("limits").is_object())return false;
+  ceiling=j.at("limits").value("MaxSystemRamBytes",uint64_t(0));
+  min_free_mib=j.at("limits").value("MinFreeRamMiB",uint64_t(0));
+  return ceiling>0;
+ }catch(...){return false;}
+}
+static RamLimits resolve_ram_limits() {
+ RamLimits r;
+ const uint64_t env_ceiling=env_bytes("LLAMA_RAM_CEILING_BYTES");
+ const uint64_t env_floor=env_bytes("LLAMA_RAM_FLOOR_BYTES");
+ uint64_t set_ceiling=0,set_mib=0;std::string set_source;
+ const char* override_p=std::getenv("RDNA2_SETTINGS_JSON");
+ std::vector<fs::path> candidates;
+ if(override_p&&*override_p)candidates.push_back(fs::u8path(override_p));
+ else{
+  wchar_t exe[MAX_PATH];DWORD n=GetModuleFileNameW(nullptr,exe,MAX_PATH);
+  if(n&&n<MAX_PATH){auto dir=fs::path(exe).parent_path();candidates={dir/"settings.json",dir/".."/"settings.json",dir/".."/"user-data"/"settings.json",dir/".."/".."/"settings.json"};}
+ }
+ for(auto& c:candidates)if(ram_limits_from_settings(c,set_ceiling,set_mib)){set_source=utf8(c);break;}
+ r.ceiling=env_ceiling?env_ceiling:set_ceiling;
+ r.source=env_ceiling?"env":set_source;
+ r.floor_bytes=env_floor?env_floor:(set_mib?set_mib*(1024ull*1024ull):0);
+ return r;
+}
+struct WorkerLease {
+ HANDLE h=nullptr;
+ bool acquire(std::string& err){
+  h=CreateMutexW(nullptr,FALSE,L"Global\\RDNA2MediaWorkerLeaseV1");
+  if(!h){err="cannot create worker lease mutex";return false;}
+  if(GetLastError()==ERROR_ALREADY_EXISTS){err="another rdna2-media-worker instance is already running (Global\\RDNA2MediaWorkerLeaseV1 held); refusing concurrent start";CloseHandle(h);h=nullptr;return false;}
+  return true;
+ }
+ ~WorkerLease(){if(h)CloseHandle(h);}
+};
 static std::string gib(uint64_t bytes) {
  // Round down so the requested budget never exceeds measured headroom.
  uint64_t units=bytes/1024;std::ostringstream o;o<<std::fixed<<std::setprecision(9)<<double(units)/(1024.0*1024.0);return o.str();
@@ -377,12 +428,14 @@ static json device_and_budgets(const json& p,sd_ctx_opt_t* opt) {
  MEMORYSTATUSEX m{};m.dwLength=sizeof(m);PROCESS_MEMORY_COUNTERS_EX proc{};proc.cb=sizeof(proc);
  if(!GlobalMemoryStatusEx(&m)||!GetProcessMemoryInfo(GetCurrentProcess(),(PROCESS_MEMORY_COUNTERS*)&proc,sizeof(proc)))throw std::runtime_error("Cannot measure host memory");
  constexpr uint64_t GiB=1ull<<30;
- uint64_t ram_floor=std::max(2*GiB,env_bytes("LLAMA_RAM_FLOOR_BYTES"));
+ auto limits=resolve_ram_limits();
+ if(!limits.ceiling)throw std::runtime_error("Refusing uncapped run: LLAMA_RAM_CEILING_BYTES is unset and no settings.json with limits.MaxSystemRamBytes was found (set the env var or RDNA2_SETTINGS_JSON)");
+ uint64_t ram_floor=std::max(2*GiB,limits.floor_bytes);
  uint64_t commit_floor=std::max(2*GiB,env_bytes("LLAMA_COMMIT_FLOOR_BYTES"));
- uint64_t ceiling=env_bytes("LLAMA_RAM_CEILING_BYTES");
+ uint64_t ceiling=limits.ceiling;
  auto head=[](uint64_t avail,uint64_t floor){return avail>floor?avail-floor:0;};
  uint64_t ram=std::min(head(m.ullAvailPhys,ram_floor),head(m.ullAvailPageFile,commit_floor));
- if(ceiling)ram=std::min(ram,head(ceiling,proc.WorkingSetSize));
+ ram=std::min(ram,head(ceiling,proc.WorkingSetSize));
  ram=head(ram,GiB); // Reserve non-residency allocations and staging.
  uint64_t vram=head(free_vram,std::max<uint64_t>(2*GiB,free_vram/8));
  // Optional profile placement object configures disk residency, prefetch, mmap,
@@ -417,9 +470,52 @@ static json device_and_budgets(const json& p,sd_ctx_opt_t* opt) {
          {"segmented_compute",segmented_compute},{"disable_prefetch",disable_prefetch},
          {"enable_mmap",enable_mmap},{"auto_fit",auto_fit}};
 }
+// Fail-fast validation for the opt-in LTX latent interpolation options.
+// Runs before any context creation (load) and before sd_generate_video
+// (generate); the LTXAV-only check itself stays in deps and its error is
+// surfaced verbatim via check()/sd_get_last_error().
+static void validate_latent_interp_options(const json& src,bool is_video) {
+ const json probe=src.is_object()?src:json::object();
+ const json placement=(probe.contains("placement")&&probe.at("placement").is_object())?probe.at("placement"):json::object();
+ bool present=false,enabled=false;
+ double alpha=0.70,flow_scale=0.5; std::string mode="slerp",rife_weights;
+ auto scan=[&](const json& obj){
+  if(obj.contains("latent_interp_2x")){present=true;if(!obj.at("latent_interp_2x").is_boolean())throw std::runtime_error("latent_interp_2x must be a boolean");enabled=obj.at("latent_interp_2x").get<bool>();}
+  if(obj.contains("latent_interp_alpha")){present=true;if(!obj.at("latent_interp_alpha").is_number())throw std::runtime_error("latent_interp_alpha must be in [0,1]");alpha=obj.at("latent_interp_alpha").get<double>();}
+  if(obj.contains("latent_interp_mode")){present=true;if(!obj.at("latent_interp_mode").is_string())throw std::runtime_error("latent_interp_mode must be slerp, lerp, cog, block_flow, dis_flow, fsr3_of, or rife_hip");mode=obj.at("latent_interp_mode").get<std::string>();}
+  if(obj.contains("interp_flow_scale")){present=true;if(!obj.at("interp_flow_scale").is_number())throw std::runtime_error("interp_flow_scale must be one of 0.25, 0.5, or 1.0");flow_scale=obj.at("interp_flow_scale").get<double>();}
+  if(obj.contains("interp_rife_weights")){present=true;if(!obj.at("interp_rife_weights").is_string())throw std::runtime_error("interp_rife_weights must be a string");rife_weights=obj.at("interp_rife_weights").get<std::string>();}
+ };
+ scan(probe);scan(placement);
+ if(!present)return;
+ if(!is_video)throw std::runtime_error("latent_interp_2x requires an LTXAV video model");
+ if(!std::isfinite(alpha)||alpha<0.0||alpha>1.0)throw std::runtime_error("latent_interp_alpha must be in [0,1]");
+ if(mode=="rife_vulkan")
+  throw std::runtime_error("latent_interp_mode 'rife_vulkan' is unsupported and removed; use 'rife_hip' with interp_rife_weights instead");
+ if(mode!="slerp"&&mode!="lerp"&&mode!="cog"&&mode!="block_flow"&&mode!="dis_flow"&&mode!="fsr3_of"&&mode!="rife_hip")
+  throw std::runtime_error("latent_interp_mode must be slerp, lerp, cog, block_flow, dis_flow, fsr3_of, or rife_hip");
+ if(enabled&&!std::isfinite(flow_scale))throw std::runtime_error("interp_flow_scale must be one of 0.25, 0.5, or 1.0");
+ if(enabled&&std::abs(flow_scale-0.25)>1e-6&&std::abs(flow_scale-0.5)>1e-6&&std::abs(flow_scale-1.0)>1e-6)
+  throw std::runtime_error("interp_flow_scale must be one of 0.25, 0.5, or 1.0");
+ if(enabled&&mode=="rife_hip"){
+  if(rife_weights.empty())throw std::runtime_error("interp_rife_weights is required when latent_interp_mode=rife_hip (packed flat-binary weights from tools/pack_rife_weights.py)");
+  std::error_code ec;
+  if(!fs::is_regular_file(fs::u8path(rife_weights),ec))
+   throw std::runtime_error("interp_rife_weights '"+rife_weights+"' does not exist or is not a regular file");
+  std::string error;
+  if(!sd::dgl::interp::validate_rife_weights(rife_weights,error))throw std::runtime_error(error);
+ }
+}
+static void validate_generation_limits(const json& p) {
+ const int w=p.value("width",512),h=p.value("height",512),steps=p.value("steps",20),frames=p.value("video_frames",6),fps=p.value("fps",16);
+ if(w<1||h<1||w%8||h%8||steps<1||frames<1||fps<1)throw std::runtime_error("Invalid generation dimensions or settings");
+ const int checkpoint_every=p.value("checkpoint_every",1);
+ if(checkpoint_every<1)throw std::runtime_error("Invalid checkpoint_every");
+}
 static void load(const std::string& id,const json& p) {
  if(!p.is_object()||p.value("backend",std::string())!="hip"||p.value("device",-1)!=0||p.value("architecture",std::string())!="gfx1030")throw std::runtime_error("Only HIP device 0 gfx1030 is supported");
  if(p.value("kind",std::string())!="image"&&p.value("kind",std::string())!="video")throw std::runtime_error("Invalid profile kind");
+ validate_latent_interp_options(p,p.value("kind",std::string())=="video");
  auto d=valid_file(p,"diffusion_path"), e=valid_file(p,"encoder_path"), v=valid_file(p,"vae_path");
  std::string audio_enc_s, audio_vae_s, connectors_s;
  if(p.contains("audio_encoder_path")&&p.at("audio_encoder_path").is_string()&&!p.at("audio_encoder_path").get<std::string>().empty())
@@ -446,18 +542,34 @@ static void load(const std::string& id,const json& p) {
  if(!dev||ggml_backend_dev_type(dev)!=GGML_BACKEND_DEVICE_TYPE_GPU)throw std::runtime_error("HIP device ROCm0 unavailable");
  progress(id,"loading");
  wchar_t exe[MAX_PATH];DWORD exe_len=GetModuleFileNameW(nullptr,exe,MAX_PATH);if(!exe_len||exe_len>=MAX_PATH)throw std::runtime_error("Cannot identify worker");
- auto verified=[&](const char* key,const fs::path& file) {
-  if(trusted&&trusted->contains("components")&&trusted->at("components").is_object()){
-   auto value=trusted_hash(trusted->at("components"),key);if(!value.empty())return value;
-  }
-  return sha(file);
- };
  const auto worker_sha=(trusted?trusted_hash(*trusted,"worker_sha256"):std::string());
- json components={{"diffusion",verified("diffusion",d)},{"encoder",verified("encoder",e)},{"vae",verified("vae",v)}};
- if(!audio_enc_s.empty()) components["audio_encoder"]=verified("audio_encoder",fs::u8path(audio_enc_s));
- if(!audio_vae_s.empty()) components["audio_vae"]=verified("audio_vae",fs::u8path(audio_vae_s));
- if(!connectors_s.empty()) components["embeddings_connectors"]=verified("embeddings_connectors",fs::u8path(connectors_s));
- json identity={{"backend","hip"},{"device",0},{"architecture","gfx1030"},{"sd_commit","d38b39e93e556918208dbebd7c749d957ade1ed8"},{"sdk_sha256","c24043260f4890bbab3dbd922dc9f7e0910f05d359d293dfbfaf9d2cdbf789a5"},{"worker_sha256",worker_sha.empty()?sha(fs::path(exe)):worker_sha},{"weight_format",wfmt},{"components",components}};
+ std::vector<std::pair<std::string,fs::path>> hash_jobs;
+ std::map<std::string,std::string> hashed;
+ const auto queue_verified=[&](const char* key,const fs::path& file) {
+  if(trusted&&trusted->contains("components")&&trusted->at("components").is_object()){
+   auto value=trusted_hash(trusted->at("components"),key);if(!value.empty()){hashed[key]=value;return;}
+  }
+  hash_jobs.emplace_back(key,file);
+ };
+ queue_verified("diffusion",d);
+ queue_verified("encoder",e);
+ queue_verified("vae",v);
+ if(!audio_enc_s.empty()) queue_verified("audio_encoder",fs::u8path(audio_enc_s));
+ if(!audio_vae_s.empty()) queue_verified("audio_vae",fs::u8path(audio_vae_s));
+ if(!connectors_s.empty()) queue_verified("embeddings_connectors",fs::u8path(connectors_s));
+ const bool need_worker_sha=worker_sha.empty();
+ if(need_worker_sha)hash_jobs.emplace_back("__worker__",fs::path(exe));
+ {
+  std::vector<std::future<std::string>> futures;
+  futures.reserve(hash_jobs.size());
+  for(auto& job:hash_jobs)futures.push_back(std::async(std::launch::async,[file=job.second]{return sha(file);}));
+  for(size_t i=0;i<hash_jobs.size();++i)hashed[hash_jobs[i].first]=futures[i].get();
+ }
+ json components={{"diffusion",hashed["diffusion"]},{"encoder",hashed["encoder"]},{"vae",hashed["vae"]}};
+ if(!audio_enc_s.empty()) components["audio_encoder"]=hashed["audio_encoder"];
+ if(!audio_vae_s.empty()) components["audio_vae"]=hashed["audio_vae"];
+ if(!connectors_s.empty()) components["embeddings_connectors"]=hashed["embeddings_connectors"];
+ json identity={{"backend","hip"},{"device",0},{"architecture","gfx1030"},{"sd_commit","d38b39e93e556918208dbebd7c749d957ade1ed8"},{"sdk_sha256","c24043260f4890bbab3dbd922dc9f7e0910f05d359d293dfbfaf9d2cdbf789a5"},{"worker_sha256",need_worker_sha?hashed["__worker__"]:worker_sha},{"weight_format",wfmt},{"components",components}};
  if(cancelled)throw std::runtime_error("cancelled");
  identity["hardware"]=hardware_fingerprint(trusted);if(!identity["hardware"].value("available",false))throw std::runtime_error("Cannot identify HIP device");
  identity["runtime_sha256"]=identity["hardware"].at("runtime_sha256");
@@ -544,16 +656,22 @@ static int read_checkpoint_completed_step(const fs::path& path) {
  } catch(...) { return -1; }
 }
 static void generate(const std::string& id,const json& p,bool video) {
- const std::vector<std::string> allowed={"output_root","prompt","negative_prompt","width","height","steps","seed","sampler","scheduler","guidance","reference_image","ref_audio","video_frames","fps","cache","checkpoint_path","resume_checkpoint","checkpoint_every"};
+ const std::vector<std::string> allowed={"output_root","prompt","negative_prompt","width","height","steps","seed","sampler","scheduler","guidance","reference_image","ref_audio","video_frames","fps","cache","checkpoint_path","resume_checkpoint","checkpoint_every","latent_interp_2x","latent_interp_alpha","latent_interp_mode","interp_flow_scale","interp_rife_weights"};
  if(!p.is_object())throw std::runtime_error("Generation params must be an object");
  for(auto it=p.begin();it!=p.end();++it)if(std::find(allowed.begin(),allowed.end(),it.key())==allowed.end())throw std::runtime_error("Unsupported generation option: "+it.key());
  if(!video&&(p.contains("video_frames")||p.contains("fps")||p.contains("ref_audio")))throw std::runtime_error("Video options require a video request");
+ validate_latent_interp_options(p,video);
+ validate_generation_limits(p);
+ const bool latent_interp_2x=p.value("latent_interp_2x",false);
+ const double latent_interp_alpha=p.value("latent_interp_alpha",0.70);
+ const std::string latent_interp_mode=p.value("latent_interp_mode",std::string("slerp"));
+ const double interp_flow_scale=p.value("interp_flow_scale",0.5);
+ const std::string interp_rife_weights=p.value("interp_rife_weights",std::string());
  sd_ctx_t* local;json prof,identity;{std::lock_guard<std::mutex> l(state_mu);local=ctx;prof=profile;identity=model_identity;}
  if(!local||prof.value("kind",std::string())!=(video?"video":"image"))throw std::runtime_error("No matching loaded model");
  int w=p.value("width",512),h=p.value("height",512),steps=p.value("steps",20),frames=p.value("video_frames",6),fps=p.value("fps",16);
- if(w<16||h<16||w>4096||h>4096||w%8||h%8||steps<1||steps>1000||frames<1||frames>1000||fps<1||fps>120)throw std::runtime_error("Invalid generation dimensions or settings");
+ if(latent_interp_2x&&video&&((frames-1)/8+1<2))throw std::runtime_error("latent_interp_2x requires at least 2 latent frames");
  int checkpoint_every=p.value("checkpoint_every",1);
- if(checkpoint_every<1||checkpoint_every>10000)throw std::runtime_error("Invalid checkpoint_every");
  std::string checkpoint_path=p.value("checkpoint_path",std::string()),resume_checkpoint=p.value("resume_checkpoint",std::string());
  if(!checkpoint_path.empty()&&!fs::u8path(checkpoint_path).is_absolute())throw std::runtime_error("checkpoint_path must be absolute");
  if(!resume_checkpoint.empty()){auto rp=fs::u8path(resume_checkpoint);if(!rp.is_absolute()||!fs::is_regular_file(rp))throw std::runtime_error("resume_checkpoint must be an existing absolute file");}
@@ -570,7 +688,7 @@ static void generate(const std::string& id,const json& p,bool video) {
  std::random_device rd; int64_t seed=p.contains("seed")&&!p["seed"].is_null()?p["seed"].get<int64_t>():-1;
  bool explicit_seed=seed>=0;if(seed<0)seed=((uint64_t(rd())<<32)|rd())&INT64_MAX;
  auto key_identity=identity;key_identity.erase("placement");key_identity.erase("load_telemetry");
- json key_doc={{"schema",1},{"kind",video?"video":"image"},{"profile_id",prof.value("id",std::string())},{"prompt",p.value("prompt",std::string())},{"negative_prompt",p.value("negative_prompt",std::string())},{"width",w},{"height",h},{"steps",steps},{"seed",seed},{"sampler",p.value("sampler",std::string("auto"))},{"scheduler",p.value("scheduler",std::string("auto"))},{"guidance",p.value("guidance",7.0)},{"has_reference",p.contains("reference_image")},{"reference_sha256",reference_sha},{"has_ref_audio",p.contains("ref_audio")},{"ref_audio_sha256",ref_audio_sha},{"video",video},{"frames",frames},{"fps",fps},{"cache",cache_obj},{"identity",key_identity}};
+ json key_doc={{"schema",1},{"kind",video?"video":"image"},{"profile_id",prof.value("id",std::string())},{"prompt",p.value("prompt",std::string())},{"negative_prompt",p.value("negative_prompt",std::string())},{"width",w},{"height",h},{"steps",steps},{"seed",seed},{"sampler",p.value("sampler",std::string("auto"))},{"scheduler",p.value("scheduler",std::string("auto"))},{"guidance",p.value("guidance",7.0)},{"has_reference",p.contains("reference_image")},{"reference_sha256",reference_sha},{"has_ref_audio",p.contains("ref_audio")},{"ref_audio_sha256",ref_audio_sha},{"video",video},{"frames",frames},{"fps",fps},{"latent_interp_2x",latent_interp_2x},{"latent_interp_alpha",latent_interp_alpha},{"latent_interp_mode",latent_interp_mode},{"interp_flow_scale",interp_flow_scale},{"interp_rife_weights",interp_rife_weights},{"cache",cache_obj},{"identity",key_identity}};
  const std::string checkpoint_key=sha_memory(key_doc.dump());
  auto opt=video?sd_vid_gen_opt_create():sd_img_gen_opt_create();sd_result_t* res=nullptr;
  if(!opt)throw std::runtime_error("Options allocation failed");
@@ -587,7 +705,12 @@ static void generate(const std::string& id,const json& p,bool video) {
   if(p.contains("scheduler"))check(sd_opt_set_string(opt,"sample.scheduler",p["scheduler"].get<std::string>().c_str()));
   if(p.contains("guidance"))check(sd_opt_set_float(opt,"sample.guidance.txt_cfg",p["guidance"].get<double>()));
   if(p.contains("cache"))apply_cache_options(opt,cache_obj);
-  if(video){check(sd_opt_set_int(opt,"video_frames",frames));check(sd_opt_set_int(opt,"fps",fps));}
+  if(video){check(sd_opt_set_int(opt,"video_frames",frames));check(sd_opt_set_int(opt,"fps",fps));
+    if(p.contains("latent_interp_2x"))check(sd_opt_set_bool(opt,"latent_interp_2x",latent_interp_2x));
+    if(p.contains("latent_interp_alpha"))check(sd_opt_set_float(opt,"latent_interp_alpha",latent_interp_alpha));
+    if(p.contains("latent_interp_mode"))check(sd_opt_set_string(opt,"latent_interp_mode",latent_interp_mode.c_str()));
+    if(p.contains("interp_flow_scale"))check(sd_opt_set_float(opt,"interp_flow_scale",interp_flow_scale));
+    if(p.contains("interp_rife_weights"))check(sd_opt_set_string(opt,"interp_rife_weights",interp_rife_weights.c_str()));}
   if(checkpoint_enabled||resume_used){
    check(sd_opt_set_string(opt,"sample.checkpoint_key",checkpoint_key.c_str()));
    if(checkpoint_enabled)check(sd_opt_set_string(opt,"sample.checkpoint_path",checkpoint_path.c_str()));
@@ -682,11 +805,11 @@ static void generate(const std::string& id,const json& p,bool video) {
    } else if(video && have_fallback_driving_pcm) {
     pcm=fallback_driving_pcm;has_audio=true;audio_samples=(uint64_t)pcm.samples.size();audio_source="ref_audio_mux";
    }
-   if(video){fps=sd_result_get_fps(res);if(fps<=0)throw std::runtime_error("Invalid video FPS");if(w<=0||h<=0||w>4096||h>4096)throw std::runtime_error("Invalid video dimensions");uint64_t stride=(uint64_t(w)*3+3)&~3ull;uint64_t frame_bytes=stride*uint64_t(h);if(count>(UINT32_MAX-4096)/(frame_bytes+24))throw std::runtime_error("AVI exceeds container limit");avi(tmp,res,w,h,fps,count,has_audio?&pcm:nullptr);}
+   if(video){fps=sd_result_get_fps(res);if(fps<=0)throw std::runtime_error("Invalid video FPS");if(w<=0||h<=0)throw std::runtime_error("Invalid video dimensions");uint64_t stride=(uint64_t(w)*3+3)&~3ull;uint64_t frame_bytes=stride*uint64_t(h);if(count>(UINT32_MAX-4096)/(frame_bytes+24))throw std::runtime_error("AVI exceeds container limit");avi(tmp,res,w,h,fps,count,has_audio?&pcm:nullptr);}
    else {if(count!=1||sd_tensor_dim(first,0)!=3)throw std::runtime_error("Unexpected image format");std::ofstream png(tmp,std::ios::binary);if(!png||!stbi_write_png_to_func(png_write,&png,w,h,3,sd_tensor_data(first),w*3))throw std::runtime_error("PNG write failed");png.close();if(!png)throw std::runtime_error("PNG write failed");}
    auto hash=sha(tmp);if(cancelled)throw std::runtime_error("cancelled");
 
-   json settings=p;settings.erase("output_root");settings.erase("checkpoint_path");settings.erase("resume_checkpoint");settings.erase("checkpoint_every");settings["cache"]=cache_obj;settings["width"]=w;settings["height"]=h;settings["steps"]=steps;settings["sampler"]=p.value("sampler",std::string("auto"));settings["scheduler"]=p.value("scheduler",std::string("auto"));settings["guidance"]=p.value("guidance",7.0);if(video){settings["fps"]=fps;settings["video_frames"]=frames;}settings["seed"]=seed;settings["explicit_seed"]=explicit_seed;settings["profile"]=prof;settings["backend"]="hip";settings["architecture"]="gfx1030";settings["worker_version"]="1";wchar_t exe[MAX_PATH];DWORD n=GetModuleFileNameW(nullptr,exe,MAX_PATH);(void)exe;(void)n;settings["worker_sha256"]=identity.at("worker_sha256");const char* info=sd_result_get_generation_info(res,0);if(info)settings["generation_info"]=info;settings["sd_commit"]="d38b39e93e556918208dbebd7c749d957ade1ed8";
+   json settings=p;settings.erase("output_root");settings.erase("checkpoint_path");settings.erase("resume_checkpoint");settings.erase("checkpoint_every");settings["cache"]=cache_obj;settings["width"]=w;settings["height"]=h;settings["steps"]=steps;settings["sampler"]=p.value("sampler",std::string("auto"));settings["scheduler"]=p.value("scheduler",std::string("auto"));settings["guidance"]=p.value("guidance",7.0);if(video){settings["fps"]=fps;settings["video_frames"]=frames;settings["latent_interp_2x"]=latent_interp_2x;settings["latent_interp_alpha"]=latent_interp_alpha;settings["latent_interp_mode"]=latent_interp_mode;settings["interp_flow_scale"]=interp_flow_scale;settings["interp_rife_weights"]=interp_rife_weights;}settings["seed"]=seed;settings["explicit_seed"]=explicit_seed;settings["profile"]=prof;settings["backend"]="hip";settings["architecture"]="gfx1030";settings["worker_version"]="1";wchar_t exe[MAX_PATH];DWORD n=GetModuleFileNameW(nullptr,exe,MAX_PATH);(void)exe;(void)n;settings["worker_sha256"]=identity.at("worker_sha256");const char* info=sd_result_get_generation_info(res,0);if(info)settings["generation_info"]=info;settings["sd_commit"]="d38b39e93e556918208dbebd7c749d957ade1ed8";
    settings["component_sha256"]=identity.at("components");settings["backend_identity"]=identity.at("runtime_sha256");settings["placement"]=identity.at("placement");
    if(video)settings["model_version"]=identity.value("model_version",std::string());
    if(checkpoint_enabled||resume_used)settings["checkpoint"]={{"enabled",checkpoint_enabled},{"resumed",resume_used},{"resumed_from_step",resumed_from_step>=0?json(resumed_from_step):json(nullptr)}};
@@ -743,6 +866,18 @@ static void start(const std::string& id,const std::string& cmd,const json& p) {
  });
 }
 int main(){
+ WorkerLease lease;std::string lease_err;
+ if(!lease.acquire(lease_err)){std::fprintf(stderr,"rdna2-media-worker: %s\n",lease_err.c_str());return 2;}
+#ifdef RDNA2_RAM_PROBE_ENABLED
+ if(const char* probe=std::getenv("RDNA2_RAM_PROBE");probe&&*probe){
+  try{
+   auto lim=resolve_ram_limits();
+   if(!lim.ceiling){std::fprintf(stderr,"RDNA2_RAM_PROBE refused: no RAM ceiling configured (env LLAMA_RAM_CEILING_BYTES unset and no settings.json limits.MaxSystemRamBytes found)\n");return 3;}
+   std::printf("{\"ceiling\":%llu,\"floor_bytes\":%llu,\"source\":\"%s\"}\n",(unsigned long long)lim.ceiling,(unsigned long long)lim.floor_bytes,lim.source.c_str());
+   return 0;
+  }catch(const std::exception& e){std::fprintf(stderr,"RDNA2_RAM_PROBE refused: %s\n",e.what());return 3;}
+ }
+#endif
  _setmode(_fileno(stdin),_O_BINARY);_setmode(_fileno(stdout),_O_BINARY);
  sd_set_log_callback(log_cb,nullptr,false);
  std::string line;

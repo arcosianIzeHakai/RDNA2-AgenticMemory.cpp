@@ -3926,30 +3926,6 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
         }
     ).set_examples({LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_TOOLS_RUNTIME"));
     add_opt(common_arg(
-        {"--runtime-extended-tools"},
-        "enable the RDNA2 extended runtime tool manifest (archive/working-state/inspection tools) in chat requests (default: disabled)\n"
-        "note: the privileged native-extension and shared-memory IPC capabilities stay disabled unless their own flags are given",
-        [](common_params & params) {
-            params.server_runtime_extended_tools = true;
-        }
-    ).set_examples({LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_RUNTIME_EXTENDED_TOOLS"));
-    add_opt(common_arg(
-        {"--runtime-extended-tools-allow-compile"},
-        "permit the native extension compile/load capability (compile_and_load_extension) (default: disabled)\n"
-        "note: requires a C++ compiler on PATH and a confirmed two-key authorization",
-        [](common_params & params) {
-            params.server_runtime_extended_tools_allow_compile = true;
-        }
-    ).set_examples({LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_RUNTIME_EXTENDED_TOOLS_ALLOW_COMPILE"));
-    add_opt(common_arg(
-        {"--runtime-extended-tools-allow-ipc"},
-        "permit the shared-memory IPC dispatch capability (ipc_dispatch) (default: disabled)\n"
-        "note: requires a confirmed two-key authorization",
-        [](common_params & params) {
-            params.server_runtime_extended_tools_allow_ipc = true;
-        }
-    ).set_examples({LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_RUNTIME_EXTENDED_TOOLS_ALLOW_IPC"));
-    add_opt(common_arg(
         {"--allow-unauthenticated-tools"},
         "allow server tools, MCP servers or MCP proxy on a non-loopback address without an API key - only for trusted networks (default: disabled)",
         [](common_params & params) {

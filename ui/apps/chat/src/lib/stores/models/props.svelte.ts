@@ -50,11 +50,11 @@ export class ModelPropsManager {
 		maxEntries: MODEL_PROPS_CACHE.MAX_ENTRIES,
 		ttlMs: MODEL_PROPS_CACHE.TTL_MS
 	});
-	/** Props requests in flight (non-reactive so getters/$effects never self-trigger). */
-	private fetching = new Map<string, Promise<ApiLlamaCppServerProps | null>>();
 	/** Short negative-cache cooldown so a failing /props?model=<id> does not spin. */
 	private failedAt = new Map<string, number>();
 	private static readonly FAILURE_COOLDOWN_MS = 10_000;
+	/** Props requests in flight (non-reactive so getters/$effects never self-trigger). */
+	private fetching = new Map<string, Promise<ApiLlamaCppServerProps | null>>();
 
 	/**
 	 * Whether the selected model's chat template supports thinking/reasoning.

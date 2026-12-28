@@ -21,11 +21,11 @@
 	import { SearchInput } from '#lib/components/app/index.ts';
 	import {
 		SettingsChatCpuModelsTab,
-		SettingsChatMediaTab,
 		SettingsChatFieldsInset,
 		SettingsChatImportExportTab,
 		SettingsChatLogsTab,
 		SettingsChatMcpServersTab,
+		SettingsChatMediaTab,
 		SettingsChatRuntimeTab,
 		SettingsChatVoiceTab,
 		SettingsHuggingFaceAccount

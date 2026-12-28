@@ -1,15 +1,14 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
 	import { Button } from '@ggml-org/llama-ui/ui/button';
 	import { X } from '@lucide/svelte';
 	import MediaJob from '#lib/components/app/settings/SettingsChat/MediaJob.svelte';
 	import { ICON_CLASS_SM } from '#lib/constants/index.ts';
 	import { RuntimeService } from '#lib/services/index.ts';
 	import {
-		mediaChatJobsStore,
-		type DirectMediaChatJob
-	} from '#lib/stores/media-chat-jobs.svelte.ts';
+		type DirectMediaChatJob,
+		mediaChatJobsStore	} from '#lib/stores/media-chat-jobs.svelte.ts';
 	import { mediaReceipt, mediaRecord, mediaRequest } from '#lib/utils/media-generation.mjs';
+	import { untrack } from 'svelte';
 
 	let { convId }: { convId: string | undefined } = $props();
 
@@ -18,6 +17,7 @@
 
 	$effect(() => {
 		const id = convId;
+
 		untrack(() => {
 			if (id) {
 				void mediaChatJobsStore.attachDraftToConversation(id).then(() => mediaChatJobsStore.sync(id, true));
@@ -31,33 +31,39 @@
 		replayErrors = { ...replayErrors, [entry.jobId]: '' };
 		try {
 			let chosenSeed = replaySeed;
+
 			if (chosenSeed === undefined) {
 				const buf = new Uint32Array(1);
+
 				crypto.getRandomValues(buf);
 				chosenSeed = buf[0] & 0x7fffffff;
 			}
+
 			const params = mediaRequest(entry.profileId, entry.prompt, {
-				seed: chosenSeed,
 				replay: replaySeed !== undefined,
+				seed: chosenSeed,
 				values: entry.values
 			});
+
 			params.action = entry.actionId;
 			params.capability = entry.capability;
 			params.conversation_id = convId || mediaChatJobsStore.draftId;
 			const answer = await RuntimeService.postOp(entry.op, params);
 			const nextId = mediaReceipt(answer);
+
 			if (!nextId) throw new Error(String(mediaRecord(answer).error || 'Generation was refused.'));
+
 			mediaChatJobsStore.add({
-				jobId: nextId,
-				convKey: convId || mediaChatJobsStore.draftId,
 				actionId: entry.actionId,
 				actionLabel: entry.actionLabel,
 				capability: entry.capability,
+				convKey: convId || mediaChatJobsStore.draftId,
+				jobId: nextId,
 				op: entry.op,
 				profileId: entry.profileId,
 				prompt: entry.prompt,
-				values: entry.values,
-				seed: chosenSeed
+				seed: chosenSeed,
+				values: entry.values
 			});
 		} catch (e) {
 			replayErrors = {
@@ -77,8 +83,10 @@
 						<p class="text-caption text-muted-foreground">
 							{entry.actionLabel} · <span class="font-mono">{entry.profileId}</span>
 						</p>
+
 						<p class="break-words text-body-sm">{entry.prompt}</p>
 					</div>
+
 					<Button
 						aria-label="Dismiss media card"
 						class="size-6 shrink-0 p-0"
@@ -90,9 +98,11 @@
 						<X class={ICON_CLASS_SM} />
 					</Button>
 				</div>
+
 				{#if replayErrors[entry.jobId]}
 					<p class="text-caption text-destructive" role="alert">{replayErrors[entry.jobId]}</p>
 				{/if}
+
 				<MediaJob
 					jobId={entry.jobId}
 					onReplay={(s) => void rerun(entry, s)}

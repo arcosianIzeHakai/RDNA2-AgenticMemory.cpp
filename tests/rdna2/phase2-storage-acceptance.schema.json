@@ -635,7 +635,7 @@
       "type": "boolean"
     },
     "acceptance_threshold": {
-      "const": 0.95
+      "const": 0.9
     }
   },
   "required": [

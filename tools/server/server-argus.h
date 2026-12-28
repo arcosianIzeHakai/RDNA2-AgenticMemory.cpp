@@ -88,9 +88,10 @@ enum class proposal_state : uint8_t {
 const char * proposal_state_name(proposal_state value);
 
 struct budgets {
-    int     max_steps   = 8;
-    int64_t max_wall_ms = 120000;
-    int64_t max_tokens  = 4096;
+    // All caps are opt-in only: 0 means unlimited (no arbitrary cap).
+    int     max_steps   = 0;
+    int64_t max_wall_ms = 0;
+    int64_t max_tokens  = 0;
     std::vector<std::string> allowed_tools;
 
     bool tool_allowed(const std::string & tool) const;
@@ -98,6 +99,26 @@ struct budgets {
 
 nlohmann::json budgets_to_json(const budgets & value);
 bool budgets_from_json(const nlohmann::json & value, budgets & out, std::string & error);
+
+// Single server-side member prompt builder (frozen contract): role/objective,
+// constraints (preset identity, budget opt-ins), full seeded source, archive
+// excerpts by scope, prior member outputs, tool-access statement and the
+// output contract. The exact returned string is recorded per member.
+struct member_prompt_parts {
+    std::string role;
+    std::string objective;
+    std::string constraints;
+    std::string source;             // full seeded source; never clipped server-side
+    std::string archive_excerpts;
+    std::string prior_outputs;
+    std::string tool_access;
+    std::string output_contract;
+    std::string model;
+    std::string preset;
+    std::string actor;              // user | main_model | hud | trigger
+    budgets     bounds;
+};
+std::string build_member_prompt(const member_prompt_parts & parts);
 
 // ---------------------------------------------------------------------------
 // Sub-missions (1190 - bounded mission trees)
@@ -118,10 +139,11 @@ struct tree_budgets {
     int     max_missions      = 16;
     // Total steps and tokens across every mission of the tree, finished
     // missions included: a spawn/complete/spawn loop still terminates.
-    int64_t max_total_steps   = 64;
-    int64_t max_total_tokens  = 32768;
+    // Opt-in only: 0 means unlimited (no arbitrary cap).
+    int64_t max_total_steps   = 0;
+    int64_t max_total_tokens  = 0;
     // Wall clock of the whole tree, measured from the root's start.
-    int64_t max_total_wall_ms = 600000;
+    int64_t max_total_wall_ms = 0;
 };
 
 // Absolute ceiling: even a configured depth cannot exceed this, so a replay
@@ -318,8 +340,10 @@ struct government_role_plan {
 };
 std::vector<government_role_plan> government_plan(const government & value);
 
-// Reserved roster reference for the always-resident CPU small-reasoning
-// helper: a sweep may query it, but it is never loaded or unloaded by a sweep.
+// Reserved roster reference for the CPU small-reasoning helper. The helper
+// is never an Argus/board/sweep member: the production hub sweep backend
+// refuses this reference explicitly at load/available/query. The scripted
+// test backend may still resolve it as a fixture seat.
 inline constexpr const char * cpu_helper_model_reference = "cpu_small_reasoning";
 
 // Unique model references a selected government set needs, in first-use order.
@@ -687,6 +711,10 @@ public:
     bool get_mission(const std::string & id, mission & out) const;
     bool commit_round_table(const std::string & mission_id, const nlohmann::json & state,
             const std::optional<step_record> & step, bool complete, std::string & error);
+    // Native consult/review records are evidence transcripts, not DoD-gated
+    // Round Table executions: journal the completed state without the
+    // Round Table criteria/verdict gate (which remains for real missions).
+    bool commit_native_completed(const std::string & mission_id, const nlohmann::json & state, std::string & error);
     bool get_proposal(const std::string & id, proposal & out) const;
     // Only admitted artifacts are reachable here; a staged proposal is invisible.
     bool find_artifact(proposal_kind kind, const std::string & name, artifact & out) const;

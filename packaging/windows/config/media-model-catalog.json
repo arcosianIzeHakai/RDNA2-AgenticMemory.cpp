@@ -120,6 +120,15 @@
           "prefer_tokens": ["2.2"]
         }
       ],
+      "placement": {
+        "params_backend": "diffusion=disk,te=disk",
+        "max_vram_bytes": 16106127360,
+        "max_ram_bytes": 2147483648,
+        "segmented_compute": "on",
+        "disable_prefetch": false,
+        "enable_mmap": false,
+        "auto_fit": false
+      },
       "cache": {"mode": "disabled", "conditioning_cache_size": 0},
       "defaults": {"width": 512, "height": 512, "steps": 12, "guidance": 1.0, "video_frames": 17, "fps": 16}
     },
@@ -167,7 +176,7 @@
         "auto_fit": false
       },
       "cache": {"mode": "disabled", "conditioning_cache_size": 0},
-      "defaults": {"width": 512, "height": 320, "steps": 4, "guidance": 1.0, "video_frames": 25, "fps": 24}
+      "defaults": {"width": 512, "height": 320, "steps": 4, "guidance": 1.0, "video_frames": 25, "fps": 24, "latent_interp_2x": false, "latent_interp_alpha": 0.70, "latent_interp_mode": "slerp", "interp_flow_scale": 0.5, "interp_rife_weights": ""}
     },
     {
       "family": "stable_audio",

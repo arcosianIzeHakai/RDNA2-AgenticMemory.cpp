@@ -15,6 +15,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace server_os_ipc {
@@ -382,6 +383,35 @@ private:
 
 enum class MouseButton { Left, Right, Middle };
 
+// Explicit window target for computer-use observations (Lane D): a caller
+// may name one top-level window by title substring (case-insensitive),
+// owning pid, or native HWND (decimal string). An empty selector means the
+// historical focused/desktop behavior. A set selector NEVER silently falls
+// back to another window: resolution failure is an explicit
+// "window_target_not_found" error naming the request.
+struct WindowSelector {
+    std::string title;   // case-insensitive substring of the window title
+    int         pid = 0; // owning process id; 0 = any
+    std::string hwnd;    // native HWND as a decimal string; empty = any
+
+    bool has_any() const { return !title.empty() || pid != 0 || !hwnd.empty(); }
+};
+
+// Pure matcher shared by the live resolution and its unit test. A field set
+// in the selector must match; unset fields match anything.
+bool uia_window_selector_matches(const WindowSelector & selector, const std::string & name,
+                                 int pid, const std::string & hwnd);
+
+// Human-readable selector echo for errors/results, e.g.
+// "window_title~notepad window_pid=1234 window_hwnd=5678" (set fields only).
+std::string window_selector_describe(const WindowSelector & selector);
+
+// Lane D - frame identity header: source identity + geometry + pixel format
+// framed before the pixel hash, so identical bytes from a different source
+// or at different dimensions can never collide (9.3 + window scoping).
+std::string frame_identity_header(const std::string & source_id, uint32_t width,
+                                  uint32_t height, const std::string & pixel_format);
+
 struct ScreenFrame {
     bool                 ok          = false;
     uint32_t             width       = 0;
@@ -390,6 +420,24 @@ struct ScreenFrame {
     bool                 used_gdi_fallback = false;
     std::string          backend;
     std::string          error;
+    // Lane D - window-scoped capture provenance + truthful capture counter
+    // snapshot (frames_captured after this capture; unchanged re-reports of
+    // a retained desktop frame also count in the historical stats, see
+    // `unchanged`).
+    uint64_t             captures_total = 0;
+    std::string          window_title;
+    std::string          window_hwnd;
+    int                  window_pid = 0;
+    // 9.2 - observation provenance: which source produced this frame, its
+    // epoch (increments on loss/recovery), a monotonic observation sequence,
+    // and whether this is the retained frame re-reported after a capture
+    // timeout on a known-healthy source (never a fresh capture claim).
+    std::string          source_id = "display:0";
+    std::string          pixel_format = "rgb24";
+    uint64_t             source_epoch = 0;
+    uint64_t             observation_seq = 0;
+    bool                 unchanged = false;
+    int64_t              captured_unix_ms = 0;
 };
 
 struct CaptureStats {
@@ -407,10 +455,22 @@ struct HidActionResult {
 
 struct UiaTreeResult {
     bool           ok         = false;
-    size_t         node_count = 0;
+    size_t         node_count = 0; // nodes returned in `tree` (this page)
     nlohmann::json tree;
     std::string    context;   // "<app process name>|<top-level window name>"
     std::string    error;
+    // Lane D - pagination/truncation honesty: the walk never silently cuts.
+    // `total_nodes` counts every node visited (including skipped pages);
+    // when the walk hit its hard cap, `truncated` is true and total_nodes
+    // is a lower bound. `next_offset` continues a paged read.
+    bool           truncated = false;
+    size_t         returned_nodes = 0;
+    size_t         total_nodes = 0;
+    size_t         next_offset = 0;
+    // Lane D - actual observed window identity (focused or targeted).
+    std::string    window_title;
+    std::string    window_hwnd;
+    int            window_pid = 0;
 };
 
 // 1180 - Windows UI Automation as a computer-use observation. The raw control
@@ -431,6 +491,9 @@ struct UiaElementQuery {
     int         control_type = 0; // UIA control type id; 0 = any
     int         max_depth = 6;
     int         max_nodes = 256;
+    // Lane D - optional window scope: the walk root becomes the named
+    // top-level window instead of the desktop root.
+    WindowSelector window;
 };
 
 struct UiaElementInfo {
@@ -450,6 +513,10 @@ struct UiaElementResult {
     size_t         nodes_visited = 0; // elements inspected by the bounded walk
     nlohmann::json element;       // name, automation_id, control type, bounds, enabled/offscreen, pattern support
     std::string    error;
+    // Lane D - window scope identity actually walked (empty when unscoped).
+    std::string    window_title;
+    std::string    window_hwnd;
+    int            window_pid = 0;
 };
 
 // 126 - glance: the cheapest sufficient observation for computer use.
@@ -464,6 +531,10 @@ struct GlanceQuery {
     int      max_nodes = 128;
     uint16_t cdp_port = 9222;
     bool     allow_screenshot = true;
+    // Lane D - explicit window target: observe THIS window regardless of
+    // focus. Unresolved targets fail explicitly (no focused-window or
+    // screenshot substitution).
+    WindowSelector window;
 };
 
 struct GlanceResult {
@@ -481,9 +552,17 @@ struct GlanceResult {
     std::string          structural_key;
     std::string          structural_context; // URL (dom) or app|window (uia)
     bool                 capture_called = false; // the screenshot source was invoked
+    bool                 cache_hit = false;      // unchanged-screen fast path served this observation
     // 128 - the text path succeeded but returned few nodes: the caller should
     // not assume the text is sufficient and may call the screenshot tool.
     bool                 sparse = false;
+    // Lane D - actual observed window identity (empty for dom/screenshot
+    // sources) and the caller-requested target echo.
+    std::string          window_title;
+    std::string          window_hwnd;
+    int                  window_pid = 0;
+    std::string          window_source;  // stable "proc|title" identity (Lane F: never HWND-keyed)
+    std::string          requested_window;
 };
 
 // One observation source of glance_collect().
@@ -496,6 +575,12 @@ struct GlanceObservation {
     uint32_t             width = 0;
     uint32_t             height = 0;
     std::string          error;
+    bool                 cache_hit = false;
+    // Lane D - observed window identity carried into GlanceResult.
+    std::string          window_title;
+    std::string          window_hwnd;
+    int                  window_pid = 0;
+    std::string          window_source;
 };
 
 struct GlanceSources {
@@ -560,11 +645,48 @@ struct GuiActionSpec {
     nlohmann::json args = nlohmann::json::object();
 };
 
+// 9.5 - execution binding + receipt state for a memo entry. An action may
+// only execute while the live observation still matches this binding
+// (source, action-state/visual/UIA versions, coordinate transform); a
+// mismatch is stale and forces refresh/replan instead of dispatch.
+struct GuiActionBinding {
+    std::string source_id;
+    uint64_t    action_state_version = 0;
+    uint64_t    visual_version = 0;
+    uint64_t    uia_version = 0;
+    std::string transform;
+    std::string intended_effect;
+};
+
+enum class GuiActionState {
+    Planned,          // recorded, never dispatched
+    IntentRecorded,   // intent persisted, dispatch not yet confirmed
+    Dispatched,       // dispatch returned; effect observed by the executor
+    Verified,         // post-action verification confirmed the intended effect
+    Failed,           // dispatch or verification positively failed (no retry)
+    Stale,            // binding no longer matches the live observation
+    NeedsReconcile,   // dispatch outcome unknown (e.g. executor threw after
+                      // sending): never blindly re-dispatch
+};
+
+const char * gui_action_state_name(GuiActionState state);
+
+struct GuiActionReceipt {
+    std::string    memo_key;
+    GuiActionState state = GuiActionState::Planned;
+    bool           dispatched = false;
+    std::string    detail;
+    nlohmann::json to_json() const;
+};
+
 struct GuiActionMemoEntry {
     std::string  ui_state_sha256;
     std::string  history_sha256;
     GuiActionSpec action;
     uint64_t     verified_count = 1;
+    // 9.5 - binding + execution state recorded with the memo.
+    GuiActionBinding binding;
+    GuiActionState   state = GuiActionState::Planned;
 };
 
 struct GuiActionDraft {
@@ -585,8 +707,26 @@ public:
     void store(const GuiActionMemoEntry & entry);
     GuiActionDraft offer(const std::string & ui_state_sha256, const std::string & history_sha256) const;
     bool invalidate(const std::string & ui_state_sha256, const std::string & history_sha256);
-    size_t size() const { return entries_.size(); }
-    void clear() { entries_.clear(); }
+    // 9.5 - executing path: revalidates `current` against the stored binding
+    // immediately before dispatch, records intent, dispatches exactly once
+    // through `dispatch`, and records the observed outcome. Returns false
+    // (no dispatch) when the entry is stale, already dispatched, or in an
+    // unknown (needs-reconcile) state; the receipt always says why.
+    bool execute(const std::string & ui_state_sha256, const std::string & history_sha256,
+            const GuiActionBinding & current,
+            const std::function<bool(const GuiActionSpec &, std::string &)> & dispatch,
+            GuiActionReceipt & receipt);
+    // Records the post-action verification verdict for a dispatched entry.
+    bool complete_verification(const std::string & ui_state_sha256, const std::string & history_sha256,
+            bool verified, const std::string & detail, GuiActionReceipt & receipt);
+    GuiActionState state_of(const std::string & ui_state_sha256, const std::string & history_sha256) const;
+    // fix17-review item 9: copy of the stored entry (action + recorded
+    // binding) so the hub can resolve FRESH live versions/target for the
+    // recorded source/action instead of trusting caller-supplied ones.
+    bool entry_of(const std::string & ui_state_sha256, const std::string & history_sha256,
+                  GuiActionMemoEntry & out) const;
+    size_t size() const;
+    void clear();
 
 private:
     struct entry {
@@ -596,6 +736,7 @@ private:
     std::vector<entry> entries_;
     size_t   max_entries_;
     mutable uint64_t clock_ = 0;
+    mutable std::mutex mu_;
 };
 
 // 130 - coordinate/selector cache for recurring controls. A resolved target is
@@ -683,19 +824,40 @@ UiaResolveResult resolve_uia_selector(UiaSelectorCache & cache, const UiaSelecto
 enum class ActionExpectedEffect { Change, TextChange, NoChange };
 enum class ActionVerdict { Pending, Verified, Unverified, UnexpectedChange, TimedOut };
 
+// 9.5 - structured probe outcome. A probe that failed or was unavailable is
+// NEVER evidence of "no change" and can never produce a Verified verdict.
+enum class ProbeOutcome { Success, Failure, Unavailable };
+
+const char * probe_outcome_name(ProbeOutcome outcome);
+
+struct ProbeResult {
+    ProbeOutcome outcome = ProbeOutcome::Unavailable;
+    std::string  hash;   // structural hash of the sampled state (success only)
+    std::string  text;   // sampled text evidence (used by TextChange)
+    std::string  detail;
+};
+
 const char * action_verdict_name(ActionVerdict verdict);
 
 struct ActionVerifyRequest {
     std::string          action_label;
     ActionExpectedEffect expected = ActionExpectedEffect::Change;
     std::string          before_hash;
+    std::string          before_text;
+    // TextChange is target-specific: verification requires the target text
+    // to be present in the sampled text (and the text to have changed);
+    // an unrelated structural change never satisfies it.
+    std::string          target_text;
     uint32_t             timeout_ms = 2000;
 };
 
 struct ActionVerifyOutcome {
     ActionVerdict  verdict = ActionVerdict::Pending;
+    std::string    probe; // pending|success|failure|unavailable|timeout
     std::string    before_hash;
     std::string    after_hash;
+    std::string    before_text;
+    std::string    after_text;
     uint64_t       elapsed_ms = 0;
     std::string    detail;
     nlohmann::json to_json() const;
@@ -704,14 +866,24 @@ struct ActionVerifyOutcome {
 class ActionVerifier {
 public:
     explicit ActionVerifier(size_t max_entries = 16);
+    ~ActionVerifier();
 
-    // Starts one verification. `sample_after` runs on a worker thread and must
-    // not touch the caller's stack (capture by value / shared_ptr). Returns 0
-    // when the bound is full or the request is invalid - fail closed.
+    // Starts one verification on an OWNED worker thread (joined by poll/clear/
+    // destructor - no detached threads). The worker optionally samples the
+    // baseline first (when request.before_hash is empty and a baseline probe
+    // is given, so callers never block on baseline sampling), then samples
+    // the after-state. Probe exceptions are caught and reported, never
+    // propagated into the thread. Returns 0 when full/invalid - fail closed.
+    uint64_t start(const ActionVerifyRequest & request,
+                   std::function<ProbeResult()> sample_after,
+                   std::function<ProbeResult()> sample_before = {});
+    // Legacy string-probe overload: an empty string is an unavailable probe,
+    // never a verified "no change".
     uint64_t start(const ActionVerifyRequest & request, std::function<std::string()> sample_after);
 
-    // Non-blocking: Pending until the worker stores its sample or the deadline
-    // passes; the deadline yields TimedOut even when the worker never returns.
+    // Non-blocking: Pending until the worker finishes or the deadline passes;
+    // the deadline yields TimedOut (probe=timeout) even if the worker is
+    // still running - the owned thread is joined at clear()/destruction.
     ActionVerifyOutcome poll(uint64_t handle);
 
     size_t size() const;
@@ -721,7 +893,9 @@ public:
 private:
     struct shared_sample {
         std::mutex  mu;
-        std::string hash;
+        ProbeResult baseline;
+        bool        baseline_done = false;
+        ProbeResult after;
         bool        done = false;
     };
     struct entry {
@@ -729,6 +903,8 @@ private:
         ActionVerifyRequest request;
         ActionVerifyOutcome outcome;
         std::shared_ptr<shared_sample> sample;
+        std::thread  worker;
+        bool         worker_joined = false;
         std::chrono::steady_clock::time_point started;
     };
     std::vector<entry> entries_;
@@ -817,13 +993,84 @@ private:
     CapabilityBroker * broker_ = nullptr;
 };
 
+// 9.2 - runtime-owned continuous observation service: the latest retained
+// observation per source (display/window/UIA), independent of model
+// requests. Visual, UIA and action-state versions are tracked separately
+// (UIA change invalidates plans without re-encoding identical pixels; a
+// pixel-only change reuses UIA state). Source health is explicit: a failed
+// or timeless source is unhealthy/unavailable, never silently "unchanged".
+// Timeout on a known-healthy source re-reports the retained frame with
+// unchanged=true.
+struct ObservationSnapshot {
+    std::string source_id;
+    uint64_t    source_epoch = 0;
+    uint64_t    visual_version = 0;
+    uint64_t    uia_version = 0;
+    uint64_t    action_state_version = 0;
+    uint64_t    observation_seq = 0;
+    std::string visual_hash; // geometry+format-framed pixel hash
+    std::string uia_hash;
+    uint32_t    width = 0;
+    uint32_t    height = 0;
+    std::string pixel_format = "rgb24";
+    std::string backend;     // active capture path actually used
+    bool        healthy = false;
+    bool        available = false;
+    bool        unchanged = false; // last update: healthy, no content change
+    std::string error;
+    int64_t     observed_unix_ms = 0;
+    std::string observation_id() const; // source:epoch:visual_version
+    nlohmann::json to_json() const;
+};
+
+class ObservationService {
+public:
+    // Consumes a freshly captured frame (or a retained-frame timeout
+    // re-report). Bumps visual_version only on a geometry/content change.
+    ObservationSnapshot update_visual(const ScreenFrame & frame);
+    // Consumes a UIA observation. A failed probe marks the source
+    // unavailable for UIA purposes (healthy=false) - distinct from unchanged.
+    ObservationSnapshot update_uia(const std::string & source_id, const std::string & uia_hash,
+                                   bool ok, const std::string & error = {});
+    // Source lost (display removed, lost device resources, session change):
+    // bumps the epoch, marks unhealthy, wakes waiters.
+    ObservationSnapshot mark_unavailable(const std::string & source_id, const std::string & error);
+    bool latest(const std::string & source_id, ObservationSnapshot & out) const;
+    bool retained_frame(const std::string & source_id, ScreenFrame & out) const;
+    // Waits until visual or UIA version advances past the given versions
+    // (or the source becomes unavailable), bounded by timeout_ms.
+    bool wait_for_change(const std::string & source_id, uint64_t after_visual_version,
+                         uint64_t after_uia_version, int64_t timeout_ms, ObservationSnapshot & out);
+    void clear();
+
+private:
+    struct source_state {
+        ObservationSnapshot snapshot;
+        ScreenFrame         frame;
+        bool                have_frame = false;
+    };
+    mutable std::mutex              mu_;
+    mutable std::condition_variable cv_;
+    std::map<std::string, source_state> sources_;
+};
+
 class PhysicalController {
 public:
     explicit PhysicalController(CapabilityBroker & broker);
     ~PhysicalController();
 
     ScreenFrame capture_screen_rgb();
+
+    // Lane D - capture one named top-level window's frame (PrintWindow /
+    // BitBlt). Fails explicitly (window_target_not_found) when the selector
+    // matches no visible window; never substitutes the full desktop.
+    ScreenFrame capture_window_rgb(const WindowSelector & selector);
+
     CaptureStats capture_stats() const;
+    ObservationService & observations() { return observations_; }
+    bool observation(const std::string & source_id, ObservationSnapshot & out) const {
+        return observations_.latest(source_id, out);
+    }
 
     // Genuine RGB24 -> PNG encoder using miniz (mz_crc32 + mz_compress)
     static bool encode_rgb_to_png(
@@ -841,6 +1088,14 @@ public:
 
     // 126 - the UIA tree of the focused element (fails when there is none).
     UiaTreeResult capture_uia_tree_focused(int max_depth = 4, int max_nodes = 128);
+
+    // Lane D - the UIA tree of one named top-level window, paged by DFS
+    // index (`offset` + `max_nodes` page size). Unresolved selectors fail
+    // with window_target_not_found; truncation is always reported with a
+    // next_offset continuation.
+    UiaTreeResult capture_uia_tree_window(const WindowSelector & selector,
+                                          int max_depth = 4, int max_nodes = 128,
+                                          size_t offset = 0);
 
     // 126 - cheapest sufficient observation: UIA text, then DOM markdown,
     // then the screenshot (see glance_collect).
@@ -865,10 +1120,29 @@ private:
     GlanceStructuralCache glance_cache_;
     // 132 - one structural observation per window, bounded
     WindowObservationCache glance_windows_{32};
+    // Unchanged-screen fast path: SHA-256 of the last raw RGB frame and its
+    // encoded PNG, so an identical frame skips the PNG re-encode.
+    std::string frame_cache_hash_;
+    std::vector<uint8_t> frame_cache_png_;
 
     mutable std::mutex stats_mu_;
     CaptureStats stats_;
     double total_capture_us_ = 0.0;
+
+    // 9.2 - retained observation service + retained DXGI capture resources
+    // (device/context/duplication created once, reused across captures, and
+    // recreated only on loss). io_mu_ serializes controller I/O paths whose
+    // internal caches are not internally synchronized.
+    ObservationService observations_;
+    mutable std::recursive_mutex io_mu_;
+    uint64_t capture_epoch_ = 1;
+    uint64_t capture_seq_ = 0;
+#if defined(_WIN32)
+    void * retained_device_ = nullptr;
+    void * retained_context_ = nullptr;
+    void * retained_duplication_ = nullptr;
+    void release_retained_capture();
+#endif
 };
 
 // -----------------------------------------------------------------------------

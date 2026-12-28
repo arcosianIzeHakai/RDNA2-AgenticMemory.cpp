@@ -130,7 +130,7 @@ bool controller::accept_native_final(size_t choice_index, size_t round,
                 "choice round is stale, stalled, or not authorized by a durable prior dispatch and projection";
         return false;
     }
-    if (message.tool_calls.size() > max_calls_per_round_) {
+    if (max_calls_per_round_ != 0 && message.tool_calls.size() > max_calls_per_round_) {
         error = "native final exceeds the per-round tool-call limit";
         return false;
     }

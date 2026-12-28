@@ -105,7 +105,13 @@ if (WIN32)
             "-DTEST_BINARY=$<TARGET_FILE:test-auto-ssd-auxiliary>"
             "-DFIXTURE_PARENT=${CMAKE_CURRENT_BINARY_DIR}/auto-ssd-auxiliary-fixtures"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/rdna2/run-auto-ssd-auxiliary.cmake)
-        set_tests_properties(test-auto-ssd-auxiliary PROPERTIES LABELS "main cpu" TIMEOUT 60)
+        # This test asserts the unlocked RAM-admission defaults (ceiling 0 =
+        # uncapped, floor 0). admit()/post_save_admit() default their
+        # ceiling/floor from LLAMA_RAM_CEILING_BYTES/LLAMA_RAM_FLOOR_BYTES,
+        # which workspace launchers export for real workers/servers; clear
+        # them here so the unit test measures the defaults it documents.
+        set_tests_properties(test-auto-ssd-auxiliary PROPERTIES LABELS "main cpu" TIMEOUT 60
+            ENVIRONMENT "LLAMA_RAM_CEILING_BYTES=;LLAMA_RAM_FLOOR_BYTES=")
     endif()
 endif()
 
@@ -1040,11 +1046,13 @@ if (LLAMA_BUILD_SERVER)
     target_include_directories(test-prompt-ram-budget PRIVATE ${PROJECT_SOURCE_DIR}/tools/server ${PROJECT_SOURCE_DIR}/tools/mtmd ${PROJECT_SOURCE_DIR}/src)
     llama_test(test-prompt-ram-budget NAME test-prompt-ram-policy LABEL "main cpu rdna2" ARGS --policy-only)
     set_tests_properties(test-prompt-ram-policy PROPERTIES TIMEOUT 120)
-    if (EXISTS "D:/models/qwen2.5-0.5b-instruct-q4_k_m.gguf")
-        llama_test(test-prompt-ram-budget NAME test-prompt-ram-budget-live LABEL "main cpu rdna2"
-            ARGS "D:/models/qwen2.5-0.5b-instruct-q4_k_m.gguf")
-        set_tests_properties(test-prompt-ram-budget-live PROPERTIES TIMEOUT 300)
-    endif()
+    # Register unconditionally: the binary self-skips with exit 77 when the
+    # host-local fixture model is absent (a configure-time EXISTS guard went
+    # stale when the file was removed after configure, leaving a registered
+    # test that could only fail).
+    llama_test(test-prompt-ram-budget NAME test-prompt-ram-budget-live LABEL "main cpu rdna2"
+        ARGS "D:/models/qwen2.5-0.5b-instruct-q4_k_m.gguf")
+    set_tests_properties(test-prompt-ram-budget-live PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
 
     # input-marking-aware prompt tokenization (prompt_parts) regression tests;
     # needs a vocab-only GGUF (the qwen2 vocab provides the control special
@@ -1498,6 +1506,12 @@ if (LLAMA_BUILD_SERVER AND TARGET llama-memory-sqlite AND TARGET llama-memory-mi
     target_link_libraries(test-media-gen-handoff PRIVATE server-context)
     add_test(NAME test-media-gen-handoff COMMAND test-media-gen-handoff)
     set_tests_properties(test-media-gen-handoff PROPERTIES LABELS "main cpu media" TIMEOUT 60)
+    add_executable(test-preset-store rdna2/test-preset-store.cpp)
+    target_include_directories(test-preset-store PRIVATE ../tools/server ../common ../ggml/include ../vendor)
+    target_compile_features(test-preset-store PRIVATE cxx_std_17)
+    target_link_libraries(test-preset-store PRIVATE llama-server-impl)
+    add_test(NAME test-preset-store COMMAND test-preset-store)
+    set_tests_properties(test-preset-store PROPERTIES LABELS "main cpu presets" TIMEOUT 60)
     add_executable(test-early-dispatch-safety rdna2/test-early-dispatch-safety.cpp)
     target_include_directories(test-early-dispatch-safety PRIVATE ../tools/server ../common ../ggml/include ../vendor)
     target_compile_features(test-early-dispatch-safety PRIVATE cxx_std_17)
@@ -2584,19 +2598,20 @@ if (LLAMA_BUILD_SERVER AND TARGET llama-memory-sqlite AND TARGET llama-memory-mi
 
     # 120 - default-path tok/s audit enforcement: no tok/s-cost feature may be
     # engaged with its environment variable unset. Uses the 0.5B CPU model when
-    # it is present on this host.
-    if (EXISTS "D:/models/qwen2.5-0.5b-instruct-q4_k_m.gguf")
-        add_executable(test-default-path-audit
-            rdna2/test-default-path-audit.cpp
-            ../tools/server/server-beacon-kv.cpp
-            ../tools/server/server-paged-kv.cpp)
-        target_include_directories(test-default-path-audit PRIVATE ../common ../src ../include ../tools/server ../tools/mtmd ../ggml/include ../vendor)
-        target_compile_features(test-default-path-audit PRIVATE cxx_std_17)
-        target_link_libraries(test-default-path-audit PRIVATE llama llama-common mtmd Threads::Threads)
-        add_test(NAME test-default-path-audit
-            COMMAND test-default-path-audit "D:/models/qwen2.5-0.5b-instruct-q4_k_m.gguf")
-        set_tests_properties(test-default-path-audit PROPERTIES LABELS "main cpu rdna2" TIMEOUT 300)
-    endif()
+    # it is present on this host. Registered unconditionally: the binary
+    # self-skips with exit 77 when the host-local fixture model is absent (a
+    # configure-time EXISTS guard silently dropped this test entirely when
+    # the file was removed after configure).
+    add_executable(test-default-path-audit
+        rdna2/test-default-path-audit.cpp
+        ../tools/server/server-beacon-kv.cpp
+        ../tools/server/server-paged-kv.cpp)
+    target_include_directories(test-default-path-audit PRIVATE ../common ../src ../include ../tools/server ../tools/mtmd ../ggml/include ../vendor)
+    target_compile_features(test-default-path-audit PRIVATE cxx_std_17)
+    target_link_libraries(test-default-path-audit PRIVATE llama llama-common mtmd Threads::Threads)
+    add_test(NAME test-default-path-audit
+        COMMAND test-default-path-audit "D:/models/qwen2.5-0.5b-instruct-q4_k_m.gguf")
+    set_tests_properties(test-default-path-audit PROPERTIES LABELS "main cpu rdna2" TIMEOUT 300 SKIP_RETURN_CODE 77)
 
     add_executable(test-runtime-safety-http rdna2/test-runtime-safety-http.cpp)
     target_include_directories(test-runtime-safety-http PRIVATE ../common ../src ../include ../tools/server ../ggml/include ../vendor)
@@ -3181,12 +3196,12 @@ endif()
 
 
 # Recovered Argus inference and workflow regression tests.
-foreach (test_name IN ITEMS test-argus-inference test-argus-workflow)
+foreach (test_name IN ITEMS test-argus-inference test-argus-workflow test-argus-native)
     add_executable(${test_name} rdna2/${test_name}.cpp)
     target_include_directories(${test_name} PRIVATE ${PROJECT_SOURCE_DIR}/tools/server ${PROJECT_SOURCE_DIR}/vendor)
     target_compile_features(${test_name} PRIVATE cxx_std_17)
     target_link_libraries(${test_name} PRIVATE server-context Threads::Threads)
-    if (test_name STREQUAL "test-argus-workflow")
+    if (test_name STREQUAL "test-argus-workflow" OR test_name STREQUAL "test-argus-native")
         add_test(NAME ${test_name} COMMAND ${test_name} "${CMAKE_CURRENT_BINARY_DIR}/${test_name}-data")
     else()
         add_test(NAME ${test_name} COMMAND ${test_name})

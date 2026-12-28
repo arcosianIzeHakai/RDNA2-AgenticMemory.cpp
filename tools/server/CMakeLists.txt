@@ -144,6 +144,9 @@ add_library(${TARGET} STATIC
     server-argus-inference.cpp
     server-argus-inference.h
     server-argus-workflow.cpp
+    server-argus-native.cpp
+    server-argus-native.h
+    server-argus-native-hub.cpp
     server-argus.h
     server-activity.cpp
     server-activity.h
@@ -256,6 +259,8 @@ add_library(${TARGET}
     server-archive-service.h
     server-models-sched.cpp
     server-models-sched.h
+    server-presets.cpp
+    server-presets.h
 )
 set_target_properties(${TARGET} PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 

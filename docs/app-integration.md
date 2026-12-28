@@ -384,7 +384,7 @@ conversation/branch identity for archive fixture admission. The capability
 worker. The `memory_write`, `workspace_write`, `process_exec`, and
 `network_local` capabilities allow generated code to propose exactly one
 operation as `{"tool":"tool_name","arguments":{...}}`. The worker stays
-capability-free. Enable native evolution through `--runtime-extended-tools-allow-compile` when the
+capability-free. Native evolution is available when the
 native compiler, SDK, trusted JSON header and packaged worker are available.
 The operator configures a reviewer credential with `BELLAMA_DOD_REVIEWER_TOKEN`.
 

@@ -43,6 +43,7 @@
 			if (a.capability === 'video_audio_conditioned' || a.capability === 'video_audio_joint') {
 				return a.available;
 			}
+
 			return true;
 		})
 	);
@@ -71,6 +72,7 @@
 		bind:open={dropdownOpen}
 		onOpenChange={(open) => {
 			if (!open) return;
+
 			chatFormActions.onAddMenuOpen?.();
 			toolsPanel.handleOpen();
 			void mediaDefaultsStore.refresh();
@@ -90,6 +92,7 @@
 						<span class="sr-only"
 							>{attachmentTooltipText(agentMode.enabled, mcpServersEnabled)}</span
 						>
+
 						<Plus class={ICON_CLASS_DEFAULT} />
 					</DropdownMenu.Trigger>
 				{/snippet}
@@ -115,8 +118,10 @@
 				onclick={() => attachmentMenu.callbacks[AttachmentAction.FILE_UPLOAD]()}
 			>
 				<Paperclip class={ICON_CLASS_DEFAULT} />
+
 				<span class="flex min-w-0 items-center gap-2">
 					<span>{ATTACHMENT_MENU_TEXT.ADD_FILES}</span>
+
 					{#if attachmentMenu.supportedModalities.length > 0}
 						<span class="flex items-center gap-0.75 text-muted-foreground">
 							{#each attachmentMenu.supportedModalities as modality (modality.label)}
@@ -124,6 +129,7 @@
 									<Tooltip.Trigger>
 										<modality.icon class="size-2.75" />
 									</Tooltip.Trigger>
+
 									<Tooltip.Content>
 										<p>{modality.label}</p>
 									</Tooltip.Content>
@@ -142,6 +148,7 @@
 				}}
 			>
 				<MessageSquare class={ICON_CLASS_DEFAULT} />
+
 				<span>{ATTACHMENT_MENU_TEXT.SYSTEM_MESSAGE}</span>
 			</DropdownMenu.Item>
 
@@ -154,15 +161,18 @@
 					}}
 				>
 					<Folder class={ICON_CLASS_DEFAULT} />
+
 					<span class="truncate">{chatFormActions.workingDirectoryLabel}</span>
 				</DropdownMenu.Item>
 			{/if}
 
 			{#if chatFormActions.onCreateMedia && menuMediaActions.length > 0}
 				<DropdownMenu.Separator />
+
 				<DropdownMenu.Label class="px-2 py-1 text-caption text-muted-foreground">
 					Create (direct)
 				</DropdownMenu.Label>
+
 				{#each menuMediaActions as action (action.id)}
 					<DropdownMenu.Item
 						class="flex cursor-pointer items-center gap-2"
@@ -183,12 +193,15 @@
 						{:else}
 							<AudioLines class={ICON_CLASS_DEFAULT} />
 						{/if}
+
 						<span class="flex-1 truncate">{action.label}</span>
+
 						{#if !action.available}
 							<span class="text-caption text-muted-foreground">No profile</span>
 						{/if}
 					</DropdownMenu.Item>
 				{/each}
+
 				<DropdownMenu.Separator />
 			{/if}
 

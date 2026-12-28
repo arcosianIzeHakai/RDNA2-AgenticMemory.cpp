@@ -69,6 +69,20 @@ void RuntimeHub::execute_argus_mission(const std::string & id) {
         if (!argus_.get_mission(id, m) || server_argus::mission_state_terminal(m.state)) return;
         auto s = m.round_table;
         if (argus_worker_stopping_.load() || s.value("paused", false)) return;
+        // Deferred delegations (e.g. a consult invoked from a chat turn the
+        // parent must not unload mid-generation) wait for their start time.
+        if (s.contains("not_before_ms") && s.at("not_before_ms").is_number_integer()) {
+            const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count();
+            if (s.at("not_before_ms").get<int64_t>() > now_ms) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(250));
+                continue;
+            }
+        }
+        if (s.value("kind", std::string()) == "consult" || s.value("kind", std::string()) == "review") {
+            execute_native_panel_mission(id);
+            return;
+        }
         auto save = [&](bool complete = false) {
             std::string error;
             if (!argus_.commit_round_table(id, s, std::nullopt, complete, error)) {
@@ -92,6 +106,7 @@ void RuntimeHub::execute_argus_mission(const std::string & id) {
                     r[it.key()] = it.value();
             }
             r["cache_prompt"] = true;
+            if (!r.contains("n_predict")) r["n_predict"] = -1; // unlimited; preset defaults cannot bind members
             if (conversation == id + "-plan" || conversation.find(id + "-review-") == 0) {
                 const bool planning = conversation == id + "-plan";
                 r["stream"] = false;
@@ -113,6 +128,30 @@ void RuntimeHub::execute_argus_mission(const std::string & id) {
                     {"name", planning ? "mission_criteria" : "mission_verdicts"}, {"strict", true}, {"schema", schema}}}};
             }
             for (const auto * key : {"workspace", "tools"}) if (s.contains(key)) r[key] = s.at(key);
+            // Members receive tools through the exact normal main-model
+            // request path: the effective list is built with the same
+            // RuntimeHub::with_runtime_tools source the chat pipeline uses
+            // (server-context.cpp: supplied client tools keep their order,
+            // otherwise the runtime manifest is injected) — never a
+            // hand-merged catalog list.
+            {
+                const bool supplied = r.contains("tools") && r.at("tools").is_array();
+                const json client_tools = supplied ? r.at("tools") : json::array();
+                r["tools"] = to_nlohmann(with_runtime_tools(from_nlohmann(client_tools), supplied));
+            }
+            // fix17-review item 4: mission allowed_tools is threaded as an
+            // internal field and applied LAST at the injection site
+            // (server-context.cpp, after with_runtime_tools merges runtime
+            // tools), so disallowed runtime-injected tools cannot reappear
+            // in the final visible list. The field is stripped there before
+            // templating, and the argus inference dispatch loop enforces it
+            // again per call. Bare-mission parity: mission tools are
+            // caller-supplied exactly like UI-supplied tools, and runtime
+            // injection is identical to bare chat — only the final filter
+            // differs, which is the mission's explicit gate.
+            if (!m.bounds.allowed_tools.empty()) {
+                r["__argus_allowed_tools"] = json(m.bounds.allowed_tools);
+            }
             if (s.contains("live") && s.at("live").value("conversation", std::string()) == conversation) {
                 const auto & live = s.at("live");
                 if (live.contains("continuation")) {
@@ -134,6 +173,18 @@ void RuntimeHub::execute_argus_mission(const std::string & id) {
             server_argus::mission current;
             return argus_worker_stopping_.load() || !argus_.get_mission(id, current) ||
                 server_argus::mission_state_terminal(current.state) || current.round_table.value("paused", false);
+        };
+        // Archive/SSD admission transients in a fresh router child must not
+        // fail the member outright: retry execute/review with a fresh
+        // conversation identity (bounded, journaled in the round table).
+        const auto transient_failure = [](const std::string & error) {
+            return error.find("workspace_busy") != std::string::npos ||
+                   error.find("temporarily unavailable") != std::string::npos ||
+                   error.find("chat status 500") != std::string::npos ||
+                   error.find("chat status 503") != std::string::npos ||
+                   error.find("SSD checkpoint") != std::string::npos ||
+                   error.find("branch raw source count") != std::string::npos ||
+                   error.find("working-state v2") != std::string::npos;
         };
         auto generate = [&](const std::string & model, const std::string & conversation, const json & messages) {
             json live = {{"conversation", conversation}, {"reasoning", ""}, {"content", ""}, {"tool_activity", json::array()}};
@@ -302,21 +353,57 @@ void RuntimeHub::execute_argus_mission(const std::string & id) {
             member["status"] = "running";
             if (!save()) return;
             std::string rework;
+            bool rework_chain = false;
             if (s.contains("rework_evidence")) rework =
                 "\nPrevious work and reviews identified unmet criteria. Address the deficiencies using the available tools. "
                 "Preserve prior work and avoid repeating completed side effects. Evidence: " + s.at("rework_evidence").dump();
-            auto prompt = messages(
-                "Complete the entire mission using the available tools as needed. Provide your results and evidence for each acceptance criterion.\nMission: " +
-                m.goal + "\nDefinition of done: " + numbered.dump() + rework);
+            std::string prior_outputs;
+            for (size_t prior_index = 0; prior_index < index && prior_index < s.at("members").size(); ++prior_index) {
+                const auto & prior_member = s.at("members").at(prior_index);
+                prior_outputs += "[" + prior_member.value("model", std::string()) + "] " +
+                                 prior_member.value("response", std::string()) + "\n";
+            }
             if (s.contains("rework_evidence")) {
                 const auto & prior = s.at("rework_evidence").at(index);
-                if (prior.contains("message_chain") && prior.at("message_chain").is_array()) {
-                    auto chain = prior.at("message_chain");
-                    chain.push_back(prompt.back());
-                    prompt = std::move(chain);
-                }
+                if (prior.contains("message_chain") && prior.at("message_chain").is_array()) rework_chain = true;
             }
-            auto out = generate(models[index], id + "-member-" + std::to_string(index), prompt);
+            server_argus::member_prompt_parts parts;
+            parts.role = "Round Table member";
+            parts.objective = "Complete the entire mission using the available tools as needed. " +
+                              std::string("Provide your results and evidence for each acceptance criterion.") + rework;
+            parts.source = "Mission: " + m.goal + "\nDefinition of done: " + numbered.dump();
+            parts.prior_outputs = rework_chain ? std::string() : prior_outputs;
+            parts.tool_access = [&] {
+                if (!m.bounds.allowed_tools.empty()) {
+                    std::string list;
+                    for (const auto & t : m.bounds.allowed_tools) { if (!list.empty()) list += ", "; list += t; }
+                    return "Allowed tools for this mission: " + list + ".";
+                }
+                // No prose catalog list: the member's tools arrive through
+                // the normal request path, so the prompt does not
+                // hand-enumerate a second tool list.
+                return std::string("Use the available tools as needed (server policy applies).");
+            }();
+            parts.output_contract = "Provide your results and evidence for each acceptance criterion. There are no default token, step or wall-clock limits.";
+            parts.model = models[index];
+            parts.preset = models[index];
+            parts.actor = s.value("actor", std::string("user"));
+            parts.bounds = m.bounds;
+            const std::string prompt_text = server_argus::build_member_prompt(parts);
+            member["prompt"] = prompt_text;
+            member["preset"] = models[index];
+            member["actor"] = parts.actor;
+            auto prompt = messages(prompt_text);
+            if (rework_chain) {
+                const auto & prior = s.at("rework_evidence").at(index);
+                auto chain = prior.at("message_chain");
+                chain.push_back(prompt.back());
+                prompt = std::move(chain);
+            }
+            const int member_retries = s.value("member_retries", 0);
+            const std::string member_conversation = id + "-member-" + std::to_string(index) +
+                (member_retries > 0 ? "-r" + std::to_string(member_retries) : std::string());
+            auto out = generate(models[index], member_conversation, prompt);
             member["reasoning"] = out.value("reasoning", std::string());
             member["response"] = out.value("content", std::string());
             member["tool_activity"] = out.value("tool_activity", json::array());
@@ -324,15 +411,44 @@ void RuntimeHub::execute_argus_mission(const std::string & id) {
             member["metadata"] = out.value("metadata", json::array());
             if (out.contains("message_chain")) member["message_chain"] = out.at("message_chain");
             if (stop()) { member["status"] = "interrupted"; save(); return; }
+            // 9.9 - unresolved pending tool calls never complete a member,
+            // never pass review/DoD: keep the member interrupted/resumable
+            // with reasoning, response, tool activity and the exact pending
+            // calls preserved for continuation (no fabricated completion).
+            if (out.contains("pending_tool_calls") && out.at("pending_tool_calls").is_array() &&
+                    !out.at("pending_tool_calls").empty()) {
+                member["pending_tool_calls"] = out.at("pending_tool_calls");
+                member["interrupted"] = true;
+                member["resumable"] = true;
+                member["status"] = "interrupted";
+                member["error"] = out.value("error", std::string("unresolved pending tool calls"));
+                s["resume_phase"] = "execute";
+                save();
+                return;
+            }
             if (!out.value("ok", false) || member["response"].get<std::string>().empty()) {
-                member["status"] = "failed"; member["error"] = out.value("error", std::string("empty response"));
+                const std::string failure = out.value("error", std::string("empty response"));
+                if (transient_failure(failure) && member_retries < 12) {
+                    member["status"] = "pending"; member["error"] = failure;
+                    s["member_retries"] = member_retries + 1;
+                    s.erase("live");
+                    if (!save()) return;
+                    continue;
+                }
+                member["status"] = "failed"; member["error"] = failure;
                 s["resume_phase"] = "execute"; fail(member["error"].get<std::string>()); return;
             }
             member["status"] = "completed";
             member["error"] = "";
+            s["member_retries"] = 0;
             s["member_index"] = index + 1;
             s["error"] = "";
             if (!save()) return;
+            // The member model unloads when the next model loads: hand its
+            // background tasks to the next panel agent (no orphans).
+            argus_tasks_.owner_unloaded(models[index],
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::system_clock::now().time_since_epoch()).count());
             continue;
         }
         if (phase == "review") {
@@ -342,11 +458,16 @@ void RuntimeHub::execute_argus_mission(const std::string & id) {
                 json evidence = json::array();
                 for (const auto & item : s.at("members")) evidence.push_back({
                     {"model", item.at("model")}, {"response", item.at("response")}, {"tool_activity", item.at("tool_activity")}});
-                auto out = generate(models[index], id + "-review-" + std::to_string(index), messages(
+                const std::string review_prompt_text =
                     "Review the actual mission evidence against every criterion. Return only JSON "
                     "{\"verdicts\":[{\"id\":\"c1\",\"verdict\":\"pass|fail|pending\",\"evidence\":\"specific evidence and reason\"}]}. "
                     "Use pending when evidence is insufficient. Mission: " + m.goal + "\nCriteria: " + numbered.dump() +
-                    "\nEvidence: " + evidence.dump()));
+                    "\nEvidence: " + evidence.dump();
+                member["review_prompt"] = review_prompt_text;
+                const int review_retries = s.value("review_retries", 0);
+                const std::string review_conversation = id + "-review-" + std::to_string(index) +
+                    (review_retries > 0 ? "-r" + std::to_string(review_retries) : std::string());
+                auto out = generate(models[index], review_conversation, messages(review_prompt_text));
                 if (stop()) return;
                 member["review"] = out;
                 try {
@@ -365,9 +486,18 @@ void RuntimeHub::execute_argus_mission(const std::string & id) {
                     member["review"] = review;
                     member["review_reasoning"] = out.value("reasoning", std::string());
                     member["review_tool_activity"] = out.value("tool_activity", json::array());
+                    s["review_retries"] = 0;
                     s["review_index"] = index + 1;
                     if (!save()) return;
-                } catch (const std::exception & e) { s["resume_phase"] = "review"; fail(e.what()); return; }
+                } catch (const std::exception & e) {
+                    if (transient_failure(e.what()) && review_retries < 12) {
+                        s["review_retries"] = review_retries + 1;
+                        s.erase("live");
+                        if (!save()) return;
+                        continue;
+                    }
+                    s["resume_phase"] = "review"; fail(e.what()); return;
+                }
                 continue;
             }
             std::vector<std::pair<std::string, server_definition_of_done::criterion_state>> verdicts;
@@ -391,6 +521,12 @@ void RuntimeHub::execute_argus_mission(const std::string & id) {
             }
             s["phase"] = "complete"; s["error"] = "";
             save(true);
+            {
+                server_argus::mission completed_mission = m;
+                completed_mission.round_table = s;
+                completed_mission.state = server_argus::mission_state::completed;
+                inject_argus_completion(completed_mission);
+            }
             return;
         }
         fail("unknown workflow phase"); return;

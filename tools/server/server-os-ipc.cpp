@@ -2756,7 +2756,189 @@ AudioCaptureResult AudioCaptureProbe::record_audio_ms(uint32_t duration_ms, uint
 PhysicalController::PhysicalController(CapabilityBroker & broker)
     : broker_(broker), cdp_(&broker), audio_(&broker) {}
 
-PhysicalController::~PhysicalController() = default;
+PhysicalController::~PhysicalController() {
+#if defined(_WIN32)
+    release_retained_capture();
+#endif
+}
+
+#if defined(_WIN32)
+void PhysicalController::release_retained_capture() {
+    if (retained_duplication_) {
+        static_cast<IDXGIOutputDuplication *>(retained_duplication_)->Release();
+        retained_duplication_ = nullptr;
+    }
+    if (retained_context_) {
+        static_cast<ID3D11DeviceContext *>(retained_context_)->Release();
+        retained_context_ = nullptr;
+    }
+    if (retained_device_) {
+        static_cast<ID3D11Device *>(retained_device_)->Release();
+        retained_device_ = nullptr;
+    }
+}
+#endif
+
+// --- 9.2 ObservationService -------------------------------------------------
+
+namespace {
+int64_t observation_now_unix_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+}
+std::string framed_visual_hash(const ScreenFrame & frame) {
+    const std::string header = std::to_string(frame.width) + "x" + std::to_string(frame.height) +
+            ":" + frame.pixel_format + ":";
+    const std::string pixels = hash_sha256_hex(frame.rgb.data(), frame.rgb.size());
+    return hash_sha256_hex((header + pixels).data(), header.size() + pixels.size());
+}
+} // namespace
+
+std::string ObservationSnapshot::observation_id() const {
+    return source_id + ":" + std::to_string(source_epoch) + ":v" + std::to_string(visual_version);
+}
+
+nlohmann::json ObservationSnapshot::to_json() const {
+    return {
+        {"source_id", source_id},
+        {"source_epoch", source_epoch},
+        {"observation_id", observation_id()},
+        {"visual_version", visual_version},
+        {"uia_version", uia_version},
+        {"action_state_version", action_state_version},
+        {"observation_seq", observation_seq},
+        {"visual_sha256", visual_hash},
+        {"uia_sha256", uia_hash},
+        {"width", width},
+        {"height", height},
+        {"pixel_format", pixel_format},
+        {"backend", backend},
+        {"healthy", healthy},
+        {"available", available},
+        {"unchanged", unchanged},
+        {"error", error},
+        {"observed_unix_ms", observed_unix_ms},
+    };
+}
+
+ObservationSnapshot ObservationService::update_visual(const ScreenFrame & frame) {
+    if (!frame.ok) return mark_unavailable(frame.source_id, frame.error);
+    std::lock_guard<std::mutex> lock(mu_);
+    auto & state = sources_[frame.source_id];
+    auto & snap = state.snapshot;
+    const std::string hash = framed_visual_hash(frame);
+    const bool changed = !state.have_frame || snap.visual_hash != hash ||
+            snap.width != frame.width || snap.height != frame.height ||
+            snap.pixel_format != frame.pixel_format || snap.source_epoch != frame.source_epoch;
+    snap.source_id = frame.source_id;
+    snap.source_epoch = frame.source_epoch != 0 ? frame.source_epoch : snap.source_epoch;
+    if (changed) {
+        ++snap.visual_version;
+        ++snap.action_state_version;
+    }
+    snap.visual_hash = hash;
+    snap.width = frame.width;
+    snap.height = frame.height;
+    snap.pixel_format = frame.pixel_format;
+    snap.backend = frame.backend;
+    snap.healthy = true;
+    snap.available = true;
+    snap.unchanged = !changed;
+    snap.error.clear();
+    snap.observation_seq = frame.observation_seq;
+    snap.observed_unix_ms = frame.captured_unix_ms != 0 ? frame.captured_unix_ms : observation_now_unix_ms();
+    state.frame = frame;
+    state.have_frame = true;
+    const ObservationSnapshot out = snap;
+    cv_.notify_all();
+    return out;
+}
+
+ObservationSnapshot ObservationService::update_uia(const std::string & source_id, const std::string & uia_hash,
+                                                   bool ok, const std::string & error) {
+    std::lock_guard<std::mutex> lock(mu_);
+    auto & state = sources_[source_id];
+    auto & snap = state.snapshot;
+    snap.source_id = source_id;
+    if (!ok) {
+        // A failed probe is unavailability, never "unchanged".
+        snap.healthy = false;
+        snap.error = error;
+        snap.unchanged = false;
+        const ObservationSnapshot out = snap;
+        cv_.notify_all();
+        return out;
+    }
+    if (snap.uia_hash != uia_hash) {
+        snap.uia_hash = uia_hash;
+        ++snap.uia_version;
+        ++snap.action_state_version;
+        snap.unchanged = false;
+    }
+    snap.healthy = true;
+    snap.error.clear();
+    snap.observed_unix_ms = observation_now_unix_ms();
+    const ObservationSnapshot out = snap;
+    cv_.notify_all();
+    return out;
+}
+
+ObservationSnapshot ObservationService::mark_unavailable(const std::string & source_id, const std::string & error) {
+    std::lock_guard<std::mutex> lock(mu_);
+    auto & state = sources_[source_id];
+    auto & snap = state.snapshot;
+    snap.source_id = source_id;
+    ++snap.source_epoch;
+    snap.healthy = false;
+    snap.available = false;
+    snap.unchanged = false;
+    snap.error = error;
+    snap.observed_unix_ms = observation_now_unix_ms();
+    const ObservationSnapshot out = snap;
+    cv_.notify_all();
+    return out;
+}
+
+bool ObservationService::latest(const std::string & source_id, ObservationSnapshot & out) const {
+    std::lock_guard<std::mutex> lock(mu_);
+    const auto it = sources_.find(source_id);
+    if (it == sources_.end()) return false;
+    out = it->second.snapshot;
+    return true;
+}
+
+bool ObservationService::retained_frame(const std::string & source_id, ScreenFrame & out) const {
+    std::lock_guard<std::mutex> lock(mu_);
+    const auto it = sources_.find(source_id);
+    if (it == sources_.end() || !it->second.have_frame) return false;
+    out = it->second.frame;
+    return true;
+}
+
+bool ObservationService::wait_for_change(const std::string & source_id, uint64_t after_visual_version,
+                                         uint64_t after_uia_version, int64_t timeout_ms,
+                                         ObservationSnapshot & out) {
+    std::unique_lock<std::mutex> lock(mu_);
+    const auto changed = [&]() {
+        const auto it = sources_.find(source_id);
+        if (it == sources_.end()) return false;
+        const auto & snap = it->second.snapshot;
+        return snap.visual_version > after_visual_version ||
+               snap.uia_version > after_uia_version || !snap.healthy;
+    };
+    if (timeout_ms > 0) cv_.wait_for(lock, std::chrono::milliseconds(timeout_ms), changed);
+    else cv_.wait(lock, changed);
+    const auto it = sources_.find(source_id);
+    if (it == sources_.end()) return false;
+    out = it->second.snapshot;
+    return changed();
+}
+
+void ObservationService::clear() {
+    std::lock_guard<std::mutex> lock(mu_);
+    sources_.clear();
+    cv_.notify_all();
+}
 
 ScreenFrame PhysicalController::capture_screen_rgb() {
     ScreenFrame frame;
@@ -2772,93 +2954,139 @@ ScreenFrame PhysicalController::capture_screen_rgb() {
 #else
     auto t0 = std::chrono::steady_clock::now();
 
-    // 1. Attempt D3D11 + DXGI IDXGIOutputDuplication first
-    ID3D11Device * d3d_dev = nullptr;
-    ID3D11DeviceContext * d3d_ctx = nullptr;
-    D3D_FEATURE_LEVEL fl{};
-    HRESULT hr = D3D11CreateDevice(
-        nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0,
-        nullptr, 0, D3D11_SDK_VERSION, &d3d_dev, &fl, &d3d_ctx);
-
+    // 9.2 - retained DXGI capture: the D3D11 device/context and the desktop
+    // duplication are created ONCE and reused across captures (previously a
+    // fresh device + duplication per request). Resources are recreated only
+    // on loss (access lost / device removed / session change), which bumps
+    // the source epoch and is reported through the observation service -
+    // never as a healthy "unchanged". A 100 ms acquire timeout on a
+    // known-healthy source re-reports the retained frame as unchanged.
+    std::lock_guard<std::recursive_mutex> io_lock(io_mu_);
     bool try_gdi_fallback = false;
-    if (SUCCEEDED(hr) && d3d_dev && d3d_ctx) {
+    auto now_unix_ms_now = []() {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+    };
+    auto ensure_retained = [&]() -> bool {
+        if (retained_device_ && retained_context_ && retained_duplication_) return true;
+        release_retained_capture();
+        ID3D11Device * dev = nullptr;
+        ID3D11DeviceContext * ctx = nullptr;
+        D3D_FEATURE_LEVEL fl{};
+        HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0,
+                                       nullptr, 0, D3D11_SDK_VERSION, &dev, &fl, &ctx);
+        if (FAILED(hr) || !dev || !ctx) {
+            if (ctx) ctx->Release();
+            if (dev) dev->Release();
+            return false;
+        }
         IDXGIDevice * dxgi_dev = nullptr;
         IDXGIAdapter * adapter = nullptr;
         IDXGIOutput * output = nullptr;
         IDXGIOutput1 * output1 = nullptr;
         IDXGIOutputDuplication * dup = nullptr;
-
-        if (SUCCEEDED(d3d_dev->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void **>(&dxgi_dev))) &&
-            SUCCEEDED(dxgi_dev->GetAdapter(&adapter)) &&
-            SUCCEEDED(adapter->EnumOutputs(0, &output)) &&
-            SUCCEEDED(output->QueryInterface(__uuidof(IDXGIOutput1), reinterpret_cast<void **>(&output1)))) {
-            hr = output1->DuplicateOutput(d3d_dev, &dup);
-            if (SUCCEEDED(hr) && dup) {
-                DXGI_OUTDUPL_FRAME_INFO finfo{};
-                IDXGIResource * desktop_res = nullptr;
-                hr = dup->AcquireNextFrame(100, &finfo, &desktop_res);
-                if (SUCCEEDED(hr) && desktop_res) {
-                    ID3D11Texture2D * tex = nullptr;
-                    if (SUCCEEDED(desktop_res->QueryInterface(__uuidof(ID3D11Texture2D), reinterpret_cast<void **>(&tex)))) {
-                        D3D11_TEXTURE2D_DESC desc{};
-                        tex->GetDesc(&desc);
-                        desc.Usage = D3D11_USAGE_STAGING;
-                        desc.BindFlags = 0;
-                        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-                        desc.MiscFlags = 0;
-                        ID3D11Texture2D * staging = nullptr;
-                        if (SUCCEEDED(d3d_dev->CreateTexture2D(&desc, nullptr, &staging)) && staging) {
-                            d3d_ctx->CopyResource(staging, tex);
-                            D3D11_MAPPED_SUBRESOURCE mapped{};
-                            if (SUCCEEDED(d3d_ctx->Map(staging, 0, D3D11_MAP_READ, 0, &mapped))) {
-                                const bool valid_dims = desc.Width > 0 && desc.Height > 0 &&
-                                        desc.Width <= 16384u && desc.Height <= 16384u &&
-                                        mapped.RowPitch >= desc.Width * 4u;
-                                if (valid_dims && mapped.pData) {
-                                    frame.width  = desc.Width;
-                                    frame.height = desc.Height;
-                                    frame.rgb.resize(static_cast<size_t>(frame.width) * frame.height * 3u);
-                                    for (uint32_t y = 0; y < frame.height; ++y) {
-                                        const uint8_t * src = reinterpret_cast<const uint8_t *>(mapped.pData) + size_t(y) * mapped.RowPitch;
-                                        uint8_t * dst = frame.rgb.data() + static_cast<size_t>(y) * frame.width * 3u;
-                                        for (uint32_t x = 0; x < frame.width; ++x) {
-                                            dst[x * 3 + 0] = src[x * 4 + 2]; // R
-                                            dst[x * 3 + 1] = src[x * 4 + 1]; // G
-                                            dst[x * 3 + 2] = src[x * 4 + 0]; // B
-                                        }
-                                    }
-                                    frame.ok = true;
-                                    frame.backend = "dxgi_desktop_duplication";
-                                } else {
-                                    try_gdi_fallback = true;
-                                }
-                                d3d_ctx->Unmap(staging, 0);
-                            }
-                            staging->Release();
-                        }
-                        tex->Release();
-                    }
-                    desktop_res->Release();
-                    dup->ReleaseFrame();
-                } else {
-                    try_gdi_fallback = true;
-                }
-            } else if (hr == DXGI_ERROR_UNSUPPORTED || hr == E_ACCESSDENIED || hr == DXGI_ERROR_NOT_CURRENTLY_AVAILABLE) {
-                try_gdi_fallback = true;
-            }
-        } else {
-            try_gdi_fallback = true;
-        }
-
-        if (dup) dup->Release();
+        const bool chained =
+            SUCCEEDED(dev->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void **>(&dxgi_dev))) &&
+            dxgi_dev && SUCCEEDED(dxgi_dev->GetAdapter(&adapter)) && adapter &&
+            SUCCEEDED(adapter->EnumOutputs(0, &output)) && output &&
+            SUCCEEDED(output->QueryInterface(__uuidof(IDXGIOutput1), reinterpret_cast<void **>(&output1))) && output1 &&
+            SUCCEEDED(output1->DuplicateOutput(dev, &dup)) && dup;
         if (output1) output1->Release();
         if (output) output->Release();
         if (adapter) adapter->Release();
         if (dxgi_dev) dxgi_dev->Release();
-        d3d_ctx->Release();
-        d3d_dev->Release();
+        if (!chained) {
+            if (dup) dup->Release();
+            ctx->Release();
+            dev->Release();
+            return false;
+        }
+        retained_device_ = dev;
+        retained_context_ = ctx;
+        retained_duplication_ = dup;
+        return true;
+    };
+    auto acquire_into_frame = [&]() -> HRESULT {
+        auto * dev = static_cast<ID3D11Device *>(retained_device_);
+        auto * ctx = static_cast<ID3D11DeviceContext *>(retained_context_);
+        auto * dup = static_cast<IDXGIOutputDuplication *>(retained_duplication_);
+        DXGI_OUTDUPL_FRAME_INFO finfo{};
+        IDXGIResource * desktop_res = nullptr;
+        HRESULT hr = dup->AcquireNextFrame(100, &finfo, &desktop_res);
+        if (SUCCEEDED(hr) && desktop_res) {
+            ID3D11Texture2D * tex = nullptr;
+            if (SUCCEEDED(desktop_res->QueryInterface(__uuidof(ID3D11Texture2D), reinterpret_cast<void **>(&tex))) && tex) {
+                D3D11_TEXTURE2D_DESC desc{};
+                tex->GetDesc(&desc);
+                desc.Usage = D3D11_USAGE_STAGING;
+                desc.BindFlags = 0;
+                desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+                desc.MiscFlags = 0;
+                ID3D11Texture2D * staging = nullptr;
+                if (SUCCEEDED(dev->CreateTexture2D(&desc, nullptr, &staging)) && staging) {
+                    ctx->CopyResource(staging, tex);
+                    D3D11_MAPPED_SUBRESOURCE mapped{};
+                    if (SUCCEEDED(ctx->Map(staging, 0, D3D11_MAP_READ, 0, &mapped))) {
+                        const bool valid_dims = desc.Width > 0 && desc.Height > 0 &&
+                                desc.Width <= 16384u && desc.Height <= 16384u &&
+                                mapped.RowPitch >= desc.Width * 4u;
+                        if (valid_dims && mapped.pData) {
+                            frame.width  = desc.Width;
+                            frame.height = desc.Height;
+                            frame.rgb.resize(static_cast<size_t>(frame.width) * frame.height * 3u);
+                            for (uint32_t y = 0; y < frame.height; ++y) {
+                                const uint8_t * src = reinterpret_cast<const uint8_t *>(mapped.pData) + size_t(y) * mapped.RowPitch;
+                                uint8_t * dst = frame.rgb.data() + static_cast<size_t>(y) * frame.width * 3u;
+                                for (uint32_t x = 0; x < frame.width; ++x) {
+                                    dst[x * 3 + 0] = src[x * 4 + 2]; // R
+                                    dst[x * 3 + 1] = src[x * 4 + 1]; // G
+                                    dst[x * 3 + 2] = src[x * 4 + 0]; // B
+                                }
+                            }
+                            frame.ok = true;
+                            frame.backend = "dxgi_desktop_duplication_retained";
+                        }
+                        ctx->Unmap(staging, 0);
+                    }
+                    staging->Release();
+                }
+                tex->Release();
+            }
+            desktop_res->Release();
+            dup->ReleaseFrame();
+        }
+        return hr;
+    };
+    ScreenFrame retained_before;
+    const bool have_retained_before = observations_.retained_frame(frame.source_id, retained_before);
+    ObservationSnapshot before_snap;
+    const bool have_before_snap = observations_.latest(frame.source_id, before_snap);
+    if (ensure_retained()) {
+        const HRESULT hr = acquire_into_frame();
+        if (!frame.ok && hr == WAIT_TIMEOUT && have_retained_before && have_before_snap && before_snap.healthy) {
+            // Timeout = "no new frame" ONLY while the source is known healthy.
+            frame = retained_before;
+            frame.unchanged = true;
+        } else if (!frame.ok && (hr == DXGI_ERROR_ACCESS_LOST || hr == DXGI_ERROR_DEVICE_REMOVED ||
+                                 hr == DXGI_ERROR_DEVICE_RESET || hr == DXGI_ERROR_NOT_CURRENTLY_AVAILABLE)) {
+            release_retained_capture();
+            ++capture_epoch_;
+            observations_.mark_unavailable(frame.source_id,
+                    "DXGI desktop duplication lost (display/session/device change); recreating capture resources");
+            if (ensure_retained()) {
+                acquire_into_frame();
+            }
+            if (!frame.ok) try_gdi_fallback = true;
+        } else if (!frame.ok) {
+            try_gdi_fallback = true;
+        }
     } else {
         try_gdi_fallback = true;
+    }
+    if (frame.ok) {
+        if (frame.source_epoch == 0) frame.source_epoch = capture_epoch_;
+        if (frame.captured_unix_ms == 0) frame.captured_unix_ms = now_unix_ms_now();
+        frame.observation_seq = ++capture_seq_;
     }
 
     // 2. Graceful GDI BitBlt fallback ONLY if DXGI Desktop Duplication failed/unsupported
@@ -2905,6 +3133,17 @@ ScreenFrame PhysicalController::capture_screen_rgb() {
     if (!frame.ok && frame.error.empty()) {
         frame.error = "screen capture unavailable (headless or locked session)";
     }
+    if (frame.ok) {
+        if (frame.source_epoch == 0) frame.source_epoch = capture_epoch_;
+        if (frame.captured_unix_ms == 0) {
+            frame.captured_unix_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count();
+        }
+        if (frame.observation_seq == 0) frame.observation_seq = ++capture_seq_;
+        observations_.update_visual(frame);
+    } else {
+        observations_.mark_unavailable(frame.source_id, frame.error);
+    }
 
     double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
     if (frame.ok) {
@@ -2913,6 +3152,165 @@ ScreenFrame PhysicalController::capture_screen_rgb() {
         stats_.last_capture_us = us;
         total_capture_us_ += us;
         stats_.avg_fps = (total_capture_us_ > 0.0) ? (stats_.frames_captured * 1e6 / total_capture_us_) : 0.0;
+        frame.captures_total = stats_.frames_captured;
+    }
+    return frame;
+#endif
+}
+
+ScreenFrame PhysicalController::capture_window_rgb(const WindowSelector & selector) {
+    ScreenFrame frame;
+    auto dec = broker_.authorize(ActionClass::ScreenCapture);
+    if (!dec.allowed) {
+        frame.error = dec.reason;
+        return frame;
+    }
+#if !defined(_WIN32)
+    (void) selector;
+    frame.error = "window capture requires Windows";
+    return frame;
+#else
+    auto t0 = std::chrono::steady_clock::now();
+    std::lock_guard<std::recursive_mutex> io_lock(io_mu_);
+
+    // Resolve the target HWND: explicit handle first, else the first visible
+    // top-level window matching the selector (pid/title via the pure matcher).
+    HWND hwnd = nullptr;
+    if (!selector.hwnd.empty()) {
+        try {
+            const long long parsed = std::stoll(selector.hwnd);
+            HWND candidate = reinterpret_cast<HWND>(static_cast<intptr_t>(parsed));
+            if (candidate && IsWindow(candidate)) hwnd = candidate;
+        } catch (...) {
+            hwnd = nullptr;
+        }
+    }
+    if (!hwnd) {
+        struct EnumCtx {
+            const WindowSelector * selector;
+            HWND found = nullptr;
+        } ctx{&selector, nullptr};
+        const BOOL enumerated = EnumWindows(
+            [](HWND wnd, LPARAM lp) -> BOOL {
+                auto * ctx = reinterpret_cast<EnumCtx *>(lp);
+                if (!IsWindowVisible(wnd)) return TRUE;
+                const int len = GetWindowTextLengthW(wnd);
+                if (len <= 0) return TRUE;
+                std::wstring title(static_cast<size_t>(len) + 1, L'\0');
+                GetWindowTextW(wnd, title.data(), len + 1);
+                title.resize(static_cast<size_t>(len));
+                DWORD pid = 0;
+                GetWindowThreadProcessId(wnd, &pid);
+                const std::string hwnd_str =
+                    std::to_string(static_cast<long long>(reinterpret_cast<intptr_t>(wnd)));
+                if (uia_window_selector_matches(*ctx->selector, wide_to_utf8(title),
+                                                static_cast<int>(pid), hwnd_str)) {
+                    ctx->found = wnd;
+                    return FALSE;
+                }
+                return TRUE;
+            },
+            reinterpret_cast<LPARAM>(&ctx));
+        (void) enumerated;
+        hwnd = ctx.found;
+    }
+    if (!hwnd) {
+        frame.error = "window_target_not_found: " + window_selector_describe(selector);
+        return frame;
+    }
+    if (IsIconic(hwnd)) {
+        frame.error = "window is minimized: " + window_selector_describe(selector);
+        return frame;
+    }
+    RECT rect{};
+    if (!GetWindowRect(hwnd, &rect)) {
+        frame.error = "GetWindowRect failed for target window";
+        return frame;
+    }
+    const int w = rect.right - rect.left;
+    const int h = rect.bottom - rect.top;
+    if (w <= 0 || h <= 0 || w > 16384 || h > 16384) {
+        frame.error = "target window has invalid geometry";
+        return frame;
+    }
+    const std::string hwnd_str =
+        std::to_string(static_cast<long long>(reinterpret_cast<intptr_t>(hwnd)));
+    {
+        std::wstring title(static_cast<size_t>(GetWindowTextLengthW(hwnd)) + 1, L'\0');
+        const int len = GetWindowTextW(hwnd, title.data(), static_cast<int>(title.size()));
+        if (len > 0) title.resize(static_cast<size_t>(len));
+        frame.window_title = wide_to_utf8(title);
+    }
+    {
+        DWORD pid = 0;
+        GetWindowThreadProcessId(hwnd, &pid);
+        frame.window_pid = static_cast<int>(pid);
+    }
+    frame.window_hwnd = hwnd_str;
+    frame.source_id = "window:" + hwnd_str;
+
+    HDC screen_dc = GetDC(nullptr);
+    HDC mem_dc = screen_dc ? CreateCompatibleDC(screen_dc) : nullptr;
+    HBITMAP bitmap = (screen_dc && mem_dc) ? CreateCompatibleBitmap(screen_dc, w, h) : nullptr;
+    bool painted = false;
+    const char * backend_name = "printwindow_window_capture";
+    if (screen_dc && mem_dc && bitmap) {
+        HGDIOBJ old = SelectObject(mem_dc, bitmap);
+        // PW_RENDERFULLCONTENT (0x00000002): ask the window to paint its
+        // full client content (works for layered/DirectComposition windows
+        // such as modern Notepad where a plain BitBlt sees only the frame).
+        painted = PrintWindow(hwnd, mem_dc, 0x00000002) != FALSE;
+        if (!painted) {
+            painted = BitBlt(mem_dc, 0, 0, w, h, screen_dc, rect.left, rect.top, SRCCOPY) != FALSE;
+            backend_name = "bitblt_window_capture";
+        }
+        if (painted) {
+            BITMAPINFO bmi{};
+            bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+            bmi.bmiHeader.biWidth = w;
+            bmi.bmiHeader.biHeight = -h; // top-down
+            bmi.bmiHeader.biPlanes = 1;
+            bmi.bmiHeader.biBitCount = 32;
+            bmi.bmiHeader.biCompression = BI_RGB;
+            std::vector<uint8_t> bgra(static_cast<size_t>(w) * h * 4u);
+            if (GetDIBits(mem_dc, bitmap, 0, static_cast<UINT>(h), bgra.data(), &bmi, DIB_RGB_COLORS)) {
+                frame.width = static_cast<uint32_t>(w);
+                frame.height = static_cast<uint32_t>(h);
+                frame.rgb.resize(static_cast<size_t>(w) * h * 3u);
+                for (size_t i = 0, p = 0; i < static_cast<size_t>(w) * h; ++i, p += 4) {
+                    frame.rgb[i * 3 + 0] = bgra[p + 2];
+                    frame.rgb[i * 3 + 1] = bgra[p + 1];
+                    frame.rgb[i * 3 + 2] = bgra[p + 0];
+                }
+                frame.ok = true;
+                frame.backend = backend_name;
+            }
+        }
+        SelectObject(mem_dc, old);
+    }
+    if (bitmap) DeleteObject(bitmap);
+    if (mem_dc) DeleteDC(mem_dc);
+    if (screen_dc) ReleaseDC(nullptr, screen_dc);
+
+    if (!frame.ok) {
+        if (frame.error.empty()) frame.error = "window capture failed (PrintWindow/BitBlt unavailable)";
+        observations_.mark_unavailable(frame.source_id, frame.error);
+        return frame;
+    }
+    frame.source_epoch = capture_epoch_;
+    frame.captured_unix_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    frame.observation_seq = ++capture_seq_;
+    observations_.update_visual(frame);
+
+    double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
+    {
+        std::lock_guard<std::mutex> lk(stats_mu_);
+        ++stats_.frames_captured;
+        stats_.last_capture_us = us;
+        total_capture_us_ += us;
+        stats_.avg_fps = (total_capture_us_ > 0.0) ? (stats_.frames_captured * 1e6 / total_capture_us_) : 0.0;
+        frame.captures_total = stats_.frames_captured;
     }
     return frame;
 #endif
@@ -3142,36 +3540,64 @@ HidActionResult PhysicalController::inject_key_text(const std::string & utf8_tex
 
 #if defined(_WIN32)
 namespace {
-// Bounded recursive control-view walk shared by the UIA observations.
-nlohmann::json uia_walk_tree(IUIAutomationTreeWalker * walker, IUIAutomationElement * el,
-        int depth, int max_depth, int max_nodes, size_t & visited) {
-    if (!el || static_cast<int>(visited) >= max_nodes) return nlohmann::json();
-    ++visited;
+// Lane D - paged bounded recursive control-view walk shared by the UIA
+// observations. Nodes are indexed in DFS pre-order; only indices in
+// [offset, offset+page_size) are materialized into JSON, but the walk
+// continues (to hard_cap) so callers learn the true total and never
+// silently truncate. Emitted descendants of non-emitted ancestors are
+// collected into `orphans` in DFS order (the page is then a flat array
+// when the root itself is outside the page).
+struct UiaWalkPage {
+    size_t offset = 0;
+    size_t page_size = 0;
+    size_t hard_cap = 0;
+};
 
-    BSTR b_name = nullptr, b_aid = nullptr;
-    CONTROLTYPEID ctype = 0;
-    RECT rect{};
-    el->get_CurrentName(&b_name);
-    el->get_CurrentAutomationId(&b_aid);
-    el->get_CurrentControlType(&ctype);
-    el->get_CurrentBoundingRectangle(&rect);
+nlohmann::json uia_walk_tree_paged(IUIAutomationTreeWalker * walker, IUIAutomationElement * el,
+        int depth, int max_depth, const UiaWalkPage & page,
+        size_t & visited_total, bool & capped, size_t & emitted, nlohmann::json & orphans) {
+    if (!el) return nlohmann::json();
+    const size_t my_index = visited_total++;
+    if (my_index >= page.hard_cap) {
+        capped = true;
+        return nlohmann::json();
+    }
+    const bool emit = my_index >= page.offset && my_index < page.offset + page.page_size;
 
-    nlohmann::json node = {
-        {"name", wide_bstr_to_utf8(b_name)},
-        {"automation_id", wide_bstr_to_utf8(b_aid)},
-        {"control_type", static_cast<int>(ctype)},
-        {"bounding_rect", {{"left", rect.left}, {"top", rect.top}, {"right", rect.right}, {"bottom", rect.bottom}}}
-    };
-    if (b_name) SysFreeString(b_name);
-    if (b_aid) SysFreeString(b_aid);
+    nlohmann::json node;
+    if (emit) {
+        ++emitted;
+        BSTR b_name = nullptr, b_aid = nullptr;
+        CONTROLTYPEID ctype = 0;
+        RECT rect{};
+        el->get_CurrentName(&b_name);
+        el->get_CurrentAutomationId(&b_aid);
+        el->get_CurrentControlType(&ctype);
+        el->get_CurrentBoundingRectangle(&rect);
+        node = {
+            {"name", wide_bstr_to_utf8(b_name)},
+            {"automation_id", wide_bstr_to_utf8(b_aid)},
+            {"control_type", static_cast<int>(ctype)},
+            {"bounding_rect", {{"left", rect.left}, {"top", rect.top}, {"right", rect.right}, {"bottom", rect.bottom}}}
+        };
+        if (b_name) SysFreeString(b_name);
+        if (b_aid) SysFreeString(b_aid);
+    }
 
-    if (depth < max_depth && static_cast<int>(visited) < max_nodes) {
+    if (depth < max_depth && !capped) {
         nlohmann::json children = nlohmann::json::array();
         IUIAutomationElement * child = nullptr;
         if (SUCCEEDED(walker->GetFirstChildElement(el, &child)) && child) {
-            while (child && static_cast<int>(visited) < max_nodes) {
-                nlohmann::json cnode = uia_walk_tree(walker, child, depth + 1, max_depth, max_nodes, visited);
-                if (!cnode.is_null()) children.push_back(std::move(cnode));
+            while (child && !capped) {
+                nlohmann::json cnode = uia_walk_tree_paged(walker, child, depth + 1, max_depth, page,
+                                                           visited_total, capped, emitted, orphans);
+                if (!cnode.is_null()) {
+                    if (emit) {
+                        children.push_back(std::move(cnode));
+                    } else {
+                        orphans.push_back(std::move(cnode));
+                    }
+                }
                 IUIAutomationElement * next = nullptr;
                 walker->GetNextSiblingElement(child, &next);
                 child->Release();
@@ -3179,9 +3605,70 @@ nlohmann::json uia_walk_tree(IUIAutomationTreeWalker * walker, IUIAutomationElem
             }
             if (child) child->Release();
         }
-        if (!children.empty()) node["children"] = std::move(children);
+        if (emit && !children.empty()) node["children"] = std::move(children);
     }
+    return emit ? node : nlohmann::json();
+}
+
+// Bounded recursive control-view walk shared by the UIA observations
+// (legacy first-page form: offset 0, page = hard cap = max_nodes).
+nlohmann::json uia_walk_tree(IUIAutomationTreeWalker * walker, IUIAutomationElement * el,
+        int depth, int max_depth, int max_nodes, size_t & visited) {
+    UiaWalkPage page;
+    page.offset = 0;
+    page.page_size = static_cast<size_t>(std::max(max_nodes, 0));
+    page.hard_cap = page.page_size;
+    bool capped = false;
+    size_t emitted = 0;
+    nlohmann::json orphans = nlohmann::json::array();
+    nlohmann::json node = uia_walk_tree_paged(walker, el, depth, max_depth, page, visited, capped, emitted, orphans);
     return node;
+}
+
+// Lane D - resolve one named top-level window element among the desktop
+// root's control-view children. On success `out.el` holds a referenced
+// element and the identity fields describe the ACTUAL window matched.
+struct ResolvedUiaWindow {
+    IUIAutomationElement * el = nullptr; // referenced; caller releases
+    std::string title;
+    std::string hwnd;
+    int         pid = 0;
+};
+
+bool resolve_uia_window_element(IUIAutomationTreeWalker * walker, IUIAutomationElement * desktop_root,
+                                const WindowSelector & selector, ResolvedUiaWindow & out,
+                                std::string & error) {
+    out = ResolvedUiaWindow{};
+    IUIAutomationElement * child = nullptr;
+    if (!desktop_root || FAILED(walker->GetFirstChildElement(desktop_root, &child)) || !child) {
+        error = "window_target_not_found: no top-level windows enumerated for " + window_selector_describe(selector);
+        return false;
+    }
+    while (child) {
+        BSTR b_name = nullptr;
+        int pid = 0;
+        UIA_HWND native_handle = nullptr;
+        child->get_CurrentName(&b_name);
+        child->get_CurrentProcessId(&pid);
+        child->get_CurrentNativeWindowHandle(&native_handle);
+        const std::string name = wide_bstr_to_utf8(b_name);
+        if (b_name) SysFreeString(b_name);
+        const std::string hwnd = std::to_string(reinterpret_cast<intptr_t>(native_handle));
+        IUIAutomationElement * next = nullptr;
+        walker->GetNextSiblingElement(child, &next);
+        if (uia_window_selector_matches(selector, name, pid, hwnd)) {
+            out.el = child; // reference retained
+            out.title = name;
+            out.hwnd = hwnd;
+            out.pid = pid;
+            if (next) next->Release();
+            return true;
+        }
+        child->Release();
+        child = next;
+    }
+    error = "window_target_not_found: no top-level window matches " + window_selector_describe(selector);
+    return false;
 }
 } // namespace
 #endif
@@ -3219,9 +3706,19 @@ UiaTreeResult PhysicalController::capture_uia_tree(int max_depth, int max_nodes)
     if (SUCCEEDED(uia->GetRootElement(&root)) && root &&
         SUCCEEDED(uia->get_ControlViewWalker(&walker)) && walker) {
         res.context = "desktop";
-        size_t visited = 0;
-        res.tree = uia_walk_tree(walker, root, 0, max_depth, max_nodes, visited);
-        res.node_count = visited;
+        UiaWalkPage page;
+        page.offset = 0;
+        page.page_size = static_cast<size_t>(max_nodes);
+        page.hard_cap = page.page_size;
+        size_t visited = 0, emitted = 0;
+        bool capped = false;
+        nlohmann::json orphans = nlohmann::json::array();
+        res.tree = uia_walk_tree_paged(walker, root, 0, max_depth, page, visited, capped, emitted, orphans);
+        res.node_count = emitted;
+        res.returned_nodes = emitted;
+        res.total_nodes = visited;
+        res.truncated = capped;
+        res.next_offset = capped ? emitted : 0;
         res.ok = !res.tree.is_null();
     } else {
         res.error = "UIA GetRootElement / ControlViewWalker failed";
@@ -3293,20 +3790,112 @@ UiaTreeResult PhysicalController::capture_uia_tree_focused(int max_depth, int ma
             if (top) {
                 BSTR b_name = nullptr;
                 int pid = 0;
+                UIA_HWND native_handle = nullptr;
                 top->get_CurrentName(&b_name);
                 top->get_CurrentProcessId(&pid);
-                res.context = process_name_for_pid(uint32_t(pid)) + "|" + wide_bstr_to_utf8(b_name);
+                top->get_CurrentNativeWindowHandle(&native_handle);
+                res.window_title = wide_bstr_to_utf8(b_name);
+                res.window_pid = pid;
+                res.window_hwnd = std::to_string(reinterpret_cast<intptr_t>(native_handle));
+                // Lane F - structural identity is stable proc|title only:
+                // a recreated window (new HWND/pid, same title/text) must
+                // hit the same structural key. HWND/pid stay in the
+                // reported window_* fields, never in the cache key.
+                res.context = process_name_for_pid(uint32_t(pid)) + "|" + res.window_title;
                 if (b_name) SysFreeString(b_name);
                 top->Release();
             }
         }
 
-        size_t visited = 0;
-        res.tree = uia_walk_tree(walker, root, 0, max_depth, max_nodes, visited);
-        res.node_count = visited;
+        UiaWalkPage page;
+        page.offset = 0;
+        page.page_size = static_cast<size_t>(max_nodes);
+        page.hard_cap = page.page_size;
+        size_t visited = 0, emitted = 0;
+        bool capped = false;
+        nlohmann::json orphans = nlohmann::json::array();
+        res.tree = uia_walk_tree_paged(walker, root, 0, max_depth, page, visited, capped, emitted, orphans);
+        res.node_count = emitted;
+        res.returned_nodes = emitted;
+        res.total_nodes = visited;
+        res.truncated = capped;
+        res.next_offset = capped ? emitted : 0;
         res.ok = !res.tree.is_null();
     } else {
         res.error = "UIA GetFocusedElement / ControlViewWalker failed";
+    }
+
+    if (walker) walker->Release();
+    if (root) root->Release();
+    uia->Release();
+    if (should_uninit) CoUninitialize();
+    return res;
+#endif
+}
+
+UiaTreeResult PhysicalController::capture_uia_tree_window(const WindowSelector & selector,
+                                                          int max_depth, int max_nodes, size_t offset) {
+    UiaTreeResult res;
+    max_depth = std::clamp(max_depth, 0, 12);
+    max_nodes = std::clamp(max_nodes, 1, 8192);
+    offset = std::min(offset, size_t(1) << 20);
+    auto dec = broker_.authorize(ActionClass::ScreenCapture);
+    if (!dec.allowed) {
+        res.error = dec.reason;
+        return res;
+    }
+#if !defined(_WIN32)
+    (void) selector;
+    (void) offset;
+    res.error = "Windows UI Automation requires Windows";
+    return res;
+#else
+    HRESULT hr_com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    bool should_uninit = (hr_com == S_OK || hr_com == S_FALSE);
+
+    IUIAutomation * uia = nullptr;
+    HRESULT hr = CoCreateInstance(
+        CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER,
+        IID_IUIAutomation, reinterpret_cast<void **>(&uia));
+    if (FAILED(hr) || !uia) {
+        if (should_uninit) CoUninitialize();
+        res.error = "CoCreateInstance(CUIAutomation) failed";
+        return res;
+    }
+
+    IUIAutomationElement * root = nullptr;
+    IUIAutomationTreeWalker * walker = nullptr;
+    ResolvedUiaWindow resolved;
+    if (SUCCEEDED(uia->GetRootElement(&root)) && root &&
+        SUCCEEDED(uia->get_ControlViewWalker(&walker)) && walker &&
+        resolve_uia_window_element(walker, root, selector, resolved, res.error)) {
+        res.window_title = resolved.title;
+        res.window_hwnd = resolved.hwnd;
+        res.window_pid = resolved.pid;
+        // Lane F - stable proc|title structural identity (see focused path).
+        res.context = process_name_for_pid(uint32_t(resolved.pid)) + "|" + resolved.title;
+        UiaWalkPage page;
+        page.offset = offset;
+        page.page_size = static_cast<size_t>(max_nodes);
+        page.hard_cap = std::max<size_t>(8192, offset + page.page_size);
+        size_t visited = 0, emitted = 0;
+        bool capped = false;
+        nlohmann::json orphans = nlohmann::json::array();
+        nlohmann::json node = uia_walk_tree_paged(walker, resolved.el, 0, max_depth, page,
+                                                  visited, capped, emitted, orphans);
+        res.tree = !node.is_null() ? node : orphans;
+        res.node_count = emitted;
+        res.returned_nodes = emitted;
+        res.total_nodes = visited;
+        res.truncated = capped;
+        res.next_offset = capped ? (offset + emitted) : 0;
+        res.ok = !res.tree.is_null() && emitted > 0;
+        if (!res.ok && res.error.empty()) {
+            res.error = "targeted window UIA walk produced no nodes";
+        }
+        resolved.el->Release();
+    } else if (res.error.empty()) {
+        res.error = "window_target_not_found: " + window_selector_describe(selector);
     }
 
     if (walker) walker->Release();
@@ -3419,6 +4008,7 @@ GlanceResult glance_collect(const GlanceSources & sources, size_t max_chars, Gla
             GlanceObservation cached;
             if (cache->lookup(key, cached)) {
                 obs = std::move(cached);
+                obs.cache_hit = true;
                 res.structural = "hit";
             } else {
                 cache->store(key, obs);
@@ -3432,9 +4022,15 @@ GlanceResult glance_collect(const GlanceSources & sources, size_t max_chars, Gla
         res.text_chars = res.text.size();
         res.truncated  = obs.text.size() > max_chars;
         res.node_count = obs.node_count;
+        // Lane D - actual observed window identity (uia source only).
+        res.window_title  = obs.window_title;
+        res.window_hwnd   = obs.window_hwnd;
+        res.window_pid    = obs.window_pid;
+        res.window_source = obs.window_source;
         res.png        = std::move(obs.png);
         res.width      = obs.width;
         res.height     = obs.height;
+        res.cache_hit  = res.cache_hit || obs.cache_hit;
         // 128 - "text worked but may not be sufficient": the caller may still
         // call the screenshot tool, so say so instead of implying completeness.
         res.sparse     = std::strcmp(name, "screenshot") != 0 && obs.node_count < 5;
@@ -3456,9 +4052,11 @@ GlanceResult glance_collect(const GlanceSources & sources, size_t max_chars, Gla
 }
 
 GlanceResult PhysicalController::glance(const GlanceQuery & query) {
+    std::lock_guard<std::recursive_mutex> io_lock(io_mu_);
     const size_t max_chars = std::clamp<size_t>(query.max_chars, 64, 262144);
     const int    max_depth = std::clamp(query.max_depth, 0, 12);
-    const int    max_nodes = std::clamp(query.max_nodes, 1, 1024);
+    const bool   targeted = query.window.has_any();
+    const int    max_nodes = std::clamp(query.max_nodes, 1, targeted ? 8192 : 1024);
     const uint16_t port    = query.cdp_port;
 
     GlanceSources sources;
@@ -3466,8 +4064,37 @@ GlanceResult PhysicalController::glance(const GlanceQuery & query) {
     // 1. UIA compact text of the focused window; when the focused element has
     // no meaningful subtree (a bare edit control, a top-level shell), the
     // bounded desktop tree is still cheaper than the screenshot.
-    sources.uia = [this, max_chars, max_depth, max_nodes]() {
+    // Lane D - with an explicit window selector the NAMED window is observed
+    // regardless of focus, and resolution/text failure is explicit: the
+    // dom/screenshot sources below stay unset, so no other window (or the
+    // full desktop) is ever substituted for the requested target.
+    sources.uia = [this, max_chars, max_depth, max_nodes, targeted, selector = query.window]() {
         GlanceObservation obs;
+        if (targeted) {
+            UiaTreeResult tree = capture_uia_tree_window(selector, max_depth, max_nodes, 0);
+            if (!tree.ok) {
+                obs.error = tree.error;
+                return obs;
+            }
+            obs.text       = uia_tree_to_compact_text(tree.tree, max_chars);
+            obs.node_count = tree.node_count;
+            obs.context    = tree.context;
+            obs.window_title  = tree.window_title;
+            obs.window_hwnd   = tree.window_hwnd;
+            obs.window_pid    = tree.window_pid;
+            obs.window_source = tree.context;
+            std::string uia_hash;
+            if (!obs.text.empty()) {
+                uia_hash = GlanceStructuralCache::make_key("uia", obs.context, obs.text);
+                GlanceObservation cached;
+                glance_windows_.resolve(obs.context, uia_hash, [&obs]() { return obs; }, cached);
+                obs = std::move(cached);
+            }
+            obs.ok = !obs.text.empty();
+            if (!obs.ok) obs.error = "the targeted window UIA tree has no compact text";
+            observations_.update_uia("uia:window:" + obs.window_hwnd, uia_hash, obs.ok, obs.error);
+            return obs;
+        }
         UiaTreeResult tree = capture_uia_tree_focused(max_depth, max_nodes);
         if (!tree.ok) {
             obs.error = tree.error;
@@ -3476,6 +4103,10 @@ GlanceResult PhysicalController::glance(const GlanceQuery & query) {
         obs.text       = uia_tree_to_compact_text(tree.tree, max_chars);
         obs.node_count = tree.node_count;
         obs.context    = tree.context;
+        obs.window_title  = tree.window_title;
+        obs.window_hwnd   = tree.window_hwnd;
+        obs.window_pid    = tree.window_pid;
+        obs.window_source = tree.context;
         if (obs.text.empty()) {
             tree = capture_uia_tree(max_depth, max_nodes);
             if (!tree.ok) {
@@ -3485,22 +4116,34 @@ GlanceResult PhysicalController::glance(const GlanceQuery & query) {
             obs.text       = uia_tree_to_compact_text(tree.tree, max_chars);
             obs.node_count = tree.node_count;
             obs.context    = tree.context;
+            obs.window_title.clear();
+            obs.window_hwnd.clear();
+            obs.window_pid = 0;
+            obs.window_source = tree.context;
         }
         // 132 - per-window cache: a focus change back to a known window with the
         // same structural hash reuses its observation, and only the window that
         // missed is refreshed.
+        std::string uia_hash;
         if (!obs.text.empty()) {
-            const std::string hash = GlanceStructuralCache::make_key("uia", obs.context, obs.text);
+            uia_hash = GlanceStructuralCache::make_key("uia", obs.context, obs.text);
             GlanceObservation cached;
-            glance_windows_.resolve(obs.context, hash, [&obs]() { return obs; }, cached);
+            glance_windows_.resolve(obs.context, uia_hash, [&obs]() { return obs; }, cached);
             obs = std::move(cached);
         }
         obs.ok = !obs.text.empty();
         if (!obs.ok) obs.error = "the UIA trees have no compact text";
+        // 9.2 - feed the observation service: a failed UIA probe is
+        // unavailability (never "unchanged"); a changed hash bumps the
+        // independent UIA/action-state versions.
+        observations_.update_uia("uia:focused", uia_hash, obs.ok, obs.error);
         return obs;
     };
 
-    // 2. browser DOM markdown when a CDP page target exists.
+    // 2. browser DOM markdown when a CDP page target exists. Lane D -
+    // untargeted glances only: a window-targeted glance must never
+    // substitute another source's window.
+    if (!targeted) {
     sources.dom = [this, max_chars, port]() {
         GlanceObservation obs;
         std::string err;
@@ -3567,14 +4210,40 @@ GlanceResult PhysicalController::glance(const GlanceQuery & query) {
             obs.error = frame.error;
             return obs;
         }
-        obs.ok     = encode_rgb_to_png(frame.width, frame.height, frame.rgb.data(), obs.png);
         obs.width  = frame.width;
         obs.height = frame.height;
-        if (!obs.ok) obs.error = "PNG encoding failed";
+        // Unchanged-screen fast path: hash the raw frame framed by its
+        // geometry/format (9.3 - same bytes under different dimensions can
+        // never reuse the wrong PNG); on an identical hash reuse the
+        // cached PNG instead of re-encoding.
+        const std::string framed = frame_identity_header(frame.source_id, frame.width,
+                                                         frame.height, frame.pixel_format);
+        const std::string frame_hash = hash_sha256_hex(
+                (framed + hash_sha256_hex(frame.rgb.data(), frame.rgb.size())).data(),
+                framed.size() + 64);
+        if (frame_hash == frame_cache_hash_ && !frame_cache_png_.empty()) {
+            obs.png = frame_cache_png_;
+            obs.ok = true;
+            obs.cache_hit = true;
+            return obs;
+        }
+        obs.ok = encode_rgb_to_png(frame.width, frame.height, frame.rgb.data(), obs.png);
+        if (!obs.ok) {
+            obs.error = "PNG encoding failed";
+            return obs;
+        }
+        frame_cache_hash_ = frame_hash;
+        frame_cache_png_ = obs.png;
         return obs;
     };
 
-    return glance_collect(sources, max_chars, &glance_cache_);
+    } // if (!targeted): dom + screenshot sources
+
+    GlanceResult result = glance_collect(sources, max_chars, &glance_cache_);
+    if (targeted) {
+        result.requested_window = window_selector_describe(query.window);
+    }
+    return result;
 }
 
 nlohmann::json GuiActionDraft::to_json() const {
@@ -3607,13 +4276,18 @@ std::string GuiActionMemo::hash_history(const std::vector<GuiActionSpec> & histo
 }
 
 void GuiActionMemo::store(const GuiActionMemoEntry & entry) {
+    std::lock_guard<std::mutex> lock(mu_);
     if (entry.ui_state_sha256.empty() || entry.history_sha256.empty() || entry.action.tool.empty()) {
         return;
     }
     const std::string key = make_key(entry.ui_state_sha256, entry.history_sha256);
     for (auto & e : entries_) {
         if (make_key(e.memo.ui_state_sha256, e.memo.history_sha256) == key) {
+            const bool action_changed = e.memo.action.tool != entry.action.tool ||
+                    e.memo.action.args.dump() != entry.action.args.dump();
             e.memo.action         = entry.action;
+            e.memo.binding        = entry.binding;
+            if (action_changed) e.memo.state = GuiActionState::Planned;
             e.memo.verified_count += entry.verified_count;
             e.last_use = ++clock_;
             return;
@@ -3630,6 +4304,7 @@ void GuiActionMemo::store(const GuiActionMemoEntry & entry) {
 }
 
 GuiActionDraft GuiActionMemo::offer(const std::string & ui_state_sha256, const std::string & history_sha256) const {
+    std::lock_guard<std::mutex> lock(mu_);
     GuiActionDraft draft;
     if (ui_state_sha256.empty() || history_sha256.empty()) {
         draft.reason = "missing UI state or history hash";
@@ -3650,6 +4325,7 @@ GuiActionDraft GuiActionMemo::offer(const std::string & ui_state_sha256, const s
 }
 
 bool GuiActionMemo::invalidate(const std::string & ui_state_sha256, const std::string & history_sha256) {
+    std::lock_guard<std::mutex> lock(mu_);
     const std::string key = make_key(ui_state_sha256, history_sha256);
     for (auto it = entries_.begin(); it != entries_.end(); ++it) {
         if (make_key(it->memo.ui_state_sha256, it->memo.history_sha256) == key) {
@@ -3658,6 +4334,194 @@ bool GuiActionMemo::invalidate(const std::string & ui_state_sha256, const std::s
         }
     }
     return false;
+}
+
+const char * gui_action_state_name(GuiActionState state) {
+    switch (state) {
+        case GuiActionState::Planned:         return "planned";
+        case GuiActionState::IntentRecorded:  return "intent_recorded";
+        case GuiActionState::Dispatched:      return "dispatched";
+        case GuiActionState::Verified:        return "verified";
+        case GuiActionState::Failed:          return "failed";
+        case GuiActionState::Stale:           return "stale";
+        case GuiActionState::NeedsReconcile:  return "needs_reconcile";
+    }
+    return "unknown";
+}
+
+nlohmann::json GuiActionReceipt::to_json() const {
+    return {
+        {"memo_key", memo_key},
+        {"state", gui_action_state_name(state)},
+        {"dispatched", dispatched},
+        {"detail", detail},
+    };
+}
+
+namespace {
+bool gui_binding_matches(const GuiActionBinding & recorded, const GuiActionBinding & current, std::string & why) {
+    if (!recorded.source_id.empty() && recorded.source_id != current.source_id) {
+        why = "source changed";
+        return false;
+    }
+    if (recorded.action_state_version != 0 && recorded.action_state_version != current.action_state_version) {
+        why = "action-state version changed";
+        return false;
+    }
+    if (recorded.visual_version != 0 && recorded.visual_version != current.visual_version) {
+        why = "visual version changed";
+        return false;
+    }
+    if (recorded.uia_version != 0 && recorded.uia_version != current.uia_version) {
+        why = "UIA version changed";
+        return false;
+    }
+    if (!recorded.transform.empty() && recorded.transform != current.transform) {
+        why = "coordinate transform changed";
+        return false;
+    }
+    return true;
+}
+} // namespace
+
+bool GuiActionMemo::execute(const std::string & ui_state_sha256, const std::string & history_sha256,
+        const GuiActionBinding & current,
+        const std::function<bool(const GuiActionSpec &, std::string &)> & dispatch,
+        GuiActionReceipt & receipt) {
+    receipt = {};
+    receipt.memo_key = make_key(ui_state_sha256, history_sha256);
+    GuiActionSpec action;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        entry * found = nullptr;
+        for (auto & e : entries_) {
+            if (make_key(e.memo.ui_state_sha256, e.memo.history_sha256) == receipt.memo_key) {
+                found = &e;
+                break;
+            }
+        }
+        if (!found) {
+            receipt.state = GuiActionState::Stale;
+            receipt.detail = "no memo entry for this UI state and history";
+            return false;
+        }
+        found->last_use = ++clock_;
+        std::string why;
+        if (!gui_binding_matches(found->memo.binding, current, why)) {
+            found->memo.state = GuiActionState::Stale;
+            receipt.state = GuiActionState::Stale;
+            receipt.detail = "memo binding is stale (" + why + "); refresh/replan before dispatch";
+            return false;
+        }
+        if (found->memo.state == GuiActionState::Dispatched ||
+            found->memo.state == GuiActionState::Verified) {
+            receipt.state = GuiActionState::NeedsReconcile;
+            receipt.detail = "action was already dispatched; reconcile its observed effect before any repeat";
+            return false;
+        }
+        if (found->memo.state == GuiActionState::NeedsReconcile) {
+            receipt.state = GuiActionState::NeedsReconcile;
+            receipt.detail = "a previous dispatch outcome is unknown; reconcile before retrying";
+            return false;
+        }
+        if (found->memo.state == GuiActionState::Failed) {
+            receipt.state = GuiActionState::Failed;
+            receipt.detail = "action previously failed; not blindly retried";
+            return false;
+        }
+        // Intent is recorded BEFORE dispatch, so a crash/throw during
+        // dispatch is reconcilable instead of an invisible side effect.
+        found->memo.state = GuiActionState::IntentRecorded;
+        action = found->memo.action;
+    }
+    std::string detail;
+    bool dispatched_ok = false;
+    bool threw = false;
+    try {
+        dispatched_ok = dispatch && dispatch(action, detail);
+    } catch (const std::exception & e) {
+        threw = true;
+        detail = e.what();
+    } catch (...) {
+        threw = true;
+        detail = "executor threw";
+    }
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        for (auto & e : entries_) {
+            if (make_key(e.memo.ui_state_sha256, e.memo.history_sha256) != receipt.memo_key) continue;
+            if (threw) {
+                e.memo.state = GuiActionState::NeedsReconcile;
+                receipt.state = GuiActionState::NeedsReconcile;
+                receipt.dispatched = false;
+                receipt.detail = "dispatch outcome unknown after executor failure: " + detail +
+                        "; reconcile the observed UI state before retrying";
+            } else if (dispatched_ok) {
+                e.memo.state = GuiActionState::Dispatched;
+                receipt.state = GuiActionState::Dispatched;
+                receipt.dispatched = true;
+                receipt.detail = detail.empty() ? "dispatched; awaiting verification" : detail;
+            } else {
+                e.memo.state = GuiActionState::Failed;
+                receipt.state = GuiActionState::Failed;
+                receipt.dispatched = false;
+                receipt.detail = detail.empty() ? "dispatch reported failure" : detail;
+            }
+            break;
+        }
+    }
+    return receipt.state == GuiActionState::Dispatched;
+}
+
+bool GuiActionMemo::complete_verification(const std::string & ui_state_sha256, const std::string & history_sha256,
+        bool verified, const std::string & detail, GuiActionReceipt & receipt) {
+    std::lock_guard<std::mutex> lock(mu_);
+    receipt = {};
+    receipt.memo_key = make_key(ui_state_sha256, history_sha256);
+    for (auto & e : entries_) {
+        if (make_key(e.memo.ui_state_sha256, e.memo.history_sha256) != receipt.memo_key) continue;
+        e.memo.state = verified ? GuiActionState::Verified : GuiActionState::Failed;
+        if (verified) ++e.memo.verified_count;
+        receipt.state = e.memo.state;
+        receipt.dispatched = true;
+        receipt.detail = detail;
+        return true;
+    }
+    receipt.state = GuiActionState::Stale;
+    receipt.detail = "no memo entry to verify";
+    return false;
+}
+
+bool GuiActionMemo::entry_of(const std::string & ui_state_sha256, const std::string & history_sha256,
+                             GuiActionMemoEntry & out) const {
+    std::lock_guard<std::mutex> lock(mu_);
+    const std::string key = make_key(ui_state_sha256, history_sha256);
+    for (const auto & e : entries_) {
+        if (make_key(e.memo.ui_state_sha256, e.memo.history_sha256) == key) {
+            out = e.memo;
+            return true;
+        }
+    }
+    return false;
+}
+
+GuiActionState GuiActionMemo::state_of(const std::string & ui_state_sha256, const std::string & history_sha256) const {
+    std::lock_guard<std::mutex> lock(mu_);
+    const std::string key = make_key(ui_state_sha256, history_sha256);
+    for (const auto & e : entries_) {
+        if (make_key(e.memo.ui_state_sha256, e.memo.history_sha256) == key) return e.memo.state;
+    }
+    return GuiActionState::Stale;
+}
+
+size_t GuiActionMemo::size() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return entries_.size();
+}
+
+void GuiActionMemo::clear() {
+    std::lock_guard<std::mutex> lock(mu_);
+    entries_.clear();
 }
 
 UiaSelectorCache::UiaSelectorCache(size_t max_entries)
@@ -3755,6 +4619,15 @@ UiaResolveResult resolve_uia_selector(UiaSelectorCache & cache, const UiaSelecto
     return res;
 }
 
+const char * probe_outcome_name(ProbeOutcome outcome) {
+    switch (outcome) {
+        case ProbeOutcome::Success:     return "success";
+        case ProbeOutcome::Failure:     return "failure";
+        case ProbeOutcome::Unavailable: return "unavailable";
+    }
+    return "unknown";
+}
+
 const char * action_verdict_name(ActionVerdict verdict) {
     switch (verdict) {
         case ActionVerdict::Pending:          return "pending";
@@ -3769,8 +4642,11 @@ const char * action_verdict_name(ActionVerdict verdict) {
 nlohmann::json ActionVerifyOutcome::to_json() const {
     return {
         {"verdict", action_verdict_name(verdict)},
+        {"probe", probe},
         {"before_hash", before_hash},
         {"after_hash", after_hash},
+        {"before_text", before_text},
+        {"after_text", after_text},
         {"elapsed_ms", elapsed_ms},
         {"detail", detail},
     };
@@ -3779,10 +4655,23 @@ nlohmann::json ActionVerifyOutcome::to_json() const {
 ActionVerifier::ActionVerifier(size_t max_entries)
     : max_entries_(max_entries == 0 ? 1 : max_entries) {}
 
-uint64_t ActionVerifier::start(const ActionVerifyRequest & request, std::function<std::string()> sample_after) {
-    if (!sample_after || request.before_hash.empty()) {
+ActionVerifier::~ActionVerifier() {
+    clear();
+}
+
+uint64_t ActionVerifier::start(const ActionVerifyRequest & request,
+        std::function<ProbeResult()> sample_after,
+        std::function<ProbeResult()> sample_before) {
+    if (!sample_after) {
         return 0;
     }
+    const bool need_baseline = request.before_hash.empty() && static_cast<bool>(sample_before);
+    if (request.before_hash.empty() && !need_baseline && request.expected != ActionExpectedEffect::NoChange) {
+        // No baseline and no way to obtain one: a Change/TextChange verdict
+        // would be meaningless. Fail closed instead of guessing.
+        return 0;
+    }
+    if (request.before_hash.empty() && !need_baseline) return 0;
     std::lock_guard<std::mutex> lock(mu_);
     if (entries_.size() >= max_entries_) {
         // drop the oldest final entry; refuse when every entry is still pending
@@ -3797,6 +4686,9 @@ uint64_t ActionVerifier::start(const ActionVerifyRequest & request, std::functio
         if (victim == entries_.size()) {
             return 0;
         }
+        // Owned worker: join before dropping the entry (probe already done
+        // because the evicted verdict is final).
+        if (entries_[victim].worker.joinable()) entries_[victim].worker.join();
         entries_.erase(entries_.begin() + ptrdiff_t(victim));
     }
 
@@ -3804,21 +4696,76 @@ uint64_t ActionVerifier::start(const ActionVerifyRequest & request, std::functio
     e.handle  = next_handle_++;
     e.request = request;
     e.outcome.before_hash = request.before_hash;
+    e.outcome.before_text = request.before_text;
+    e.outcome.probe = "pending";
     e.sample  = std::make_shared<shared_sample>();
     e.started = std::chrono::steady_clock::now();
 
     auto sample = e.sample;
-    // Detached on purpose: the caller must never block on a slow probe, and a
-    // probe that never returns only leaks its own thread (poll still times out).
-    std::thread([sample, sample_after = std::move(sample_after)]() {
-        const std::string hash = sample_after();
+    // Owned worker thread (stored in the entry and joined below): runs the
+    // optional baseline probe first (asynchronously, so callers never block
+    // on baseline sampling), then the after-state probe. Every probe call is
+    // exception-guarded - a throwing probe is a failed probe, not a crash.
+    e.worker = std::thread([sample, sample_before = std::move(sample_before),
+                            sample_after = std::move(sample_after), need_baseline]() {
+        const auto run_probe = [](const std::function<ProbeResult()> & probe) {
+            ProbeResult result;
+            result.outcome = ProbeOutcome::Unavailable;
+            result.detail = "probe unavailable";
+            try {
+                if (probe) result = probe();
+            } catch (const std::exception & ex) {
+                result = {};
+                result.outcome = ProbeOutcome::Failure;
+                result.detail = ex.what();
+            } catch (...) {
+                result = {};
+                result.outcome = ProbeOutcome::Failure;
+                result.detail = "probe threw an unknown exception";
+            }
+            return result;
+        };
+        if (need_baseline) {
+            ProbeResult baseline = run_probe(sample_before);
+            {
+                std::lock_guard<std::mutex> lk(sample->mu);
+                sample->baseline = baseline;
+                sample->baseline_done = true;
+            }
+            if (baseline.outcome != ProbeOutcome::Success || baseline.hash.empty()) {
+                std::lock_guard<std::mutex> lk(sample->mu);
+                sample->after = baseline.outcome == ProbeOutcome::Success
+                        ? ProbeResult{ProbeOutcome::Unavailable, "", "", "baseline probe returned no hash"}
+                        : baseline;
+                sample->done = true;
+                return;
+            }
+        }
+        ProbeResult after = run_probe(sample_after);
         std::lock_guard<std::mutex> lk(sample->mu);
-        sample->hash = hash;
+        sample->after = std::move(after);
         sample->done = true;
-    }).detach();
+    });
 
     entries_.push_back(std::move(e));
     return entries_.back().handle;
+}
+
+uint64_t ActionVerifier::start(const ActionVerifyRequest & request, std::function<std::string()> sample_after) {
+    if (!sample_after) return 0;
+    return start(request, [sample_after = std::move(sample_after)]() {
+        ProbeResult result;
+        const std::string hash = sample_after();
+        if (hash.empty()) {
+            // Legacy empty-string probe: unavailable, never "no change".
+            result.outcome = ProbeOutcome::Unavailable;
+            result.detail = "probe returned no sample";
+            return result;
+        }
+        result.outcome = ProbeOutcome::Success;
+        result.hash = hash;
+        return result;
+    });
 }
 
 ActionVerifyOutcome ActionVerifier::poll(uint64_t handle) {
@@ -3834,17 +4781,45 @@ ActionVerifyOutcome ActionVerifier::poll(uint64_t handle) {
         e.outcome.elapsed_ms = uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now() - e.started).count());
 
-        std::string hash;
+        ProbeResult baseline;
+        ProbeResult after;
+        bool baseline_done = false;
         bool done = false;
         {
             std::lock_guard<std::mutex> lk(e.sample->mu);
-            hash = e.sample->hash;
+            baseline = e.sample->baseline;
+            baseline_done = e.sample->baseline_done;
+            after = e.sample->after;
             done = e.sample->done;
+        }
+        if (baseline_done && baseline.outcome == ProbeOutcome::Success && !baseline.hash.empty()) {
+            e.outcome.before_hash = baseline.hash;
+            e.outcome.before_text = baseline.text;
         }
 
         if (done) {
-            e.outcome.after_hash = hash;
-            const bool changed = !hash.empty() && hash != e.outcome.before_hash;
+            if (e.worker.joinable()) {
+                e.worker.join();
+                e.worker_joined = true;
+            }
+            e.outcome.after_hash = after.hash;
+            e.outcome.after_text = after.text;
+            e.outcome.probe = probe_outcome_name(after.outcome);
+            if (baseline_done && (baseline.outcome != ProbeOutcome::Success || baseline.hash.empty())) {
+                e.outcome.verdict = ActionVerdict::Unverified;
+                e.outcome.detail = "baseline probe " + std::string(probe_outcome_name(baseline.outcome)) +
+                        (baseline.detail.empty() ? std::string() : ": " + baseline.detail);
+                return e.outcome;
+            }
+            if (after.outcome != ProbeOutcome::Success || after.hash.empty()) {
+                // 9.5 - a failed/unavailable/empty probe never verifies,
+                // for any expected effect (including NoChange).
+                e.outcome.verdict = ActionVerdict::Unverified;
+                e.outcome.detail = "probe " + std::string(probe_outcome_name(after.outcome)) +
+                        (after.detail.empty() ? std::string() : ": " + after.detail);
+                return e.outcome;
+            }
+            const bool changed = after.hash != e.outcome.before_hash;
             switch (e.request.expected) {
                 case ActionExpectedEffect::NoChange:
                     e.outcome.verdict = changed ? ActionVerdict::UnexpectedChange : ActionVerdict::Verified;
@@ -3852,23 +4827,39 @@ ActionVerifyOutcome ActionVerifier::poll(uint64_t handle) {
                                                : "the UI state is unchanged as expected";
                     break;
                 case ActionExpectedEffect::Change:
-                case ActionExpectedEffect::TextChange:
                     e.outcome.verdict = changed ? ActionVerdict::Verified : ActionVerdict::Unverified;
                     e.outcome.detail  = changed ? "the UI state changed as expected"
                                                : "the UI state did not change";
                     break;
+                case ActionExpectedEffect::TextChange: {
+                    // Target-specific: the sampled text must have changed
+                    // AND (when a target is given) contain it. A generic
+                    // structural change elsewhere never satisfies this.
+                    const bool text_changed = after.text != e.outcome.before_text;
+                    const bool target_ok = e.request.target_text.empty() ||
+                            after.text.find(e.request.target_text) != std::string::npos;
+                    const bool verified = changed && text_changed && target_ok;
+                    e.outcome.verdict = verified ? ActionVerdict::Verified : ActionVerdict::Unverified;
+                    e.outcome.detail  = verified ? "the target text change was observed"
+                            : !text_changed ? "the sampled text did not change"
+                            : !target_ok ? "the target text is absent from the sampled text"
+                                         : "the UI state did not change";
+                    break;
+                }
             }
             return e.outcome;
         }
 
         if (e.outcome.elapsed_ms >= e.request.timeout_ms) {
             e.outcome.verdict = ActionVerdict::TimedOut;
-            e.outcome.detail  = "no verdict before the deadline; the sample has not returned";
+            e.outcome.probe = "timeout";
+            e.outcome.detail = "no verdict before the deadline; the owned probe thread is still tracked";
         }
         return e.outcome;
     }
 
     ActionVerifyOutcome missing;
+    missing.probe = "unavailable";
     missing.detail = "unknown handle";
     return missing;
 }
@@ -3889,6 +4880,10 @@ size_t ActionVerifier::pending() const {
 
 void ActionVerifier::clear() {
     std::lock_guard<std::mutex> lock(mu_);
+    for (auto & e : entries_) {
+        if (e.worker.joinable()) e.worker.join();
+        e.worker_joined = true;
+    }
     entries_.clear();
 }
 
@@ -3953,6 +4948,56 @@ bool uia_element_matches(const UiaElementQuery & query, const UiaElementInfo & i
         return false;
     }
     return true;
+}
+
+// Lane D - explicit window targeting (pure; shared by UIA resolution, the
+// unit test, and HWND capture resolution).
+bool uia_window_selector_matches(const WindowSelector & selector, const std::string & name,
+                                 int pid, const std::string & hwnd) {
+    if (!selector.title.empty()) {
+        const auto lowered = [](const std::string & s) {
+            std::string out = s;
+            for (char & c : out) {
+                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            }
+            return out;
+        };
+        if (lowered(name).find(lowered(selector.title)) == std::string::npos) {
+            return false;
+        }
+    }
+    if (selector.pid != 0 && selector.pid != pid) {
+        return false;
+    }
+    if (!selector.hwnd.empty() && selector.hwnd != hwnd) {
+        return false;
+    }
+    return true;
+}
+
+std::string window_selector_describe(const WindowSelector & selector) {
+    std::string out;
+    if (!selector.title.empty()) {
+        out += "window_title~" + selector.title;
+    }
+    if (selector.pid != 0) {
+        if (!out.empty()) out += " ";
+        out += "window_pid=" + std::to_string(selector.pid);
+    }
+    if (!selector.hwnd.empty()) {
+        if (!out.empty()) out += " ";
+        out += "window_hwnd=" + selector.hwnd;
+    }
+    return out;
+}
+
+// Lane D - frame identity header: source | geometry | pixel format framed
+// before the pixel hash. Identical bytes from a different source (desktop
+// vs a named window) or at different dimensions can never collide.
+std::string frame_identity_header(const std::string & source_id, uint32_t width,
+                                  uint32_t height, const std::string & pixel_format) {
+    return source_id + "|" + std::to_string(width) + "x" + std::to_string(height) +
+           ":" + pixel_format + ":";
 }
 
 #if defined(_WIN32)
@@ -4121,9 +5166,37 @@ struct UiaSession {
         return true;
     }
 
-    IUIAutomationElement * find(const UiaElementQuery & query, int & visited) {
-        return uia_find_matching(walker, root, query,
-                std::clamp(query.max_depth, 0, 12), std::clamp(query.max_nodes, 1, 1024), visited);
+    // Lane D - identity of the scoped window actually walked (empty when
+    // unscoped); filled by find() when a window selector resolves.
+    std::string scoped_title;
+    std::string scoped_hwnd;
+    int         scoped_pid = 0;
+
+    IUIAutomationElement * find(const UiaElementQuery & query, int & visited, std::string & find_error) {
+        find_error.clear();
+        scoped_title.clear();
+        scoped_hwnd.clear();
+        scoped_pid = 0;
+        IUIAutomationElement * walk_root = root;
+        ResolvedUiaWindow resolved;
+        std::string resolve_error;
+        const bool scoped = query.window.has_any();
+        if (scoped && !resolve_uia_window_element(walker, root, query.window, resolved, resolve_error)) {
+            find_error = resolve_error;
+            return nullptr;
+        }
+        if (scoped) {
+            walk_root = resolved.el;
+            scoped_title = resolved.title;
+            scoped_hwnd = resolved.hwnd;
+            scoped_pid = resolved.pid;
+        }
+        IUIAutomationElement * found = uia_find_matching(
+            walker, walk_root, query,
+            std::clamp(query.max_depth, 0, 12),
+            std::clamp(query.max_nodes, 1, scoped ? 8192 : 1024), visited);
+        if (scoped && resolved.el) resolved.el->Release();
+        return found;
     }
 };
 
@@ -4148,11 +5221,15 @@ UiaElementResult PhysicalController::find_uia_element(const UiaElementQuery & qu
         return res;
     }
     int visited = 0;
-    IUIAutomationElement * el = session.find(query, visited);
+    std::string find_error;
+    IUIAutomationElement * el = session.find(query, visited, find_error);
     res.nodes_visited = size_t(visited);
-    res.ok = true;
+    res.window_title = session.scoped_title;
+    res.window_hwnd = session.scoped_hwnd;
+    res.window_pid = session.scoped_pid;
+    res.ok = find_error.empty();
     if (!el) {
-        res.error = "no element matched";
+        res.error = find_error.empty() ? "no element matched" : find_error;
         return res;
     }
     res.found   = true;
@@ -4180,9 +5257,10 @@ HidActionResult PhysicalController::invoke_uia_element(const UiaElementQuery & q
         return res;
     }
     int visited = 0;
-    IUIAutomationElement * el = session.find(query, visited);
+    std::string find_error;
+    IUIAutomationElement * el = session.find(query, visited, find_error);
     if (!el) {
-        res.error = "no element matched";
+        res.error = find_error.empty() ? "no element matched" : find_error;
         return res;
     }
     IUIAutomationInvokePattern * invoke = nullptr;
@@ -4221,9 +5299,10 @@ HidActionResult PhysicalController::set_uia_element_value(const UiaElementQuery 
         return res;
     }
     int visited = 0;
-    IUIAutomationElement * el = session.find(query, visited);
+    std::string find_error;
+    IUIAutomationElement * el = session.find(query, visited, find_error);
     if (!el) {
-        res.error = "no element matched";
+        res.error = find_error.empty() ? "no element matched" : find_error;
         return res;
     }
     IUIAutomationValuePattern * vp = nullptr;

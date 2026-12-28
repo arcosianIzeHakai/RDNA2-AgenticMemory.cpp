@@ -92,4 +92,7 @@ export function mediaPreview(value: unknown): string | null;
 export function mediaTerminal(state: string): boolean;
 export function mediaRequest(profileId: string, prompt: string, options?: { seed?: number; replay?: boolean; values?: Record<string, string | number> }): Record<string, unknown>;
 export function mediaOptions(fields: Record<string, string>, kind: MediaProfileKind): Record<string, string | number>;
+export const MEDIA_INTERP_KEYS: string[];
+export function mediaInterpDefaults(fields: Record<string, string>, packaged: boolean): Record<string, string | number | boolean>;
+export function mediaInterpPackagedFromDefaults(defaults: Record<string, unknown> | null | undefined): boolean;
 export function loadMediaAvi(fetchChunk: (offset: number, length: number) => Promise<unknown>): Promise<ArrayBuffer>;

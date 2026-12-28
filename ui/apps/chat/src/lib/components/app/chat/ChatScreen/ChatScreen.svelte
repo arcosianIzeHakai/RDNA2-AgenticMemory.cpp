@@ -3,6 +3,7 @@
 	import ChatScreenDialogsAndAlerts from './ChatScreenDialogsAndAlerts.svelte';
 	import ChatScreenGreeting from './ChatScreenGreeting.svelte';
 	import ChatScreenMobileHeader from './ChatScreenMobileHeader.svelte';
+	import ChatMediaJobsInline from '#lib/components/app/chat/ChatForm/ChatMediaJobsInline.svelte';
 	import {
 		ChatFormContextGauge,
 		ChatMessages,
@@ -43,7 +44,6 @@
 		uiStore
 	} from '#lib/stores/index.ts';
 	import { mediaChatJobsStore } from '#lib/stores/media-chat-jobs.svelte.ts';
-	import ChatMediaJobsInline from '#lib/components/app/chat/ChatForm/ChatMediaJobsInline.svelte';
 	import { parseFilesToMessageExtras } from '#lib/utils/browser-only.ts';
 	import { disableScrollHandling, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';

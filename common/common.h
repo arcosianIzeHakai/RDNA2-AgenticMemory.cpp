@@ -940,11 +940,6 @@ struct common_params {
     std::string mcp_servers_config;   // path to JSON file with MCP server definitions
     std::string mcp_servers_json;     // inline JSON with MCP server definitions
 
-    // RDNA2 runtime extended tool surface (opt-in, explicit).
-    bool server_runtime_extended_tools = false;               // inject the extended runtime tool manifest
-    bool server_runtime_extended_tools_allow_compile = false; // permit the native extension compile/load capability
-    bool server_runtime_extended_tools_allow_ipc = false;     // permit the shared-memory IPC dispatch capability
-
     // router server configs
     std::string models_dir    = "";     // directory containing models for the router server
     std::string models_preset = "";     // directory containing model presets for the router server

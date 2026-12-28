@@ -187,9 +187,7 @@ describe('createFileListFileSystem', () => {
 				JSON.stringify({ mcpServers: { filesystem: { command: 'npx' } } })
 			),
 			fakeFile('home/.claude/skills/pdf/SKILL.md', '---\nname: pdf\ndescription: Read PDFs.\n---\n')
-		]);
-
-		const result = await detectAgentConfigs(pickedFs, [
+		]);		const result = await detectAgentConfigs(pickedFs, [
 			{ label: 'home', path: '', scopes: ['user'] }
 		]);
 

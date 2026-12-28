@@ -32,7 +32,6 @@ int main(int argc, char ** argv) {
         env("LLAMA_MEMORY_ARCHIVE_DIR", (root / "archive").u8string()); env("LLAMA_RUNTIME_MODELS_DIR", (root / "no-models").u8string());
         env("LLAMA_RUNTIME_OWNER_CONFIRMATION_TOKEN", "fixture-owner-secret");
         auto & hub = server_runtime_hub::RuntimeHub::instance();
-        server_runtime_hub::RuntimeHub::configure_runtime_tools(true, false, false);
         server_memory_archive::archive archive;
         const server_memory_archive::identity owner{"receipt-profile", "receipt-chat", "main"};
         auto call = [&](const std::string & tool, const json & args, bool trusted = false, const std::string & profile = "receipt-profile") {

@@ -45,14 +45,14 @@
 		{ label: 'Reasoning', slot: 'reason' }
 	];
 	const CAPABILITY_HINTS: Record<string, string> = {
+		audio: 'Default standalone audio / music / SFX profile (e.g. Stable Audio 3).',
 		image: 'Default profile used by Create image (e.g. FLUX.2, Qwen-Image).',
+		speech: 'Default TTS narration profile (e.g. Qwen3-TTS).',
 		video: 'Default plain video profile used by Create video (e.g. Wan 2.2 TI2V).',
 		video_audio_conditioned:
 			'Default audio-driven talking video (S2V) profile (e.g. Wan 2.2 S2V). Requires reference_image and ref_audio.',
 		video_audio_joint:
-			'Default joint video + audio generation profile (e.g. LTX-2.3 / LTX-2.5).',
-		audio: 'Default standalone audio / music / SFX profile (e.g. Stable Audio 3).',
-		speech: 'Default TTS narration profile (e.g. Qwen3-TTS).'
+			'Default joint video + audio generation profile (e.g. LTX-2.3 / LTX-2.5).'
 	};
 
 	let busy = $state<Record<string, boolean>>({});
@@ -75,14 +75,15 @@
 		if (mediaDefaultsStore.actions.length > 0) {
 			return mediaDefaultsStore.actions.map((a) => ({
 				capability: String(a.capability),
-				label: MEDIA_CAPABILITY_LABELS[String(a.capability)] ?? String(a.label),
-				hint: CAPABILITY_HINTS[String(a.capability)] ?? `Default profile for ${String(a.label)}.`
+				hint: CAPABILITY_HINTS[String(a.capability)] ?? `Default profile for ${String(a.label)}.`,
+				label: MEDIA_CAPABILITY_LABELS[String(a.capability)] ?? String(a.label)
 			}));
 		}
+
 		return MEDIA_CAPABILITIES.map((cap) => ({
 			capability: cap,
-			label: MEDIA_CAPABILITY_LABELS[cap] ?? cap,
-			hint: CAPABILITY_HINTS[cap] ?? ''
+			hint: CAPABILITY_HINTS[cap] ?? '',
+			label: MEDIA_CAPABILITY_LABELS[cap] ?? cap
 		}));
 	});
 
@@ -135,6 +136,7 @@
 
 	async function loadModels(): Promise<void> {
 		const op = findRuntimeOp(index, 'cpu.models', 'GET');
+
 		if (!op || refreshing) return;
 
 		refreshing = true;
@@ -143,10 +145,12 @@
 			modelsError = '';
 
 			const next = { ...draft };
+
 			for (const entry of models.slots) {
 				if (!next[entry.slot] || next[entry.slot] === reported[entry.slot]) {
 					next[entry.slot] = entry.path;
 				}
+
 				reported[entry.slot] = entry.path;
 			}
 			draft = next;
@@ -159,12 +163,15 @@
 
 	async function act(slot: CpuModelSlot, action: Action): Promise<void> {
 		const op = findRuntimeOp(index, 'cpu.models', 'POST');
+
 		if (!op || isBusy(slot)) return;
 
 		setBusy(slot, true);
 		try {
 			const refusal = runtimeAnswerError(await RuntimeService.postOp(op.name, { action, slot }));
+
 			if (refusal) throw new Error(refusal);
+
 			modelsError = '';
 			await loadModels();
 		} catch (error: unknown) {
@@ -176,6 +183,7 @@
 
 	async function chooseModel(slot: CpuModelSlot, path: string): Promise<void> {
 		const op = findRuntimeOp(index, 'cpu.models', 'POST');
+
 		if (!op || isBusy(slot)) return;
 
 		draft = { ...draft, [slot]: path };
@@ -186,6 +194,7 @@
 				{ action: 'load', slot }
 			]) {
 				const refusal = runtimeAnswerError(await RuntimeService.postOp(op.name, params));
+
 				if (refusal) throw new Error(refusal);
 			}
 			modelsError = '';
@@ -199,6 +208,7 @@
 
 	async function chooseMediaDefault(capability: string, profileId: string): Promise<void> {
 		if (mediaBusy[capability]) return;
+
 		mediaBusy = { ...mediaBusy, [capability]: true };
 		mediaErrors = { ...mediaErrors, [capability]: '' };
 		try {
@@ -238,9 +248,11 @@
 			<p class="text-body-sm text-muted-foreground">
 				The runtime index is not available on this server.
 			</p>
+
 			{#if indexError}
 				<p class="text-caption text-muted-foreground">{indexError}</p>
 			{/if}
+
 			<Button onclick={() => void loadAll()} size="sm" variant="outline">Try again</Button>
 		</div>
 	{:else if indexState === 'empty'}
@@ -267,8 +279,11 @@
 				<details class={CARD_CLASS} open>
 					<summary class={SUMMARY_CLASS}>
 						<ChevronRight class="size-icon-sm transition-transform group-open:rotate-90" />
+
 						<span class="flex-1">{entry.label}</span>
+
 						<span class="text-caption text-muted-foreground">{entry.slot}</span>
+
 						<span
 							class="rounded-full border border-divider px-2 py-0.5 text-caption {status?.loaded
 								? 'text-emerald-600 dark:text-emerald-400'
@@ -323,6 +338,7 @@
 										<Select.Item label={fileName(file.path)} value={file.path}>
 											<div class="flex items-center gap-2">
 												<span class="truncate">{fileName(file.path)}</span>
+
 												{#if file.bytes !== undefined}
 													<span class="text-caption text-muted-foreground">
 														{formatFileSize(file.bytes)}
@@ -349,6 +365,7 @@
 								>
 									Load
 								</Button>
+
 								<Button
 									disabled={!changeable || status?.loaded !== true}
 									onclick={() => void act(entry.slot, 'unload')}
@@ -370,11 +387,13 @@
 		<div class="flex flex-wrap items-start justify-between gap-2">
 			<div>
 				<h3 class="text-label">Media, Video + Audio &amp; Speech Models</h3>
+
 				<p class="text-caption text-muted-foreground">
 					Server-owned default profiles used by the chat + menu and /v1/runtime clients. Changes
 					persist on the server via <code>media.set_default</code> and apply across every client.
 				</p>
 			</div>
+
 			<Button
 				onclick={() => uiStore.openSettingsSection(SETTINGS_SECTION_SLUGS.MEDIA)}
 				size="sm"
@@ -385,7 +404,7 @@
 		</div>
 
 		{#if mediaDefaultsStore.error}
-			<p role="alert" class="text-caption text-destructive">{mediaDefaultsStore.error}</p>
+			<p class="text-caption text-destructive" role="alert">{mediaDefaultsStore.error}</p>
 		{/if}
 
 		{#each mediaCards as card (card.capability)}
@@ -396,22 +415,29 @@
 			<details class={CARD_CLASS} data-capability={card.capability} open>
 				<summary class={SUMMARY_CLASS}>
 					<ChevronRight class="size-icon-sm transition-transform group-open:rotate-90" />
+
 					<span class="flex-1">{card.label}</span>
+
 					<span class="text-caption text-muted-foreground">{card.capability}</span>
+
 					<span class="rounded-full border border-divider px-2 py-0.5 text-caption text-muted-foreground">
 						{chosen || 'None'}
 					</span>
 				</summary>
+
 				<div class={BODY_CLASS}>
 					<p class="text-caption text-muted-foreground">{card.hint}</p>
+
 					{#if cardError}
-						<p role="alert" class="text-caption text-destructive">{cardError}</p>
+						<p class="text-caption text-destructive" role="alert">{cardError}</p>
 					{/if}
+
 					{#each options.filter((p) => p.valid === false) as invalid (invalid.id)}
-						<p role="alert" class="text-caption text-destructive">
+						<p class="text-caption text-destructive" role="alert">
 							{invalid.id} · invalid profile: {String(invalid.error ?? 'validation failed')}
 						</p>
 					{/each}
+
 					{#if options.length === 0}
 						<p class="text-caption text-muted-foreground">
 							No matching profile configured for {card.label.toLowerCase()}.
@@ -419,15 +445,16 @@
 					{:else}
 						<Select.Root
 							disabled={mediaBusy[card.capability] === true || validOptions.length === 0}
-							type="single"
-							value={chosen}
 							onValueChange={(value) => {
 								if (value) void chooseMediaDefault(card.capability, value);
 							}}
+							type="single"
+							value={chosen}
 						>
 							<Select.Trigger class="w-full">
 								{chosen || `Choose a ${card.capability} profile`}
 							</Select.Trigger>
+
 							<Select.Content>
 								{#each options as prof (prof.id)}
 									<Select.Item
@@ -437,6 +464,7 @@
 									>
 										<div class="flex flex-col">
 											<span class="truncate">{prof.id}</span>
+
 											<span class="text-caption text-muted-foreground">
 												{prof.kind} · {String(prof.backend ?? 'hip')} {String(prof.architecture ?? '')}
 												{#if prof.valid === false} · invalid{/if}

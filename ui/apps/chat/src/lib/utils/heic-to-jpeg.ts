@@ -1,6 +1,6 @@
+import { withBase } from './base-path';
 import { IMAGE } from '#lib/constants/index.ts';
 import { MimeTypeImage } from '#lib/enums/index.ts';
-import { withBase } from './base-path';
 
 // Bundled locally under static/vendor/heic-to/ so HEIC/HEIF conversion works fully offline
 // with zero CDN/Internet requests.

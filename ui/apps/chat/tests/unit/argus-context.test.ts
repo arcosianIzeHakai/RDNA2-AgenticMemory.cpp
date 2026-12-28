@@ -2,16 +2,16 @@ import { currentMissionContext } from '#lib/services/mission-context.ts';
 import { describe, expect, it, vi } from 'vitest';
 
 const fixture = vi.hoisted(() => ({
-	requestFor: vi.fn(async () => ({ tools: [{ type: 'function', function: { name: 'read_file' } }] })),
-	activeMessages: [{ role: 'system', content: 'Active persona' }, { role: 'user', content: 'Question' }],
+	activeMessages: [{ content: 'Active persona', role: 'system' }, { content: 'Question', role: 'user' }],
+	disabledCategories: ['external'],
 	disabledTools: ['shell'],
-	disabledCategories: ['external']
+	requestFor: vi.fn(async () => ({ tools: [{ function: { name: 'read_file' }, type: 'function' }] }))
 }));
 
 vi.mock('#lib/stores/chat/index.svelte.ts', () => ({
 	chatStore: {
-		pendingSystemMessage: 'Pending persona',
-		getApiOptions: () => ({ model: 'chat model', temperature: 0.4, enableThinking: true, max_tokens: 4096 })
+		getApiOptions: () => ({ enableThinking: true, max_tokens: 4096, model: 'chat model', temperature: 0.4 }),
+		pendingSystemMessage: 'Pending persona'
 	}
 }));
 vi.mock('#lib/stores/agentic/index.svelte.ts', () => ({ agenticStore: { requestFor: fixture.requestFor } }));
@@ -20,8 +20,8 @@ vi.mock('#lib/stores/conversations/index.svelte.ts', () => ({
 		activeConversation: { cwd: 'D:/fixture' },
 		activeMessages: fixture.activeMessages,
 		preferences: {
-			getDisabledTools: () => fixture.disabledTools,
-			getDisabledToolCategories: () => fixture.disabledCategories
+			getDisabledToolCategories: () => fixture.disabledCategories,
+			getDisabledTools: () => fixture.disabledTools
 		}
 	}
 }));
@@ -30,15 +30,16 @@ vi.mock('#lib/stores/settings/index.svelte.ts', () => ({ settingsStore: { config
 describe('Argus chat context', () => {
 	it('uses active persona, workspace, tool policy and chat sampling options', async () => {
 		const context = await currentMissionContext();
+
 		expect(fixture.requestFor).toHaveBeenCalledWith([], {
-			disabledTools: fixture.disabledTools,
-			disabledToolCategories: fixture.disabledCategories
+			disabledToolCategories: fixture.disabledCategories,
+			disabledTools: fixture.disabledTools
 		});
 		expect(context).toEqual({
+			request_options: { chat_template_kwargs: { enable_thinking: true }, max_tokens: 4096, temperature: 0.4 },
 			system_prompt: 'Active persona',
-			workspace: 'D:/fixture',
-			tools: [{ type: 'function', function: { name: 'read_file' } }],
-			request_options: { temperature: 0.4, max_tokens: 4096, chat_template_kwargs: { enable_thinking: true } }
+			tools: [{ function: { name: 'read_file' }, type: 'function' }],
+			workspace: 'D:/fixture'
 		});
 	});
 });

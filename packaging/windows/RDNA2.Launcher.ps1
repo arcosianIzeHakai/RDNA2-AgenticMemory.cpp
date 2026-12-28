@@ -87,11 +87,11 @@ function Get-Rdna2Presets([string]$Root) {
  foreach($entry in $rows){
   if(!$seen.Add([string]$entry.model_id) -or $entry.model_id -notmatch '(?i)^[^/\\\x00-\x1f]+\.gguf$' -or $entry.ini.'cache-type-k' -ne 'q8_0' -or $entry.ini.'cache-type-v' -ne 'q8_0' -or
      $entry.ini.temp -ne '0.4' -or $entry.request.temperature -ne 0.4 -or
-     $entry.request.max_tokens -ne 32768 -or $entry.ini.threads -ne '8' -or
+     $entry.request.max_tokens -notin @(0,32768) -or $entry.ini.threads -ne '8' -or
      $entry.ini.'threads-batch' -ne '8' -or $entry.ini.b -notin @('512','2048') -or
      $entry.ini.ub -notin @('64','128','512') -or $entry.ini.'load-mode' -ne 'dio' -or
      $entry.ini.'ctx-checkpoints' -ne '32' -or $entry.ini.'checkpoint-min-step' -ne '8192' -or
-     $entry.ini.'n-predict' -ne '32768' -or $entry.request.parallel_tool_calls -ne $false -or
+     $entry.ini.'n-predict' -notin @('0','-1','32768') -or $entry.request.parallel_tool_calls -ne $false -or
      [int]$entry.ini.c -lt 1 -or [int]$entry.ini.c -gt 750000 -or [int]$entry.ini.'n-gpu-layers' -lt 0 -or
      [int]$entry.ini.'n-gpu-layers' -gt 99){throw "Invalid q8-KV release preset: $($entry.model_id)"}
   if($entry.PSObject.Properties.Name -contains 'native_context_length'){
@@ -250,6 +250,7 @@ function Test-Rdna2ModelPaths($Preset,$Paths) {
  if(Test-Rdna2PresetValue $Preset.ini 'mmproj'){$expected=[IO.Path]::GetFileName(([string]$Preset.ini.mmproj).Replace('/','\'));Test-Rdna2File $Paths.projector $expected|Out-Null}
  if($Preset.ini.PSObject.Properties.Name -contains 'chat-template-file'){Test-Rdna2File $Paths.template 'GLM OpenAI-tools Jinja template' -Template|Out-Null}
  if($Preset.ini.PSObject.Properties.Name -contains 'ple'){$expected=([string]$Preset.ini.ple).Substring(13);Test-Rdna2File $Paths.ple $expected|Out-Null}
+ if(Test-Rdna2PresetValue $Preset.ini 'spec-draft-model'){$expected=[IO.Path]::GetFileName(([string]$Preset.ini.'spec-draft-model').Replace('/','\'));Test-Rdna2File (Get-Rdna2CacheValue $Paths 'draft' '') $expected|Out-Null}
  return $true
 }
 function Select-Rdna2File([string]$Title,[string]$Expected,[switch]$Template,[switch]$ConsoleOnly) {
@@ -258,6 +259,7 @@ function Select-Rdna2File([string]$Title,[string]$Expected,[switch]$Template,[sw
 }
 function Set-Rdna2ModelPaths($Preset,$Settings,[switch]$ConsoleOnly,[switch]$Replace) {
  $id=$Preset.model_id;$paths=@{model='';projector='';template='';ple=''};$isCustom=[bool](Get-Rdna2CacheValue $Preset 'custom' $false)
+ if(!$Replace){$known=Resolve-Rdna2KnownPaths $Preset $Settings;if($null -ne $known){$Settings.models[$id]=$known;return $known}}
  if(!$Replace -and $Settings.models.ContainsKey($id)){$paths=$Settings.models[$id]}
  $needed=@(@{key='model';expected=$id;title='Choose model GGUF';template=$false})
  if(Test-Rdna2PresetValue $Preset.ini 'mmproj'){$needed+=@{key='projector';expected=[IO.Path]::GetFileName(([string]$Preset.ini.mmproj).Replace('/','\'));title='Choose the matching vision projector';template=$false}}
@@ -272,20 +274,90 @@ function Set-Rdna2ModelPaths($Preset,$Settings,[switch]$ConsoleOnly,[switch]$Rep
  Test-Rdna2ModelPaths $Preset $paths|Out-Null;$Settings.models[$id]=$paths;return $paths
 }
 function Test-Rdna2CustomPreset($Preset) {
+ # Custom-preset validation with ranges grounded in this fork's server
+ # argument acceptance (common/arg.cpp, common/speculative.cpp). Catalog
+ # presets keep their strict release locks in Get-Rdna2Presets; only custom
+ # (user-created) presets use these ranges. Bounds are engine-true only:
+ # sampler penalties throw in common_sampler_init on non-finite values
+ # (repeat also <= 0); top_p/min_p out-of-range merely disable sampling;
+ # np>=1 flows to --parallel unchanged (the router policy derives SSD
+ # identity per worker, so multi-slot customs launch normally).
  $ini=Get-Rdna2CacheValue $Preset 'ini' $null;$request=Get-Rdna2CacheValue $Preset 'request' $null
  if($null -eq $ini -or $null -eq $request){throw 'Custom model preset is incomplete: native settings or request settings are missing.'}
  $id=[string](Get-Rdna2CacheValue $Preset 'model_id' '')
  if(!(Test-Rdna2CacheModelId $id) -or $id -notmatch '(?i)\.gguf$'){throw "Custom model preset has an invalid model ID: $id"}
- $check={param($name,$expected) $value=Get-Rdna2CacheValue $ini $name $null;if([string]$value -ne $expected){throw "Custom model preset has an unsupported $name value: $value"}}
- & $check 'cache-type-k' 'q8_0';& $check 'cache-type-v' 'q8_0';& $check 'temp' '0.4';& $check 'threads' '8';& $check 'threads-batch' '8';& $check 'b' '512';& $check 'ub' '512';& $check 'load-mode' 'dio';& $check 'ctx-checkpoints' '32';& $check 'checkpoint-min-step' '8192';& $check 'n-predict' '32768';$specVal=[string](Get-Rdna2CacheValue $ini 'spec-type' 'none');if($specVal -notin @('none','sssd')){throw "Custom model preset has an unsupported spec-type value: $specVal"};& $check 'flash-attn' 'on';& $check 'kv-unified' 'false'
- if([double](Get-Rdna2CacheValue $request 'temperature' -1) -ne 0.4 -or [long](Get-Rdna2CacheValue $request 'max_tokens' 0) -ne 32768 -or [bool](Get-Rdna2CacheValue $request 'parallel_tool_calls' $true)){throw 'Custom model preset has unsupported request settings.'}
- $context=[long](Get-Rdna2CacheValue $ini 'c' 0);if($context -lt 1 -or $context -gt 750000){throw "Custom model context is outside the supported range: $context"}
+ $cacheTypes=@('f32','f16','bf16','f8_e4m3','q8_0','q4_0','q4_1','iq4_nl','q5_0','q5_1','q6_0','q6_1','q3_0','q3_1','q2_0','q2_1','kvarn2','kvarn3','kvarn4','kvarn5','kvarn6','kvarn8')
+ $loadModes=@('auto','none','mmap','mlock','mmap+mlock','dio')
+ $specTypes=@('none','draft-simple','draft-eagle3','draft-mtp','draft-dflash','draft-dspark','draft-dflash2','draft-lilicorr','ngram-simple','ngram-map-k','ngram-map-k4v','ngram-mod','ngram-cache','grammar-forced','archive-suffix','replay-memo','sssd','bitplane','jacobi','goose','knapspec')
+ $draftModelTypes=@('draft-simple','draft-eagle3','draft-mtp','draft-dflash','draft-dspark','draft-dflash2','draft-lilicorr')
+ $toInvariantFloatText={param($value) if($value -is [double] -or $value -is [float] -or $value -is [decimal]){return [Convert]::ToString($value,[Globalization.CultureInfo]::InvariantCulture)};return [string]$value}
+ $intValue={param($name,$minimum,$maximum=[long]::MaxValue) $raw=[string](Get-Rdna2CacheValue $ini $name '');$parsed=0L;if(![long]::TryParse($raw,[ref]$parsed) -or $parsed -lt $minimum -or $parsed -gt $maximum){throw "Custom model preset has an unsupported $name value: $raw (expected $minimum..$maximum)"};return $parsed}
+ $floatValue={param($value,$name,$minimum,$maximum) $text=& $toInvariantFloatText $value;$parsed=0.0;if(![double]::TryParse($text,[Globalization.NumberStyles]::Float,[Globalization.CultureInfo]::InvariantCulture,[ref]$parsed) -or [double]::IsNaN($parsed) -or [double]::IsInfinity($parsed) -or $parsed -lt $minimum -or $parsed -gt $maximum){throw "Custom model preset has an unsupported $name value: $text (expected finite $minimum..$maximum)"};return $parsed}
+ foreach($name in @('cache-type-k','cache-type-v')){if([string](Get-Rdna2CacheValue $ini $name '') -notin $cacheTypes){throw "Custom model preset has an unsupported $name value: $(Get-Rdna2CacheValue $ini $name '')"}}
+ if([string](Get-Rdna2CacheValue $ini 'load-mode' '') -notin $loadModes){throw "Custom model preset has an unsupported load-mode value: $(Get-Rdna2CacheValue $ini 'load-mode' '')"}
+ if([string](Get-Rdna2CacheValue $ini 'flash-attn' '') -notin @('on','off','auto')){throw "Custom model preset has an unsupported flash-attn value: $(Get-Rdna2CacheValue $ini 'flash-attn' '')"}
+ if([string](Get-Rdna2CacheValue $ini 'kv-unified' '') -notin @('true','false')){throw "Custom model preset has an unsupported kv-unified value: $(Get-Rdna2CacheValue $ini 'kv-unified' '')"}
+ if((Test-Rdna2PresetValue $ini 'jinja') -and ([string](Get-Rdna2CacheValue $ini 'jinja' '')) -ne 'true'){throw 'Custom model preset jinja must be true (the launcher always passes --jinja).'}
+ $specVal=[string](Get-Rdna2CacheValue $ini 'spec-type' 'none')
+ if($specVal -notin $specTypes){throw "Custom model preset has an unsupported spec-type value: $specVal"}
+ if((Test-Rdna2PresetValue $ini 'spec-draft-model') -and ([string](Get-Rdna2CacheValue $ini 'spec-draft-model' '')) -notmatch '^@DRAFT_ROOT@/[^/\\,\x00-\x1f]+$'){throw 'Custom model draft placeholder is invalid.'}
+ if($specVal -in $draftModelTypes -and [string](Get-Rdna2CacheValue $ini 'spec-draft-model' '') -notmatch '^@DRAFT_ROOT@/[^/\\,\x00-\x1f]+$'){throw 'Custom model preset needs a draft model (@DRAFT_ROOT@/<file>) for this spec-type.'}
+ if(Test-Rdna2PresetValue $ini 'spec-draft-n-max'){[void](& $intValue 'spec-draft-n-max' 0)}
+ if(Test-Rdna2PresetValue $ini 'spec-draft-n-min'){[void](& $intValue 'spec-draft-n-min' ([long]::MinValue))}
+ if(Test-Rdna2PresetValue $ini 'spec-draft-n-ubatch'){[void](& $intValue 'spec-draft-n-ubatch' 0)}
+ if(Test-Rdna2PresetValue $ini 'spec-draft-ngl'){$draftNgl=[string](Get-Rdna2CacheValue $ini 'spec-draft-ngl' '');$draftNglParsed=0L;if($draftNgl -notin @('auto','all') -and ![long]::TryParse($draftNgl,[ref]$draftNglParsed)){throw "Custom model preset has an unsupported spec-draft-ngl value: $draftNgl (expected auto, all or an integer)"}}
+ if(Test-Rdna2PresetValue $ini 'spec-draft-threads'){[void](& $intValue 'spec-draft-threads' ([long]::MinValue))}
+ if(Test-Rdna2PresetValue $ini 'spec-draft-threads-batch'){[void](& $intValue 'spec-draft-threads-batch' ([long]::MinValue))}
+ foreach($draftCacheName in @('spec-draft-type-k','spec-draft-type-v')){if((Test-Rdna2PresetValue $ini $draftCacheName) -and ([string](Get-Rdna2CacheValue $ini $draftCacheName '')) -notin $cacheTypes){throw "Custom model preset has an unsupported $draftCacheName value: $(Get-Rdna2CacheValue $ini $draftCacheName '')"}}
+ if(Test-Rdna2PresetValue $ini 'spec-draft-p-min'){[void](& $floatValue (Get-Rdna2CacheValue $ini 'spec-draft-p-min' '') 'spec-draft-p-min' ([double]::MinValue) ([double]::MaxValue))}
+ if(Test-Rdna2PresetValue $ini 'spec-draft-p-split'){[void](& $floatValue (Get-Rdna2CacheValue $ini 'spec-draft-p-split' '') 'spec-draft-p-split' ([double]::MinValue) ([double]::MaxValue))}
+ if((Test-Rdna2PresetValue $ini 'spec-draft-sampling') -and ([string](Get-Rdna2CacheValue $ini 'spec-draft-sampling' '')) -notin @('greedy','probabilistic')){throw 'Custom model preset has an unsupported spec-draft-sampling value.'}
+ if((Test-Rdna2PresetValue $ini 'spec-draft-backend-sampling') -and ([string](Get-Rdna2CacheValue $ini 'spec-draft-backend-sampling' '')) -notin @('true','false')){throw 'Custom model preset has an unsupported spec-draft-backend-sampling value.'}
+ if((Test-Rdna2PresetValue $ini 'spec-draft-device') -and ([string](Get-Rdna2CacheValue $ini 'spec-draft-device' '')) -notmatch '^[A-Za-z0-9_,.\-]+$'){throw 'Custom model preset has an unsupported spec-draft-device value.'}
+ if(Test-Rdna2PresetValue $ini 'spec-ngram-mod-n-min'){[void](& $intValue 'spec-ngram-mod-n-min' 0 1024)}
+ if(Test-Rdna2PresetValue $ini 'spec-ngram-mod-n-max'){[void](& $intValue 'spec-ngram-mod-n-max' 0 1024)}
+ if(Test-Rdna2PresetValue $ini 'spec-ngram-mod-n-match'){[void](& $intValue 'spec-ngram-mod-n-match' 1 1024)}
+ if(Test-Rdna2PresetValue $ini 'spec-grammar-forced-n-max'){[void](& $intValue 'spec-grammar-forced-n-max' 1 1024)}
+ [void](& $intValue 'threads' 1);[void](& $intValue 'threads-batch' 1);[void](& $intValue 'b' 1);[void](& $intValue 'ub' 1)
+ [void](& $intValue 'ctx-checkpoints' 0);[void](& $intValue 'checkpoint-min-step' 1);[void](& $intValue 'n-predict' -1)
+ if(Test-Rdna2PresetValue $ini 'n-gpu-layers'){[void](& $intValue 'n-gpu-layers' 0)}
+ if(Test-Rdna2PresetValue $ini 'np'){[void](& $intValue 'np' 1)}
+ if(Test-Rdna2PresetValue $ini 'kv-tail-tokens'){[void](& $intValue 'kv-tail-tokens' 0)}
+ if(Test-Rdna2PresetValue $ini 'image-max-tokens'){[void](& $intValue 'image-max-tokens' 0)}
+ if((Test-Rdna2PresetValue $ini 'lazy-mode') -and ([string](Get-Rdna2CacheValue $ini 'lazy-mode' '')) -notin @('on','auto','off')){throw 'Custom model preset has an unsupported lazy-mode value.'}
+ $iniTemp=& $floatValue (Get-Rdna2CacheValue $ini 'temp' '') 'temp' 0 ([double]::MaxValue)
+ $reqTempRaw=Get-Rdna2CacheValue $request 'temperature' $null
+ if($null -eq $reqTempRaw){throw 'Custom model preset request temperature is missing.'}
+ $reqTemp=& $floatValue $reqTempRaw 'request.temperature' 0 ([double]::MaxValue)
+ if([math]::Abs($iniTemp-$reqTemp) -gt 1e-9){throw "Custom model preset temp ($iniTemp) must equal request temperature ($reqTemp)."}
+ $nativeContext=[long](Get-Rdna2CacheValue $Preset 'native_context_length' 0)
+ if($nativeContext -lt 1){throw 'Custom model preset does not record its native context length.'}
+ $context=& $intValue 'c' 1
+ if($context -gt $nativeContext){throw "Custom model context ($context) exceeds the native context ($nativeContext)."}
+ if($context -gt 750000){throw "Custom model context is outside the supported range: $context"}
  if(!(Test-Rdna2PresetValue $ini 'model')){throw 'Custom model preset has no model placeholder.'}
+ $modelPlaceholder=[string](Get-Rdna2CacheValue $ini 'model' '')
+ if($modelPlaceholder -notmatch '^@MODEL_ROOT@/[^/\\,\x00-\x1f]+$'){throw 'Custom model placeholder is invalid.'}
+ if([IO.Path]::GetFileName($modelPlaceholder.Replace('/','\')) -cne [IO.Path]::GetFileName($id)){throw 'Custom model placeholder must name the preset model file.'}
  if(Test-Rdna2PresetValue $ini 'mmproj'){
   if([string](Get-Rdna2CacheValue $ini 'mmproj' '') -notmatch '^@PROJECTOR_ROOT@/[^/\\,\x00-\x1f]+$'){throw 'Custom model projector placeholder is invalid.'}
   if(![bool](Get-Rdna2CacheValue $Preset 'vision' $false)){throw 'Custom model preset has a projector but vision is disabled.'}
  }
- $null=Get-Rdna2CacheConfig $Preset
+ if(Test-Rdna2PresetValue $ini 'ple'){
+  if([string](Get-Rdna2CacheValue $ini 'ple' '') -notmatch '^@MODEL_ROOT@/[^/\\,\x00-\x1f]+$'){throw 'Custom model PLE placeholder is invalid.'}
+  if([string](Get-Rdna2CacheValue $ini 'lazy-mode' '') -ne 'on'){throw 'Custom model PLE companion requires lazy-mode on.'}
+ }
+ $reqInt={param($name,$minimum,$maximum=[long]::MaxValue) $raw=Get-Rdna2CacheValue $request $name $null;$parsed=0L;if($null -eq $raw -or ![long]::TryParse((& $toInvariantFloatText $raw),[ref]$parsed) -or $parsed -lt $minimum -or $parsed -gt $maximum){throw "Custom model preset has an unsupported request.$name value: $raw (expected $minimum..$maximum)"};return $parsed}
+ $reqFloat={param($name,$minimum,$maximum) $raw=Get-Rdna2CacheValue $request $name $null;if($null -eq $raw){throw "Custom model preset request.$name is missing."};return (& $floatValue $raw "request.$name" $minimum $maximum)}
+ [void](& $reqInt 'max_tokens' 0);[void](& $reqFloat 'top_p' ([double]::MinValue) ([double]::MaxValue));[void](& $reqInt 'top_k' 0);[void](& $reqFloat 'min_p' ([double]::MinValue) ([double]::MaxValue))
+ $repeatPenalty=& $reqFloat 'repeat_penalty' 0 ([double]::MaxValue);if($repeatPenalty -le 0){throw 'Custom model preset request.repeat_penalty must be finite and greater than 0.'}
+ [void](& $reqFloat 'presence_penalty' ([double]::MinValue) ([double]::MaxValue));[void](& $reqFloat 'frequency_penalty' ([double]::MinValue) ([double]::MaxValue))
+ $parallelRaw=Get-Rdna2CacheValue $request 'parallel_tool_calls' $null
+ if($null -eq $parallelRaw -or $parallelRaw -isnot [bool]){throw 'Custom model preset request.parallel_tool_calls must be true or false.'}
+ if([string](Get-Rdna2CacheValue $request 'tool_choice' '') -notin @('auto','none','required')){throw 'Custom model preset has an unsupported request.tool_choice value.'}
+ if(Test-Rdna2PresetValue $request 'reasoning_effort'){$effort=[string](Get-Rdna2CacheValue $request 'reasoning_effort' '');if($effort.Length -lt 1 -or $effort.Length -gt 32){throw 'Custom model preset request.reasoning_effort is invalid.'}}
+ if(Test-Rdna2PresetValue $request 'chat_template_kwargs'){$kwargs=Get-Rdna2CacheValue $request 'chat_template_kwargs' $null;if($null -eq $kwargs -or $kwargs -is [string] -or $kwargs -is [array]){throw 'Custom model preset request.chat_template_kwargs must be an object.'}}
+ if(Test-Rdna2PresetValue $Preset 'preserve_historical_reasoning'){$preserveRaw=Get-Rdna2CacheValue $Preset 'preserve_historical_reasoning' $null;if($preserveRaw -isnot [bool]){throw 'Custom model preset preserve_historical_reasoning must be true or false.'}}
  return $true
 }
 function New-Rdna2CustomPreset([string]$ModelPath,$Metadata,[string]$ProjectorPath='') {
@@ -301,7 +373,7 @@ function New-Rdna2CustomPreset([string]$ModelPath,$Metadata,[string]$ProjectorPa
  # 262144 is the largest context the 16 GB profile ships and 99 offloads every
  # layer; the native VRAM preflight refuses a load that does not fit instead of
  # silently lowering these values.
- $ini=[ordered]@{'spec-type'='none';model='@MODEL_ROOT@/'+$fileName;c=[string]$context;b='512';ub='512';'cache-type-k'='q8_0';'cache-type-v'='q8_0';'ctx-checkpoints'='32';'flash-attn'='on';'load-mode'='dio';'n-gpu-layers'='99';np='1';temp='0.4';threads='8';'threads-batch'='8';'checkpoint-min-step'='8192';jinja='true';'kv-unified'='false';'n-predict'='32768'}
+ $ini=[ordered]@{'spec-type'='none';model='@MODEL_ROOT@/'+$fileName;c=[string]$context;b='512';ub='512';'cache-type-k'='q8_0';'cache-type-v'='q8_0';'ctx-checkpoints'='32';'flash-attn'='on';'load-mode'='dio';'n-gpu-layers'='99';np='1';temp='0.4';threads='8';'threads-batch'='8';'checkpoint-min-step'='8192';jinja='true';'kv-unified'='false';'n-predict'='-1'}
  $vision=[bool](Get-Rdna2CacheValue $Metadata 'vision' $false)
  if($ProjectorPath){$ini.mmproj='@PROJECTOR_ROOT@/'+[IO.Path]::GetFileName($ProjectorPath);$vision=$true}
  $request=[ordered]@{max_tokens=32768;temperature=0.4;top_p=0.95;top_k=20;min_p=0;repeat_penalty=1;presence_penalty=0;frequency_penalty=0;parallel_tool_calls=$false;tool_choice='auto'}
@@ -327,13 +399,142 @@ function Get-Rdna2CustomPresets($Settings) {
  }
  return $rows.ToArray()
 }
+function Get-Rdna2ExistingDataDirectory([string]$Root) {
+ # Resolve the per-installation data directory WITHOUT creating anything:
+ # preset listing also runs in contexts (tests, --ListPresets) that must
+ # not create folders as a side effect. Mirrors Get-Rdna2DataDirectory's
+ # candidate order; returns '' when no candidate exists yet.
+ $full=[IO.Path]::GetFullPath($Root);$sha=[Security.Cryptography.SHA256]::Create()
+ try{$id=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($full.ToLowerInvariant())))).Replace('-','').Substring(0,12).ToLowerInvariant()}finally{$sha.Dispose()}
+ $candidates=@((Join-Path $full 'user-data'))
+ $local=[Environment]::GetFolderPath('LocalApplicationData');if($local){$candidates+=(Join-Path (Join-Path $local 'RDNA2Runtime') $id)}
+ $candidates+=(Join-Path (Join-Path ([IO.Path]::GetTempPath()) 'RDNA2Runtime') $id)
+ foreach($candidate in $candidates){if(Test-Path -LiteralPath $candidate -PathType Container){return [IO.Path]::GetFullPath($candidate)}}
+ return ''
+}
+function Get-Rdna2CustomPresetStorePath([string]$DataDirectory) {
+ if([string]::IsNullOrWhiteSpace($DataDirectory)){return ''}
+ return (Join-Path ([IO.Path]::GetFullPath($DataDirectory)) 'custom-presets.json')
+}
+function Read-Rdna2CustomPresetStore([string]$DataDirectory) {
+ # Shared user-preset store: <data>/custom-presets.json, schema 1. The
+ # server derives the same directory as the parent of
+ # LLAMA_MEMORY_ARCHIVE_DIR, so GUI, launcher and browser editor agree.
+ $path=Get-Rdna2CustomPresetStorePath $DataDirectory
+ $empty=@{schema=1;presets=@()}
+ if(!$path -or !(Test-Path -LiteralPath $path -PathType Leaf)){return $empty}
+ try{
+  $store=Get-Content -LiteralPath $path -Raw|ConvertFrom-Json
+  if([int]$store.schema -ne 1 -or $null -eq $store.presets){throw 'schema is not 1 or presets are missing'}
+  return @{schema=1;presets=@($store.presets)}
+ }catch{Write-Warning "Custom preset store '$path' is unreadable ($($_.Exception.Message)); ignoring it. Fix or delete the file to silence this.";return $empty}
+}
+function Write-Rdna2CustomPresetStore([string]$DataDirectory,$Presets) {
+ $path=Get-Rdna2CustomPresetStorePath $DataDirectory
+ if(!$path){throw 'A writable data directory is required to save custom presets.'}
+ New-Item -ItemType Directory -Force -Path (Split-Path -Parent $path)|Out-Null
+ $payload=@{schema=1;presets=@($Presets)}
+ $temp=$path+'.'+[Guid]::NewGuid().ToString('N')+'.tmp'
+ try{
+  [IO.File]::WriteAllBytes($temp,([Text.UTF8Encoding]::new($false)).GetBytes(($payload|ConvertTo-Json -Depth 16)))
+  $null=[Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($temp))|ConvertFrom-Json
+  if([IO.File]::Exists($path)){[IO.File]::Replace($temp,$path,[System.Management.Automation.Language.NullString]::Value)}else{[IO.File]::Move($temp,$path)}
+ }finally{if([IO.File]::Exists($temp)){[IO.File]::Delete($temp)}}
+ return $path
+}
+function ConvertTo-Rdna2StorePreset($Entry) {
+ $preset=[pscustomobject]@{model_id=[string]$Entry.model_id;alias=[string](Get-Rdna2CacheValue $Entry 'alias' ([string]$Entry.model_id));request=$Entry.request;ini=$Entry.ini;vision=[bool](Get-Rdna2CacheValue $Entry 'vision' $false);custom=$true;native_context_length=[long](Get-Rdna2CacheValue $Entry 'native_context_length' 0);context_capped=[bool](Get-Rdna2CacheValue $Entry 'context_capped' $false);gguf_architecture=[string](Get-Rdna2CacheValue $Entry 'gguf_architecture' '');gguf_name=[string](Get-Rdna2CacheValue $Entry 'gguf_name' '');has_chat_template=[bool](Get-Rdna2CacheValue $Entry 'has_chat_template' $false);embedded_vision=[bool](Get-Rdna2CacheValue $Entry 'embedded_vision' $false)}
+ if(Test-Rdna2PresetValue $Entry 'preserve_historical_reasoning'){$preset|Add-Member -NotePropertyName preserve_historical_reasoning -NotePropertyValue ([bool]$Entry.preserve_historical_reasoning)}
+ Test-Rdna2CustomPreset $preset|Out-Null
+ $storedPaths=Get-Rdna2CacheValue $Entry 'paths' $null
+ $paths=@{model='';projector='';template='';ple='';draft=''}
+ if($null -ne $storedPaths){foreach($key in @($paths.Keys)){if(Test-Rdna2PresetValue $storedPaths $key){$paths[$key]=[string](Get-Rdna2CacheValue $storedPaths $key '')}}}
+ return [pscustomobject]@{Preset=$preset;Paths=$paths}
+}
+function Get-Rdna2StoreCustomPresets([string]$DataDirectory) {
+ $rows=New-Object Collections.Generic.List[object]
+ $store=Read-Rdna2CustomPresetStore $DataDirectory
+ foreach($entry in @($store.presets)){
+  if($null -eq $entry){continue}
+  try{$rows.Add((ConvertTo-Rdna2StorePreset $entry).Preset)}catch{Write-Warning "Skipping custom preset '$($entry.model_id)': $($_.Exception.Message)"}
+ }
+ return $rows.ToArray()
+}
+function Get-Rdna2StoreCustomPresetPaths([string]$DataDirectory,[string]$ModelId) {
+ $store=Read-Rdna2CustomPresetStore $DataDirectory
+ foreach($entry in @($store.presets)){
+  if([string]$entry.model_id -ceq $ModelId){try{return (ConvertTo-Rdna2StorePreset $entry).Paths}catch{return $null}}
+ }
+ return $null
+}
+function Get-Rdna2PresetPaths($Settings,$Preset,[string]$DataDirectory='') {
+ # Saved paths come from settings first (legacy mirror), then the shared
+ # store (browser/GUI-created presets that were never mirrored).
+ $id=[string]$Preset.model_id
+ $models=Get-Rdna2CacheValue $Settings 'models' $null
+ if(($models -is [Collections.IDictionary]) -and $models.ContainsKey($id)){return $models[$id]}
+ if(!$DataDirectory){return $null}
+ return (Get-Rdna2StoreCustomPresetPaths $DataDirectory $id)
+}
+function Resolve-Rdna2KnownPaths($Preset,$Settings,[string]$DataDirectory='') {
+ # Paths the runtime already knows: saved paths (settings/store), then the
+ # preset's catalog filenames looked up in the model folders. Never prompts.
+ # Returns $null when any required file cannot be found.
+ $paths=@{model='';projector='';template='';ple='';draft=''}
+ $saved=Get-Rdna2PresetPaths $Settings $Preset $DataDirectory
+ if($null -ne $saved){foreach($key in @($paths.Keys)){if($saved.ContainsKey($key)){$paths[$key]=[string]$saved[$key]}}}
+ $needed=@{model=[string]$Preset.model_id}
+ if(Test-Rdna2PresetValue $Preset.ini 'mmproj'){$needed.projector=[IO.Path]::GetFileName(([string]$Preset.ini.mmproj).Replace('/','\'))}
+ if(Test-Rdna2PresetValue $Preset.ini 'ple'){$needed.ple=([string]$Preset.ini.ple).Substring(13)}
+ if(Test-Rdna2PresetValue $Preset.ini 'chat-template-file'){$needed.template='glm4-openai-tools.jinja'}
+ if(Test-Rdna2PresetValue $Preset.ini 'spec-draft-model'){$needed.draft=[IO.Path]::GetFileName(([string]$Preset.ini.'spec-draft-model').Replace('/','\'))}
+ $roots=@($env:LLAMA_RUNTIME_MODELS_DIR,'D:\models')|Where-Object{$_}
+ foreach($key in $needed.Keys){
+  if($paths[$key] -and (Test-Path -LiteralPath $paths[$key] -PathType Leaf)){continue}
+  $paths[$key]=''
+  foreach($dir in $roots){$candidate=Join-Path $dir $needed[$key];if(Test-Path -LiteralPath $candidate -PathType Leaf){$paths[$key]=[IO.Path]::GetFullPath($candidate);break}}
+ }
+ try{Test-Rdna2ModelPaths $Preset $paths|Out-Null}catch{return $null}
+ return $paths
+}
+function Save-Rdna2StoreCustomPreset([string]$DataDirectory,$Preset,$Paths) {
+ Test-Rdna2CustomPreset $Preset|Out-Null
+ $id=[string]$Preset.model_id
+ if($id -match '[/\\]' -or [IO.Path]::GetFileName($id) -cne $id){throw "Store custom presets must use a plain GGUF file name as ID: $id"}
+ $store=Read-Rdna2CustomPresetStore $DataDirectory
+ $entries=@($store.presets|Where-Object{[string]$_.model_id -cne $id})
+ $entry=[ordered]@{model_id=$id;alias=[string](Get-Rdna2CacheValue $Preset 'alias' $id);vision=[bool]$Preset.vision;custom=$true;native_context_length=[long]$Preset.native_context_length;context_capped=[bool]$Preset.context_capped;gguf_architecture=[string]$Preset.gguf_architecture;gguf_name=[string]$Preset.gguf_name;has_chat_template=[bool]$Preset.has_chat_template;embedded_vision=[bool]$Preset.embedded_vision;paths=@{model=[string](Get-Rdna2CacheValue $Paths 'model' '');projector=[string](Get-Rdna2CacheValue $Paths 'projector' '');template=[string](Get-Rdna2CacheValue $Paths 'template' '');ple=[string](Get-Rdna2CacheValue $Paths 'ple' '');draft=[string](Get-Rdna2CacheValue $Paths 'draft' '')};ini=$Preset.ini;request=$Preset.request}
+ if(Test-Rdna2PresetValue $Preset 'preserve_historical_reasoning'){$entry.preserve_historical_reasoning=[bool]$Preset.preserve_historical_reasoning}
+ $entries=@($entries)+@($entry)
+ return (Write-Rdna2CustomPresetStore $DataDirectory $entries)
+}
+function Remove-Rdna2StoreCustomPreset([string]$DataDirectory,[string]$ModelId) {
+ $store=Read-Rdna2CustomPresetStore $DataDirectory
+ $entries=@($store.presets|Where-Object{[string]$_.model_id -cne $ModelId})
+ if($entries.Count -eq @($store.presets).Count){return $false}
+ [void](Write-Rdna2CustomPresetStore $DataDirectory $entries)
+ return $true
+}
 function Merge-Rdna2Presets($Catalog,$Custom) {
- $merged=New-Object Collections.Generic.List[object];$seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
- foreach($preset in @($Catalog)+@($Custom)){if($null -eq $preset){continue};$id=[string](Get-Rdna2CacheValue $preset 'model_id' '');if([string]::IsNullOrWhiteSpace($id)){throw 'A model preset has no ID.'};if(!$seen.Add($id)){throw "Duplicate model preset ID: $id"};$merged.Add($preset)}
+ # Later sources win on ID collision (case-insensitive), keeping the first
+ # slot's position: the caller merges catalog, then legacy settings
+ # customs, then shared-store customs, so the store shadows a same-file
+ # catalog preset only when the user explicitly saved a custom for it.
+ $merged=New-Object Collections.Generic.List[object];$slotById=@{}
+ foreach($preset in @($Catalog)+@($Custom)){
+  if($null -eq $preset){continue}
+  $id=[string](Get-Rdna2CacheValue $preset 'model_id' '')
+  if([string]::IsNullOrWhiteSpace($id)){throw 'A model preset has no ID.'}
+  $key=$id.ToLowerInvariant()
+  if($slotById.ContainsKey($key)){$merged[$slotById[$key]]=$preset}else{$slotById[$key]=$merged.Count;$merged.Add($preset)}
+ }
  return $merged.ToArray()
 }
-function Get-Rdna2PresetList([string]$Root,$Settings) {
- return (Merge-Rdna2Presets (Get-Rdna2Presets $Root) (Get-Rdna2CustomPresets $Settings))
+function Get-Rdna2PresetList([string]$Root,$Settings,[string]$DataDirectory='') {
+ $effectiveData=$DataDirectory
+ if(!$effectiveData){$effectiveData=Get-Rdna2ExistingDataDirectory $Root}
+ $merged=Merge-Rdna2Presets (Get-Rdna2Presets $Root) (Get-Rdna2CustomPresets $Settings)
+ return (Merge-Rdna2Presets $merged (Get-Rdna2StoreCustomPresets $effectiveData))
 }
 function Get-Rdna2VisionProjectorMetadata([string]$Path) {
  $metadata=Get-Rdna2GgufMetadata $Path
@@ -368,7 +569,7 @@ function ConvertTo-Rdna2Argument([string]$Value) {
  if($Value -notmatch '[\s"]'){return $Value}
  $escaped=[regex]::Replace($Value,'(\\*)"','$1$1\"');$escaped=[regex]::Replace($escaped,'(\\+)$','$1$1');return '"'+$escaped+'"'
 }
-function New-Rdna2Arguments($Preset,$Paths,[int]$Port,[string]$WebRoot,[string]$UiConfig,[string]$DataDirectory='',[string]$BindAddress='127.0.0.1',[string]$ApiKey='',[switch]$AllowNoKey,[switch]$NoTools) {
+function New-Rdna2Arguments($Preset,$Paths,[int]$Port,[string]$WebRoot,[string]$UiConfig,[string]$DataDirectory='',[string]$BindAddress='127.0.0.1',[string]$ApiKey='',[switch]$AllowNoKey) {
  Test-Rdna2ModelPaths $Preset $Paths|Out-Null
  if([string]::IsNullOrWhiteSpace($BindAddress)){$BindAddress='127.0.0.1'}
  if($BindAddress -notin @('127.0.0.1','localhost','::1','[::1]') -and [string]::IsNullOrWhiteSpace($ApiKey) -and !$AllowNoKey){throw 'An API key is required when the server is reachable beyond localhost: pass -ApiKey (or -AllowNoKey on a trusted network).'}
@@ -381,7 +582,7 @@ function New-Rdna2Arguments($Preset,$Paths,[int]$Port,[string]$WebRoot,[string]$
   $key=$property.Name;$value=[string]$property.Value
   # --jinja is always passed below; a second "--jinja true" is an invalid argument.
   if($key -eq 'jinja'){continue}
-  if($key -eq 'model'){$value=$Paths.model}elseif($key -eq 'mmproj'){$value=$Paths.projector}elseif($key -eq 'chat-template-file'){$value=$Paths.template}elseif($key -eq 'ple'){$value=$Paths.ple}
+  if($key -eq 'model'){$value=$Paths.model}elseif($key -eq 'mmproj'){$value=$Paths.projector}elseif($key -eq 'chat-template-file'){$value=$Paths.template}elseif($key -eq 'ple'){$value=$Paths.ple}elseif($key -eq 'spec-draft-model'){$value=[string](Get-Rdna2CacheValue $Paths 'draft' '')}
   if($aliases.ContainsKey($key)){$key=$aliases[$key]}
   # Boolean ini values are flags, not "--flag true": true adds the flag, false its --no- form.
   if($value -eq 'true'){$values.Add('--'+$key);continue}
@@ -394,22 +595,34 @@ function New-Rdna2Arguments($Preset,$Paths,[int]$Port,[string]$WebRoot,[string]$
  if($preserveReasoning -and !($Preset.ini.PSObject.Properties.Name -contains 'chat-template-file')){$values.Add('--chat-template-file');$values.Add([string]$Paths.template)}
  $alias=[string](Get-Rdna2CacheValue $Preset 'alias' '');if([string]::IsNullOrWhiteSpace($alias)){$alias=[string]$Preset.model_id}
  foreach($value in @('--host',$BindAddress,'--port',[string]$Port,'--alias',$alias,'--jinja','--webui','--path',$WebRoot,'--ui-config-file',$UiConfig)){$values.Add([string]$value)}
- # Native tools and skills are ON by default: --tools all enables every
- # built-in tool registered by the server, and --runtime-extended-tools adds
- # the extended runtime manifest (archive/working-state/inspection tools and
- # the skill tools). -NoTools is the explicit opt-out. Tools can run shell
- # commands, so a non-loopback bind without an API key needs the same trusted
- # network acknowledgement as -AllowNoKey.
- if(!$NoTools){
-  $values.Add('--tools');$values.Add('all')
-  $values.Add('--runtime-extended-tools')
-  if([string]::IsNullOrWhiteSpace($ApiKey) -and $BindAddress -notin @('127.0.0.1','localhost','::1','[::1]')){$values.Add('--allow-unauthenticated-tools')}
- }
- if($Preset.ini.PSObject.Properties.Name -notcontains 'n-predict'){$values.Add('--n-predict');$values.Add('32768')}
+ # Native tools and skills are always on: --tools all enables every
+ # built-in tool registered by the server; the server always injects the
+ # extended runtime manifest (archive/working-state/inspection tools and
+ # the skill tools). Tools can run shell commands, so a non-loopback bind
+ # without an API key needs the same trusted network acknowledgement as
+ # -AllowNoKey.
+ $values.Add('--tools');$values.Add('all')
+ if([string]::IsNullOrWhiteSpace($ApiKey) -and $BindAddress -notin @('127.0.0.1','localhost','::1','[::1]')){$values.Add('--allow-unauthenticated-tools')}
+ if($Preset.ini.PSObject.Properties.Name -notcontains 'n-predict'){$values.Add('--n-predict');$values.Add('-1')}
  if($Preset.ini.PSObject.Properties.Name -notcontains 'image-max-tokens'){$values.Add('--image-max-tokens');$values.Add('512')}
  # The API key is never put on the command line: the caller passes it through
  # the LLAMA_API_KEY environment variable, so it does not show in process
  # listings or in the saved launch arguments.
+ return ,$values.ToArray()
+}
+function New-Rdna2RouterArguments([int]$Port,[string]$PresetIni,[string]$WebRoot,[string]$UiConfig,[string]$BindAddress='127.0.0.1',[string]$ApiKey='',[switch]$AllowNoKey) {
+ # Router-mode server arguments: no model is named on the command line; the
+ # router loads presets from the INI catalog (see New-Rdna2RouterCatalog).
+ # At most one model stays loaded (--models-max 1) so switching presets in
+ # the web UI unloads the previous one instead of accumulating VRAM/RAM.
+ if([string]::IsNullOrWhiteSpace($BindAddress)){$BindAddress='127.0.0.1'}
+ if($BindAddress -notin @('127.0.0.1','localhost','::1','[::1]') -and [string]::IsNullOrWhiteSpace($ApiKey) -and !$AllowNoKey){throw 'An API key is required when the server is reachable beyond localhost: pass -ApiKey (or -AllowNoKey on a trusted network).'}
+ if($Port -lt 1024 -or $Port -gt 65535){throw 'Invalid port'}
+ if(!(Test-Path -LiteralPath $PresetIni -PathType Leaf)){throw 'Router preset INI is missing.'}
+ $values=New-Object Collections.Generic.List[string]
+ foreach($value in @('--host',$BindAddress,'--port',[string]$Port,'--models-preset',$PresetIni,'--models-max','1','--models-autoload','--jinja','--webui','--path',$WebRoot,'--ui-config-file',$UiConfig)){$values.Add([string]$value)}
+ $values.Add('--tools');$values.Add('all')
+ if([string]::IsNullOrWhiteSpace($ApiKey) -and $BindAddress -notin @('127.0.0.1','localhost','::1','[::1]')){$values.Add('--allow-unauthenticated-tools')}
  return ,$values.ToArray()
 }
 function New-Rdna2UiConfig($Preset) {return @{max_tokens=32768;temperature=[double]$Preset.request.temperature;top_p=0.95;top_k=20;min_p=0;repeat_penalty=1;presence_penalty=0;frequency_penalty=0;customJson='{"parallel_tool_calls":false}';titleGenerationUseLLM=$false}}
@@ -424,13 +637,16 @@ function Get-Rdna2GpuSystemMiB([int[]]$ProcessIds,$Category) {
  foreach($processId in $ProcessIds){foreach($instance in $instances){if($instance -notmatch ('^pid_'+$processId+'_')){continue};$counter=$null;try{$counter=New-Object Diagnostics.PerformanceCounter('GPU Process Memory','Shared Usage',$instance,$true);$total+=$counter.NextValue()/1MB}finally{if($counter){$counter.Dispose()}}}}
  return $total
 }
-function Start-Rdna2Hud([string]$Root,[string]$ServerUrl,[string]$DataDirectory,[string]$ApiKey='',[int]$ParentProcessId=0) {
+function Start-Rdna2Hud([string]$Root,[string]$ServerUrl,[string]$DataDirectory,[string]$ApiKey='',[int]$ParentProcessId=0,[switch]$Hidden,[switch]$NoTray) {
  $hudScript=Join-Path $Root 'RDNA2.Hud.ps1'
  if(!(Test-Path -LiteralPath $hudScript -PathType Leaf)){return $null}
  $psExe=Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
  if(!(Test-Path -LiteralPath $psExe -PathType Leaf)){$psExe=(Get-Process -Id $PID).MainModule.FileName}
  $hudArgs=@('-NoLogo','-NoProfile','-WindowStyle','Hidden','-STA','-ExecutionPolicy','Bypass','-File',$hudScript,'-ServerUrl',$ServerUrl,'-DataDirectory',$DataDirectory)
  if($ParentProcessId -gt 0){$hudArgs+=@('-ParentPid',[string]$ParentProcessId)}
+ # The tray icon always starts with the runtime; -Hidden only hides the bubble.
+ if($Hidden){$hudArgs+=@('-Hidden')}
+ if($NoTray){$hudArgs+=@('-NoTray')}
  $savedKey=[Environment]::GetEnvironmentVariable('LLAMA_API_KEY','Process')
  try{
   if(![string]::IsNullOrWhiteSpace($ApiKey)){[Environment]::SetEnvironmentVariable('LLAMA_API_KEY',$ApiKey,'Process')}
@@ -444,7 +660,7 @@ function Stop-Rdna2Hud($HudProcess) {
  if($null -eq $HudProcess){return}
  try{if(!$HudProcess.HasExited){$HudProcess.Kill();$null=$HudProcess.WaitForExit(3000)}}catch{}finally{try{$HudProcess.Dispose()}catch{}}
 }
-function Start-Rdna2Runtime([string]$Root,$Preset,$Paths,$Settings,[switch]$NoBrowser,[string]$BindAddress='127.0.0.1',[string]$ApiKey='',[switch]$AllowNoKey,[switch]$NoTools,[switch]$NoHud) {
+function Start-Rdna2Runtime([string]$Root,$Preset,$Paths,$Settings,[switch]$NoBrowser,[string]$BindAddress='127.0.0.1',[string]$ApiKey='',[switch]$AllowNoKey,[switch]$NoHud,[switch]$HudTrayOff) {
  $exe=Join-Path $Root 'bin\llama-server.exe';if(!(Test-Path -LiteralPath $exe)){throw 'Packaged bin\llama-server.exe is missing. Extract the complete Windows release archive.'}
  $data=Get-Rdna2DataDirectory $Root;$memoryArchive=Get-Rdna2MemoryArchiveDirectory $data;$logs=Join-Path $data 'logs';$tmp=Join-Path $data 'tmp';$webRoot=Join-Path $data 'webui';foreach($dir in @($data,$memoryArchive,$logs,$tmp,$webRoot)){New-Item -ItemType Directory -Force -Path $dir|Out-Null}
  $uiSource=if(Test-Path -LiteralPath (Join-Path $Root 'webui\index.html')){Join-Path $Root 'webui'}else{Join-Path $Root 'webui-legacy'};Copy-Item -Path (Join-Path $uiSource '*') -Destination $webRoot -Recurse -Force
@@ -457,7 +673,19 @@ function Start-Rdna2Runtime([string]$Root,$Preset,$Paths,$Settings,[switch]$NoBr
  $available=[double]$freeCounter.NextValue();$reason=Test-Rdna2Budget $available 0 $Settings.limits;if($reason){$freeCounter.Dispose();$commitCounter.Dispose();$commitLimitCounter.Dispose();throw "$reason. Close memory-heavy applications before loading a model."}
  $port=Get-Rdna2FreePort ([int]$Settings.Port) $BindAddress;$probeHost=if($BindAddress -in @('0.0.0.0','::','[::]')){'127.0.0.1'}elseif($BindAddress -match ':'){"[$($BindAddress -replace '[\[\]]','')]"}else{$BindAddress};$uri="http://${probeHost}:$port/";$ui=New-Rdna2UiConfig $Preset;$uiFile=Join-Path $data 'ui-config.json';$ui|ConvertTo-Json|Set-Content -LiteralPath $uiFile -Encoding UTF8
  $public=@{model=$Preset.model_id;label=(Get-Rdna2DisplayName $Preset);vision=[bool]$Preset.vision;context=[int]$Preset.ini.c;max_tokens=32768;temperature=[double]$Preset.request.temperature;cacheTypeK=[string]$Preset.ini.'cache-type-k';cacheTypeV=[string]$Preset.ini.'cache-type-v';automaticSSD=$true;systemRamCapGB=[math]::Round([double]$Settings.limits.MaxSystemRamBytes/1e9,2);freeRamFloorGB=[math]::Round([double]$Settings.limits.MinFreeRamMiB*1MB/1e9,2)}
- $argumentsList=New-Rdna2Arguments $Preset $Paths $port $webRoot $uiFile $data $BindAddress $ApiKey -AllowNoKey:$AllowNoKey -NoTools:$NoTools
+ # Router mode: translate the schema-3 preset catalog plus saved model
+ # paths into a router INI in the data directory. Presets whose files are
+ # not present are skipped and reported; the selected preset MUST be in
+ # the catalog - there is no silent single-model fallback.
+ . (Join-Path $Root 'RDNA2.Router.ps1')
+ $searchRoots=@($env:LLAMA_RUNTIME_MODELS_DIR,'D:\models')|Where-Object{$_}
+ $catalog=New-Rdna2RouterCatalog $Root $Settings $data $searchRoots
+ foreach($skip in $catalog.Skipped){Write-Host ('Unavailable preset: '+$skip)}
+ if($catalog.ModelIds -notcontains ([string]$Preset.model_id)){throw "Selected preset '$($Preset.model_id)' has no complete local files. Register its files with the launcher/GUI picker first (saved paths), then start it again."}
+ $routerIni=Join-Path $data 'router-models.ini'
+ Write-Rdna2RouterIni $routerIni $catalog.Text
+ Write-Host ("Router catalog: {0} preset(s) available; selected preset '{1}' will auto-load." -f $catalog.ModelIds.Count,$Preset.model_id)
+ $argumentsList=New-Rdna2RouterArguments $port $routerIni $webRoot $uiFile $BindAddress $ApiKey -AllowNoKey:$AllowNoKey
  @{executable=$exe;workingDirectory=(Join-Path $Root 'bin');arguments=$argumentsList;apiBase=($uri+'v1');bindAddress=$BindAddress;modelAlias=$Preset.model_id;automaticSSD=$true;memoryArchiveDirectory=$memoryArchive;systemRamCapGB=[math]::Round([double]$Settings.limits.MaxSystemRamBytes/1e9,2);freeRamFloorGB=[math]::Round([double]$Settings.limits.MinFreeRamMiB*1MB/1e9,2)}|ConvertTo-Json -Depth 8|Set-Content -LiteralPath (Join-Path $data 'last-launch-arguments.json') -Encoding UTF8
  $stamp=[DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ');$resourceFile=Join-Path $logs "$stamp-resources.csv";'Time,CPUPercentWholeMachine,NativeResidentMiB,GpuSystemRamMiB,SystemRamAggregateMiB,AvailableMiB,CommitHeadroomMiB,Action'|Set-Content -LiteralPath $resourceFile
  $saved=@{};$environment=Get-Content -LiteralPath (Join-Path $Root 'config\runtime-env.json') -Raw|ConvertFrom-Json
@@ -473,6 +701,7 @@ function Start-Rdna2Runtime([string]$Root,$Preset,$Paths,$Settings,[switch]$NoBr
  $changes.LLAMA_STORAGE_DISK_FLOOR_BYTES='0'
  if([double]$Settings.limits.MaxSystemRamBytes -gt 0){$changes.LLAMA_RAM_CEILING_BYTES=[string][int64]$Settings.limits.MaxSystemRamBytes}else{$changes.LLAMA_RAM_CEILING_BYTES=$null}
  if([double]$Settings.limits.MinFreeRamMiB -gt 0){$changes.LLAMA_RAM_FLOOR_BYTES=[string][int64]([double]$Settings.limits.MinFreeRamMiB*1MB)}else{$changes.LLAMA_RAM_FLOOR_BYTES=$null}
+ $routerCache=Join-Path $data 'router-hf-cache';New-Item -ItemType Directory -Force -Path $routerCache|Out-Null;$changes.LLAMA_CACHE=$routerCache
  $workspace=Get-Rdna2WorkspaceDirectory $data
  $mediaProfilesFile=Join-Path $workspace 'media-profiles.json'
  if(!(Test-Path -LiteralPath $mediaProfilesFile -PathType Leaf)){
@@ -491,7 +720,7 @@ function Start-Rdna2Runtime([string]$Root,$Preset,$Paths,$Settings,[switch]$NoBr
  $changes.LLAMA_RUNTIME_WATCH_WORKSPACE='1'
  . (Join-Path $Root 'RDNA2.Cache.ps1')
  $cacheEnvironment=@{};foreach($property in $environment.environment.PSObject.Properties){$cacheEnvironment[$property.Name]=$changes[$property.Name]};$cacheEnvironment.HIP_VISIBLE_DEVICES=[string]$Settings.GpuIndex;$cacheEnvironment.HSA_OVERRIDE_GFX_VERSION=''
- $cache=New-Rdna2CachePolicy -Root $Root -Preset $Preset -Paths $Paths -Settings $Settings -Environment $cacheEnvironment -DataDirectory $data
+ $cache=New-Rdna2RouterCachePolicy -Root $Root -DataDirectory $data -ModelIds ([string[]]$catalog.ModelIds)
  if(!$cache.Enabled){$freeCounter.Dispose();$commitCounter.Dispose();$commitLimitCounter.Dispose();throw ('Automatic SSD policy setup failed: '+$cache.Reason)}
  $public|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $webRoot 'launcher-config.json') -Encoding UTF8
  $changes.MSTY_AUTO_SSD_CACHE_POLICY=$cache.PolicyPath;$changes.MSTY_AUTO_SSD_CACHE_DISABLED=$null
@@ -503,18 +732,43 @@ function Start-Rdna2Runtime([string]$Root,$Preset,$Paths,$Settings,[switch]$NoBr
   try{$process=Start-Process -FilePath $exe -ArgumentList (($argumentsList|ForEach-Object{ConvertTo-Rdna2Argument $_}) -join ' ') -WorkingDirectory (Join-Path $Root 'bin') -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $logs "$stamp-server.stdout.log") -RedirectStandardError (Join-Path $logs "$stamp-server.stderr.log");$null=$process.Handle;$process.ProcessorAffinity=[IntPtr]255;$process.PriorityClass='BelowNormal';$job.Assign($process.Handle)}catch{if($process -and !$process.HasExited){$process.Kill()};throw}
   foreach($key in $saved.Keys){[Environment]::SetEnvironmentVariable($key,$saved[$key],'Process')};$saved.Clear()
   Write-Host "Loading $(Get-Rdna2DisplayName $Preset)...";Write-Host 'Automatic SSD cache is ENABLED for eligible prefixes. Models remain local.';Write-Host "SSD cache directory: $($cache.CacheDirectory)";$capTxt=if([double]$Settings.limits.MaxSystemRamBytes -gt 0){'{0:N2} GB' -f ([double]$Settings.limits.MaxSystemRamBytes/1e9)}else{'unlocked'};$floorTxt=if([double]$Settings.limits.MinFreeRamMiB -gt 0){'{0:N2} GB' -f ([double]$Settings.limits.MinFreeRamMiB*1MB/1e9)}else{'unlocked'};Write-Host "Limits: 8 logical CPUs; system RAM cap $capTxt; free minimum $floorTxt.";Write-Host 'Press S to stop the model and return to the preset menu.'
-  $watch=[Diagnostics.Stopwatch]::StartNew();$lastSample=0L;$previousCpu=0.0;$previousTime=0.0;$ready=$false;$gpu=0.0
+  $watch=[Diagnostics.Stopwatch]::StartNew();$lastSample=0L;$previousCpu=0.0;$previousTime=0.0;$ready=$false;$gpu=0.0;$routerHealthy=$false;$loadRequested=$false;$loadWatch=$null;$loadStatus=''
   while(!$process.HasExited){
    $free=[double]$freeCounter.NextValue();$commitHeadroom=([double]$commitLimitCounter.NextValue()-[double]$commitCounter.NextValue())/1MB;$ids=@($job.ProcessIds());$resident=0.0;$cpu=0.0
    foreach($processId in $ids){$owned=$null;try{$owned=[Diagnostics.Process]::GetProcessById($processId);$owned.Refresh();$resident+=$owned.WorkingSet64/1MB;$cpu+=$owned.TotalProcessorTime.TotalSeconds}catch{}finally{if($owned){$owned.Dispose()}}}
    $launcher=[Diagnostics.Process]::GetCurrentProcess();$resident+=$launcher.WorkingSet64/1MB;$launcher.Dispose()
    if($watch.ElapsedMilliseconds-$lastSample -ge 1000){$gpu=Get-Rdna2GpuSystemMiB $ids $gpuCategory;$now=$watch.Elapsed.TotalSeconds;$cpuPercent=if($now-$previousTime -gt 0){[math]::Max(0,100*($cpu-$previousCpu)/($now-$previousTime)/[Environment]::ProcessorCount)}else{0};$previousCpu=$cpu;$previousTime=$now;$lastSample=$watch.ElapsedMilliseconds
     "$([DateTime]::UtcNow.ToString('o')),$cpuPercent,$resident,$gpu,$($resident+$gpu),$free,$commitHeadroom,"|Add-Content -LiteralPath $resourceFile
-    if(!$ready){try{$health=Invoke-WebRequest -Uri ($uri+'health') -UseBasicParsing -TimeoutSec 1;if($health.StatusCode -eq 200){$ready=$true;Write-Host "Ready: $uri";Write-Host "API base URL: $($uri)v1";Write-Host "Model alias: $($Preset.model_id)";if($BindAddress -notin @('127.0.0.1','localhost')){Write-Host "Listening on $BindAddress (port $port): from another device on this network open http://<this-PC-IP>:$port/ and enter the API key in Settings."};if(!$NoHud){$hudProcess=Start-Rdna2Hud -Root $Root -ServerUrl $uri -DataDirectory $data -ApiKey $ApiKey -ParentProcessId $PID};if(!$NoBrowser){Start-Process $uri}}}catch{}}
+    if(!$ready){try{
+     $authHeaders=if(![string]::IsNullOrWhiteSpace($ApiKey)){@{'Authorization'='Bearer '+$ApiKey}}else{@{}}
+     if(!$routerHealthy){$health=Invoke-WebRequest -Uri ($uri+'health') -UseBasicParsing -TimeoutSec 1;if([int]$health.StatusCode -eq 200){$routerHealthy=$true;Write-Host 'Router is healthy. Loading the selected model...'}}
+     if($routerHealthy -and !$loadRequested){
+      $loadBody=@{model=[string]$Preset.model_id}|ConvertTo-Json -Compress
+      try{$null=Invoke-RestMethod -Uri ($uri+'models/load') -Method Post -ContentType 'application/json' -Body $loadBody -Headers $authHeaders -TimeoutSec 15;$loadRequested=$true;$loadWatch=[Diagnostics.Stopwatch]::StartNew();Write-Host ('Model load requested: '+[string]$Preset.model_id)}catch{
+       $detail='';try{$detail=[string]$_.ErrorDetails.Message}catch{}
+       if(($detail -match 'already running') -or ($_.Exception.Message -match 'already running')){$loadRequested=$true;$loadWatch=[Diagnostics.Stopwatch]::StartNew();Write-Host 'Model load already in progress.'}
+       elseif(($detail -match 'not found') -or ($_.Exception.Message -match 'not found')){Write-Host 'Router model list is not ready yet; will retry the load request.'}
+       else{throw ('Router model-load request failed for '+[string]$Preset.model_id+': '+$_.Exception.Message+' '+$detail)}
+      }
+     }
+     if($loadRequested){
+      $list=Invoke-RestMethod -Uri ($uri+'models') -Headers $authHeaders -TimeoutSec 5
+      $rows=if($list -is [array]){@($list)}else{@($list.data)}
+      $entry=@($rows|Where-Object{[string]$_.id -eq [string]$Preset.model_id})|Select-Object -First 1
+      if($null -ne $entry){
+       $statusObj=$entry.status;$loadStatus=[string]$statusObj.value
+       $failedProp=$null;try{$failedProp=$statusObj.PSObject.Properties['failed']}catch{}
+       if($failedProp -and $failedProp.Value){$exitCode='';try{$exitCode=[string]$statusObj.exit_code}catch{};throw ('Selected model failed to load: '+[string]$Preset.model_id+' (exit code '+$exitCode+'). See the server stderr log.')}
+       if($loadStatus -in @('loaded','sleeping')){
+        $ready=$true;Write-Host "Ready: $uri";Write-Host "API base URL: $($uri)v1";Write-Host "Model alias: $($Preset.model_id)";if($BindAddress -notin @('127.0.0.1','localhost')){Write-Host "Listening on $BindAddress (port $port): from another device on this network open http://<this-PC-IP>:$port/ and enter the API key in Settings."};$hudProcess=Start-Rdna2Hud -Root $Root -ServerUrl $uri -DataDirectory $data -ApiKey $ApiKey -ParentProcessId $PID -Hidden:$NoHud -NoTray:$HudTrayOff;if(!$NoBrowser){Start-Process $uri}
+       }elseif($loadWatch -and $loadWatch.Elapsed.TotalSeconds -gt 300){throw ('Model load timed out after 300 seconds for '+[string]$Preset.model_id+' (router status: '+$loadStatus+'). See the server stderr log; no settings were lowered.')}
+      }elseif($loadWatch -and $loadWatch.Elapsed.TotalSeconds -gt 300){throw ('Model did not appear in the router model list within 300 seconds: '+[string]$Preset.model_id+'. See the server stderr log; no settings were lowered.')}
+     }
+    }catch{if($_.Exception.Message -match 'Selected model failed to load|Model load timed out|Router model-load request failed|did not appear in the router model list'){throw}}}
    }
    $reason=Test-Rdna2Budget $free ($resident+$gpu) $Settings.limits $commitHeadroom
    if($reason){"$([DateTime]::UtcNow.ToString('o')),0,$resident,$gpu,$($resident+$gpu),$free,$commitHeadroom,$reason"|Add-Content -LiteralPath $resourceFile;Write-Host "$reason. Stopping only this launcher's native job.";break}
-   if(!$ready -and $watch.Elapsed.TotalSeconds -gt 180){throw 'Model startup timed out. See the server stderr log; no settings were lowered.'}
+   if(!$ready -and !$loadRequested -and $watch.Elapsed.TotalSeconds -gt 60){throw 'Router startup timed out. See the server stderr log; no settings were lowered.'}
    try{if([Console]::KeyAvailable -and [Console]::ReadKey($true).Key -eq 'S'){break}}catch{}
    Start-Sleep -Milliseconds 250;$process.Refresh()
   }

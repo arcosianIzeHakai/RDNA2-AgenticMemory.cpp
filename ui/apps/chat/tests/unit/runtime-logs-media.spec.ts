@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
 import { RUNTIME_LOG_FEATURES, RUNTIME_LOG_LEVELS } from '#lib/constants/runtime-logs.constants.ts';
+import { describe, expect, it } from 'vitest';
 
 describe('runtime logs media wiring', () => {
 	it('exposes media in top-level feature filters', () => {

@@ -85,9 +85,11 @@
 		}}
 	>
 		<Input bind:value={query} placeholder="What are you looking for?" />
+
 		<Button disabled={searching || !query.trim()} type="submit">
 			{searching ? 'Searching…' : 'Search'}
 		</Button>
+
 		<Button
 			disabled={searching || !query.trim()}
 			onclick={() => void search(true)}
@@ -102,6 +104,7 @@
 		<p class="text-caption text-muted-foreground">
 			Memory path: <span class="font-mono">{path || '–'}</span> · Vectors:
 			<span class="font-mono">{vectors}</span>
+
 			{#if embeddingModel}· Embeddings: <span class="font-mono">{embeddingModel}</span>{/if}
 		</p>
 	{/if}

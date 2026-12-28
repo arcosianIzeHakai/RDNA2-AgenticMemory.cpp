@@ -376,6 +376,119 @@ export class ChatService {
 	}
 
 	/**
+	 * Counts the exact rendered chat prompt with the server's own template and
+	 * tokenizer. Automatic compaction uses this instead of character/token
+	 * heuristics, so tool schemas, attachments and template formatting count.
+	 */
+	static async countInputTokens(
+		messages: ApiChatMessageData[] | (DatabaseMessage & { extra?: DatabaseMessageExtra[] })[],
+		options: Partial<
+			Pick<
+				SettingsChatServiceOptions,
+				| 'model'
+				| 'tools'
+				| 'enableThinking'
+				| 'reasoningEffort'
+				| 'thinkingBudgetTokens'
+				| 'disableReasoningParsing'
+				| 'excludeReasoningFromContext'
+				| 'continueFinalMessage'
+				| 'customJson'
+			>
+		> & { custom?: string | Record<string, unknown> } = {},
+		signal?: AbortSignal
+	): Promise<number | null> {
+		const normalizedMessages = await ChatService.normalizeMessagesForApi(messages, options.model);
+
+		// Keep the count request's message shaping in lockstep with sendMessage.
+		// normalizeMessagesForApi handles model-specific audio/vision conversion;
+		// sendMessage additionally drops image parts for text-only models.
+		if (options.model && !modelsStore.props.modelSupportsVision(options.model)) {
+			normalizedMessages.forEach((msg) => {
+				if (!Array.isArray(msg.content)) return;
+
+				msg.content = msg.content.filter(
+					(part: ApiChatMessageContentPart) => part.type !== ContentPartType.IMAGE_URL
+				);
+
+				if (
+					msg.content.length === 1 &&
+					msg.content[0].type === ContentPartType.TEXT &&
+					typeof msg.content[0].text === 'string'
+				) {
+					msg.content = msg.content[0].text;
+				}
+			});
+		}
+
+		const requestBody: Record<string, unknown> = {
+			messages: normalizedMessages.map((msg) => ({
+				content: msg.content,
+				reasoning_content: options.excludeReasoningFromContext ? undefined : msg.reasoning_content,
+				role: msg.role,
+				tool_call_id: msg.tool_call_id,
+				tool_calls: msg.tool_calls
+			})),
+			reasoning_control: true,
+			reasoning_format: options.disableReasoningParsing
+				? ReasoningFormat.NONE
+				: ReasoningFormat.AUTO,
+			tools: options.tools && options.tools.length > 0 ? options.tools : undefined
+		};
+
+		if (options.model) requestBody.model = options.model;
+
+		if (options.enableThinking !== undefined) {
+			requestBody.chat_template_kwargs = { enable_thinking: options.enableThinking };
+		}
+
+		if (options.reasoningEffort) requestBody.reasoning_effort = options.reasoningEffort;
+
+		if (options.thinkingBudgetTokens !== undefined) {
+			requestBody.thinking_budget_tokens = options.thinkingBudgetTokens;
+		}
+
+		if (options.continueFinalMessage) {
+			requestBody.continue_final_message = true;
+			requestBody.add_generation_prompt = false;
+		}
+
+		const customOptions = options.custom ?? options.customJson;
+
+		if (customOptions) {
+			try {
+				const custom =
+					typeof customOptions === 'string' ? JSON.parse(customOptions) : customOptions;
+
+				Object.assign(requestBody, custom);
+			} catch {
+				// Keep the same fallback as sendMessage: malformed custom options are ignored.
+			}
+		}
+
+		try {
+			const response = await fetch(API_CHAT.INPUT_TOKENS, {
+				body: JSON.stringify(requestBody),
+				headers: getJsonHeaders(),
+				method: 'POST',
+				signal
+			});
+
+			if (!response.ok) return null;
+
+			const data = await response.json();
+
+			return Number.isSafeInteger(data?.input_tokens) && data.input_tokens >= 0
+				? data.input_tokens
+				: null;
+		} catch (error) {
+			if (!isAbortError(error)) console.warn('[ChatService] Input token count failed:', error);
+
+			return null;
+		}
+	}
+
+	/**
 	 * Fetch the full replay of a server-side stream from byte 0. Returns the raw Response so the
 	 * caller can pipe it through the SSE parser like a fresh stream.
 	 */
@@ -931,111 +1044,6 @@ export class ChatService {
 	}
 
 	/**
-	 * Counts the exact rendered chat prompt with the server's own template and
-	 * tokenizer. Automatic compaction uses this instead of character/token
-	 * heuristics, so tool schemas, attachments and template formatting count.
-	 */
-	static async countInputTokens(
-		messages: ApiChatMessageData[] | (DatabaseMessage & { extra?: DatabaseMessageExtra[] })[],
-		options: Partial<
-			Pick<
-				SettingsChatServiceOptions,
-				| 'model'
-				| 'tools'
-				| 'enableThinking'
-				| 'reasoningEffort'
-				| 'thinkingBudgetTokens'
-				| 'disableReasoningParsing'
-				| 'excludeReasoningFromContext'
-				| 'continueFinalMessage'
-				| 'customJson'
-			>
-		> & { custom?: string | Record<string, unknown> } = {},
-		signal?: AbortSignal
-	): Promise<number | null> {
-		const normalizedMessages = await ChatService.normalizeMessagesForApi(messages, options.model);
-
-		// Keep the count request's message shaping in lockstep with sendMessage.
-		// normalizeMessagesForApi handles model-specific audio/vision conversion;
-		// sendMessage additionally drops image parts for text-only models.
-		if (options.model && !modelsStore.props.modelSupportsVision(options.model)) {
-			normalizedMessages.forEach((msg) => {
-				if (!Array.isArray(msg.content)) return;
-
-				msg.content = msg.content.filter(
-					(part: ApiChatMessageContentPart) => part.type !== ContentPartType.IMAGE_URL
-				);
-
-				if (
-					msg.content.length === 1 &&
-					msg.content[0].type === ContentPartType.TEXT &&
-					typeof msg.content[0].text === 'string'
-				) {
-					msg.content = msg.content[0].text;
-				}
-			});
-		}
-
-		const requestBody: Record<string, unknown> = {
-			messages: normalizedMessages.map((msg) => ({
-				content: msg.content,
-				role: msg.role,
-				reasoning_content: options.excludeReasoningFromContext ? undefined : msg.reasoning_content,
-				tool_call_id: msg.tool_call_id,
-				tool_calls: msg.tool_calls
-			})),
-			reasoning_format: options.disableReasoningParsing
-				? ReasoningFormat.NONE
-				: ReasoningFormat.AUTO,
-			reasoning_control: true,
-			tools: options.tools && options.tools.length > 0 ? options.tools : undefined
-		};
-
-		if (options.model) requestBody.model = options.model;
-		if (options.enableThinking !== undefined) {
-			requestBody.chat_template_kwargs = { enable_thinking: options.enableThinking };
-		}
-		if (options.reasoningEffort) requestBody.reasoning_effort = options.reasoningEffort;
-		if (options.thinkingBudgetTokens !== undefined) {
-			requestBody.thinking_budget_tokens = options.thinkingBudgetTokens;
-		}
-		if (options.continueFinalMessage) {
-			requestBody.continue_final_message = true;
-			requestBody.add_generation_prompt = false;
-		}
-		const customOptions = options.custom ?? options.customJson;
-		if (customOptions) {
-			try {
-				const custom =
-					typeof customOptions === 'string' ? JSON.parse(customOptions) : customOptions;
-				Object.assign(requestBody, custom);
-			} catch {
-				// Keep the same fallback as sendMessage: malformed custom options are ignored.
-			}
-		}
-
-		try {
-			const response = await fetch(API_CHAT.INPUT_TOKENS, {
-				body: JSON.stringify(requestBody),
-				headers: getJsonHeaders(),
-				method: 'POST',
-				signal
-			});
-
-			if (!response.ok) return null;
-
-			const data = await response.json();
-
-			return Number.isSafeInteger(data?.input_tokens) && data.input_tokens >= 0
-				? data.input_tokens
-				: null;
-		} catch (error) {
-			if (!isAbortError(error)) console.warn('[ChatService] Input token count failed:', error);
-			return null;
-		}
-	}
-
-	/**
 	 * Fire-and-forget request to pre-encode the conversation in the server's KV cache.
 	 * Re-submits the full conversation with n_predict=0 so the server processes the prompt
 	 * without generating tokens, warming the cache for the next turn. The tools the next
@@ -1465,9 +1473,11 @@ export class ChatService {
 			if (stream && conversationId) {
 				headers[HEADERS.X_CONVERSATION_ID_HEADER] = streamIdentity(conversationId, options.model);
 				headers[HEADERS.X_LLAMA_CONVERSATION_ID_HEADER] = options.memoryConversationId ?? conversationId;
+
 				if (options.skipMemoryArchive) {
 					headers[HEADERS.X_LLAMA_MEMORY_ARCHIVE_MODE_HEADER] = 'skip';
 				}
+
 				// persist the pending stream before the fetch: a reload during the model load or
 				// the prompt processing must still find its way back to the session once it exists
 				ChatService.saveStreamState(conversationId, 0, options.model ?? null);

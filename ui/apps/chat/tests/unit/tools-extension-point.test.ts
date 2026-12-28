@@ -13,18 +13,24 @@ import { activateBuiltInTools } from '../helpers/built-in-tools';
 import { TOOL_SERVER_LABELS } from '#lib/constants/index.ts';
 import { BuiltInTool, ToolSource } from '#lib/enums/index.ts';
 import { customToolProvider } from '#lib/extensions/built-in-tools/custom.ts';
+import { llamaServerToolProvider } from '#lib/extensions/built-in-tools/llama-server.ts';
+import { ToolsService } from '#lib/services/tools.service.ts';
 import type { Extension, ToolProvider } from '#lib/extensions/index.ts';
 import { extensions } from '#lib/extensions/index.ts';
 import { agentMode } from '#lib/stores/agent-mode.svelte.ts';
 import { conversationsStore } from '#lib/stores/conversations/index.svelte.ts';
 import { toolsStore } from '#lib/stores/tools.svelte.ts';
 import type { OpenAIToolDefinition, ToolEntry, ToolGroup } from '#lib/types/index.ts';
+import { getToolDisplay } from '#lib/utils/index.ts';
 
 const SERVER_ID = 'srv-1';
 const ICON_URL = 'https://example.com/favicon.ico';
 
-function definition(name: string): OpenAIToolDefinition {
-	return { function: { name, parameters: {} }, type: 'function' };
+function definition(name: string, description?: string): OpenAIToolDefinition {
+	return {
+		function: { name, parameters: {}, ...(description ? { description } : {}) },
+		type: 'function'
+	};
 }
 
 function makeProvider(overrides: Partial<ToolProvider> = {}): ToolProvider {
@@ -233,6 +239,145 @@ describe("Llama Chat's own tools alone", () => {
 		expect(groups.map((g) => g.key)).toEqual(['server', 'browser', 'custom']);
 		expect(toolsStore.getGroupIcon(groups[0])).toBeNull();
 		expect(toolsStore.getGroupIdentity(groups[0])).toBeNull();
+	});
+
+	it('groups the computer-use tools under Computer use, on by default', async () => {
+		(toolsStore as unknown as { _serverTools: OpenAIToolDefinition[] })._serverTools = [
+			definition(BuiltInTool.SERVER_READ_FILE),
+			definition('glance'),
+			definition('capture_screen'),
+			definition('hid_input')
+		];
+
+		const computerUse = group('computer-use');
+
+		expect(computerUse).toMatchObject({ label: 'Computer use', source: ToolSource.SERVER });
+		expect(computerUse.key).toBe('server:computer-use');
+		expect(computerUse.tools.map((t) => t.definition.function.name)).toEqual([
+			'glance',
+			'capture_screen',
+			'hid_input'
+		]);
+		expect(entry('glance').key).toBe('server-computer-use:glance');
+		expect(toolsStore.getToolSource('glance')).toBe(ToolSource.SERVER);
+		expect(toolsStore.getToolServerLabel('glance')).toBe('Computer use');
+
+		const offered = (disabled: string[]) =>
+			toolsStore
+				.getEnabledToolsForLLM(new Set(disabled), new Set())
+				.map((def) => def.function.name);
+
+		expect(offered([])).toContain('glance');
+		expect(offered(['server:computer-use'])).not.toContain('glance');
+		expect(offered(['server:computer-use'])).toContain('read_file');
+
+		const preferences = conversationsStore.preferences;
+
+		expect(preferences.isGroupChecked(computerUse)).toBe(true);
+		await preferences.toggleGroup(computerUse);
+		expect(preferences.isGroupChecked(computerUse)).toBe(false);
+		expect(preferences.isToolParentDisabled(entry('glance'))).toBe(true);
+		await preferences.toggleGroup(computerUse);
+		expect(preferences.isGroupChecked(computerUse)).toBe(true);
+	});
+
+	it('labels server tools and groups the extended families', () => {
+		(toolsStore as unknown as { _serverTools: OpenAIToolDefinition[] })._serverTools = [
+			definition(BuiltInTool.SERVER_READ_FILE, 'Read a file. Extra detail.'),
+			definition('code_exec', 'Execute code in a sandbox. More detail here.'),
+			definition(BuiltInTool.SERVER_EXEC_SHELL_COMMAND, 'Run a shell command. Extra.'),
+			definition('pty_exec'),
+			definition('core_memory_write'),
+			definition('memory_archive_search'),
+			definition('repo_status'),
+			definition('verify_logic'),
+			definition('check_hallucination'),
+			definition('argus_mission_start'),
+			definition('task_create'),
+			definition('generate_image'),
+			definition('record_audio'),
+			definition('load_skill'),
+			definition('some_misc_tool'),
+			definition('zoom_in'),
+			definition('fork_timeline'),
+			definition('odd_misc_tool')
+		];
+		// declared /tools family labels win over name rules (zoom_in/fork_timeline
+		// match no prefix) and cover families like Misc with no name rule at all
+		(toolsStore as unknown as { _serverToolGroups: Record<string, string> })._serverToolGroups = {
+			zoom_in: 'Memory & archive',
+			fork_timeline: 'Memory & archive',
+			odd_misc_tool: 'Misc',
+			some_misc_tool: ''
+		};
+
+		// label overrides + first-sentence description subtext
+		expect(entry('code_exec').label).toBe('Execute code (PowerShell/Python)');
+		expect(entry('code_exec').description).toBe('Execute code in a sandbox.');
+		expect(entry('exec_shell_command').label).toBe('Shell command');
+		expect(getToolDisplay(entry('code_exec'))).toMatchObject({
+			label: 'Execute code (PowerShell/Python)',
+			description: 'Execute code in a sandbox.'
+		});
+		// no override: the friendly built-in label still shows
+		expect(entry('read_file').label).toBeUndefined();
+		expect(getToolDisplay(entry('read_file')).label).toBe('Read file');
+
+		const names = (groupId: string) => group(groupId).tools.map((t) => t.definition.function.name);
+
+		expect(names('shell-code')).toEqual(['code_exec', 'pty_exec']);
+		expect(names('repo-verify')).toEqual(['repo_status', 'verify_logic', 'check_hallucination']);
+		expect(names('argus')).toEqual(['argus_mission_start']);
+		expect(names('tasks')).toEqual(['task_create']);
+		expect(names('media')).toEqual(['generate_image', 'record_audio']);
+		expect(names('skills')).toEqual(['load_skill']);
+		expect(names('memory-archive')).toEqual([
+			'core_memory_write',
+			'memory_archive_search',
+			'zoom_in',
+			'fork_timeline'
+		]);
+		expect(group('misc')).toMatchObject({ label: 'Misc', source: ToolSource.SERVER });
+		expect(names('misc')).toEqual(['odd_misc_tool']);
+		expect(group('shell-code')).toMatchObject({ label: 'Shell & code', source: ToolSource.SERVER });
+
+		// ungrouped tools stay in the Server category, keys unchanged
+		expect(entry('read_file').key).toBe('server:read_file');
+		expect(entry('some_misc_tool').key).toBe('server:some_misc_tool');
+		expect(entry('pty_exec').key).toBe('server-shell-code:pty_exec');
+
+		const offered = (disabled: string[]) =>
+			toolsStore
+				.getEnabledToolsForLLM(new Set(disabled), new Set())
+				.map((def) => def.function.name);
+
+		expect(offered(['server:shell-code'])).not.toContain('pty_exec');
+		expect(offered(['server:shell-code'])).toContain('read_file');
+		expect(offered([])).toContain('some_misc_tool');
+		expect(offered([])).toContain('zoom_in');
+		expect(offered(['server:memory-archive'])).not.toContain('zoom_in');
+
+		(toolsStore as unknown as { _serverToolGroups: Record<string, string> })._serverToolGroups = {};
+	});
+
+	it('passes the call id to executeTool for computer-use calls only', async () => {
+		const execute = vi
+			.spyOn(ToolsService, 'executeTool')
+			.mockResolvedValue({ content: '', isError: false });
+		const context = { conversationId: 'conv-1', model: 'm' };
+
+		await llamaServerToolProvider.execute(
+			{ arguments: '{}', id: 'call-cu-1', name: 'glance' },
+			context
+		);
+		await llamaServerToolProvider.execute(
+			{ arguments: '{}', id: 'call-1', name: BuiltInTool.SERVER_READ_FILE },
+			context
+		);
+
+		expect(execute).toHaveBeenCalledTimes(2);
+		expect(execute.mock.calls[0][5]).toBe('call-cu-1');
+		expect(execute.mock.calls[1][5]).toBeUndefined();
 	});
 
 	it("names a tool of no server by its provider's label", () => {

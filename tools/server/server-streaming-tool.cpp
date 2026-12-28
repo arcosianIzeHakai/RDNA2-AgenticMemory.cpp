@@ -1,5 +1,7 @@
 #include "server-streaming-tool.h"
 
+#include "server-tool-result.h"
+
 #include <algorithm>
 #include <chrono>
 #include <stdexcept>
@@ -216,14 +218,22 @@ void dispatcher::worker_loop() {
 
         std::string error;
         json value = json::object();
-        bool ok = false;
+        bool returned = false;
         try {
             value = run_(item->value, error);
-            ok = true;
+            returned = true;
         } catch (const std::exception & e) {
             error = e.what();
         } catch (...) {
             error = "tool execution failed";
+        }
+        // 9.10 - a returned error object/string is a failure, never a
+        // completed early execution: publish the failed state with the
+        // failure receipt and count it as failed, not executed. Cancellation
+        // after dispatch stays distinct (cancel_requested wins below).
+        const bool ok = returned && error.empty() && server_tool_result::is_success(value);
+        if (returned && !ok && error.empty()) {
+            error = server_tool_result::error_text(value);
         }
 
         {
@@ -233,6 +243,7 @@ void dispatcher::worker_loop() {
             } else if (!ok) {
                 publish_locked(*item, state::failed);
                 item->outcome.error = error;
+                item->outcome.value = std::move(value);
                 ++stats_.failed;
             } else {
                 publish_locked(*item, state::completed);

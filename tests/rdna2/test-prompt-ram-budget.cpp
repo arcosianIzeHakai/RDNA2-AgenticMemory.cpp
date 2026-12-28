@@ -194,6 +194,15 @@ int main(int argc, char ** argv) {
     }
     require(argc == 2, "usage: test-prompt-ram-budget --policy-only | <model.gguf>");
     test_policy();
+    // The live fixture is a host-local model outside the repo. Its absence is
+    // an explicit skip (CTest SKIP_RETURN_CODE 77), not a pass and not a
+    // failure: registration used to depend on a configure-time EXISTS check,
+    // which went stale when the file was removed after configure.
+    std::error_code ec;
+    if (!std::filesystem::exists(argv[1], ec)) {
+        std::printf("SKIP live model fixture missing: %s\n", argv[1]);
+        return 77;
+    }
     test_live(argv[1]);
     return 0;
 }

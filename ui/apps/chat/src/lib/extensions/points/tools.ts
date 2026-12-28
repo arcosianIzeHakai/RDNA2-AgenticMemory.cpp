@@ -24,6 +24,10 @@ export interface ToolProviderEntry {
 	 */
 	groupId?: string;
 	groupLabel?: string;
+	/** Friendly selection label overriding the function name in tool lists. */
+	label?: string;
+	/** One-line subtext under the label in tool lists. */
+	description?: string;
 }
 
 export interface ToolProviderCall {

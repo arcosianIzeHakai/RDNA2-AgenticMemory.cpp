@@ -41,7 +41,6 @@ int main(int argc, char ** argv) {
         env("BELLAMA_DOD_REVIEWER_TOKEN", "fixture-reviewer-secret");
         env("LLAMA_RUNTIME_OWNER_CONFIRMATION_TOKEN", "fixture-owner-secret");
         auto & hub = server_runtime_hub::RuntimeHub::instance();
-        server_runtime_hub::RuntimeHub::configure_runtime_tools(true, true, false);
         const identity owner{"mediated-profile", "mediated-chat", "main"};
         const std::map<std::string, std::string> reviewer{{"Authorization", "Bearer fixture-reviewer-secret"}};
         const auto post = [&](json body, int status = 200, const std::map<std::string, std::string> & headers = std::map<std::string, std::string>{}) {
@@ -105,11 +104,7 @@ extern "C" __declspec(dllexport) int __cdecl rdna2_ext_entry(const char * input,
         const auto repeat = post(request);
         CHECK(repeat.at("replayed") == true && repeat.at("output_json") == result.at("output_json"));
         CHECK(repeat.at("receipt_source_id") == result.at("receipt_source_id"));
-        server_runtime_hub::RuntimeHub::configure_runtime_tools(true, false, false);
         CHECK(post(request).at("output_json") == result.at("output_json"));
-        auto new_key = request; new_key["invocation_id"] = "compile-disabled-new";
-        post(new_key, 403);
-        server_runtime_hub::RuntimeHub::configure_runtime_tools(true, true, false);
         auto changed = request; changed["input"]["text"] = "Changed input";
         post(changed, 409);
         auto foreign = request; foreign["profile_id"] = "foreign-profile";

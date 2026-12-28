@@ -17,8 +17,8 @@
 	} from '#lib/extensions/mcp/types.ts';
 	import { getResourceDisplayName } from '#lib/extensions/mcp/utils.ts';
 	import { deviceStore } from '#lib/stores/index.ts';
-	import { SvelteSet } from 'svelte/reactivity';
 	import { untrack } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { toast } from 'svelte-sonner';
 
 	interface Props {

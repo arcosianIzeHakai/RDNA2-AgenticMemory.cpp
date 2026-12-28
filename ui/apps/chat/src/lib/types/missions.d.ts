@@ -38,6 +38,8 @@ export interface MissionStep {
 
 /** A mission as the server lists it (GET/POST argus status). */
 export interface Mission {
+	/** who invoked this mission: user | main_model | hud | trigger ('' when unrecorded) */
+	actor: InvocationActor;
 	roundTable: MissionRoundTable | null;
 	id: string;
 	goal: string;
@@ -56,8 +58,24 @@ export interface Mission {
 	promoted: boolean;
 }
 
+/** Who invoked a mission or member run, as the server records it. */
+export type InvocationActor = 'user' | 'main_model' | 'hud' | 'trigger' | '';
+
+/** Where the Round Table seed text came from (argus_consult context source). */
+export type ArgusContextSource = 'message' | 'tool_result' | 'conversation' | 'archive_query' | '';
+
+/** What an argus_review subject is (argus_review subject kind). */
+export type ArgusSubjectKind = 'message' | 'tool_result' | 'archive_ref' | 'mission' | '';
+
 export interface MissionMember {
 	model: string;
+	/** launcher preset the member loaded at, empty when the server omits it */
+	preset: string;
+	backend: string;
+	actor: InvocationActor;
+	/** the exact prompt sent to this member, empty until the server records one */
+	prompt: string;
+	tokens: number;
 	status: string;
 	reasoning: string;
 	response: string;
@@ -66,6 +84,46 @@ export interface MissionMember {
 	reviewReasoning: string;
 	reviewToolActivity: unknown[];
 	error: string;
+}
+
+/** Background-task lifecycle (frozen contract): queued → running → blocked|handoff_pending|paused → completed|failed|cancelled. */
+export type MissionTaskState =
+	| 'queued'
+	| 'running'
+	| 'blocked'
+	| 'handoff_pending'
+	| 'paused'
+	| 'completed'
+	| 'failed'
+	| 'cancelled'
+	| 'unknown';
+
+/** One native background task of a mission (task_list / task_result). */
+export interface MissionBackgroundTask {
+	id: string;
+	title: string;
+	state: MissionTaskState;
+	missionId: string;
+	/** the one responsible agent (model name); empty means nobody owns it yet */
+	owner: string;
+	actor: InvocationActor;
+	commandKind: string;
+	commandScript: string;
+	cwd: string;
+	onDone: string;
+	/** streamed log tail, as reported by task_result */
+	logs: string;
+	artifacts: string[];
+	createdMs: number;
+	updatedMs: number;
+	error: string;
+}
+
+/** The argus_consult answer: synthesis plus every member's full take. */
+export interface ArgusConsultResult {
+	synthesis: string;
+	members: MissionMember[];
+	missionId: string;
 }
 
 export interface MissionRoundTable {
@@ -158,6 +216,12 @@ export interface BoardCriterionVerdict {
 export interface BoardMemberTake {
 	name: string;
 	backend: string;
+	preset: string;
+	actor: InvocationActor;
+	prompt: string;
+	reasoning: string;
+	toolActivity: unknown[];
+	tokens: number;
 	ok: boolean;
 	answer: string;
 	error: string;
@@ -193,14 +257,24 @@ export interface MissionSuggestion {
 	criteria: string[];
 }
 
-/** The editable draft a mission is created from. */
+/** The draft's mode: a driven mission, or a Round Table review / consult. */
+export type MissionDraftMode = 'mission' | 'round_table';
+
+/** The editable draft a mission (or Round Table ask) is created from. */
 export interface MissionDraft {
+	mode: MissionDraftMode;
 	models: string[];
 	goal: string;
 	criteria: string[];
 	parentId: string;
 	/** where the draft came from, for the dialog's subtitle */
 	source: string;
+	/** seeded source for a Round Table ask (message/tool_result/conversation/archive_query) */
+	contextSource: ArgusContextSource;
+	/** the full seeded text for a Round Table ask, never clipped in the draft */
+	contextText: string;
+	subjectKind: ArgusSubjectKind;
+	subjectRef: string;
 }
 
 /** One round of continued work: what the bounded driver did. */

@@ -8,6 +8,7 @@ extern "C" {
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <filesystem>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -114,21 +115,48 @@ std::string replay_receipt_sha256(const json & value) {
     return sha256(material);
 }
 
+bool replay_paths_match(const std::string & cwd, const std::string & raw_arg, const std::string & canonical) {
+    namespace fs = std::filesystem;
+    if (canonical.empty()) return false;
+    const fs::path expected = fs::u8path(canonical).lexically_normal();
+    fs::path candidate = fs::u8path(raw_arg);
+    if (candidate.is_relative() && !cwd.empty()) candidate = fs::u8path(cwd) / candidate;
+    candidate = candidate.lexically_normal();
+    std::string a = candidate.generic_u8string();
+    std::string b = expected.generic_u8string();
+#if defined(_WIN32)
+    auto ascii_lower = [](std::string & s) {
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    };
+    ascii_lower(a);
+    ascii_lower(b);
+#endif
+    return a == b;
+}
+
 bool replay_receipt_matches_activity(archive & a, const identity & id, const std::string & branch_id,
         const server_working_state_v2::activity_entry & activity, const json & event) {
     try {
-        // Only a successful immutable replay record can certify a completed
-        // activity. Attempt receipts describe executions, not reusable reads.
-        if (!event.is_object() || event.value("schema", std::string()) != "read_only_tool_replay_v1" ||
+        // Only a successful immutable replay record (v1 or v2) can certify a
+        // completed activity. Attempt receipts describe executions, not reusable reads.
+        if (!event.is_object()) return false;
+        const std::string schema = event.value("schema", std::string());
+        const bool is_v2 = schema == "read_only_tool_replay_v2";
+        if ((schema != "read_only_tool_replay_v1" && !is_v2) ||
                 event.value("profile_id", std::string()) != id.profile_id ||
                 event.value("conversation_id", std::string()) != id.conversation_id ||
-                event.value("branch_id", std::string()) != branch_id ||
                 event.value("tool_name", std::string()) != activity.tool_name ||
                 !event.value("result_success", false) || activity.status != "result_received" ||
                 activity.result_is_error || activity.call_source_id.empty() || activity.result_source_id.empty() ||
                 !event.contains("arguments_bytes") || !event.at("arguments_bytes").is_string() ||
                 !event.contains("result_bytes") || !event.at("result_bytes").is_string() ||
                 !event.contains("receipt") || !event.at("receipt").is_object()) return false;
+
+        const std::string event_branch = event.value("branch_id", std::string());
+        if (event_branch.empty()) return false;
+        std::string branch_error;
+        if (event_branch != branch_id &&
+                !a.is_branch_or_ancestor(id, event_branch, branch_id, branch_error)) return false;
 
         const json & receipt = event.at("receipt");
         const std::string result_bytes = event.at("result_bytes").get<std::string>();
@@ -163,22 +191,47 @@ bool replay_receipt_matches_activity(archive & a, const identity & id, const std
         }
         if (!found_call) return false;
 
-        // The replay adapter stores its native request envelope. Verify both
-        // that envelope and the exact semantic arguments archived for this
-        // call; this remains independent of any particular desktop client.
+        // Verify the replay request envelope against the exact archived call
+        // arguments. v1 stores native_wire_request_bytes/native_wire_params_bytes;
+        // v2 stores either that legacy shape or the canonicalized server-tools
+        // replay envelope (path, effective_cwd, response_type, normalized options).
         const json envelope = json::parse(event.at("arguments_bytes").get<std::string>());
-        if (!envelope.is_object() || !envelope.contains("native_wire_request_bytes") ||
-                !envelope.at("native_wire_request_bytes").is_string() ||
-                !envelope.contains("native_wire_params_bytes") || !envelope.at("native_wire_params_bytes").is_string() ||
-                !envelope.contains("effective_cwd") || !envelope.at("effective_cwd").is_string()) return false;
-        const json wire_request = json::parse(envelope.at("native_wire_request_bytes").get<std::string>());
-        const json wire_params = json::parse(envelope.at("native_wire_params_bytes").get<std::string>());
-        if (!wire_request.is_object() || wire_request.value("tool", std::string()) != activity.tool_name ||
-                !wire_request.contains("params") || wire_request.at("params") != wire_params || wire_params != call_arguments ||
-                !call_arguments.contains("path") || !call_arguments.at("path").is_string() ||
+        if (!envelope.is_object() || !envelope.contains("effective_cwd") ||
+                !envelope.at("effective_cwd").is_string() ||
                 !envelope.contains("path") || !envelope.at("path").is_string() ||
                 !event.contains("canonical_path") || !event.at("canonical_path").is_string() ||
                 !event.contains("workspace_root") || !event.at("workspace_root").is_string()) return false;
+
+        const bool has_legacy_wire = envelope.contains("native_wire_request_bytes") ||
+                envelope.contains("native_wire_params_bytes");
+        if (has_legacy_wire || !is_v2) {
+            if (!envelope.contains("native_wire_request_bytes") ||
+                    !envelope.at("native_wire_request_bytes").is_string() ||
+                    !envelope.contains("native_wire_params_bytes") ||
+                    !envelope.at("native_wire_params_bytes").is_string()) return false;
+            const json wire_request = json::parse(envelope.at("native_wire_request_bytes").get<std::string>());
+            const json wire_params = json::parse(envelope.at("native_wire_params_bytes").get<std::string>());
+            if (!wire_request.is_object() || wire_request.value("tool", std::string()) != activity.tool_name ||
+                    !wire_request.contains("params") || wire_request.at("params") != wire_params ||
+                    wire_params != call_arguments ||
+                    !call_arguments.contains("path") || !call_arguments.at("path").is_string()) return false;
+        } else {
+            if (activity.tool_name != "get_info") {
+                if (!call_arguments.contains("path") || !call_arguments.at("path").is_string()) return false;
+                if (!replay_paths_match(envelope.at("effective_cwd").get<std::string>(),
+                        call_arguments.at("path").get<std::string>(),
+                        event.at("canonical_path").get<std::string>())) return false;
+            }
+            for (auto it = call_arguments.begin(); it != call_arguments.end(); ++it) {
+                if (it.key() == "path") continue;
+                if (!envelope.contains(it.key()) || envelope.at(it.key()) != it.value()) return false;
+            }
+            if (activity.tool_name == "read_file") {
+                if (!call_arguments.contains("start_line") && envelope.value("start_line", 1) != 1) return false;
+                if (!call_arguments.contains("end_line") && envelope.value("end_line", -1) != -1) return false;
+                if (!call_arguments.contains("append_loc") && envelope.value("append_loc", false) != false) return false;
+            }
+        }
 
         // Do not re-stat the file here: this is historical evidence for a
         // completed read and must remain valid if the file is later moved or
@@ -186,24 +239,49 @@ bool replay_receipt_matches_activity(archive & a, const identity & id, const std
         // path, workspace and cwd; the native arguments are compared above.
         if (envelope.at("path").get<std::string>() != event.at("canonical_path").get<std::string>()) return false;
 
+        if (raw_result.value("name", activity.tool_name) != activity.tool_name) return false;
         const std::string archived_result = raw_result.contains("content")
                 ? (raw_result.at("content").is_string() ? raw_result.at("content").get<std::string>()
                         : raw_result.at("content").dump())
                 : std::string();
-        const json wrapper = json::parse(archived_result);
-        if (!wrapper.is_object() || wrapper.size() != 1 || !wrapper.contains("_llama_tool_result_v1") ||
-                !wrapper.at("_llama_tool_result_v1").is_object()) return false;
-        const json & wrapper_metadata = wrapper.at("_llama_tool_result_v1");
-        if (wrapper_metadata.size() != 3 || !wrapper_metadata.contains("result_bytes") ||
-                !wrapper_metadata.at("result_bytes").is_string() ||
-                wrapper_metadata.value("receipt_source_id", std::string()) != activity.replay_receipt_source_id ||
-                wrapper_metadata.value("receipt_sha256", std::string()) != activity.replay_receipt_sha256 ||
-                wrapper_metadata.at("result_bytes").get<std::string>() != result_bytes ||
-                raw_result.value("name", activity.tool_name) != activity.tool_name) return false;
+        bool has_wrapper = false;
+        json wrapper;
+        if (raw_result.contains("content") && raw_result.at("content").is_object() &&
+                raw_result.at("content").contains("_llama_tool_result_v1")) {
+            has_wrapper = true;
+            wrapper = raw_result.at("content");
+        } else if (archived_result.find("\"_llama_tool_result_v1\"") != std::string::npos) {
+            has_wrapper = true;
+            wrapper = json::parse(archived_result);
+        }
+        if (has_wrapper || !is_v2) {
+            if (!has_wrapper) return false;
+            if (!wrapper.is_object() || wrapper.size() != 1 || !wrapper.contains("_llama_tool_result_v1") ||
+                    !wrapper.at("_llama_tool_result_v1").is_object()) return false;
+            const json & wrapper_metadata = wrapper.at("_llama_tool_result_v1");
+            if (wrapper_metadata.size() != 3 || !wrapper_metadata.contains("result_bytes") ||
+                    !wrapper_metadata.at("result_bytes").is_string() ||
+                    wrapper_metadata.value("receipt_source_id", std::string()) != activity.replay_receipt_source_id ||
+                    wrapper_metadata.value("receipt_sha256", std::string()) != activity.replay_receipt_sha256 ||
+                    wrapper_metadata.at("result_bytes").get<std::string>() != result_bytes) return false;
+        } else {
+            bool result_matches = (archived_result == result_bytes);
+            if (!result_matches) {
+                try {
+                    const json parsed_rb = json::parse(result_bytes);
+                    if (parsed_rb.is_object() && parsed_rb.contains("plain_text_response") &&
+                            parsed_rb.at("plain_text_response").is_string() &&
+                            parsed_rb.at("plain_text_response").get<std::string>() == archived_result) {
+                        result_matches = true;
+                    }
+                } catch (...) {}
+            }
+            if (!result_matches) return false;
+        }
 
         // Recompute the replay request identity from the immutable receipt
         // payload so edited scope/path/context fields cannot be re-bound.
-        std::string material = "tool_replay_v1";
+        std::string material = is_v2 ? "tool_replay_v2" : "tool_replay_v1";
         auto append = [&](const std::string & part) {
             material += std::to_string(part.size());
             material.push_back(':');
@@ -1479,16 +1557,20 @@ bool server_working_state_v2::publish_revision(
                     json receipt_event;
                     if (!a.get_json(id, branch_id, requested.replay_receipt_source_id, receipt_event, error) ||
                             !receipt_event.is_object() || !receipt_event.contains("receipt") ||
-                            !receipt_event.at("receipt").is_object() ||
-                            (receipt_event.value("schema", std::string()) != "read_only_tool_replay_v1" &&
-                                    receipt_event.value("schema", std::string()) != "read_only_tool_attempt_v1") ||
+                            !receipt_event.at("receipt").is_object()) {
+                        error = "working-state v2 activity replay receipt is not a verified scoped archive record";
+                        return false;
+                    }
+                    const std::string receipt_schema = receipt_event.value("schema", std::string());
+                    const bool is_replay_record = receipt_schema == "read_only_tool_replay_v1" ||
+                            receipt_schema == "read_only_tool_replay_v2";
+                    if ((!is_replay_record && receipt_schema != "read_only_tool_attempt_v1") ||
                             receipt_event.at("receipt").value("schema", std::string()) != "read_only_tool_receipt_v1" ||
                             receipt_event.at("receipt").value("receipt_sha256", std::string()) !=
                                     requested.replay_receipt_sha256 ||
                             receipt_event.at("receipt").value("receipt_sha256", std::string()) !=
                                     replay_receipt_sha256(receipt_event.at("receipt")) ||
-                            receipt_event.at("receipt").value("replayable", false) !=
-                                    (receipt_event.value("schema", std::string()) == "read_only_tool_replay_v1") ||
+                            receipt_event.at("receipt").value("replayable", false) != is_replay_record ||
                             receipt_event.at("receipt").value("replayed", true)) {
                         error = "working-state v2 activity replay receipt is not a verified scoped archive record";
                         return false;

@@ -110,8 +110,10 @@ if($qwenMetadata){
  $aliasAt=[array]::IndexOf($argumentsList,'--alias');Check ($argumentsList[$aliasAt+1] -eq $preset.alias) 'custom alias argument'
  [IO.File]::WriteAllText((Join-Path $work 'bad-model.gguf'),'not a gguf')
  Reject {Test-Rdna2ModelPaths $preset @{model=(Join-Path $work 'bad-model.gguf')}} 'non-GGUF model file rejected'
- $tampered=$preset|ConvertTo-Json -Depth 16|ConvertFrom-Json;$tampered.ini.'cache-type-v'='f16';Reject {Test-Rdna2CustomPreset $tampered} 'non-q8 KV custom preset rejected'
- $tampered=$preset|ConvertTo-Json -Depth 16|ConvertFrom-Json;$tampered.ini.np='2';Reject {Test-Rdna2CustomPreset $tampered} 'multi-slot custom preset rejected'
+ $tampered=$preset|ConvertTo-Json -Depth 16|ConvertFrom-Json;$tampered.ini.'cache-type-v'='f16';Check (Test-Rdna2CustomPreset $tampered) 'server-supported f16 KV custom preset accepted'
+ $tampered=$preset|ConvertTo-Json -Depth 16|ConvertFrom-Json;$tampered.ini.'cache-type-v'='bogus-cache';Reject {Test-Rdna2CustomPreset $tampered} 'unsupported KV cache type rejected'
+ $tampered=$preset|ConvertTo-Json -Depth 16|ConvertFrom-Json;$tampered.ini.np='2';Check (Test-Rdna2CustomPreset $tampered) 'multi-slot custom preset accepted (np unlocked)'
+ $tampered=$preset|ConvertTo-Json -Depth 16|ConvertFrom-Json;$tampered.ini.np='0';Reject {Test-Rdna2CustomPreset $tampered} 'zero-slot custom preset rejected'
  $tampered=$preset|ConvertTo-Json -Depth 16|ConvertFrom-Json;$tampered.ini.c='0';Reject {Test-Rdna2CustomPreset $tampered} 'zero-context custom preset rejected'
  $tampered=$preset|ConvertTo-Json -Depth 16|ConvertFrom-Json;$tampered.request.temperature=0.9;Reject {Test-Rdna2CustomPreset $tampered} 'unsupported temperature rejected'
 }
@@ -159,7 +161,9 @@ if($qwenMetadata){
  $oldWarning=$WarningPreference;$WarningPreference='SilentlyContinue';$brokenRows=@(Get-Rdna2CustomPresets $broken);$WarningPreference=$oldWarning
  Check ($brokenRows.Count -eq 0) 'malformed custom entry is skipped'
 }
-Reject {Merge-Rdna2Presets @(@{model_id='model-a.gguf'}) @(@{model_id='MODEL-A.gguf'})} 'duplicate preset IDs rejected'
+$dupMerged=@(Merge-Rdna2Presets @([pscustomobject]@{model_id='model-a.gguf';tag='catalog'}) @([pscustomobject]@{model_id='MODEL-A.gguf';tag='custom'}))
+Check ($dupMerged.Count -eq 1 -and $dupMerged[0].tag -eq 'custom') 'duplicate preset IDs merge with the later source winning'
+Reject {Merge-Rdna2Presets @(@{model_id=' '}) @()} 'preset without an ID rejected'
 
 if($qwenMetadata){
  # Exercise the [C] flow without dialogs by replacing the picker and prompt.

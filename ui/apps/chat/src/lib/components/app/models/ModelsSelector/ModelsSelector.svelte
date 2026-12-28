@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ModelLoadHighlight from '../ModelLoadHighlight.svelte';
+	import ModelsSelectorEmpty from './ModelsSelectorEmpty.svelte';
 	import ModelsSelectorReasoningBadge from './ModelsSelectorReasoningBadge.svelte';
 	import { buttonVariants } from '@ggml-org/llama-ui/ui/button';
 	import * as Tooltip from '@ggml-org/llama-ui/ui/tooltip';
@@ -325,7 +326,7 @@
 			<MODEL_ICON class="size-icon-sm shrink-0" />
 		</span>
 	{:else}
-		<span class="text-caption text-muted-foreground">No models yet.</span>
+		<ModelsSelectorEmpty compact />
 	{/if}
 {:else if ms.isMultiModel}
 	{#if isMobile}

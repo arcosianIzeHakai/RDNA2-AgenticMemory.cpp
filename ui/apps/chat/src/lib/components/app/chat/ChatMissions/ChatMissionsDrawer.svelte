@@ -6,18 +6,27 @@
 	import ArgusMark from './ArgusMark.svelte';
 	import ChatMissionsSuggestions from './ChatMissionsSuggestions.svelte';
 	import MissionApproveDialog from './MissionApproveDialog.svelte';
+	import MissionBoardView from './MissionBoardView.svelte';
 	import MissionCard from './MissionCard.svelte';
 	import MissionDraftDialog from './MissionDraftDialog.svelte';
 	import MissionErrorBoundary from './MissionErrorBoundary.svelte';
+	import MissionMemberExpand from './MissionMemberExpand.svelte';
 	import MissionMembers from './MissionMembers.svelte';
 	import RoundTableMark from './RoundTableMark.svelte';
 	import { conversationsStore, missionsStore } from '#lib/stores/index.ts';
 	import type { MissionNode } from '#lib/types/index.ts';
 	import { isMissionTerminal } from '#lib/utils/missions.ts';
-	import { untrack } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 
 	const MAX_TAIL = 6000;
 	let expanded = $state(false);
+
+	// HUD deep link (?argus_mission=…&argus_member=…): open that member's
+	// Expand tab. The view is then reconstructed from server state like any
+	// other open, so any client reopening the same mission shows the same.
+	onMount(() => {
+		missionsStore.applyDeepLink(typeof location === 'undefined' ? '' : location.search);
+	});
 
 	// Read the drawer's state once per open: no timer, no unbounded loop.
 	// Untrack refresh() so synchronous reads/writes of store.busy cannot re-trigger this effect.
@@ -26,6 +35,7 @@
 			return untrack(() => {
 				void missionsStore.refresh();
 				const timer = setInterval(() => void missionsStore.poll(), 2500);
+
 				return () => clearInterval(timer);
 			});
 		}
@@ -87,7 +97,6 @@
 
 		missionsStore.seedFromMessage(last.content, last.role);
 	}
-
 </script>
 
 {#if missionsStore.drawerOpen}
@@ -112,10 +121,15 @@
 				</p>
 			</div>
 
-			<button class="rounded-md border border-border px-2 py-0.5 text-caption hover:bg-muted"
-				aria-pressed={expanded} onclick={() => (expanded = !expanded)} type="button">
+			<button
+				aria-pressed={expanded}
+				class="rounded-md border border-border px-2 py-0.5 text-caption hover:bg-muted"
+				onclick={() => (expanded = !expanded)}
+				type="button"
+			>
 				{expanded ? 'Compact view' : 'Expand workspace'}
 			</button>
+
 			<button
 				class="rounded-md border border-border px-2 py-0.5 text-caption hover:bg-muted"
 				onclick={() => missionsStore.closeDrawer()}
@@ -148,6 +162,23 @@
 				type="button"
 			>
 				<RoundTableMark class="size-4" /> Round Table
+			</button>
+
+			<button
+				aria-pressed={missionsStore.drawerView === 'expand'}
+				class={[
+					'flex items-center gap-1.5 rounded-md px-2 py-1 text-caption',
+					missionsStore.drawerView === 'expand' ? 'bg-muted font-medium' : 'hover:bg-muted/60',
+					missionsStore.expandedMember ? '' : 'opacity-40'
+				]}
+				disabled={!missionsStore.expandedMember}
+				onclick={() => (missionsStore.drawerView = 'expand')}
+				title={missionsStore.expandedMember
+					? `Expanded: ${missionsStore.expandedMember.model}`
+					: 'Expand a model first'}
+				type="button"
+			>
+				Expand
 			</button>
 
 			<span class="flex-1"></span>
@@ -188,7 +219,17 @@
 
 		<div class="min-h-0 flex-1 overflow-y-auto px-2 py-2">
 			<MissionErrorBoundary label="The missions drawer">
-				{#if missionsStore.drawerView === 'missions'}
+				{#if missionsStore.drawerView === 'expand' && missionsStore.expandedMember}
+					{@const target = missionsStore.expandedMember}
+					{@const targetMission = missionsStore.missionById(target.missionId)}
+					<MissionMemberExpand
+						member={targetMission?.roundTable?.members.find((m) => m.model === target.model) ??
+							null}
+						missionId={target.missionId}
+						model={target.model}
+						tasks={missionsStore.tasksForMember(target.missionId, target.model)}
+					/>
+				{:else if missionsStore.drawerView === 'missions'}
 					<div class="mb-2 flex flex-wrap items-center gap-1.5">
 						<button
 							class="rounded-md bg-primary px-2.5 py-1 text-caption font-medium text-primary-foreground"
@@ -256,11 +297,24 @@
 						</div>
 					{/if}
 				{:else}
-					{#if missionsStore.selected?.roundTable}
+					{#if missionsStore.board}
+						<MissionBoardView
+							review={missionsStore.board}
+							task={missionsStore.board.dodTaskId
+								? missionsStore.dodFor(missionsStore.board.dodTaskId)
+								: missionsStore.selectedDod}
+						/>
+					{:else if missionsStore.selected?.roundTable}
 						{#if expanded && missionsStore.selected.goal}
 							<h2 class="mb-3 text-body font-medium break-words">{missionsStore.selected.goal}</h2>
 						{/if}
-						<MissionMembers expanded={expanded} table={missionsStore.selected.roundTable} state={missionsStore.selected.state} />
+
+						<MissionMembers
+							{expanded}
+							missionId={missionsStore.selectedId}
+							state={missionsStore.selected.state}
+							table={missionsStore.selected.roundTable}
+						/>
 					{:else}
 						<p class="px-2 py-3 text-body-sm text-muted-foreground">
 							Select a mission to view its selected models and reviews.

@@ -9,20 +9,25 @@
 
 import type {
 	ArgusActionResult,
+	ArgusConsultResult,
 	BoardCriterionVerdict,
 	BoardMemberTake,
 	BoardReview,
 	DoDCriterion,
 	DoDTask,
+	InvocationActor,
 	Mission,
+	MissionBackgroundTask,
 	MissionBudgets,
 	MissionDetail,
+	MissionMember,
 	MissionNode,
 	MissionRoundTable,
 	MissionState,
 	MissionStatus,
 	MissionStep,
 	MissionSuggestion,
+	MissionTaskState,
 	MissionTreeUsage
 } from '#lib/types/index.ts';
 
@@ -84,6 +89,214 @@ const MISSION_STATES: MissionState[] = [
 	'aborted',
 	'bounded'
 ];
+const ACTORS: string[] = ['user', 'main_model', 'hud', 'trigger'];
+
+/** The invocation actor (`user|main_model|hud|trigger`); '' when the server omits it. */
+export function readInvocationActor(value: unknown): InvocationActor {
+	const actor = asString(value).toLowerCase();
+
+	return ACTORS.includes(actor) ? (actor as InvocationActor) : '';
+}
+
+/** One round-table member, fully defaulted (prompt/preset/actor included). */
+export function readMissionMember(value: unknown): MissionMember {
+	const m = asRecord(value) ?? {};
+
+	return {
+		actor: readInvocationActor(m.actor ?? m.invocation_actor),
+		backend: asString(m.backend),
+		error: asString(m.error),
+		model: asString(m.model ?? m.name),
+		preset: asString(m.preset ?? m.model_preset),
+		prompt: asString(m.prompt ?? m.input),
+		reasoning: asString(m.reasoning),
+		response: asString(m.response ?? m.answer ?? m.final_answer),
+		review: m.review ?? null,
+		reviewReasoning: asString(m.review_reasoning),
+		reviewToolActivity: asArray(m.review_tool_activity),
+		status: asString(m.status),
+		tokens: asNumber(
+			m.tokens ??
+				m.tokens_used ??
+				asRecord(m.usage)?.total_tokens ??
+				asRecord(m.usage)?.completion_tokens
+		),
+		toolActivity: asArray(m.tool_activity ?? m.tool_calls)
+	};
+}
+
+const TASK_STATES: MissionTaskState[] = [
+	'queued',
+	'running',
+	'blocked',
+	'handoff_pending',
+	'paused',
+	'completed',
+	'failed',
+	'cancelled'
+];
+
+export function readMissionTaskState(value: unknown): MissionTaskState {
+	const state = asString(value).toLowerCase();
+
+	return (TASK_STATES as string[]).includes(state) ? (state as MissionTaskState) : 'unknown';
+}
+
+export function isMissionTaskTerminal(state: MissionTaskState): boolean {
+	return state === 'completed' || state === 'failed' || state === 'cancelled';
+}
+
+export function missionTaskStateLabel(state: MissionTaskState): string {
+	switch (state) {
+		case 'queued':
+			return 'Queued';
+		case 'running':
+			return 'Running';
+		case 'blocked':
+			return 'Blocked';
+		case 'handoff_pending':
+			return 'Waiting for a new owner';
+		case 'paused':
+			return 'Paused';
+		case 'completed':
+			return 'Done';
+		case 'failed':
+			return 'Failed';
+		case 'cancelled':
+			return 'Stopped';
+		default:
+			return 'Unknown';
+	}
+}
+
+/**
+ * Who must answer for this task right now. The no-orphan invariant names one
+ * responsible agent at every instant; when the server names none, say so
+ * plainly instead of inventing an owner.
+ */
+export function taskResponsibleLabel(task: MissionBackgroundTask): string {
+	if (task.owner) {
+		if (task.state === 'handoff_pending')
+			return `${task.owner} handed off — waiting for the next panel model`;
+
+		if (task.state === 'blocked') return `${task.owner} is notified and responsible`;
+
+		return `Responsible: ${task.owner}`;
+	}
+
+	if (task.state === 'handoff_pending') return 'No owner yet — the next panel model adopts it';
+
+	if (isMissionTaskTerminal(task.state)) return 'Finished — no owner needed';
+
+	return 'No responsible agent named yet';
+}
+
+/** One background task (task_list / task_result entry), fully defaulted. */
+export function readMissionTask(value: unknown): MissionBackgroundTask | null {
+	const record = asRecord(value);
+
+	if (!record) return null;
+
+	const id = asString(record.task_id ?? record.id).trim();
+
+	if (!id) return null;
+
+	const command = asRecord(record.command) ?? {};
+	const rawLogs = record.logs ?? record.log_tail ?? record.log;
+
+	return {
+		actor: readInvocationActor(record.actor ?? record.invocation_actor),
+		artifacts: asArray(record.artifacts).map((entry) => asString(entry) || JSON.stringify(entry)),
+		commandKind: asString(command.kind ?? record.command_kind),
+		commandScript: asString(command.script ?? record.command_script),
+		createdMs: asNumber(record.created_unix_ms ?? record.created_ms),
+		cwd: asString(command.cwd ?? record.cwd),
+		error: asString(record.error),
+		id,
+		logs:
+			typeof rawLogs === 'string'
+				? rawLogs
+				: asArray(rawLogs)
+						.map((entry) => asString(entry))
+						.filter(Boolean)
+						.join('\n'),
+		missionId: asString(record.mission_id),
+		onDone: asString(record.on_done),
+		owner: asString(record.owner ?? record.responsible_agent ?? record.owner_model),
+		state: readMissionTaskState(record.state ?? record.status),
+		title: asString(record.title) || id,
+		updatedMs: asNumber(record.updated_unix_ms ?? record.updated_ms)
+	};
+}
+
+/** Every background task in a task_list / task_result / mission payload. */
+export function readMissionTasks(payload: unknown): MissionBackgroundTask[] {
+	const record = asRecord(payload);
+	const nested = asRecord(record?.result);
+	const source = Array.isArray(payload)
+		? payload
+		: asArray(record?.tasks ?? nested?.tasks ?? (record?.task_id || record?.id ? [payload] : []));
+	const out: MissionBackgroundTask[] = [];
+	const seen = new Set<string>();
+
+	for (const entry of source) {
+		const task = readMissionTask(entry);
+
+		if (!task || seen.has(task.id)) continue;
+
+		seen.add(task.id);
+		out.push(task);
+	}
+
+	return out;
+}
+
+/** The argus_consult answer, fully defaulted (never throws). */
+export function readConsultResult(payload: unknown): ArgusConsultResult {
+	const record = asRecord(payload) ?? {};
+	const result = asRecord(record.result) ?? record;
+
+	return {
+		members: asArray(result.members)
+			.map(readMissionMember)
+			.filter((member) => member.model),
+		missionId: asString(result.mission_id),
+		synthesis: asString(result.synthesis ?? result.selected_answer)
+	};
+}
+
+/** Exact prompts from an argus_mission_transcript payload, by model name. */
+export function readTranscriptPrompts(payload: unknown): Array<{ model: string; prompt: string }> {
+	const record = asRecord(payload);
+
+	if (!record) return [];
+
+	const out: Array<{ model: string; prompt: string }> = [];
+	const collect = (entries: unknown[]): void => {
+		for (const entry of entries) {
+			const member = readMissionMember(entry);
+
+			if (member.model && member.prompt) out.push({ model: member.model, prompt: member.prompt });
+		}
+	};
+
+	collect(asArray(record.members));
+
+	if (out.length === 0) collect(asArray(record.transcripts));
+
+	if (out.length === 0) {
+		// a step-shaped transcript: input is the prompt that step ran with
+		for (const entry of asArray(record.steps)) {
+			const step = asRecord(entry);
+			const prompt = asString(step?.input ?? step?.prompt);
+			const model = asString(step?.model ?? step?.actor);
+
+			if (model && prompt) out.push({ model, prompt });
+		}
+	}
+
+	return out;
+}
 
 export function readMissionState(value: unknown): MissionState {
 	const state = asString(value).toLowerCase();
@@ -144,29 +357,27 @@ function readMissionStep(value: unknown, index: number): MissionStep {
 
 export function readMissionRoundTable(value: unknown): MissionRoundTable | null {
 	const r = asRecord(value);
+
 	if (!r || !Array.isArray(r.models)) return null;
+
 	const live = asRecord(r.live);
+
 	return {
-		resumePhase: asString(r.resume_phase),
-		live: live ? { reasoning: asString(live.reasoning), content: asString(live.content),
-			toolActivity: asArray(live.tool_activity) } : null,
-		models: r.models.map((m) => asString(m)).filter(Boolean),
-		phase: asString(r.phase),
-		memberIndex: asNumber(r.member_index),
-		reviewIndex: asNumber(r.review_index),
-		paused: asBoolean(r.paused),
 		error: asString(r.error),
-		members: asArray(r.members).map((entry) => {
-			const m = asRecord(entry) ?? {};
-			return {
-				model: asString(m.model), status: asString(m.status),
-				reasoning: asString(m.reasoning), response: asString(m.response),
-				toolActivity: asArray(m.tool_activity), review: m.review ?? null,
-				reviewReasoning: asString(m.review_reasoning),
-				reviewToolActivity: asArray(m.review_tool_activity),
-				error: asString(m.error)
-			};
-		})
+		live: live
+			? {
+					content: asString(live.content),
+					reasoning: asString(live.reasoning),
+					toolActivity: asArray(live.tool_activity)
+				}
+			: null,
+		memberIndex: asNumber(r.member_index),
+		members: asArray(r.members).map(readMissionMember),
+		models: r.models.map((m) => asString(m)).filter(Boolean),
+		paused: asBoolean(r.paused),
+		phase: asString(r.phase),
+		resumePhase: asString(r.resume_phase),
+		reviewIndex: asNumber(r.review_index)
 	};
 }
 
@@ -183,7 +394,7 @@ export function readMission(value: unknown): Mission | null {
 	const steps = asArray(record.steps).map(readMissionStep);
 
 	return {
-		roundTable: readMissionRoundTable(record.round_table),
+		actor: readInvocationActor(record.actor ?? record.invocation_actor),
 		budgets: readBudgets(record.budgets),
 		createdMs: asNumber(record.created_unix_ms),
 		depth: Math.max(0, asNumber(record.depth)),
@@ -194,6 +405,7 @@ export function readMission(value: unknown): Mission | null {
 		promoted: asBoolean(record.promoted),
 		returned: asBoolean(record.returned),
 		rootId: asString(record.root_id),
+		roundTable: readMissionRoundTable(record.round_table),
 		startedMs: asNumber(record.started_unix_ms),
 		state: readMissionState(record.state),
 		steps,
@@ -545,12 +757,18 @@ function readMemberTake(value: unknown): BoardMemberTake | null {
 	if (!name) return null;
 
 	return {
+		actor: readInvocationActor(record.actor ?? record.invocation_actor),
 		answer: asString(record.answer ?? record.final_answer),
 		backend: asString(record.backend),
 		elapsedMs: asNumber(record.elapsed_ms),
 		error: asString(record.error),
 		name,
-		ok: asBoolean(record.ok)
+		ok: asBoolean(record.ok),
+		preset: asString(record.preset ?? record.model_preset),
+		prompt: asString(record.prompt ?? record.input),
+		reasoning: asString(record.reasoning),
+		tokens: asNumber(record.tokens ?? record.tokens_used),
+		toolActivity: asArray(record.tool_activity ?? record.tool_calls)
 	};
 }
 
@@ -634,12 +852,18 @@ export function readRoundtableReview(payload: unknown): BoardReview | null {
 				.find((answer) => answer && asBoolean(answer.ok) === false);
 
 			return {
+				actor: readInvocationActor(model.actor ?? model.invocation_actor ?? lastAnswer?.actor),
 				answer: asString(model.final_answer),
-				backend: asString(lastAnswer?.backend),
-				elapsedMs: 0,
+				backend: asString(lastAnswer?.backend ?? model.backend),
+				elapsedMs: asNumber(model.elapsed_ms),
 				error: asString(failed?.error),
 				name,
-				ok: asBoolean(model.ok)
+				ok: asBoolean(model.ok),
+				preset: asString(model.preset ?? model.model_preset ?? lastAnswer?.preset),
+				prompt: asString(model.prompt ?? model.input ?? lastAnswer?.prompt ?? lastAnswer?.input),
+				reasoning: asString(model.reasoning ?? lastAnswer?.reasoning),
+				tokens: asNumber(model.tokens ?? lastAnswer?.tokens),
+				toolActivity: asArray(model.tool_activity ?? lastAnswer?.tool_activity)
 			};
 		})
 		.filter((entry): entry is BoardMemberTake => entry !== null);

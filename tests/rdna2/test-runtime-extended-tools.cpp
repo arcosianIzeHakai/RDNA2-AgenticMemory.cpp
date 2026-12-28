@@ -4,6 +4,7 @@
 // These checks are component/HTTP-fixture results. They are not live ROCm
 // inference, external-client qualification, or a performance measurement.
 #include "server-runtime-hub.h"
+#include "server-delegation-scope.h"
 #include "server-capability-pack.h"
 #include "server-tool-output-shaper.h"
 #include "hash/hash.h"
@@ -185,19 +186,10 @@ void test_mmap_file(RuntimeHub & hub, const std::filesystem::path & workspace) {
     require(outside.value("ok", false) == false, "mmap_file reported success for an outside-workspace path");
 }
 
-// ipc_dispatch: refused by runtime policy until the operator flag is given,
-// then performs one bounded round trip over the shared-memory bus.
+// ipc_dispatch: always in the manifest (no feature flag); the two-key gate
+// still applies, then it performs one bounded round trip over the shared bus.
 void test_ipc_dispatch(RuntimeHub & hub) {
-    RuntimeHub::configure_runtime_tools(true, false, false);
-
-    const auto denied = run_tool(hub, "ipc_dispatch", {{"tag", "rdna2-test-ipc"}, {"opcode", 7}, {"payload_hex", "a1b2"}});
-    require(denied.value("ok", false) == false, "ipc_dispatch ran while the IPC capability was disabled");
-    require(denied.value("error", std::string()).find("disabled by runtime policy") != std::string::npos,
-            "ipc_dispatch did not report the policy refusal: " + denied.dump());
-    require(denied.value("required_flag", std::string()) == "--runtime-extended-tools-allow-ipc",
-            "ipc_dispatch refusal did not name the required flag: " + denied.dump());
-
-    RuntimeHub::configure_runtime_tools(true, false, true);
+    require(RuntimeHub::extended_tools_enabled(), "extended runtime tools must be unconditional");
     grant_two_key(hub, "ipc_dispatch", "");
 
     const auto round_trip = run_tool(hub, "ipc_dispatch",
@@ -215,21 +207,10 @@ void test_ipc_dispatch(RuntimeHub & hub) {
             "ipc_dispatch did not report the missing two-key confirmation: " + unconfirmed.dump());
 }
 
-// compile_and_load_extension: refused by runtime policy until the operator
-// flag is given; then it must reach the compiler stage and fail closed with
-// an explicit reason when no compiler is available.
+// compile_and_load_extension: always in the manifest (no feature flag); it
+// must reach the compiler stage and fail closed with an explicit reason
+// when no compiler is available.
 void test_compile_and_load_extension(RuntimeHub & hub) {
-    RuntimeHub::configure_runtime_tools(true, false, true);
-
-    const auto denied = run_tool(hub, "compile_and_load_extension",
-            {{"name", "probe"}, {"cpp_source", "extern \"C\" __declspec(dllexport) int rdna2_ext_entry(const char*, char*, size_t){return 0;}"}});
-    require(denied.value("ok", false) == false, "compile_and_load_extension ran while the compile capability was disabled");
-    require(denied.value("error", std::string()).find("disabled by runtime policy") != std::string::npos,
-            "compile_and_load_extension did not report the policy refusal: " + denied.dump());
-    require(denied.value("required_flag", std::string()) == "--runtime-extended-tools-allow-compile",
-            "compile_and_load_extension refusal did not name the required flag: " + denied.dump());
-
-    RuntimeHub::configure_runtime_tools(true, true, true);
     grant_two_key(hub, "compile_and_load_extension", "");
 
     const auto attempted = run_tool(hub, "compile_and_load_extension",
@@ -293,14 +274,17 @@ void test_spawn_agent(RuntimeHub & hub) {
 
     const auto first = run_tool(hub, "spawn_agent", {{"role", "reviewer"}, {"prompt", "review the manifest"}});
     if (!first.value("ok", false)) {
-        // No backend at all is a documented refusal; a backend that ran but
-        // returned an invalid envelope is a measured backend failure. Both
-        // must name a concrete reason instead of failing silently.
+        // No delegated-turn backend installed (this test process loads no
+        // model): spawn_agent must refuse as subagent_backend_unavailable —
+        // the CPU helper never serves delegated turns, so no other refusal
+        // shape is acceptable here.
         const auto reason = first.value("reason_code", std::string());
-        require(reason == "subagent_backend_unavailable" || reason == "backend_failed",
+        require(reason == "subagent_backend_unavailable",
                 "spawn_agent refused without reporting the missing sub-agent backend: " + first.dump());
         require(!first.value("error", std::string()).empty(),
                 "spawn_agent refused without an explicit error: " + first.dump());
+        require(!first.contains("backend"),
+                "spawn_agent refusal must not carry a backend label: " + first.dump());
     } else {
         require(first.value("sub_agent_branch_id", std::string()) == "subagent" &&
                 first.contains("output"),
@@ -316,6 +300,8 @@ void test_spawn_agent(RuntimeHub & hub) {
     const auto delegated = run_tool(hub, "spawn_agent",
             {{"role", "reviewer"}, {"prompt", "review the manifest"}, {"context_slice", "ctx"}});
     require(delegated.value("ok", false), "spawn_agent did not run with a registered sub-agent backend: " + delegated.dump());
+    require(!delegated.contains("backend"),
+            "spawn_agent is a thin delegated-turn entry on the resident model; no backend label may be emitted: " + delegated.dump());
     require(delegated.value("output", std::string()).find("subagent:") == 0 &&
             delegated.value("output", std::string()).find("review the manifest") != std::string::npos,
             "spawn_agent did not return the sub-agent result: " + delegated.dump());
@@ -323,6 +309,465 @@ void test_spawn_agent(RuntimeHub & hub) {
             "spawn_agent did not isolate the sub-agent conversation: " + delegated.dump());
     require(delegated.value("sub_agent_branch_id", std::string()) == "subagent",
             "spawn_agent did not use an isolated sub-agent branch: " + delegated.dump());
+}
+
+// fix17-finish1 (A5): Argus engineer reasoning runs on the delegated
+// main-model handler installed via set_rlm_subcall_handler — never the CPU
+// helper. The handler is resolved at call time, so installing (or clearing)
+// it after hub init changes the next step's outcome. Negatives: no handler,
+// a throwing handler, and an empty handler reply all refuse honestly inside
+// the Argus mutex without killing the process and without any CPU call.
+void test_argus_reason_main_model_backend(RuntimeHub & hub) {
+    namespace argus = server_argus;
+    auto & rt = hub.argus();
+    require(rt.is_open(), "argus runtime is not open in the hub fixture");
+    server_argus::budgets bounds;
+    bounds.max_steps = 8;
+    bounds.max_wall_ms = 60000;
+    bounds.max_tokens = 1000;
+    bounds.allowed_tools = {"repo_search"};
+    const auto started = rt.start_mission(argus::role::manager,
+            "A5 main-model reason fixture", bounds);
+    require(started.ok, "A5 fixture mission did not start: " + started.reason);
+
+    std::string seen_prompt;
+    hub.set_rlm_subcall_handler([&seen_prompt](const std::string & prompt, const std::string & slice) {
+        seen_prompt = prompt + "|" + slice;
+        return std::string("searched via the main model");
+    });
+    const auto step = rt.step(argus::role::engineer, started.mission_id, "repo_search",
+            {{"query", "argus-a5"}});
+    require(step.ok, "engineer step refused with a main-model handler installed: " + step.reason);
+    require(seen_prompt.find("Argus engineer step") != std::string::npos &&
+            seen_prompt.find("repo_search") != std::string::npos,
+            "reason prompt did not reach the delegated handler: " + seen_prompt);
+    argus::mission view;
+    require(rt.get_mission(started.mission_id, view) && view.steps.size() == 1,
+            "A5 step was not recorded on the mission");
+    require(view.steps[0].output == "searched via the main model",
+            "step output is not the delegated handler output: " + view.steps[0].output);
+    require(view.steps[0].tokens == 0 && view.tokens_used == 0,
+            "handler returns no token count; tokens must stay honestly unknown (0), not estimated");
+
+    // Negative: no handler installed -> honest refusal, no CPU fallback.
+    hub.set_rlm_subcall_handler(server_workspace_index::RlmSandbox::LlmSubcallFn{});
+    const auto no_handler = rt.step(argus::role::engineer, started.mission_id, "repo_search",
+            {{"query", "argus-a5"}});
+    require(!no_handler.ok && no_handler.refused &&
+            no_handler.reason.find("no main-model reasoning backend installed; load a model first") != std::string::npos,
+            "step without a handler must refuse honestly: " + no_handler.reason);
+
+    // Negative: a throwing handler is captured as an error, never propagated
+    // into the Argus mutex; the process and the mission survive.
+    hub.set_rlm_subcall_handler([](const std::string &, const std::string &) -> std::string {
+        throw std::runtime_error("boom-a5");
+    });
+    const auto throwing = rt.step(argus::role::engineer, started.mission_id, "repo_search",
+            {{"query", "argus-a5"}});
+    require(!throwing.ok && throwing.refused &&
+            throwing.reason.find("main-model reasoning backend failed: boom-a5") != std::string::npos,
+            "throwing handler must be captured as a refusal: " + throwing.reason);
+
+    // Negative: an empty handler reply is a refusal, not a fabricated note.
+    hub.set_rlm_subcall_handler([](const std::string &, const std::string &) { return std::string(); });
+    const auto empty = rt.step(argus::role::engineer, started.mission_id, "repo_search",
+            {{"query", "argus-a5"}});
+    require(!empty.ok && empty.refused &&
+            empty.reason.find("main-model reasoning backend returned no output") != std::string::npos,
+            "empty handler reply must refuse: " + empty.reason);
+
+    // Recovery: a working handler serves the next step on the same mission.
+    hub.set_rlm_subcall_handler([](const std::string &, const std::string &) {
+        return std::string("recovered via the main model");
+    });
+    const auto recovered = rt.step(argus::role::engineer, started.mission_id, "repo_search",
+            {{"query", "argus-a5"}});
+    require(recovered.ok, "step did not recover with a restored handler: " + recovered.reason);
+    hub.set_rlm_subcall_handler(server_workspace_index::RlmSandbox::LlmSubcallFn{});
+}
+
+// fix17-finish2 (A5 router mode): hub-local steps in the ROUTER process have
+// no single-model host handler (load_model never runs there). The router
+// installs a rich delegated-completion handler instead
+// (set_router_delegated_completion): it resolves the resident child model at
+// call time and reports real usage tokens. Negatives: handler absent,
+// error-returning (no resident model), throwing, and empty-output router
+// handlers all refuse honestly; a working handler records its output AND
+// its real token count on the step, and spawn_agent delegates through the
+// adapter the installer puts into the RLM subcall slot.
+// fix17-review item 3: backend clearing lifecycle. Installing a fake
+// single-model handler makes spawn_agent work; clearing it must clear the
+// RLM subcall and availability (spawn and Argus reason refuse honestly);
+// installing the other source (router) works again; clearing one source
+// must not clear the other.
+void test_backend_clearing_lifecycle(RuntimeHub & hub) {
+    using subcall_t = server_workspace_index::RlmSandbox::LlmSubcallFn;
+    const auto spawn_ok = [&hub]() {
+        const auto r = run_tool(hub, "spawn_agent",
+                {{"role", "reviewer"}, {"prompt", "lifecycle probe"}, {"context_slice", "ctx"}});
+        return r.value("ok", false);
+    };
+    hub.set_router_delegated_completion(RuntimeHub::router_completion_fn{});
+    hub.set_rlm_subcall_handler(subcall_t{});
+    require(!hub.subagent_backend_available(), "no source installed: backend must be unavailable");
+    require(!spawn_ok(), "spawn_agent must refuse with no backend installed");
+
+    hub.set_rlm_subcall_handler([](const std::string &, const std::string &) {
+        return std::string("single-source answer");
+    });
+    require(hub.subagent_backend_available(), "single handler installed: backend available");
+    require(spawn_ok(), "spawn_agent must work with the single-model handler");
+
+    hub.set_rlm_subcall_handler(subcall_t{});
+    require(!hub.subagent_backend_available(),
+            "clearing the single handler must clear availability");
+    require(!spawn_ok(), "spawn_agent must refuse after the single handler is cleared");
+
+    hub.set_router_delegated_completion(
+            [](const std::string &, std::string & output, int64_t & tokens, std::string &) -> bool {
+                output = "router-source answer";
+                tokens = 1;
+                return true;
+            });
+    require(hub.subagent_backend_available(), "router handler installed: backend available");
+    require(spawn_ok(), "spawn_agent must work with the router handler");
+
+    // Clearing the router must not clear a single-model handler installed
+    // underneath it: availability stays true and spawn still works via the
+    // restored single fn.
+    hub.set_rlm_subcall_handler([](const std::string &, const std::string &) {
+        return std::string("single-source answer");
+    });
+    hub.set_router_delegated_completion(RuntimeHub::router_completion_fn{});
+    require(hub.subagent_backend_available(),
+            "clearing router must not clear the single-model source");
+    require(spawn_ok(), "spawn_agent must work via the restored single handler");
+
+    // And symmetrically: clearing the single source while only it remains
+    // leaves nothing.
+    hub.set_rlm_subcall_handler(subcall_t{});
+    require(!hub.subagent_backend_available() && !spawn_ok(),
+            "clearing the last source must make spawn_agent refuse again");
+
+    // fix17-review item 4: the injection-site filter helper keeps only
+    // allowlisted tools from the fully merged (client+runtime) list.
+    const auto merged = RuntimeHub::with_runtime_tools(common_json::array(), false);
+    const auto filtered = RuntimeHub::filter_tools_by_allowed(merged, {"spawn_agent"});
+    bool saw_spawn = false, saw_other = false;
+    for (const auto & tool : filtered) {
+        const std::string name = tool.at("function").value("name", std::string());
+        if (name == "spawn_agent") saw_spawn = true;
+        if (name == "glance") saw_other = true;
+    }
+    require(saw_spawn && !saw_other && filtered.size() == 1,
+            "filter_tools_by_allowed must keep only allowlisted tools from the merged list");
+    require(RuntimeHub::filter_tools_by_allowed(merged, {}).size() == merged.size(),
+            "empty allowlist must leave the merged list unchanged");
+
+    // fix17-review item 9: stale caller-supplied versions are ignored at
+    // execute; fresh live resolution mismatches the recorded binding and
+    // refuses BEFORE dispatch (stale, not needs_reconcile).
+    const auto recorded = run_tool(hub, "gui_action_memo",
+            {{"op", "record"}, {"ui_state_sha256", "ui-stale-fixture"},
+             {"history_sha256", "hist-stale-fixture"},
+             {"action", {{"tool", "uia_invoke"}, {"args", {{"name", "Save"}}}}},
+             {"source_id", "display:0"}, {"visual_version", 999999},
+             {"uia_version", 999999}, {"action_state_version", 999999}});
+    require(recorded.value("stored", false), "memo record must store: " + recorded.dump());
+    const auto executed = run_tool(hub, "gui_action_memo",
+            {{"op", "execute"}, {"ui_state_sha256", "ui-stale-fixture"},
+             {"history_sha256", "hist-stale-fixture"},
+             {"source_id", "display:0"}, {"visual_version", 999999},
+             {"uia_version", 999999}, {"action_state_version", 999999}});
+    require(!executed.value("auto_executed", true) && !executed.value("dispatched", true) &&
+            executed.value("state", std::string()) == "stale",
+            "stale-version execute must refuse pre-dispatch as stale: " + executed.dump());
+}
+
+void test_argus_reason_router_delegated_backend(RuntimeHub & hub) {
+    namespace argus = server_argus;
+    auto & rt = hub.argus();
+    require(rt.is_open(), "argus runtime is not open in the router-delegated fixture");
+    server_argus::budgets bounds;
+    bounds.max_steps = 8;
+    bounds.max_wall_ms = 60000;
+    bounds.max_tokens = 1000;
+    bounds.allowed_tools = {"repo_search"};
+    const auto started = rt.start_mission(argus::role::manager,
+            "A5 router-delegated reason fixture", bounds);
+    require(started.ok, "router fixture mission did not start: " + started.reason);
+
+    // Negative: no router handler and no host handler -> the same honest
+    // refusal as finish1 (no CPU fallback, no fabricated note).
+    hub.set_router_delegated_completion(RuntimeHub::router_completion_fn{});
+    hub.set_rlm_subcall_handler(server_workspace_index::RlmSandbox::LlmSubcallFn{});
+    const auto absent = rt.step(argus::role::engineer, started.mission_id, "repo_search",
+            {{"query", "argus-router"}});
+    require(!absent.ok && absent.refused &&
+            absent.reason.find("no main-model reasoning backend installed; load a model first") != std::string::npos,
+            "step with no router handler must refuse honestly: " + absent.reason);
+
+    // Negative: router handler refuses (no resident model loaded).
+    hub.set_router_delegated_completion(
+            [](const std::string &, std::string &, int64_t &,
+                    std::string & error) -> bool {
+                error = "no resident model loaded in router; load a model first";
+                return false;
+            });
+    const auto no_resident = rt.step(argus::role::engineer, started.mission_id, "repo_search",
+            {{"query", "argus-router"}});
+    require(!no_resident.ok && no_resident.refused &&
+            no_resident.reason.find("engineer reasoning failed: no resident model loaded in router; load a model first") != std::string::npos,
+            "router refusal must reach the step verbatim: " + no_resident.reason);
+
+    // Negative: a throwing router handler is captured, never propagated.
+    hub.set_router_delegated_completion(
+            [](const std::string &, std::string &, int64_t &, std::string &) -> bool {
+                throw std::runtime_error("boom-router");
+            });
+    const auto throwing = rt.step(argus::role::engineer, started.mission_id, "repo_search",
+            {{"query", "argus-router"}});
+    require(!throwing.ok && throwing.refused &&
+            throwing.reason.find("router-delegated reasoning backend failed: boom-router") != std::string::npos,
+            "throwing router handler must be captured as a refusal: " + throwing.reason);
+
+    // Negative: empty output is a refusal and charges no tokens.
+    hub.set_router_delegated_completion(
+            [](const std::string &, std::string & output, int64_t & tokens, std::string &) -> bool {
+                output.clear();
+                tokens = 7;
+                return true;
+            });
+    const auto empty = rt.step(argus::role::engineer, started.mission_id, "repo_search",
+            {{"query", "argus-router"}});
+    require(!empty.ok && empty.refused &&
+            empty.reason.find("router-delegated reasoning backend returned no output") != std::string::npos,
+            "empty router reply must refuse: " + empty.reason);
+
+    // Success: prompt reaches the router handler, output is recorded, and
+    // the REAL token count comes back (not the host path's honest zero).
+    // Delegation identity (STEP 3): reason_ has no /tools scope, so the hub
+    // wrapper must establish the lease explicitly (default/argus/main);
+    // the router handler must observe exactly that identity.
+    std::string seen_prompt;
+    server_memory_archive::identity seen_owner;
+    hub.set_router_delegated_completion(
+            [&seen_prompt, &seen_owner](const std::string & prompt, std::string & output,
+                    int64_t & tokens, std::string &) -> bool {
+                seen_prompt = prompt;
+                seen_owner = server_delegation_scope::current;
+                output = "router searched via the resident model";
+                tokens = 42;
+                return true;
+            });
+    const auto step = rt.step(argus::role::engineer, started.mission_id, "repo_search",
+            {{"query", "argus-router"}});
+    require(step.ok, "engineer step refused with a router handler installed: " + step.reason);
+    require(seen_prompt.find("Argus engineer step") != std::string::npos &&
+            seen_prompt.find("repo_search") != std::string::npos,
+            "reason prompt did not reach the router handler: " + seen_prompt);
+    require(seen_owner.profile_id == "default" && seen_owner.conversation_id == "argus" &&
+            seen_owner.branch_id == "main",
+            "Argus reason_ must establish delegation identity default/argus/main, got " +
+            seen_owner.profile_id + "/" + seen_owner.conversation_id + "/" + seen_owner.branch_id);
+    require(!server_delegation_scope::current,
+            "delegation lease must be restored after the reason_ call");
+    argus::mission view;
+    require(rt.get_mission(started.mission_id, view) && view.steps.size() == 1,
+            "router step was not recorded on the mission");
+    require(view.steps[0].output == "router searched via the resident model",
+            "step output is not the router handler output: " + view.steps[0].output);
+    require(view.steps[0].tokens == 42 && view.tokens_used == 42,
+            "router handler token count must be recorded as reported (42), not dropped to 0");
+
+    // spawn_agent on the router hub delegates through the adapter the
+    // installer puts into the RLM subcall slot (the /tools-on-router path).
+    // The execute_tool lease (rdna2/conv-extended-tools/main from run_tool)
+    // must reach the router handler unchanged — the adapter preserves an
+    // existing caller scope and only establishes its own when absent.
+    server_memory_archive::identity spawn_owner;
+    hub.set_router_delegated_completion(
+            [&spawn_owner](const std::string & prompt, std::string & output, int64_t & tokens,
+                    std::string &) -> bool {
+                spawn_owner = server_delegation_scope::current;
+                output = nlohmann::json{{"answer",
+                        "router-spawn:" + prompt}}.dump();
+                tokens = 3;
+                return true;
+            });
+    const auto delegated = run_tool(hub, "spawn_agent",
+            {{"role", "reviewer"}, {"prompt", "review via router"}, {"context_slice", "ctx"}});
+    require(delegated.value("ok", false),
+            "spawn_agent did not delegate through the router adapter: " + delegated.dump());
+    require(spawn_owner.profile_id == "rdna2" &&
+            spawn_owner.conversation_id == "conv-extended-tools" &&
+            spawn_owner.branch_id == "main",
+            "spawn_agent delegation must inherit the execute_tool scope, got " +
+            spawn_owner.profile_id + "/" + spawn_owner.conversation_id + "/" + spawn_owner.branch_id);
+    require(delegated.value("output", std::string()).find("router-spawn:") == 0 &&
+            delegated.value("output", std::string()).find("review via router") != std::string::npos,
+            "spawn_agent did not return the router handler result: " + delegated.dump());
+
+    hub.set_router_delegated_completion(RuntimeHub::router_completion_fn{});
+    hub.set_rlm_subcall_handler(server_workspace_index::RlmSandbox::LlmSubcallFn{});
+}
+
+// Designated board evaluator: a user-designated model (signal field, else
+// LLAMA_RUNTIME_BOARD_EVALUATOR_MODEL) picks the winner through the board
+// model host; undesignated, unavailable, or an invalid reply all leave the
+// agreement selection standing with the failure recorded — never a garbage
+// pick, never the CPU helper.
+class fake_evaluator_board_host : public server_runtime_hub::board_model_host {
+public:
+    std::map<std::string, std::string> answers;
+    std::string evaluator_reply;
+    bool evaluator_load_ok = true;
+    std::vector<std::string> list_models() const override {
+        return {"member-a", "member-b", "member-c", "evaluator-x"};
+    }
+    bool load(const std::string & name, std::string & error) override {
+        if (name == "evaluator-x" && !evaluator_load_ok) {
+            error = "scripted evaluator load failure";
+            return false;
+        }
+        return true;
+    }
+    bool unload(const std::string &, std::string &) override { return true; }
+    std::string last_evaluator_prompt;
+    bool generate(const std::string & name, const std::string & prompt, std::string & output, std::string &) override {
+        if (name == "evaluator-x") { last_evaluator_prompt = prompt; output = evaluator_reply; return true; }
+        const auto it = answers.find(name);
+        output = it == answers.end() ? std::string() : it->second;
+        return true;
+    }
+};
+
+void test_board_designated_evaluator(RuntimeHub & hub, const std::filesystem::path & workspace) {
+    const auto model_file = [&](const std::string & name, size_t bytes) {
+        const auto path = workspace / name;
+        write_file(path, std::string(bytes, 'x'));
+        std::string shown = path.u8string();
+        std::replace(shown.begin(), shown.end(), '\\', '/');
+        return shown;
+    };
+    const std::string catalogue_path = (workspace / "board-evaluator-catalogue.json").u8string();
+    {
+        std::ofstream out(catalogue_path);
+        out << "{\"models\":["
+            << "{\"model_id\":\"member-a\",\"ini\":{\"model\":\"" << model_file("member-a.gguf", 3000) << "\",\"c\":\"4096\"}},"
+            << "{\"model_id\":\"member-b\",\"ini\":{\"model\":\"" << model_file("member-b.gguf", 2000) << "\",\"c\":\"4096\"}},"
+            << "{\"model_id\":\"member-c\",\"ini\":{\"model\":\"" << model_file("member-c.gguf", 1000) << "\",\"c\":\"4096\"}}"
+            << "]}";
+    }
+    fake_evaluator_board_host host;
+    host.answers = {
+        {"member-a", "the cat sat on the mat"},
+        {"member-b", "the cat sat on a mat"},
+        {"member-c", "quantum chromodynamics confines quarks"},
+    };
+    hub.set_board_model_host(&host);
+    set_env("LLAMA_RUNTIME_BOARD_EVALUATOR_MODEL", "");
+    server_runtime_hub::board_signal signal;
+    signal.reason = "unit";
+    signal.conversation_id = "board-evaluator-conv";
+    signal.branch_id = "main";
+
+    // Undesignated: agreement stands (member-a/member-b agree, member-c does not).
+    auto decision = hub.run_board(signal, "Pick the correct physics statement.", catalogue_path, 3);
+    require(decision.selection_basis == "agreement",
+            "undesignated board must keep agreement basis: " + decision.selection_basis);
+    require(decision.selected_member == "member-a",
+            "undesignated board must keep the agreement winner: " + decision.selected_member);
+    require(decision.evaluator_model.empty() && decision.evaluator_error.empty(),
+            "undesignated board must not record an evaluator");
+
+    // Designated via the signal field: evaluator picks candidate 3, against agreement.
+    signal.evaluator_model = "evaluator-x";
+    host.evaluator_reply = "3 - the quantum answer is the only one that is actually correct.";
+    decision = hub.run_board(signal, "Pick the correct physics statement.", catalogue_path, 3);
+    require(decision.selection_basis == "designated_model",
+            "designated evaluator pick must set designated_model basis: " + decision.selection_basis);
+    require(decision.selected_member == "member-c",
+            "designated evaluator pick must select its candidate: " + decision.selected_member);
+    require(decision.helper_choice == 3,
+            "designated evaluator pick must fill helper_choice for compat readers");
+    require(decision.helper_verdict.find("quantum") != std::string::npos,
+            "designated evaluator reason must fill helper_verdict for compat readers: " + decision.helper_verdict);
+    require(decision.evaluator_model == "evaluator-x" && decision.evaluator_error.empty(),
+            "designated evaluator success must record the model and no error");
+
+    // Designated but unavailable: load fails, agreement stands, error recorded.
+    host.evaluator_load_ok = false;
+    decision = hub.run_board(signal, "Pick the correct physics statement.", catalogue_path, 3);
+    require(decision.selection_basis == "agreement" && decision.selected_member == "member-a",
+            "unavailable evaluator must leave the agreement selection standing");
+    require(decision.evaluator_model == "evaluator-x" && !decision.evaluator_error.empty(),
+            "unavailable evaluator must record model and error");
+    host.evaluator_load_ok = true;
+
+    // Negative: out-of-range pick (99 of 3) is invalid — agreement stands.
+    host.evaluator_reply = "99 - trust me, candidate ninety-nine.";
+    decision = hub.run_board(signal, "Pick the correct physics statement.", catalogue_path, 3);
+    require(decision.selection_basis == "agreement" && decision.selected_member == "member-a",
+            "out-of-range evaluator pick must never become a garbage selection");
+    require(!decision.evaluator_error.empty(),
+            "invalid evaluator reply must record evaluator_error");
+
+    // Negative: no candidate number at all — agreement stands.
+    host.evaluator_reply = "no candidate stands out to me.";
+    decision = hub.run_board(signal, "Pick the correct physics statement.", catalogue_path, 3);
+    require(decision.selection_basis == "agreement" && decision.selected_member == "member-a",
+            "numberless evaluator reply must leave agreement standing");
+    require(!decision.evaluator_error.empty(),
+            "numberless evaluator reply must record evaluator_error");
+
+    // fix17-review item 2: anchored strict parse. Signs, decimals, and
+    // prose-embedded digits are rejected (agreement stands); a leading
+    // integer followed by whitespace/delimiter or end-of-reply is valid.
+    signal.evaluator_model = "evaluator-x";
+    set_env("LLAMA_RUNTIME_BOARD_EVALUATOR_MODEL", "");
+    for (const char * bad : {"-1", "1.5", "candidate 2", "", "+2 - signed"}) {
+        host.evaluator_reply = bad;
+        decision = hub.run_board(signal, "Pick the correct physics statement.", catalogue_path, 3);
+        require(decision.selection_basis == "agreement" && decision.selected_member == "member-a" &&
+                !decision.evaluator_error.empty(),
+                std::string("invalid evaluator reply must leave agreement standing: '") + bad + "'");
+    }
+    host.evaluator_reply = "2 - ok";
+    decision = hub.run_board(signal, "Pick the correct physics statement.", catalogue_path, 3);
+    require(decision.selection_basis == "designated_model" && decision.selected_member == "member-b",
+            "'2 - ok' must parse as candidate 2");
+    host.evaluator_reply = " 3 why";
+    decision = hub.run_board(signal, "Pick the correct physics statement.", catalogue_path, 3);
+    require(decision.selection_basis == "designated_model" && decision.selected_member == "member-c",
+            "leading-whitespace '3 why' must parse as candidate 3");
+    host.evaluator_reply = "1";
+    decision = hub.run_board(signal, "Pick the correct physics statement.", catalogue_path, 3);
+    require(decision.selection_basis == "designated_model" && decision.selected_member == "member-a",
+            "bare '1' at end-of-reply must parse as candidate 1");
+
+    // fix17-review item 2 (owner correction): no clip — a candidate answer
+    // longer than the old 4096-char bound reaches the evaluator in full.
+    host.answers["member-a"] = std::string(5000, 'a') + "TAILMARKER";
+    host.evaluator_reply = "1 - full answer seen";
+    decision = hub.run_board(signal, "Pick the correct physics statement.", catalogue_path, 3);
+    require(decision.selection_basis == "designated_model",
+            "evaluator must still decide with a >4096-char candidate");
+    require(host.last_evaluator_prompt.find("TAILMARKER") != std::string::npos &&
+            host.last_evaluator_prompt.find(std::string(5000, 'a')) != std::string::npos,
+            "evaluator prompt must carry the full candidate answer (no clip)");
+    host.answers["member-a"] = "the cat sat on the mat";
+
+    // Designated via the environment (consistent with LLAMA_RUNTIME_BOARD_MODELS).
+    signal.evaluator_model.clear();
+    set_env("LLAMA_RUNTIME_BOARD_EVALUATOR_MODEL", "evaluator-x");
+    host.evaluator_reply = "2 - the middle answer states the mechanism best.";
+    decision = hub.run_board(signal, "Pick the correct physics statement.", catalogue_path, 3);
+    require(decision.selection_basis == "designated_model" && decision.selected_member == "member-b",
+            "env-designated evaluator pick must select its candidate: " + decision.selection_basis +
+            "/" + decision.selected_member);
+    set_env("LLAMA_RUNTIME_BOARD_EVALUATOR_MODEL", "");
+    hub.set_board_model_host(nullptr);
 }
 
 // 1170: a tool activated from a signed capability pack is a real runtime tool
@@ -840,9 +1285,26 @@ void test_execution_ownership(RuntimeHub & hub) {
     require(RuntimeHub::is_runtime_owned_tool("archive_get"), "archive_get must be runtime-owned");
     // load_skill is the first hub tool declared runtime-owned.
     require(RuntimeHub::is_runtime_owned_tool("load_skill"), "load_skill must be runtime-owned");
-    // Client-executed tools keep ownership client-side even when enabled.
-    require(!RuntimeHub::is_runtime_owned_tool("hw_telemetry"), "hw_telemetry must stay client-owned");
-    require(!RuntimeHub::is_runtime_owned_tool("repo_search"), "repo_search must stay client-owned");
+    // H1 - every extended tool with a hub dispatch branch is runtime-owned,
+    // so POST /tools -> execute_tool truly executes it server-side (compile/
+    // IPC two-key and broker gates remain inside hub execution).
+    for (const char * name : {"hw_telemetry", "repo_search", "repo_symbols", "repo_dependencies",
+             "get_range", "repo_impact",
+             "check_hallucination", "verify_logic", "verify_code", "core_memory_append",
+             "core_memory_replace", "core_memory_get_as_of", "archive_get_as_of", "zoom_in",
+             "zoom_out", "fork_timeline", "rewind_timeline", "kv_checkpoint", "rlm_exec",
+             "pty_exec", "workspace_edit", "wasm_exec", "mmap_file", "ipc_dispatch",
+             "compile_and_load_extension", "spawn_agent", "record_audio", "generate_image",
+             "generate_video", "generate_audio", "generate_speech", "load_skill",
+             "read_skill_resource", "tool_output_page", "capture_screen", "glance",
+             "argus_consult", "task_create", "task_list"}) {
+        require(RuntimeHub::is_runtime_owned_tool(name),
+                std::string(name) + " must be runtime-owned");
+        require(RuntimeHub::is_extended_runtime_tool(name),
+                std::string(name) + " must be in the extended runtime set");
+    }
+    // Lane I: get_range/repo_impact registered as extended runtime tools
+    // (hub dispatch executes server-side); covered by the positive list above.
     // Server read-only tools are executed by the /tools endpoint, not the hub.
     require(!RuntimeHub::is_runtime_owned_tool("read_file"), "read_file is a server tool, not hub-owned");
 
@@ -1230,21 +1692,49 @@ void test_browser_cdp(RuntimeHub & hub) {
             args["ws_path"] = ws_path;
             return args;
         };
+        // Wait for the page context to settle on about:blank before
+        // navigating: during Edge startup churn the target context is
+        // repeatedly destroyed (first-run sign-in navigation), dom evaluates
+        // throw, and three consecutive dom failures trip the hub circuit
+        // breaker (10-minute block), after which no poll can succeed.
+        // Evaluate polls are transport-ok and never accumulate breaker
+        // failures, so they are the safe probe; steer non-blank targets to
+        // about:blank first so document.write lands on a stable document.
+        for (int attempt = 0; attempt < 300; ++attempt) {
+            const auto ready = run_tool(hub, "browser_cdp", common({{"action", "evaluate"},
+                    {"expression", "document.body?(location.href.indexOf('about:blank')===0?'ready':'nav'):'wait'"}}));
+            if (ready.dump().find("\"value\":\"ready\"") != std::string::npos) break;
+            if (ready.dump().find("\"value\":\"nav\"") != std::string::npos) {
+                run_tool(hub, "browser_cdp", common({{"action", "evaluate"},
+                        {"expression", "location.href='about:blank'"}}));
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
         nlohmann::json nav_args = {{"action", "evaluate"},
-                {"expression", "document.title='hub-cdp'; document.body.innerHTML='<h1 id=probe>hub-edge-ok</h1>'; 'set'"}};
+                {"expression", "document.open();document.write('<title>hub-cdp</title><h1 id=probe>hub-edge-ok</h1>');document.close();'set'"}};
         const auto nav = run_tool(hub, "browser_cdp", common(nav_args));
         require(nav.value("ok", false), "browser_cdp evaluate (navigate) failed: " + nav.dump());
 
-        nlohmann::json dom;
-        for (int attempt = 0; attempt < 50; ++attempt) {
-            dom = run_tool(hub, "browser_cdp", common({{"action", "dom"}}));
-            if (dom.value("ok", false) &&
-                    dom.value("markdown", std::string()).find("hub-edge-ok") != std::string::npos) break;
+        // Poll the text landing via evaluate (never breaker-blocked), not via
+        // dom: document.write recreates the execution context, and immediate
+        // dom polls can throw three times in that window and trip the breaker
+        // for 10 minutes. Once evaluate proves the context stable and the
+        // text present, a single dom call must succeed and project it.
+        nlohmann::json probe;
+        for (int attempt = 0; attempt < 200; ++attempt) {
+            probe = run_tool(hub, "browser_cdp", common({{"action", "evaluate"},
+                    {"expression", "document.documentElement.outerHTML"}}));
+            if (probe.dump().find("hub-edge-ok") != std::string::npos) break;
+            if (attempt > 0 && attempt % 50 == 0) run_tool(hub, "browser_cdp", common(nav_args));
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
+        require(probe.dump().find("hub-edge-ok") != std::string::npos,
+                "the page text never landed after navigate: " + probe.dump().substr(0, 400));
+        const auto dom = run_tool(hub, "browser_cdp", common({{"action", "dom"}}));
         require(dom.value("ok", false), "browser_cdp dom failed: " + dom.dump());
         require(dom.value("markdown", std::string()).find("hub-edge-ok") != std::string::npos,
-                "the DOM projection does not contain the page text");
+                "the DOM projection does not contain the page text: " +
+                dom.value("markdown", std::string()).substr(0, 300));
 
         const auto shot = run_tool(hub, "browser_cdp", common({{"action", "screenshot"}}));
         require(shot.value("ok", false), "browser_cdp screenshot failed: " + shot.dump());
@@ -1350,7 +1840,7 @@ int main(int argc, char ** argv) {    try {
         const std::string unique_id = std::to_string(
                 std::chrono::steady_clock::now().time_since_epoch().count());
         const std::filesystem::path test_root =
-                std::filesystem::current_path() / ("runtime-extended-tools-data-" + unique_id);
+                std::filesystem::current_path() / ("runtime-ext-data-" + unique_id);
         const auto local_app_data = test_root / "local-app-data";
         const auto workspace = test_root / "workspace";
         // This test owns its data directory: queued evolution candidates and
@@ -1420,6 +1910,10 @@ int main(int argc, char ** argv) {    try {
         test_compile_and_load_extension(hub);
         test_record_audio(hub);
         test_spawn_agent(hub);
+        test_argus_reason_main_model_backend(hub);
+        test_argus_reason_router_delegated_backend(hub);
+        test_backend_clearing_lifecycle(hub);
+        test_board_designated_evaluator(hub, workspace);
         test_tier3d_telemetry(hub);
         test_live_decode_step(hub);
         test_speculative_helper_wiring(hub);

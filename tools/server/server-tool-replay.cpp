@@ -1,5 +1,7 @@
 #include "server-tool-replay.h"
 
+#include "server-tool-result.h"
+
 #include "hash/hash.h"
 extern "C" {
 #include "hash/sha256/sha256.h"
@@ -462,16 +464,10 @@ bool read_receipt(const json & value, replay_receipt & receipt) {
 }
 
 bool successful_json_result(const std::string & bytes) {
-    try {
-        const json value = json::parse(bytes);
-        if (value.is_object()) {
-            if (value.contains("isError") && value.at("isError").is_boolean() && value.at("isError").get<bool>()) return false;
-            if (value.contains("error") && !value.at("error").is_null() && value.at("error") != false && value.at("error") != "") return false;
-        }
-        return true;
-    } catch (...) {
-        return false;
-    }
+    // 9.11 - one classifier across dispatch/streaming/replay/Argus: explicit
+    // {"ok":false}, isError, non-empty error and contradictory shapes are
+    // never successful receipts; legit scalars remain valid results.
+    return server_tool_result::is_success_bytes(bytes);
 }
 
 class duplicate_key_scan {

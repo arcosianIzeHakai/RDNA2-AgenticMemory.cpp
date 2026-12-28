@@ -10,12 +10,18 @@
 #include "../tools/server/server-task.h"
 #include "../tools/server/server-tools.h"
 #include "../tools/server/server-mcp.h"
+#include "../tools/server/server-cpu-models.h"
+#include "../tools/server/server-visual-consumption.h"
+#include "../tools/server/server-visual-receipt.h"
+#include "../tools/server/server-delegated-router.h"
+#include "llama.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <regex>
+#include <set>
 #include <string>
 #include <thread>
 #include <utility>
@@ -1557,6 +1563,400 @@ static void test_tool_raw_argument_bytes(testing & t) {
             !server_tools_extract_raw_params(R"({"params": {"path": )", raw));
 }
 
+// Lane D - POST /tools call_id dedupe receipts: identical scoped calls hit,
+// distinct ids/params/tools execute, failure outcomes dedupe verbatim.
+static void test_tool_call_dedupe(testing & t) {
+    const std::string params = R"({"name":"Save"})";
+    const std::string key = server_tool_call_dedupe_key("default", "conv-1", "main", "uia_invoke", "call-1", params);
+    t.assert_equal("the dedupe key is stable",
+            key, server_tool_call_dedupe_key("default", "conv-1", "main", "uia_invoke", "call-1", params));
+    t.assert_true("a distinct call_id keys apart",
+            key != server_tool_call_dedupe_key("default", "conv-1", "main", "uia_invoke", "call-2", params));
+    t.assert_true("different params under a reused call_id key apart",
+            key != server_tool_call_dedupe_key("default", "conv-1", "main", "uia_invoke", "call-1", R"({"name":"Open"})"));
+    t.assert_true("a different conversation keys apart",
+            key != server_tool_call_dedupe_key("default", "conv-2", "main", "uia_invoke", "call-1", params));
+    t.assert_true("a different tool keys apart",
+            key != server_tool_call_dedupe_key("default", "conv-1", "main", "uia_set_value", "call-1", params));
+
+    ServerToolCallDedupeStore store;
+    ServerToolCallReceipt out;
+    t.assert_true("an unknown key misses", !store.lookup(key, out));
+
+    store.store(key, 200, R"({"ok":true})");
+    t.assert_true("a stored success hits verbatim",
+            store.lookup(key, out) && out.status == 200 && out.data == R"({"ok":true})");
+
+    const std::string fail_key =
+            server_tool_call_dedupe_key("default", "conv-1", "main", "uia_set_value", "call-fail", params);
+    store.store(fail_key, 500, R"({"error":"boom"})");
+    t.assert_true("a failure outcome dedupes as a failure, never a success",
+            store.lookup(fail_key, out) && out.status == 500 && out.data == R"({"error":"boom"})");
+
+    // Bounded FIFO: flooding past capacity evicts the oldest receipt.
+    ServerToolCallDedupeStore bounded;
+    for (int i = 0; i < 600; ++i) {
+        bounded.store("k" + std::to_string(i), 200, "{}");
+    }
+    t.assert_true("the store stays bounded", bounded.size() <= 512);
+    t.assert_true("the oldest receipt was evicted", !bounded.lookup("k0", out));
+    t.assert_true("the newest receipt survives", bounded.lookup("k599", out));
+    bounded.clear();
+    t.assert_true("clear empties the store", bounded.size() == 0);
+}
+
+// H1 - GET /tools registers the full extended runtime manifest exactly
+// once per name (definitions verbatim from the hub manifest), with family
+// groups, and no collisions with builtins or non-extended entries.
+static void test_extended_tools_listing(testing & t) {
+    server_tools tools;
+    server_mcp mcp;
+    tools.setup({"all"}, mcp, "");
+    server_http_req request{{}, {}, "/tools", "", "", {}, {}};
+    const auto res = tools.handle_get(request);
+    t.assert_true("GET /tools responds", res != nullptr);
+    const json listing = json::parse(res->data);
+    t.assert_true("GET /tools is an array", listing.is_array());
+
+    std::map<std::string, int> counts;
+    std::map<std::string, json> by_name;
+    for (const auto & item : listing) {
+        const std::string name = item.at("tool").get<std::string>();
+        ++counts[name];
+        by_name[name] = item;
+    }
+    for (const auto & [name, count] : counts) {
+        t.assert_true("tool listed exactly once: " + name, count == 1);
+    }
+
+    const std::vector<std::string> expected = {
+        "core_memory_append", "core_memory_replace", "core_memory_get_as_of", "archive_get_as_of",
+        "zoom_in", "zoom_out", "fork_timeline", "rewind_timeline", "kv_checkpoint",
+        "pty_exec", "rlm_exec", "workspace_edit", "wasm_exec", "compile_and_load_extension",
+        "ipc_dispatch", "mmap_file",
+        "repo_search", "repo_symbols", "get_range", "repo_impact", "repo_dependencies",
+        "verify_logic", "verify_code", "check_hallucination",
+        "capture_screen", "uia_tree", "glance", "uia_find", "uia_invoke", "uia_set_value",
+        "gui_action_memo", "action_verify", "browser_cdp", "hid_input",
+        "generate_image", "generate_video", "generate_audio", "generate_speech", "record_audio",
+        "argus_consult", "argus_review", "argus_mission_start", "argus_mission_transcript",
+        "task_create", "task_send", "task_list", "task_cancel", "task_result",
+        "load_skill", "read_skill_resource", "list_skill_macros", "run_skill_macro",
+        "hw_telemetry", "tool_output_page", "spawn_agent",
+    };
+    for (const auto & name : expected) {
+        t.assert_true("extended tool registered: " + name, counts.count(name) == 1);
+        const json & def = by_name[name].at("definition");
+        t.assert_true("definition carries the tool name: " + name,
+                def.is_object() && def.at("function").at("name").get<std::string>() == name);
+        t.assert_true("definition carries parameters: " + name,
+                def.at("function").contains("parameters"));
+        t.assert_true("definition carries a substantive description for the Tools list: " + name,
+                def.at("function").contains("description") &&
+                def.at("function").at("description").is_string() &&
+                !def.at("function").at("description").get<std::string>().empty() &&
+                def.at("function").at("description").get<std::string>() != name &&
+                def.at("function").at("description").get<std::string>().size() >= 20);
+        t.assert_true("extended tool carries a family group: " + name,
+                by_name[name].contains("group") && !by_name[name].at("group").get<std::string>().empty());
+    }
+    t.assert_equal("computer-use group", std::string("Computer use"),
+            by_name["capture_screen"].at("group").get<std::string>());
+    t.assert_equal("tasks group", std::string("Tasks"),
+            by_name["task_create"].at("group").get<std::string>());
+    t.assert_equal("media group", std::string("Media"),
+            by_name["generate_image"].at("group").get<std::string>());
+    t.assert_true("task_create does not collide with background_task builtin",
+            counts.count("background_task") == 1 && counts.count("task_create") == 1);
+    t.assert_equal("extended tool total (Lane I: get_range + repo_impact registered)",
+            size_t(55), expected.size());
+    t.assert_equal("get_range group", std::string("Repo & verify"),
+            by_name["get_range"].at("group").get<std::string>());
+    t.assert_equal("repo_impact group", std::string("Repo & verify"),
+            by_name["repo_impact"].at("group").get<std::string>());
+
+    // Execution through the same server_tools invoke path POST /tools uses:
+    // a registered extended tool really executes in the hub (no stub), and
+    // a hub refusal comes back as the hub's own failure result.
+    const auto telemetry = tools.invoke_tool("hw_telemetry",
+            {{"profile_id", "default"}, {"conversation_id", "conv-fixture"}, {"branch_id", "main"}});
+    t.assert_true("hw_telemetry executes through /tools invoke",
+            telemetry.contains("memory") && telemetry.contains("vram") && telemetry.contains("guard"));
+    const auto refused = tools.invoke_tool("tool_output_page",
+            {{"profile_id", "default"}, {"conversation_id", "conv-fixture"}, {"branch_id", "main"}});
+    t.assert_true("tool_output_page reaches hub execution (explicit refusal)",
+            refused.value("isError", false) || refused.value("ok", true) == false);
+    // Lane I - the newly registered pair really executes server-side: the
+    // hub dispatch branches consult the workspace indexer (no stub).
+    const auto range = tools.invoke_tool("get_range",
+            {{"profile_id", "default"}, {"conversation_id", "conv-fixture"}, {"branch_id", "main"},
+             {"path", "rdna2-no-such-file-xyzzy.txt"}, {"byte_start", 0}, {"byte_end", 16}});
+    t.assert_true("get_range reaches the hub indexer (truthful miss, not a stub)",
+            range.contains("path") && range.contains("text") && range.value("ok", true) == false);
+    const auto impact = tools.invoke_tool("repo_impact",
+            {{"profile_id", "default"}, {"conversation_id", "conv-fixture"}, {"branch_id", "main"},
+             {"path", "rdna2-no-such-file-xyzzy.txt"}});
+    t.assert_true("repo_impact executes in the hub indexer",
+            impact.value("ok", false) && impact.contains("impacted_files") && impact.at("impacted_files").is_array());
+}
+
+// Lane J - Qwen3-0.6B reason-helper sampling profile selection is pure
+// path/id matching (no model load): matching ids get the profile, all
+// other models do not.
+static void test_reason_sampling_profile(testing & t) {
+    using profile_t = server_cpu_models::CpuModelWorkers::reasoning_sampling_profile;
+    const auto qwen = server_cpu_models::CpuModelWorkers::reasoning_sampling_profile_for(
+            "D:/models/Qwen3-0.6B-Q8_0.gguf");
+    t.assert_true("Qwen3-0.6B path selects the profile", qwen.qwen3_06b);
+    t.assert_equal("temperature", 0.6f, qwen.temperature);
+    t.assert_equal("top_p", 0.95f, qwen.top_p);
+    t.assert_equal("top_k", int32_t(20), qwen.top_k);
+    t.assert_equal("min_p", 0.0f, qwen.min_p);
+    t.assert_equal("presence_penalty", 1.5f, qwen.presence_penalty);
+    const auto lower = server_cpu_models::CpuModelWorkers::reasoning_sampling_profile_for("qwen3-0.6b-instruct");
+    t.assert_true("match is case-insensitive", lower.qwen3_06b);
+    for (const char * id : {"bge-small-en-v1.5.gguf", "Qwen3-32B-Q4.gguf", "model-0.6B.bin", "llama-3.2-1b.gguf"}) {
+        const profile_t other = server_cpu_models::CpuModelWorkers::reasoning_sampling_profile_for(id);
+        t.assert_true(std::string("no profile for ") + id, !other.qwen3_06b);
+    }
+}
+
+// fix17-review item 1: the assembled Qwen chain must terminate in a
+// selector (dist) so applying it to a synthetic candidate array selects a
+// valid token without asserting; the greedy (non-Qwen) chain is unchanged.
+static void test_visual_consumption(testing & t) {
+    using namespace server_visual_consumption;
+    tracker tr;
+    const scope owner{"profile-a", "conversation", "branch"};
+    const auto initial = tr.present(owner, "observation", "pixels", "image-png", 1);
+    t.assert_true("presentation is not consumption", initial.presented && !initial.consumed);
+    // duplicate_context_append truth table: first presentation is not a
+    // duplicate; a repeat of the same scope/image/encoder before any
+    // consumption is; consumed/retained presentations are not.
+    t.assert_true("first presentation is not a duplicate", !initial.duplicate_context_append);
+    const auto repeat = tr.present(owner, "observation", "pixels", "image-png", 1);
+    t.assert_true("repeat before consumption is a duplicate",
+            repeat.presented && !repeat.consumed && repeat.duplicate_context_append);
+    const auto repeat2 = tr.present(owner, "observation", "pixels", "image-png", 1);
+    t.assert_true("further repeats stay duplicates", repeat2.duplicate_context_append);
+    // A successful text/tool request has no image IDs, so cannot acknowledge it.
+    t.assert_true("tool success without image does not consume", !tr.complete(owner, {}, "encoder-a", 1));
+    t.assert_true("wrong image does not consume", !tr.complete(owner, {"other-image"}, "encoder-a", 1));
+    t.assert_true("wrong profile does not consume", !tr.complete({"profile-b", "conversation", "branch"}, {"image-png"}, "encoder-a", 1));
+    t.assert_true("wrong branch does not consume", !tr.complete({"profile-a", "conversation", "fork"}, {"image-png"}, "encoder-a", 1));
+    t.assert_true("encoder identity required", !tr.complete(owner, {"image-png"}, "", 1));
+    t.assert_true("stale model completion rejected", !tr.complete(owner, {"image-png"}, "encoder-a", 0));
+    t.assert_true("matching completed visual input consumes", tr.complete(owner, {"image-png"}, "encoder-a", 1));
+    const auto consumed = tr.present(owner, "observation", "pixels", "image-png", 1);
+    t.assert_true("consumed representation is referenced", consumed.consumed && consumed.retained_reference && consumed.encoder_id == "encoder-a");
+    t.assert_true("consumed/retained presentation is not a duplicate", !consumed.duplicate_context_append);
+    t.assert_true("model switch re-presents", !tr.present(owner, "observation", "pixels", "image-png", 2).consumed);
+    t.assert_true("new model can consume an exact re-presented image", tr.complete(owner, {"image-png"}, "encoder-b", 2));
+    t.assert_true("later request without image invalidates retained reference", !tr.complete(owner, {}, "encoder-b", 2) &&
+            !tr.present(owner, "observation", "pixels", "image-png", 2).consumed);
+    const nlohmann::json receipt{{"schema", 1}, {"profile_id", "p"}, {"conversation_id", "c"},
+            {"branch_id", "b"}, {"encoder_id", "encoder"}, {"image_ids", {"png"}}};
+    const std::string packet = nlohmann::json({{"timings", {{"visual_input_receipt", receipt}}}}).dump();
+    size_t received = 0;
+    receipt_stream plain(false, [&](const nlohmann::json & r) { if (r == receipt) ++received; });
+    plain.feed(packet.substr(0, 15), true); plain.feed(packet.substr(15), true);
+    t.assert_equal("non-stream receipt waits for completion", size_t(0), received);
+    plain.feed("", false);
+    t.assert_equal("completed non-stream receipt forwarded once", size_t(1), received);
+    receipt_stream stream(true, [&](const nlohmann::json & r) { if (r == receipt) ++received; });
+    const auto event = "data: " + packet + "\r\n\n";
+    for (const char c : event) stream.feed(std::string(1, c), true);
+    stream.feed("data: [DONE]\n\n", false);
+    t.assert_equal("fragmented SSE receipt forwarded once", size_t(2), received);
+    receipt_stream forged(false, [&](const nlohmann::json &) { ++received; });
+    forged.feed(nlohmann::json({{"choices", {{{"message", {{"content", packet}}}}}}}).dump(), false);
+    receipt_stream broken(false, [&](const nlohmann::json &) { ++received; });
+    broken.feed(packet.substr(0, packet.size() / 2), false);
+    t.assert_equal("assistant text and incomplete responses cannot acknowledge", size_t(2), received);
+
+    tracker restarted;
+    t.assert_true("restart re-presents", !restarted.present(owner, "observation", "pixels", "image-png", 2).consumed);
+}
+
+// /tools trusted scope propagation (STEP 1 fixture): simulates the exact
+// handle_post sequence — early erase of client scope keys, legacy
+// background-task conversation overwrite, schema-coercion pass, trusted
+// injection for extended tools only, extended-adapter resolution — and
+// proves the hub scope equals the server-resolved completion scope while
+// forged client scope never wins and ordinary background identity is
+// preserved. (Live route proof: live.py visual2 leg, STEP 5.)
+static void test_tool_scope_trusted_fields(testing & t) {
+    using namespace server_tool_scope;
+    // Client/model supplies forged legacy AND trusted-named scope keys.
+    json params = {{"window_title", "W"},
+                   {"profile_id", "forged-profile"},
+                   {"conversation_id", "forged-conv"},
+                   {"branch_id", "forged-branch"},
+                   {"__llama_profile_id", "forged-profile"},
+                   {"__llama_conversation_id", "forged-conv"},
+                   {"__llama_branch_id", "forged-branch"}};
+    erase_client_scope(params);
+    t.assert_true("client scope keys erased early",
+            !params.contains("profile_id") && !params.contains("conversation_id") &&
+            !params.contains("branch_id") && !params.contains(k_profile_id) &&
+            !params.contains(k_conversation_id) && !params.contains(k_branch_id));
+    // Legacy background-task overwrite (ordinary tools) happens next.
+    params["conversation_id"] = "bg-task-conv";
+    // Schema coercion pass-through (no scope keys present to rewrite).
+    params = json::parse(params.dump());
+    // Extended-runtime tools only: trusted injection AFTER coercion.
+    inject_trusted(params, "closeout", "visual-closeout", "main");
+    // Adapter resolution prefers trusted fields over the background id.
+    const std::string profile = trusted_value(params, k_profile_id, "profile_id", "default");
+    const std::string conv    = trusted_value(params, k_conversation_id, "conversation_id", "");
+    const std::string branch  = trusted_value(params, k_branch_id, "branch_id", "main");
+    t.assert_equal("adapter profile is server-resolved", std::string("closeout"), profile);
+    t.assert_equal("adapter conversation is server-resolved, not background/forged",
+            std::string("visual-closeout"), conv);
+    t.assert_equal("adapter branch is server-resolved", std::string("main"), branch);
+    strip_routing_fields(params);
+    t.assert_true("all routing fields stripped before execute_tool",
+            !params.contains("conversation_id") && !params.contains(k_conversation_id) &&
+            !params.contains(k_profile_id) && !params.contains(k_branch_id));
+    t.assert_equal("tool argument survives", std::string("W"),
+            params.value("window_title", std::string()));
+    // Ordinary/background path: no injection, legacy identity unchanged.
+    json ordinary = {{"path", "x.txt"}};
+    erase_client_scope(ordinary);
+    ordinary["conversation_id"] = "bg-task-conv";
+    t.assert_true("ordinary tool gets no trusted keys",
+            !ordinary.contains(k_conversation_id) && !ordinary.contains(k_profile_id));
+    t.assert_equal("ordinary tool keeps background-task identity",
+            std::string("bg-task-conv"), ordinary.value("conversation_id", std::string()));
+    // Adapter legacy fallback still works when no trusted keys exist
+    // (in-process invoke_tool callers).
+    json legacy = {{"conversation_id", "legacy-conv"}, {"branch_id", "dev"}};
+    t.assert_equal("legacy fallback conversation", std::string("legacy-conv"),
+            trusted_value(legacy, k_conversation_id, "conversation_id", ""));
+    t.assert_equal("legacy fallback branch", std::string("dev"),
+            trusted_value(legacy, k_branch_id, "branch_id", "main"));
+    t.assert_equal("empty trusted value never wins", std::string("legacy-conv"),
+            trusted_value(json{{k_conversation_id, ""}, {"conversation_id", "legacy-conv"}},
+                    k_conversation_id, "conversation_id", ""));
+}
+
+// Router delegation lifecycle (STEP 3 fixture): fake inference proves the
+// originating profile is passed in the body under a distinct delegated
+// conversation, cleanup is called with exactly that owned conversation on
+// success AND failure (result + exception), tokens are real usage, and a
+// foreign sequence is never touched by the release.
+static void test_delegated_router_lifecycle(testing & t) {
+    namespace dr = server_delegated_router;
+    const auto plan = dr::make_plan("closeout", 1234567, 3);
+    t.assert_equal("plan conversation pattern", std::string("delegated-1234567-3"), plan.conversation_id);
+    t.assert_equal("plan branch", std::string("main"), plan.branch_id);
+    t.assert_equal("plan inherits parent profile", std::string("closeout"), plan.profile_id);
+    t.assert_equal("empty parent falls back to default profile", std::string("default"),
+            dr::make_plan("", 1, 0).profile_id);
+    t.assert_true("distinct sequence gives distinct conversation",
+            dr::make_plan("p", 100, 1).conversation_id != dr::make_plan("p", 100, 2).conversation_id);
+    t.assert_true("owns() requires exact profile+conversation",
+            dr::owns(plan, "closeout", "delegated-1234567-3") &&
+            !dr::owns(plan, "closeout", "delegated-999-0") &&
+            !dr::owns(plan, "other", "delegated-1234567-3"));
+
+    // Fake child: owned seq set + a foreign seq that must survive.
+    std::set<std::string> child_seqs = {plan.conversation_id, "delegated-555-9", "parent-cache"};
+    int release_calls = 0;
+    std::string released_conv;
+    const dr::release_fn release = [&](const std::string &, const nlohmann::json & body,
+                                       std::string &) -> bool {
+        ++release_calls;
+        released_conv = body.value("conversation_id", std::string());
+        if (dr::owns(plan, body.value("profile_id", std::string()), released_conv))
+            child_seqs.erase(released_conv);
+        return true;
+    };
+    std::string output, error;
+    int64_t tokens = -1;
+    bool ok = dr::run("B1", "prompt", plan,
+            [](const std::string &, const nlohmann::json & body) {
+                // Identity must reach the child body verbatim.
+                nlohmann::json check = {{"ok", body.value("profile_id", std::string()) == "closeout" &&
+                                              body.value("conversation_id", std::string()).rfind("delegated-", 0) == 0 &&
+                                              body.value("branch_id", std::string()) == "main" &&
+                                              !body.contains("tools")}};
+                check["content"] = "DELEGATED_OK 73194";
+                check["usage"] = {{"total_tokens", 4321}};
+                return check;
+            },
+            release, output, tokens, error);
+    t.assert_true("success path completes", ok && output == "DELEGATED_OK 73194");
+    t.assert_equal("tokens are real usage", int64_t(4321), tokens);
+    t.assert_equal("cleanup called once on success", 1, release_calls);
+    t.assert_equal("cleanup released exactly the owned conversation",
+            plan.conversation_id, released_conv);
+    t.assert_true("owned seq released, foreign seq untouched",
+            !child_seqs.count(plan.conversation_id) && child_seqs.count("delegated-555-9") &&
+            child_seqs.count("parent-cache"));
+
+    // Failure result: cleanup still called, call fails honestly.
+    child_seqs.insert(plan.conversation_id);
+    release_calls = 0;
+    ok = dr::run("B1", "prompt", plan,
+            [](const std::string &, const nlohmann::json &) {
+                return nlohmann::json{{"ok", false}, {"error", "child refused"}};
+            },
+            release, output, tokens, error);
+    t.assert_true("failure result fails the call", !ok && error == "child refused");
+    t.assert_equal("cleanup called on failure result", 1, release_calls);
+    t.assert_true("failure still releases owned seq only",
+            !child_seqs.count(plan.conversation_id) && child_seqs.count("delegated-555-9"));
+
+    // Throwing inference: cleanup still called.
+    child_seqs.insert(plan.conversation_id);
+    release_calls = 0;
+    ok = dr::run("B1", "prompt", plan,
+            [](const std::string &, const nlohmann::json &) -> nlohmann::json {
+                throw std::runtime_error("pipe broke");
+            },
+            release, output, tokens, error);
+    t.assert_true("throwing inference fails honestly", !ok && error == "pipe broke");
+    t.assert_equal("cleanup called on exception", 1, release_calls);
+
+    // Cleanup failure fails even a successful generation (single-model
+    // release() contract); foreign seq untouched throughout.
+    ok = dr::run("B1", "prompt", plan,
+            [](const std::string &, const nlohmann::json &) {
+                return nlohmann::json{{"ok", true}, {"content", "x"}};
+            },
+            [](const std::string &, const nlohmann::json &, std::string & err) {
+                err = "seal failed";
+                return false;
+            },
+            output, tokens, error);
+    t.assert_true("cleanup failure fails the call",
+            !ok && error.find("delegated sequence cleanup failed") != std::string::npos);
+    t.assert_true("foreign seq still untouched", child_seqs.count("delegated-555-9") == 1);
+}
+
+static void test_reason_sampler_chain(testing & t) {
+    using workers_t = server_cpu_models::CpuModelWorkers;
+    const auto qwen = workers_t::reasoning_sampling_profile_for("Qwen3-0.6B-Q8_0.gguf");
+    const auto apply_chain = [](const workers_t::reasoning_sampling_profile & profile) {
+        llama_sampler * chain = workers_t::make_reason_sampler(profile, 8, 42u);
+        if (!chain) return llama_token(-9999);
+        llama_token_data data[8];
+        const float logits[8] = {-2.0f, 0.5f, 3.0f, 1.0f, -1.0f, 2.0f, 0.0f, -3.0f};
+        for (int i = 0; i < 8; ++i) data[i] = llama_token_data{i, logits[i], 0.0f};
+        llama_token_data_array cur{data, 8, -1, false};
+        llama_sampler_apply(chain, &cur);
+        const llama_token picked = cur.selected;
+        llama_sampler_free(chain);
+        return picked;
+    };
+    const llama_token picked = apply_chain(qwen);
+    t.assert_true("qwen chain selects a candidate id", picked >= 0 && picked < 8);
+    const workers_t::reasoning_sampling_profile greedy =
+            workers_t::reasoning_sampling_profile_for("llama-3.2-1b.gguf");
+    t.assert_equal("greedy chain unchanged (argmax)", llama_token(2), apply_chain(greedy));
+}
+
 static void test_pcm_f32_to_s16(testing & t) {
     auto sample = [](const std::string & bytes, size_t i) {
         int16_t v;
@@ -1596,6 +1996,43 @@ static void test_memory_archive_worker_trust(testing & t) {
     const auto raw=json::parse(encoded.at("raw_response").get<std::string>());
     t.assert_equal("partial worker reasoning survives envelope", std::string("keep exact partial reasoning"),
         raw.at("partial_output")[0].at("message").at("reasoning_content").get<std::string>());
+}
+
+static void test_cpu_reason_live(testing & t) {
+    const char * model = std::getenv("LLAMA_TEST_REASON_MODEL");
+    t.assert_true("explicit live model is required", model && *model);
+    if (!model || !*model) return;
+    server_cpu_models::CpuModelWorkers workers;
+    std::string error, output;
+    t.assert_true("configure actual CPU helper", workers.configure("reason", model, &error));
+    t.assert_true("load actual CPU helper", workers.load("reason", &error));
+    server_cpu_models::CpuModelWorkers::generation_coverage coverage;
+    size_t generated = 0;
+    const std::string source = "Project code: ORBIT-482. Checksum: 73194.";
+    const bool ok = workers.generate_exact_input(
+            "Extract the project code and checksum. Reply with one short sentence. /no_think",
+            source, output, 256, &error, {}, &generated, &coverage);
+    std::cout << "CPU_REASON_LIVE " << nlohmann::json({{"ok", ok}, {"model", model},
+            {"output", output}, {"error", error}, {"generated_tokens", generated},
+            {"coverage_complete", coverage.complete}, {"source_bytes", coverage.source_bytes},
+            {"processed_bytes", coverage.processed_bytes}, {"status", workers.status()}}).dump() << std::endl;
+    t.assert_true("actual nonempty generation", ok && !output.empty() && generated > 0);
+    t.assert_true("complete source processed", coverage.complete && coverage.processed_bytes == source.size());
+    t.assert_true("source facts retained", output.find("ORBIT-482") != std::string::npos && output.find("73194") != std::string::npos);
+    // Detect the repeating-output failure, rather than mistaking load for inference.
+    bool repetitive = false;
+    for (size_t width = 1; width <= output.size() / 6; ++width) {
+        for (size_t pos = 0; pos + width * 6 <= output.size(); ++pos) {
+            const auto piece = output.substr(pos, width);
+            if (piece.find_first_not_of(" \r\n\t") == std::string::npos) continue;
+            bool same = true;
+            for (size_t i = 1; i < 6 && same; ++i) same = output.compare(pos + i * width, width, piece) == 0;
+            if (same) { repetitive = true; break; }
+        }
+        if (repetitive) break;
+    }
+    t.assert_true("not a repeating generation", !repetitive);
+    workers.unload("reason");
 }
 
 int main(int argc, char ** argv) {
@@ -1640,6 +2077,14 @@ int main(int argc, char ** argv) {
     t.test("tool_arguments_complete_before_dispatch", test_tool_arguments_complete_before_dispatch);
     t.test("mcp_dispatch_preflight", test_mcp_dispatch_preflight);
     t.test("tool_raw_argument_bytes", test_tool_raw_argument_bytes);
+    t.test("tool_call_dedupe", test_tool_call_dedupe);
+    t.test("extended_tools_listing", test_extended_tools_listing);
+    t.test("reason_sampling_profile", test_reason_sampling_profile);
+    t.test("reason_sampler_chain", test_reason_sampler_chain);
+    t.test("visual_consumption", test_visual_consumption);
+    t.test("tool_scope_trusted_fields", test_tool_scope_trusted_fields);
+    t.test("delegated_router_lifecycle", test_delegated_router_lifecycle);
+    if (std::getenv("LLAMA_TEST_REASON_MODEL")) t.test("cpu_reason_live", test_cpu_reason_live);
     t.test("pcm_f32_to_s16",  test_pcm_f32_to_s16);
 
     return t.summary();

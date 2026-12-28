@@ -11,6 +11,7 @@ param(
     [int]$DisconnectExitMinutes = 20,
     [switch]$ShowBeforeActivity,
     [switch]$Hidden,
+    [switch]$NoTray,
     [switch]$SmokeMode,
     [int]$SmokeTimeoutSeconds = 0
 )
@@ -670,6 +671,19 @@ function Update-BadgeUi {
     }
 }
 
+function Update-ArgusTrayText {
+    # Tray tooltip mirrors live state (state + model alias) independent of
+    # bubble visibility. NotifyIcon.Text is capped at 63 characters.
+    if ($null -eq $script:TrayIcon) { return }
+    $alias = [string]$script:ModelAlias
+    $text = if ($alias) { "Argus - {0} - {1}" -f $script:State, $alias } else { "Argus - {0}" -f $script:State }
+    if ($text.Length -gt 63) { $text = $text.Substring(0, 60) + '...' }
+    if ($script:TrayIcon.Text -cne $text) {
+        $script:TrayIcon.Text = $text
+        Write-ArgusHudLog $logPath ("tray_text={0}" -f $text)
+    }
+}
+
 function Show-Bubble([string]$Reason) {
     if (!$script:BubbleVisible) {
         $script:BubbleVisible = $true
@@ -679,7 +693,7 @@ function Show-Bubble([string]$Reason) {
             Apply-NoActivate $bubbleWin
         }
         Write-ArgusHudLog $logPath ("bubble=shown state=Active reason={0}" -f $Reason)
-        if ($null -ne $script:TrayIcon) { $script:TrayIcon.Text = 'Argus - active' }
+        Update-ArgusTrayText
     }
 }
 
@@ -694,6 +708,7 @@ function Hide-Bubble([string]$Reason) {
             $bubbleWin.Hide()
         }
         Write-ArgusHudLog $logPath ("bubble=hidden reason={0}" -f $Reason)
+        Update-ArgusTrayText
     }
 }
 
@@ -713,6 +728,7 @@ function Refresh-PanelData {
         } catch {}
     }
     $modelLabel.Text = Get-ArgusTruncatedText $script:ModelAlias 26
+    Update-ArgusTrayText
 
     $missionsStack.Children.Clear()
     $dodStack.Children.Clear()
@@ -775,7 +791,7 @@ function Refresh-PanelData {
                     $runBtn.Add_Click({
                         param($sender, $e)
                         $mid = [string]$sender.Tag
-                        $null = Invoke-ArgusPostJson '/v1/runtime' @{ op = 'argus'; params = @{ op = 'run'; role = 'manager'; mission_id = $mid; max_steps = 1 } }
+                        $null = Invoke-ArgusPostJson '/v1/runtime' @{ op = 'argus'; params = @{ op = 'run'; role = 'manager'; mission_id = $mid } }
                         Refresh-PanelData
                     })
                     [void]$btnRow.Children.Add($runBtn)
@@ -807,7 +823,75 @@ function Refresh-PanelData {
                     $openBtn.Add_Click({ Open-WebUi '#/' })
                     [void]$btnRow.Children.Add($openBtn)
 
+                    $expandBtn = New-Object System.Windows.Controls.Button
+                    $expandBtn.Content = 'Expand'
+                    $firstMember = ''
+                    if ($null -ne $m.PSObject.Properties['round_table'] -and $null -ne $m.round_table -and $null -ne $m.round_table.PSObject.Properties['models'] -and @($m.round_table.models).Count -gt 0) {
+                        $firstMember = [string](@($m.round_table.models)[0])
+                    }
+                    $expandSuffix = '?argus_mission=' + [System.Uri]::EscapeDataString($mId)
+                    if (![string]::IsNullOrWhiteSpace($firstMember)) {
+                        $expandSuffix += '&argus_member=' + [System.Uri]::EscapeDataString($firstMember)
+                    }
+                    $expandBtn.Tag = $expandSuffix
+                    $expandBtn.ToolTip = "Open mission $mId in the web UI at the expanded member tab"
+                    $expandBtn.Padding = New-Object System.Windows.Thickness(6, 1, 6, 1)
+                    $expandBtn.Margin = New-Object System.Windows.Thickness(0, 0, 4, 0)
+                    $expandBtn.FontSize = 10
+                    $expandBtn.Background = $script:BrushBtnBg
+                    $expandBtn.Foreground = $script:BrushText
+                    $expandBtn.BorderBrush = $script:BrushBtnBd
+                    $expandBtn.Add_Click({
+                        param($sender, $e)
+                        Open-WebUi ([string]$sender.Tag)
+                    })
+                    [void]$btnRow.Children.Add($expandBtn)
+
                     [void]$sp.Children.Add($btnRow)
+
+                    $taskRaw = Invoke-ArgusPostJson '/v1/runtime' @{ op = 'task_list'; params = @{ mission_id = $mId } } 2
+                    if ($taskRaw) {
+                        try {
+                            $tObj = $taskRaw | ConvertFrom-Json
+                            $taskList = @()
+                            if ($null -ne $tObj.PSObject.Properties['tasks'] -and $null -ne $tObj.tasks) {
+                                $taskList = @($tObj.tasks)
+                            } elseif ($null -ne $tObj.PSObject.Properties['result'] -and $null -ne $tObj.result -and $null -ne $tObj.result.PSObject.Properties['tasks']) {
+                                $taskList = @($tObj.result.tasks)
+                            }
+                            foreach ($bt in ($taskList | Select-Object -First 3)) {
+                                $btId = if ($null -ne $bt.PSObject.Properties['task_id']) { [string]$bt.task_id } elseif ($null -ne $bt.PSObject.Properties['id']) { [string]$bt.id } else { '' }
+                                if ([string]::IsNullOrWhiteSpace($btId)) { continue }
+                                $btState = if ($null -ne $bt.PSObject.Properties['state']) { [string]$bt.state } elseif ($null -ne $bt.PSObject.Properties['status']) { [string]$bt.status } else { 'unknown' }
+                                $btOwner = if ($null -ne $bt.PSObject.Properties['owner']) { [string]$bt.owner } else { '' }
+                                $btRow = New-Object System.Windows.Controls.StackPanel
+                                $btRow.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+                                $btRow.Margin = New-Object System.Windows.Thickness(0, 2, 0, 0)
+                                $btLabel = New-Object System.Windows.Controls.TextBlock
+                                $btLabel.Text = Get-ArgusTruncatedText "$btState $btId $btOwner" 34
+                                $btLabel.Foreground = $script:BrushMuted
+                                $btLabel.FontSize = 10
+                                $btLabel.Margin = New-Object System.Windows.Thickness(0, 0, 4, 0)
+                                [void]$btRow.Children.Add($btLabel)
+                                $stopTaskBtn = New-Object System.Windows.Controls.Button
+                                $stopTaskBtn.Content = 'Stop task'
+                                $stopTaskBtn.Tag = $btId
+                                $stopTaskBtn.Padding = New-Object System.Windows.Thickness(6, 1, 6, 1)
+                                $stopTaskBtn.FontSize = 10
+                                $stopTaskBtn.Background = $script:BrushBtnBg
+                                $stopTaskBtn.Foreground = $script:BrushText
+                                $stopTaskBtn.BorderBrush = $script:BrushBtnBd
+                                $stopTaskBtn.Add_Click({
+                                    param($sender, $e)
+                                    $tid = [string]$sender.Tag
+                                    $null = Invoke-ArgusPostJson '/v1/runtime' @{ op = 'task_cancel'; params = @{ task_id = $tid; reason = 'stopped from Argus HUD' } } 3
+                                    Refresh-PanelData
+                                })
+                                [void]$btRow.Children.Add($stopTaskBtn)
+                                [void]$sp.Children.Add($btRow)
+                            }
+                        } catch {}
+                    }
                     $card.Child = $sp
                     [void]$missionsStack.Children.Add($card)
                 }
@@ -1130,7 +1214,7 @@ $appQuit = {
     [System.Windows.Application]::Current.Shutdown()
 }
 
-if (!$Hidden -and !$SmokeMode) {
+if (!$SmokeMode -and !$NoTray) {
     $tray = New-Object System.Windows.Forms.NotifyIcon
     if (Test-Path -LiteralPath $iconPath -PathType Leaf) {
         $tray.Icon = New-Object System.Drawing.Icon($iconPath)
@@ -1157,6 +1241,7 @@ if (!$Hidden -and !$SmokeMode) {
     $tray.ContextMenuStrip = $menu
     $tray.Add_DoubleClick({ Toggle-Panel })
     $script:TrayIcon = $tray
+    Write-ArgusHudLog $logPath ("state=TrayVisible text={0} hidden={1}" -f $tray.Text, [bool]$Hidden)
 }
 
 # Handle display resolution changes.
@@ -1343,6 +1428,14 @@ $timer.Add_Tick({
                 $statusDot.Fill = $script:BrushGreen
                 $disconnectBanner.Visibility = [System.Windows.Visibility]::Collapsed
                 Write-ArgusHudLog $logPath 'health=ok'
+                try {
+                    $propsRaw = Invoke-ArgusGet '/props' 2
+                    if ($propsRaw) {
+                        $pObj = $propsRaw | ConvertFrom-Json
+                        if ($null -ne $pObj.PSObject.Properties['model_alias']) { $script:ModelAlias = [string]$pObj.model_alias }
+                    }
+                } catch {}
+                Update-ArgusTrayText
             }
         } else {
             $downSec = ($now - $script:LastHealthOk).TotalSeconds
@@ -1353,6 +1446,7 @@ $timer.Add_Tick({
                 $statusDot.Fill = $script:BrushRed
                 $disconnectBanner.Visibility = [System.Windows.Visibility]::Visible
                 Write-ArgusHudLog $logPath 'state=Disconnected health_down_s>20'
+                Update-ArgusTrayText
             }
             if ($DisconnectExitMinutes -gt 0 -and $downSec -ge ($DisconnectExitMinutes * 60)) {
                 Write-ArgusHudLog $logPath ("disconnect_exit_minutes={0} reached; exiting" -f $DisconnectExitMinutes)

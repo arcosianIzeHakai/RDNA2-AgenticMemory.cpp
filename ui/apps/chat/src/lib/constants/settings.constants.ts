@@ -12,10 +12,10 @@ import { VOICE_MICROPHONE_AUTO } from '@ggml-org/llama-voice';
 import AudioLines from '@lucide/svelte/icons/audio-lines';
 import Code from '@lucide/svelte/icons/code';
 import Cpu from '@lucide/svelte/icons/cpu';
-import Images from '@lucide/svelte/icons/images';
 import Database from '@lucide/svelte/icons/database';
 import Funnel from '@lucide/svelte/icons/funnel';
 import Gauge from '@lucide/svelte/icons/gauge';
+import Images from '@lucide/svelte/icons/images';
 import ListRestart from '@lucide/svelte/icons/list-restart';
 import Mic from '@lucide/svelte/icons/mic';
 import Monitor from '@lucide/svelte/icons/monitor';
@@ -42,7 +42,6 @@ export const SETTINGS_SECTIONS = {
 	AGENTIC: { slug: 'agentic', title: 'Agent' },
 	COMPOSER: { slug: 'composer', title: 'Writing' },
 	CPU_MODELS: { slug: 'cpu-models', title: 'CPU models' },
-	MEDIA: { slug: 'media-generation', title: 'Media generation' },
 	DEVELOPER: { slug: 'developer', title: 'Developer' },
 	DISPLAY: { slug: 'display', title: 'Display' },
 	// the slug stays: it is the routing identity, the title is what the user reads
@@ -50,6 +49,7 @@ export const SETTINGS_SECTIONS = {
 	GENERAL: { slug: 'general', title: 'General' },
 	IMPORT_EXPORT: { slug: 'import-export', title: 'Data' },
 	LOGS: { slug: 'logs', title: 'Logs' },
+	MEDIA: { slug: 'media-generation', title: 'Media generation' },
 	MESSAGES: { slug: 'messages', title: 'Messages' },
 	MODELS: { slug: 'models', title: 'Models' },
 	RUNTIME: { slug: 'runtime', title: 'Runtime' },
@@ -62,13 +62,13 @@ export const SETTINGS_SECTION_SLUGS = {
 	AGENTIC: SETTINGS_SECTIONS.AGENTIC.slug,
 	COMPOSER: SETTINGS_SECTIONS.COMPOSER.slug,
 	CPU_MODELS: SETTINGS_SECTIONS.CPU_MODELS.slug,
-	MEDIA: SETTINGS_SECTIONS.MEDIA.slug,
 	DEVELOPER: SETTINGS_SECTIONS.DEVELOPER.slug,
 	DISPLAY: SETTINGS_SECTIONS.DISPLAY.slug,
 	EXTENSIONS: SETTINGS_SECTIONS.EXTENSIONS.slug,
 	GENERAL: SETTINGS_SECTIONS.GENERAL.slug,
 	IMPORT_EXPORT: SETTINGS_SECTIONS.IMPORT_EXPORT.slug,
 	LOGS: SETTINGS_SECTIONS.LOGS.slug,
+	MEDIA: SETTINGS_SECTIONS.MEDIA.slug,
 	MESSAGES: SETTINGS_SECTIONS.MESSAGES.slug,
 	MODELS: SETTINGS_SECTIONS.MODELS.slug,
 	RUNTIME: SETTINGS_SECTIONS.RUNTIME.slug,
@@ -81,13 +81,13 @@ export const SETTINGS_SECTION_TITLES = {
 	AGENTIC: SETTINGS_SECTIONS.AGENTIC.title,
 	COMPOSER: SETTINGS_SECTIONS.COMPOSER.title,
 	CPU_MODELS: SETTINGS_SECTIONS.CPU_MODELS.title,
-	MEDIA: SETTINGS_SECTIONS.MEDIA.title,
 	DEVELOPER: SETTINGS_SECTIONS.DEVELOPER.title,
 	DISPLAY: SETTINGS_SECTIONS.DISPLAY.title,
 	EXTENSIONS: SETTINGS_SECTIONS.EXTENSIONS.title,
 	GENERAL: SETTINGS_SECTIONS.GENERAL.title,
 	IMPORT_EXPORT: SETTINGS_SECTIONS.IMPORT_EXPORT.title,
 	LOGS: SETTINGS_SECTIONS.LOGS.title,
+	MEDIA: SETTINGS_SECTIONS.MEDIA.title,
 	MESSAGES: SETTINGS_SECTIONS.MESSAGES.title,
 	MODELS: SETTINGS_SECTIONS.MODELS.title,
 	RUNTIME: SETTINGS_SECTIONS.RUNTIME.title,

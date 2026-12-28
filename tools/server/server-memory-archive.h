@@ -352,6 +352,12 @@ class archive {
                                                       const std::string & choice_key,
                                                       capture_result &    result,
                                                       std::string &       error);
+    // Returns true when ancestor_branch_id equals descendant_branch_id or is a
+    // direct/transitive parent recorded in this conversation's branches table.
+    bool                             is_branch_or_ancestor(const identity &    id,
+                                                           const std::string & ancestor_branch_id,
+                                                           const std::string & descendant_branch_id,
+                                                           std::string &       error);
     // 1206 - zero-copy branch-store fork. Materializes every payload file the
     // branch can see into dest_dir (content-addressed names preserved) and
     // forks the branch metadata database (archive.sqlite, copied consistently

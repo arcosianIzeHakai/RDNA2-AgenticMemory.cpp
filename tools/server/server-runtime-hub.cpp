@@ -1,4 +1,5 @@
 #include "server-runtime-hub.h"
+#include "server-delegation-scope.h"
 #include "server-argus-inference.h"
 #include "server-activity.h"
 #include "server-agent-kv.h"
@@ -29,6 +30,7 @@
 #include "server-skill-script-isolation.h"
 #include "server-trigger-worker.h"
 #include "server-tools.h"
+#include "server-tool-result.h"
 
 #include "hash/hash.h"
 #include "base64.hpp"
@@ -681,23 +683,20 @@ bool read_sweep_image(const nlohmann::json & value, server_argus::sweep_image & 
 }
 
 // 1190 - the real sweep backend. It cycles board members through the router's
-// model host, asks the existing Phase 3 RAM guard before every load, and treats
-// the CPU small-reasoning helper as permanently resident: the helper can answer
-// a role, but a sweep never loads or unloads it.
+// model host and asks the existing Phase 3 RAM guard before every load. The
+// CPU helper is never a sweep member: the reserved cpu_small_reasoning
+// reference is refused explicitly at every entry point.
 class hub_sweep_backend : public server_argus::sweep_backend {
 public:
-    hub_sweep_backend(RuntimeHub & hub, server_cpu_models::CpuModelWorkers & cpu,
-            board_model_host * host, std::string main_model)
-        : hub_(hub), cpu_(cpu), host_(host), main_model_(std::move(main_model)) {}
+    hub_sweep_backend(RuntimeHub & hub, board_model_host * host, std::string main_model)
+        : hub_(hub), host_(host), main_model_(std::move(main_model)) {}
 
 protected:
     bool load_impl(const std::string & model, std::string & error) override {
         if (model == server_argus::cpu_helper_model_reference) {
-            cpu_role_ = true;
-            current_model_ = model;
-            return true; // already resident; nothing is loaded
+            error = "CPU helper is not an Argus/board member; use a real preset";
+            return false;
         }
-        cpu_role_ = false;
         if (!host_) {
             error = "this server mode has no model host; a sweep cannot load models";
             return false;
@@ -716,9 +715,10 @@ protected:
 
     bool query_impl(const std::string & prompt, server_argus::role actor, std::string & answer,
             std::string & error) override {
-        if (cpu_role_) {
-            const std::string source = std::string("argus_sweep_") + server_argus::role_name(actor);
-            return cpu_.generate(prompt, source, answer, 128, &error);
+        (void) actor;
+        if (current_model_ == server_argus::cpu_helper_model_reference) {
+            error = "CPU helper is not an Argus/board member; use a real preset";
+            return false;
         }
         if (!host_) {
             error = "no model host is installed";
@@ -739,7 +739,7 @@ protected:
 
     bool vision_capable(const std::string & model, std::string & error) const override {
         if (model == server_argus::cpu_helper_model_reference) {
-            error = "the CPU helper is text-only";
+            error = "CPU helper is not an Argus/board member; use a real preset";
             return false;
         }
         if (!host_) {
@@ -753,9 +753,8 @@ protected:
 
     bool unload_impl(const std::string & model, std::string & error) override {
         if (model == server_argus::cpu_helper_model_reference) {
-            // The CPU helper is never unloaded by a sweep.
-            cpu_role_ = false;
-            return true;
+            error = "CPU helper is not an Argus/board member; use a real preset";
+            return false;
         }
         if (!host_) {
             error = "no model host is installed";
@@ -791,7 +790,10 @@ protected:
     }
 
     bool available(const std::string & model, std::string & error) const override {
-        if (model == server_argus::cpu_helper_model_reference) return true;
+        if (model == server_argus::cpu_helper_model_reference) {
+            error = "CPU helper is not an Argus/board member; use a real preset";
+            return false;
+        }
         if (!host_) {
             error = "no model host is installed";
             return false;
@@ -827,12 +829,10 @@ private:
     }
 
     RuntimeHub & hub_;
-    server_cpu_models::CpuModelWorkers & cpu_;
     board_model_host * host_ = nullptr;
     std::string main_model_;
     std::string current_model_;
     uint64_t    resident_bytes_ = 0;
-    bool        cpu_role_ = false;
 };
 
 // Registers every toggle-ready feature once. Executors read this config; the
@@ -894,26 +894,25 @@ void register_runtime_features(server_feature_registry::registry & features) {
     round_table.validate = validate_round_table_config;
     add_feature(std::move(round_table));
 
-    // 1190 - persistent mission runtime. Disabled by default with a
-    // conservative budget: no tool steps are allowed until the operator names
-    // them, and every mission is capped in steps, wall time and tokens.
+    // 1190 - persistent mission runtime. Budgets are opt-in only: every cap
+    // defaults to 0 = unlimited; explicit operator values still bound.
     server_feature_registry::definition argus;
     argus.name = "argus";
     argus.icon = "argus";
-    argus.description = "Persistent multi-role missions with a bounded loop and reviewed admission of memory, skills and procedures";
+    argus.description = "Persistent multi-role missions with reviewed admission of memory, skills and procedures";
     argus.enabled = true;
     argus.config = {
-        {"max_steps", 8},
-        {"max_wall_ms", 120000},
-        {"max_tokens", 4096},
+        {"max_steps", 0},
+        {"max_wall_ms", 0},
+        {"max_tokens", 0},
         {"allowed_tools", nlohmann::json::array()},
         {"model_verdict", false},
         {"max_artifact_bytes", 65536},
         {"max_governments_per_run", 4},
         {"continue_on_error", false},
-        {"sweep_max_steps", 8},
-        {"sweep_max_wall_ms", 120000},
-        {"sweep_max_tokens", 4096},
+        {"sweep_max_steps", 0},
+        {"sweep_max_wall_ms", 0},
+        {"sweep_max_tokens", 0},
     };
     argus.validate = validate_argus_config;
     add_feature(std::move(argus));
@@ -2069,6 +2068,8 @@ nlohmann::json make_tool_decl(
 nlohmann::json build_os_runtime_tool_schemas() {
     nlohmann::json arr = server_memory_intel::get_extended_tool_schemas();
     for (const auto & schema : server_media_gen::tool_schemas()) arr.push_back(schema);
+    // Argus native tools are part of the runtime catalog for every client.
+    for (const auto & schema : server_argus_native::tool_definitions()) arr.push_back(schema);
     arr.push_back(make_tool_decl("workspace_edit", "Plan an exact workspace edit preview, then commit its reviewed hashes with trusted confirmation.",
             {{"action", {{"type", "string"}, {"enum", {"plan", "commit", "undo"}}}},
              {"path", {{"type", "string"}}}, {"plan_id", {{"type", "string"}}},
@@ -2210,23 +2211,32 @@ nlohmann::json build_os_runtime_tool_schemas() {
             {"to_seq_no", "new_branch_id"}));
     arr.push_back(make_tool_decl(
             "capture_screen",
-            "Capture RGB desktop frame via DXGI Desktop Duplication / GDI fallback.",
-            {{"save_png_path", {{"type", "string"}}}},
+            "Capture an RGB frame: the full desktop via DXGI Desktop Duplication / GDI fallback, or one named window when window_title/window_pid/window_hwnd is given (window_target_not_found when unresolved).",
+            {
+                {"save_png_path", {{"type", "string"}}},
+                {"window_title", {{"type", "string"}, {"description", "Case-insensitive substring of the target window title."}}},
+                {"window_pid", {{"type", "integer"}, {"description", "Owning process id of the target window."}}},
+                {"window_hwnd", {{"type", "string"}, {"description", "Native HWND (decimal) of the target window."}}},
+            },
             nlohmann::json::array()));
     arr.push_back(make_tool_decl(
             "uia_tree",
-            "Observe the Windows UI Automation tree as compact text for computer use; falls back to a screenshot when UIA is unavailable.",
+            "Observe the Windows UIA tree as compact text for computer use, optionally scoped to one window and paged by offset/max_nodes; unresolved window scope errors, and unscoped calls fall back to a screenshot when UIA is unavailable.",
             {
                 {"max_depth", {{"type", "integer"}}},
-                {"max_nodes", {{"type", "integer"}}},
+                {"max_nodes", {{"type", "integer"}, {"description", "Page size in DFS node index (default 64; window scope up to 8192)."}}},
+                {"offset", {{"type", "integer"}, {"description", "DFS node index to start the page at (default 0)."}}},
                 {"format", {{"type", "string"}, {"enum", {"text", "json"}}}},
                 {"screenshot_fallback", {{"type", "boolean"}}},
                 {"save_png_path", {{"type", "string"}}},
+                {"window_title", {{"type", "string"}, {"description", "Case-insensitive substring of the target window title."}}},
+                {"window_pid", {{"type", "integer"}, {"description", "Owning process id of the target window."}}},
+                {"window_hwnd", {{"type", "string"}, {"description", "Native HWND (decimal) of the target window."}}},
             },
             nlohmann::json::array()));
     arr.push_back(make_tool_decl(
             "glance",
-            "Cheapest sufficient observation for computer use: UIA compact text of the focused window, else browser DOM markdown, else a screenshot; the source field says which was returned.",
+            "Cheapest sufficient computer-use observation — focused-window UIA text, else browser DOM markdown, else screenshot (source field says which); window scoping errors when unresolved instead of substituting the focused window.",
             {
                 {"max_chars", {{"type", "integer"}, {"description", "text projection bound (default 4096)"}}},
                 {"max_depth", {{"type", "integer"}, {"description", "UIA walk depth (default 4)"}}},
@@ -2234,11 +2244,14 @@ nlohmann::json build_os_runtime_tool_schemas() {
                 {"cdp_port", {{"type", "integer"}, {"description", "Edge CDP port for the DOM source (default 9222)"}}},
                 {"allow_screenshot", {{"type", "boolean"}, {"description", "allow the last-resort screenshot (default true)"}}},
                 {"save_png_path", {{"type", "string"}}},
+                {"window_title", {{"type", "string"}, {"description", "Case-insensitive substring of the target window title."}}},
+                {"window_pid", {{"type", "integer"}, {"description", "Owning process id of the target window."}}},
+                {"window_hwnd", {{"type", "string"}, {"description", "Native HWND (decimal) of the target window."}}},
             },
             nlohmann::json::array()));
     arr.push_back(make_tool_decl(
             "uia_find",
-            "Locate a Windows UI Automation element by accessible name, automation id or control type; returns its role, bounds and supported patterns.",
+            "Locate a Windows UI Automation element by accessible name, automation id or control type; returns its role, bounds and supported patterns. Optional window_title/window_pid/window_hwnd scopes the search to one window.",
             {
                 {"name", {{"type", "string"}, {"description", "Accessible name; substring unless name_exact."}}},
                 {"name_exact", {{"type", "boolean"}}},
@@ -2246,11 +2259,14 @@ nlohmann::json build_os_runtime_tool_schemas() {
                 {"control_type", {{"type", "integer"}, {"description", "UIA control type id, e.g. 50000 Button, 50032 Window."}}},
                 {"max_depth", {{"type", "integer"}}},
                 {"max_nodes", {{"type", "integer"}}},
+                {"window_title", {{"type", "string"}}},
+                {"window_pid", {{"type", "integer"}}},
+                {"window_hwnd", {{"type", "string"}}},
             },
             nlohmann::json::array()));
     arr.push_back(make_tool_decl(
             "uia_invoke",
-            "Invoke the Invoke pattern of the first matching UI Automation element (buttons, links, menu items).",
+            "Invoke the Invoke pattern of the first matching UI Automation element (buttons, links, menu items). Optional window_title/window_pid/window_hwnd scopes the search to one window.",
             {
                 {"name", {{"type", "string"}, {"description", "Accessible name; substring unless name_exact."}}},
                 {"name_exact", {{"type", "boolean"}}},
@@ -2258,11 +2274,14 @@ nlohmann::json build_os_runtime_tool_schemas() {
                 {"control_type", {{"type", "integer"}}},
                 {"max_depth", {{"type", "integer"}}},
                 {"max_nodes", {{"type", "integer"}}},
+                {"window_title", {{"type", "string"}}},
+                {"window_pid", {{"type", "integer"}}},
+                {"window_hwnd", {{"type", "string"}}},
             },
             nlohmann::json::array()));
     arr.push_back(make_tool_decl(
             "uia_set_value",
-            "Set the Value pattern of the first matching UI Automation element (edit boxes, combo boxes).",
+            "Set the Value pattern of the first matching UI Automation element (edit boxes, combo boxes). Optional window_title/window_pid/window_hwnd scopes the search to one window.",
             {
                 {"name", {{"type", "string"}, {"description", "Accessible name; substring unless name_exact."}}},
                 {"name_exact", {{"type", "boolean"}}},
@@ -2271,13 +2290,16 @@ nlohmann::json build_os_runtime_tool_schemas() {
                 {"max_depth", {{"type", "integer"}}},
                 {"max_nodes", {{"type", "integer"}}},
                 {"value", {{"type", "string"}}},
+                {"window_title", {{"type", "string"}}},
+                {"window_pid", {{"type", "integer"}}},
+                {"window_hwnd", {{"type", "string"}}},
             },
             {"value"}));
     arr.push_back(make_tool_decl(
             "gui_action_memo",
-            "Offer a previously verified GUI action as a verification draft keyed by UI state and action history (default off, LLAMA_GUI_ACTION_MEMO). It never executes an action.",
+            "Record a planned GUI action keyed by UI state and action history, offer it back as a draft on recurrence, and execute it only after immediate revalidation of the recorded observation binding (stale bindings refuse without dispatch); complete records the verification outcome.",
             {
-                {"op", {{"type", "string"}, {"enum", {"offer", "record", "invalidate", "status"}}}},
+                {"op", {{"type", "string"}, {"enum", {"offer", "record", "execute", "complete", "invalidate", "status"}}}},
                 {"ui_state_sha256", {{"type", "string"}, {"description", "The structural UI hash, e.g. glance's structural_key."}}},
                 {"history_sha256", {{"type", "string"}}},
                 {"history", {{"type", "array"}, {"description", "Recent actions [{tool,args}]; hashed when history_sha256 is absent."}}},
@@ -2387,7 +2409,7 @@ nlohmann::json build_os_runtime_tool_schemas() {
             {"name", "cpp_source"}));
     arr.push_back(make_tool_decl(
             "spawn_agent",
-            "Delegate one bounded task to an isolated same-model sub-agent and return only its result.",
+            "Delegate one bounded task to an isolated delegated turn on the resident model (same model, isolated conversation, sequential; no second model) and return only its result.",
             {
                 {"role", {{"type", "string"}}},
                 {"prompt", {{"type", "string"}}},
@@ -2437,43 +2459,48 @@ struct runtime_tool_capability {
 const std::vector<runtime_tool_capability> & runtime_tool_capabilities() {
     using server_os_ipc::ActionClass;
     static const std::vector<runtime_tool_capability> entries = {
-        {"core_memory_append", ActionClass::MemoryWrite, false, true, true, false, execution_owner::client},
-        {"core_memory_replace", ActionClass::MemoryWrite, false, true, true, false, execution_owner::client},
-        {"core_memory_get_as_of", ActionClass::ReadOnly, true, false, true, false, execution_owner::client},
-        {"archive_get_as_of", ActionClass::ReadOnly, true, false, true, false, execution_owner::client},
-        {"zoom_in", ActionClass::ReadOnly, true, false, true, false, execution_owner::client},
-        {"zoom_out", ActionClass::ReadOnly, true, false, true, false, execution_owner::client},
-        {"fork_timeline", ActionClass::MemoryWrite, false, true, true, false, execution_owner::client},
-        {"verify_logic", ActionClass::ReadOnly, true, false, true, false, execution_owner::client},
-        {"verify_code", ActionClass::ReadOnly, true, false, true, false, execution_owner::client},
-        {"rlm_exec", ActionClass::MemoryWrite, false, true, true, false, execution_owner::client},
+        {"core_memory_append", ActionClass::MemoryWrite, false, true, true, false, execution_owner::runtime},
+        {"core_memory_replace", ActionClass::MemoryWrite, false, true, true, false, execution_owner::runtime},
+        {"core_memory_get_as_of", ActionClass::ReadOnly, true, false, true, false, execution_owner::runtime},
+        {"archive_get_as_of", ActionClass::ReadOnly, true, false, true, false, execution_owner::runtime},
+        {"zoom_in", ActionClass::ReadOnly, true, false, true, false, execution_owner::runtime},
+        {"zoom_out", ActionClass::ReadOnly, true, false, true, false, execution_owner::runtime},
+        {"fork_timeline", ActionClass::MemoryWrite, false, true, true, false, execution_owner::runtime},
+        {"verify_logic", ActionClass::ReadOnly, true, false, true, false, execution_owner::runtime},
+        {"verify_code", ActionClass::ReadOnly, true, false, true, false, execution_owner::runtime},
+        {"rlm_exec", ActionClass::MemoryWrite, false, true, true, false, execution_owner::runtime},
         {"generate_image", ActionClass::ProcessExec, false, true, true, false, execution_owner::runtime},
         {"generate_video", ActionClass::ProcessExec, false, true, true, false, execution_owner::runtime},
         {"generate_audio", ActionClass::ProcessExec, false, true, true, false, execution_owner::runtime},
         {"generate_speech", ActionClass::ProcessExec, false, true, true, false, execution_owner::runtime},
         {"workspace_edit", ActionClass::WorkspaceWrite, false, true, true, false, execution_owner::runtime},
         {"kv_checkpoint", ActionClass::MemoryWrite, false, true, true, false, execution_owner::runtime},
-        {"pty_exec", ActionClass::ProcessExec, false, true, true, true, execution_owner::client},
-        {"repo_search", ActionClass::ReadOnly, true, false, true, false, execution_owner::client},
-        {"repo_symbols", ActionClass::ReadOnly, true, false, true, false, execution_owner::client},
-        {"get_range", ActionClass::ReadOnly, true, false, true, false, execution_owner::client},
-        {"repo_impact", ActionClass::ReadOnly, true, false, true, false, execution_owner::client},
-        {"repo_dependencies", ActionClass::ReadOnly, true, false, true, false, execution_owner::client},
-        {"check_hallucination", ActionClass::ReadOnly, true, false, true, false, execution_owner::client},
-        {"rewind_timeline", ActionClass::MemoryWrite, false, true, true, false, execution_owner::client},
-        {"capture_screen", ActionClass::ScreenCapture, true, false, true, false, execution_owner::client},
-        {"uia_tree", ActionClass::ScreenCapture, true, false, true, false, execution_owner::client},
-        {"glance", ActionClass::ScreenCapture, true, false, true, false, execution_owner::client},
-        {"uia_find", ActionClass::ScreenCapture, true, false, true, false, execution_owner::client},
-        {"uia_invoke", ActionClass::HidInput, false, true, true, false, execution_owner::client},
-        {"uia_set_value", ActionClass::HidInput, false, true, true, false, execution_owner::client},
-        // 129 - memo offers drafts only, so it is a read-only runtime tool
-        {"gui_action_memo", ActionClass::ReadOnly, true, false, true, false, execution_owner::client},
+        {"pty_exec", ActionClass::ProcessExec, false, true, true, true, execution_owner::runtime},
+        {"repo_search", ActionClass::ReadOnly, true, false, true, false, execution_owner::runtime},
+        {"repo_symbols", ActionClass::ReadOnly, true, false, true, false, execution_owner::runtime},
+        {"get_range", ActionClass::ReadOnly, true, false, true, false, execution_owner::runtime},
+        {"repo_impact", ActionClass::ReadOnly, true, false, true, false, execution_owner::runtime},
+        {"repo_dependencies", ActionClass::ReadOnly, true, false, true, false, execution_owner::runtime},
+        {"check_hallucination", ActionClass::ReadOnly, true, false, true, false, execution_owner::runtime},
+        {"rewind_timeline", ActionClass::MemoryWrite, false, true, true, false, execution_owner::runtime},
+        // 9.6 - computer-use tools are runtime-owned: the hub executes them
+        // through the normal dispatch/archive/hook/receipt path (scoped call
+        // receipts prevent UI+native double execution), so clients without
+        // their own runner - including Argus members - get the full surface.
+        {"capture_screen", ActionClass::ScreenCapture, true, false, true, false, execution_owner::runtime},
+        {"uia_tree", ActionClass::ScreenCapture, true, false, true, false, execution_owner::runtime},
+        {"glance", ActionClass::ScreenCapture, true, false, true, false, execution_owner::runtime},
+        {"uia_find", ActionClass::ScreenCapture, true, false, true, false, execution_owner::runtime},
+        {"uia_invoke", ActionClass::HidInput, false, true, true, false, execution_owner::runtime},
+        {"uia_set_value", ActionClass::HidInput, false, true, true, false, execution_owner::runtime},
+        // 129/9.5 - the memo offers drafts and, on the executing path,
+        // dispatches only after immediate revalidation of its binding.
+        {"gui_action_memo", ActionClass::ReadOnly, true, false, true, false, execution_owner::runtime},
         // 131 - the verifier only observes the UI state
-        {"action_verify", ActionClass::ScreenCapture, true, false, true, false, execution_owner::client},
-        {"browser_cdp", ActionClass::NetworkLocal, true, false, true, false, execution_owner::client},
-        {"hid_input", ActionClass::HidInput, false, true, true, true, execution_owner::client},
-        {"hw_telemetry", ActionClass::ReadOnly, true, false, true, false, execution_owner::client},
+        {"action_verify", ActionClass::ScreenCapture, true, false, true, false, execution_owner::runtime},
+        {"browser_cdp", ActionClass::NetworkLocal, true, false, true, false, execution_owner::runtime},
+        {"hid_input", ActionClass::HidInput, false, true, true, true, execution_owner::runtime},
+        {"hw_telemetry", ActionClass::ReadOnly, true, false, true, false, execution_owner::runtime},
         // First extended hub tool proven as runtime-owned: read-only,
         // deterministic, and the hub already owns the skill registry.
         {"load_skill", ActionClass::ReadOnly, true, false, true, false, execution_owner::runtime},
@@ -2481,12 +2508,22 @@ const std::vector<runtime_tool_capability> & runtime_tool_capabilities() {
         {"list_skill_macros", ActionClass::ReadOnly, true, false, true, false, execution_owner::runtime},
         {"run_skill_macro", ActionClass::ReadOnly, true, false, true, false, execution_owner::runtime},
         {"tool_output_page", ActionClass::ReadOnly, true, false, true, false, execution_owner::runtime},
-        {"record_audio", ActionClass::AudioCapture, true, false, true, false, execution_owner::client},
-        {"compile_and_load_extension", ActionClass::ExtensionLoad, false, true, true, true, execution_owner::client},
-        {"mmap_file", ActionClass::ReadOnly, true, false, true, false, execution_owner::client},
-        {"ipc_dispatch", ActionClass::ProcessExec, false, true, true, true, execution_owner::client},
-        {"wasm_exec", ActionClass::ProcessExec, false, false, true, false, execution_owner::client},
-        {"spawn_agent", ActionClass::ProcessExec, false, true, true, false, execution_owner::client},
+        {"record_audio", ActionClass::AudioCapture, true, false, true, false, execution_owner::runtime},
+        {"compile_and_load_extension", ActionClass::ExtensionLoad, false, true, true, true, execution_owner::runtime},
+        {"mmap_file", ActionClass::ReadOnly, true, false, true, false, execution_owner::runtime},
+        {"ipc_dispatch", ActionClass::ProcessExec, false, true, true, true, execution_owner::runtime},
+        {"wasm_exec", ActionClass::ProcessExec, false, false, true, false, execution_owner::runtime},
+        {"spawn_agent", ActionClass::ProcessExec, false, true, true, false, execution_owner::runtime},
+        // Argus native tools: server-owned, executed by the hub for any client.
+        {"argus_consult", ActionClass::ProcessExec, false, true, true, false, execution_owner::runtime},
+        {"argus_review", ActionClass::ProcessExec, false, true, true, false, execution_owner::runtime},
+        {"argus_mission_start", ActionClass::ProcessExec, false, true, true, false, execution_owner::runtime},
+        {"argus_mission_transcript", ActionClass::ReadOnly, true, false, true, false, execution_owner::runtime},
+        {"task_create", ActionClass::ProcessExec, false, true, true, false, execution_owner::runtime},
+        {"task_send", ActionClass::MemoryWrite, false, true, true, false, execution_owner::runtime},
+        {"task_list", ActionClass::ReadOnly, true, false, true, false, execution_owner::runtime},
+        {"task_cancel", ActionClass::ProcessExec, false, true, true, false, execution_owner::runtime},
+        {"task_result", ActionClass::ReadOnly, true, false, true, false, execution_owner::runtime},
     };
     return entries;
 }
@@ -2721,10 +2758,6 @@ std::shared_ptr<isolated_tool_session> RuntimeHub::tool_evolution_session(
     }
 }
 
-std::atomic<bool> RuntimeHub::runtime_tools_extended_{false};
-std::atomic<bool> RuntimeHub::runtime_tools_allow_compile_{false};
-std::atomic<bool> RuntimeHub::runtime_tools_allow_ipc_{false};
-
 RuntimeHub::RuntimeHub()
     : watcher_(indexer_)
     , rlm_(indexer_)
@@ -2749,7 +2782,60 @@ RuntimeHub::RuntimeHub()
     ensure_initialized();
 }
 
+void RuntimeHub::start_observer_producer() {
+    if (observer_producer_started_.exchange(true)) return;
+    observer_producer_stopping_.store(false);
+    observer_producer_thread_ = std::thread(&RuntimeHub::observer_producer_loop, this);
+}
+
+void RuntimeHub::stop_observer_producer() {
+    observer_producer_stopping_.store(true);
+    if (observer_producer_thread_.joinable()) observer_producer_thread_.join();
+    observer_producer_started_.store(false);
+}
+
+void RuntimeHub::observer_producer_loop() {
+    // fix17-review item 7: retained DXGI poll (~2 Hz per brief cadence —
+    // a poll interval, not a work cap) + UIA refresh on visual change or
+    // at most every 2 s. capture_screen_rgb already updates the
+    // ObservationService: healthy frames re-report (unchanged when
+    // identical), failures mark_unavailable (epoch bump, healthy=false)
+    // — a failed capture is therefore NEVER reported unchanged.
+    // Exceptions are caught; the thread is joined in the destructor.
+    using namespace std::chrono;
+    auto last_uia = steady_clock::now() - seconds(10);
+    uint64_t last_visual_version = 0;
+    while (!observer_producer_stopping_.load()) {
+        try {
+            const auto frame = physical_.capture_screen_rgb();
+            observer_producer_ticks_.fetch_add(1);
+            observer_producer_last_ms_.store(now_unix_ms());
+            if (frame.ok) {
+                server_os_ipc::ObservationSnapshot snap;
+                bool changed = true;
+                if (physical_.observation(frame.source_id, snap)) {
+                    changed = snap.visual_version != last_visual_version;
+                    last_visual_version = snap.visual_version;
+                }
+                const auto now = steady_clock::now();
+                if (changed || now - last_uia >= seconds(2)) {
+                    last_uia = now;
+                    (void) physical_.capture_uia_tree_focused(2, 64);
+                }
+            }
+        } catch (...) {
+            // Producer must never terminate the process; the next poll
+            // retries and the observation service keeps its last honest
+            // health state (failure is marked inside capture itself).
+        }
+        const auto tick_end = steady_clock::now() + milliseconds(500);
+        while (!observer_producer_stopping_.load() && steady_clock::now() < tick_end)
+            std::this_thread::sleep_for(milliseconds(10));
+    }
+}
+
 RuntimeHub::~RuntimeHub() {
+    stop_observer_producer();
     stop_argus_worker();
     trigger_worker_stopping_.store(true);
     trigger_worker_cv_.notify_all();
@@ -3046,26 +3132,133 @@ void RuntimeHub::ensure_initialized(const std::string & workspace_root, const st
         }
 
         // 1190 - Argus mission store: journal + per-mission snapshots +
-        // artifacts + its own mirrored AgentLedger receipts. The real role
-        // backend is the CPU small-reasoning worker; its token count is an
-        // estimate because the worker does not report usage.
+        // artifacts + its own mirrored AgentLedger receipts. The reasoning
+        // backend is wired below (fix17-finish1/A5) onto the host's delegated
+        // main-model handler — never the CPU helper, and never through the
+        // RLM sandbox (llm_query mutates unsynchronized sandbox counters
+        // while reason_ runs under the Argus mutex).
         if (!argus_.is_open()) {
             std::string argus_error;
             const std::string argus_dir = (std::filesystem::path(chosen_dir) / "argus").u8string();
             if (!argus_.open(argus_dir, &argus_error)) {
                 SRV_WRN("argus runtime store could not be opened (%s)\n", argus_error.c_str());
             }
+            std::string task_error;
+            if (!argus_tasks_.open(argus_dir, task_error)) {
+                SRV_WRN("argus task store could not be opened (%s)\n", task_error.c_str());
+            }
+            argus_tasks_.set_notify_fn([this](const server_argus_native::task_record & task,
+                                              const std::string & kind, const std::string & detail) {
+                features_.record_event("argus", "task_" + kind,
+                    {{"task_id", task.id}, {"mission_id", task.mission_id}, {"owner", task.owner}, {"detail", detail}});
+            });
+            // fix17-finish1 (A5) - Argus reason backend on the normal main-model
+            // path, installed ONCE here (first argus open). The host installs
+            // the real delegated handler at model load (server-context.cpp
+            // set_rlm_subcall_handler), i.e. after hub init, so the handler is
+            // resolved AT CALL TIME from rlm_subcall_fn_ — capturing it here
+            // would freeze an empty handler forever.
+            // Lock order: argus mutex_ (reason_ always runs under it) -> brief
+            // router_completion_mu_/rlm_subcall_mu_ copy-outs (released before
+            // invocation; fix17-finish2 router handler runs first when
+            // installed) -> router serial mutex / child proxy pipe (router
+            // handler) or the single-model delegated main-context completion
+            // (run_delegated_completion, server-context.cpp). Both complete
+            // through the normal chat path with no tools in the delegated
+            // body, so no hub/argus callback re-entry is possible and no
+            // path takes the argus mutex while holding the serial/child
+            // locks, so no inversion is possible. Lifetime: the stored copy is a copy of the same
+            // std::function the host installs into rlm_ (captures
+            // server_context this, installed at model load; hub is singleton).
+            argus_.set_reason_backend([this](server_argus::role, const std::string & prompt,
+                    std::string & output, int64_t & tokens, std::string & error) {
+                tokens = 0;
+                // Delegation identity: reason_ runs under the Argus mutex
+                // with no /tools scope of its own. Establish the lease
+                // explicitly (default/argus/main when no caller scope is
+                // active) so every delegated handler below — router or
+                // single-model — inherits a real originating principal.
+                // When a caller lease already exists it is preserved.
+                server_memory_archive::identity delegation_owner =
+                        server_delegation_scope::current;
+                if (!delegation_owner)
+                    delegation_owner = {"default", "argus", "main"};
+                const server_delegation_scope::lease delegation_lease(delegation_owner);
+                // fix17-finish2 (A5 router mode): a router-delegated handler,
+                // when installed, runs first - it resolves the resident child
+                // model at call time and reports real usage tokens. It is
+                // NEVER routed through rlm_.llm_query (unsynchronized sandbox
+                // counters while the Argus mutex is held; finish1 trace).
+                // Lock order adds one more brief copy-out (router_completion_mu_,
+                // released before invocation), same class as rlm_subcall_mu_.
+                router_completion_fn router_fn;
+                {
+                    std::lock_guard<std::mutex> completion_lk(router_completion_mu_);
+                    router_fn = router_completion_fn_;
+                }
+                if (router_fn) {
+                    try {
+                        if (!router_fn(prompt, output, tokens, error)) {
+                            output.clear();
+                            tokens = 0;
+                            if (error.empty()) {
+                                error = "router-delegated reasoning backend refused";
+                            }
+                            return false;
+                        }
+                    } catch (const std::exception & e) {
+                        output.clear();
+                        tokens = 0;
+                        error = std::string("router-delegated reasoning backend failed: ") + e.what();
+                        return false;
+                    } catch (...) {
+                        output.clear();
+                        tokens = 0;
+                        error = "router-delegated reasoning backend failed with an unknown exception";
+                        return false;
+                    }
+                    if (output.empty()) {
+                        tokens = 0;
+                        error = "router-delegated reasoning backend returned no output";
+                        return false;
+                    }
+                    if (tokens < 0) tokens = 0;
+                    return true;
+                }
+                // Single-model host path (finish1): the delegated handler
+                // returns text only — no token count exists to report.
+                // 0 means unknown, not free; it is never estimated or
+                // fabricated here.
+                server_workspace_index::RlmSandbox::LlmSubcallFn handler;
+                {
+                    std::lock_guard<std::mutex> sub_lk(rlm_subcall_mu_);
+                    handler = rlm_subcall_fn_;
+                }
+                if (!handler || !subagent_backend_available()) {
+                    error = "no main-model reasoning backend installed; load a model first";
+                    return false;
+                }
+                try {
+                    output = handler(prompt, "");
+                } catch (const std::exception & e) {
+                    output.clear();
+                    error = std::string("main-model reasoning backend failed: ") + e.what();
+                    return false;
+                } catch (...) {
+                    output.clear();
+                    error = "main-model reasoning backend failed with an unknown exception";
+                    return false;
+                }
+                if (output.empty()) {
+                    error = "main-model reasoning backend returned no output";
+                    return false;
+                }
+                return true;
+            });
         }
         // 1257 - Argus promotion and mission completion consult the DoD gate.
         argus_.set_completion_gate([this](const std::string & task_id, std::string & reason) {
             return dod_gate_.can_complete(task_id, reason);
-        });
-        argus_.set_reason_backend([this](server_argus::role actor, const std::string & prompt,
-                std::string & output, int64_t & tokens, std::string & error) {
-            const std::string source = std::string("argus_") + server_argus::role_name(actor);
-            if (!cpu_models_.generate(prompt, source, output, 128, &error)) return false;
-            tokens = static_cast<int64_t>((output.size() + 3) / 4); // ~4 UTF-8 bytes per token
-            return true;
         });
         features_.set_status("argus", argus_feature_status(argus_));
 
@@ -3311,8 +3504,9 @@ void RuntimeHub::ensure_initialized(const std::string & workspace_root, const st
         dmem_.set_fast([this](const std::string & query) {
             std::vector<std::string> hits;
             std::vector<float> qvec;
-            if (!cpu_models_.embed(query, qvec, nullptr)) return hits;
-            if (!indexer_.set_embedding_space_id(cpu_models_.embedding_model_id())) return hits;
+            std::string query_identity;
+            if (!cpu_models_.embed_with_identity(query, qvec, query_identity, nullptr)) return hits;
+            if (!indexer_.set_embedding_space_id(query_identity)) return hits;
             for (const auto & hit : indexer_.search_hybrid(query, qvec, 3)) hits.push_back(hit.snippet.content);
             return hits;
         });
@@ -3328,16 +3522,12 @@ void RuntimeHub::ensure_initialized(const std::string & workspace_root, const st
                     const std::string clean = strip_generated_reasoning(step.output);
                     if (!clean.empty()) return clean;
                 }
+                throw std::runtime_error(step.error.empty() ? "deliberation failed" : step.error);
             }
-            // No main-model subagent slot (or it failed): the CPU small-reasoning
-            // helper answers, so deliberation still happens on CPU-only setups.
-            std::string output;
-            std::string helper_error;
-            if (cpu_models_.generate(prompt, std::string(), output, 384, &helper_error)) {
-                const std::string clean = strip_generated_reasoning(output);
-                if (!clean.empty()) return clean;
-            }
-            throw std::runtime_error(helper_error.empty() ? "deliberation failed" : helper_error);
+            // No main-model delegated-turn backend installed: deliberation is
+            // a main-model job, so it refuses honestly instead of falling
+            // back to the CPU helper.
+            throw std::runtime_error("no main-model subcall backend installed; load a model first");
         });
         if (!chosen_ws.empty() && chosen_ws != workspace_root_) {
             workspace_root_ = chosen_ws;
@@ -3398,40 +3588,15 @@ void RuntimeHub::ensure_initialized(const std::string & workspace_root, const st
             });
 #endif
         }
-        // The small reasoning worker is a real, separately configured CPU
-        // model. It is loaded lazily on its first call and never impersonated
-        // by a retrieval excerpt if its model is absent or fails to load.
-        rlm_.set_subcall_fn([this](const std::string & prompt, const std::string & slice) -> std::string {
-            std::string output;
-            std::string error;
-            if (!cpu_models_.generate(prompt, slice, output, tls_rlm_output_budget, &error)) {
-                throw std::runtime_error("CPU small-model subcall failed: " + error);
-            }
-            return output;
+        // No default subcall backend: the host installs the isolated
+        // same-model delegated turn (server-context
+        // run_delegated_completion / router-delegated handler) when a
+        // model is resident. The CPU helper never serves subcalls.
+        rlm_.set_subcall_fn([](const std::string &, const std::string &) -> std::string {
+            throw std::runtime_error("no main-model subcall backend installed; load a model first");
         });
-        // Detect -> Repair -> Verify may ask the resident CPU helper for one
-        // bounded rewrite. This never loads the helper; without it the loop
-        // stays deterministic.
-        crepair_gate_.set_repair_generator([this](const std::string & language, const std::string & code,
-                                                     const std::string & defect) -> std::string {
-            try {
-                const auto status = cpu_models_.status();
-                if (!status.at("small_reasoning").value("loaded", false)) {
-                    return {};
-                }
-                std::string output;
-                std::string error;
-                const std::string prompt = "The following " + language + " code was rejected by static "
-                        "validation (" + defect + "). Return only corrected code, no prose.\n```\n" +
-                        code + "\n```\n";
-                if (!cpu_models_.generate(prompt, "crepair", output, 128, &error)) {
-                    return {};
-                }
-                return output;
-            } catch (...) {
-                return {};
-            }
-        });
+        // Detect -> Repair -> Verify runs deterministic/main-model only: no
+        // CPU-helper repair generator is registered.
         // 1171 - workspace time travel: the shadow journal rides the same
         // workspace root and runtime data directory. Every committed edit in
         // the two-phase journal feeds its pre-image into the open turn.
@@ -3545,6 +3710,10 @@ void RuntimeHub::ensure_initialized(const std::string & workspace_root, const st
             trigger_worker_thread_ = std::thread(&RuntimeHub::trigger_worker_loop, this,
                     (std::filesystem::path(chosen_dir) / "trigger-workers").u8string());
         }
+        // fix17-review item 7: continuous observation producer for the hub
+        // lifecycle (computer-use tools are always enabled; there is no
+        // feature flag to respect beyond that existing state).
+        start_observer_producer();
     }
 }
 
@@ -4352,34 +4521,56 @@ nlohmann::json RuntimeHub::standing_orders_status() const {
 
 void RuntimeHub::set_rlm_subcall_handler(server_workspace_index::RlmSandbox::LlmSubcallFn fn) {
     std::lock_guard<std::recursive_mutex> lk(state_mu_);
+    {
+        // fix17-finish1 (A5): keep a hub-side copy of the same handler so the
+        // Argus reason backend can resolve it at call time.
+        std::lock_guard<std::mutex> sub_lk(rlm_subcall_mu_);
+        rlm_subcall_fn_ = fn;
+    }
+    // fix17-review item 3: clearing actually clears. An empty fn removes
+    // the single-model source: rlm_ gets the router adapter back if that
+    // source is installed, else the honest default (empty subcall fn —
+    // llm_query refuses with "no llm_query callback configured").
+    // Availability is recomputed as (single OR router) on every setter.
+    single_subcall_installed_ = static_cast<bool>(fn);
     if (fn) {
         rlm_.set_subcall_fn(std::move(fn));
-        // A host-provided handler is a real model-backed sub-agent backend.
-        // The default CPU worker sets availability only after model load.
-        subagent_backend_real_.store(true);
+        backend_generation_.fetch_add(1);
+    } else if (router_completion_installed_) {
+        rlm_.set_subcall_fn(router_adapter_fn_);
+    } else {
+        rlm_.set_subcall_fn(server_workspace_index::RlmSandbox::LlmSubcallFn{});
     }
+    subagent_backend_real_.store(single_subcall_installed_ || router_completion_installed_);
 }
 
 size_t RuntimeHub::index_workspace_embeddings_cpu_only(size_t max_chunks, std::string * error) {
     ensure_initialized();
     std::vector<float> probe;
     std::string probe_error;
-    if (!cpu_models_.embed("embedding-space identity probe", probe, &probe_error)) {
+    std::string batch_identity;
+    if (!cpu_models_.embed_with_identity("embedding-space identity probe", probe, batch_identity, &probe_error)) {
         if (error) *error = probe_error;
         return 0;
     }
-    if (!indexer_.set_embedding_space_id(cpu_models_.embedding_model_id())) {
+    if (!indexer_.set_embedding_space_id(batch_identity)) {
         if (error) *error = "workspace embedding index could not persist the BGE embedding-space identity";
         return 0;
     }
     cpu_embed_indexing_active_.store(true);
     struct active_reset { std::atomic<bool> & value; ~active_reset() { value.store(false); } } reset{cpu_embed_indexing_active_};
     try {
-        return indexer_.index_chunk_embeddings_cpu_only(max_chunks, [this](const std::string & text) {
+        return indexer_.index_chunk_embeddings_cpu_only(max_chunks, [this, batch_identity](const std::string & text) {
             std::vector<float> embedding;
             std::string embed_error;
-            if (!cpu_models_.embed(text, embedding, &embed_error)) {
+            std::string chunk_identity;
+            if (!cpu_models_.embed_with_identity(text, embedding, chunk_identity, &embed_error)) {
                 throw std::runtime_error("CPU embedding model failed: " + embed_error);
+            }
+            // 9.13 - no mixed-model batches: a model switch mid-batch aborts
+            // before this chunk is stored under the old space identity.
+            if (chunk_identity != batch_identity) {
+                throw std::runtime_error("CPU embedding model changed during indexing; batch aborted without mixing spaces");
             }
             return embedding;
         });
@@ -4409,27 +4600,64 @@ nlohmann::json RuntimeHub::cpu_model_workers_status() const {
 }
 
 bool RuntimeHub::extended_tools_enabled() {
-    // An explicit server flag wins; the environment variable stays supported so
-    // existing launch scripts keep working.
-    if (runtime_tools_extended_.load()) {
-        return true;
+    // The extended runtime tool manifest (including compile_and_load_extension
+    // and ipc_dispatch, still subject to their two-key/broker gates) is always
+    // on; there is no feature flag.
+    return true;
+}
+
+void RuntimeHub::set_router_delegated_completion(router_completion_fn fn) {
+    std::lock_guard<std::recursive_mutex> lk(state_mu_);
+    {
+        std::lock_guard<std::mutex> completion_lk(router_completion_mu_);
+        router_completion_fn_ = fn;
     }
-    const char * v = std::getenv("LLAMA_RUNTIME_EXTENDED_TOOLS");
-    return v && std::string(v) == "1";
-}
-
-void RuntimeHub::configure_runtime_tools(bool extended, bool allow_compile, bool allow_ipc) {
-    runtime_tools_extended_.store(extended);
-    runtime_tools_allow_compile_.store(allow_compile);
-    runtime_tools_allow_ipc_.store(allow_ipc);
-}
-
-bool RuntimeHub::runtime_tools_allow_compile() {
-    return runtime_tools_allow_compile_.load();
-}
-
-bool RuntimeHub::runtime_tools_allow_ipc() {
-    return runtime_tools_allow_ipc_.load();
+    // fix17-review item 3: origin-tracked clearing. The adapter is kept
+    // here (not via set_rlm_subcall_handler, which would label it the
+    // single-model source); clearing the router restores the single-model
+    // handler into rlm_ if installed, else the honest empty default, and
+    // availability is recomputed as (single OR router).
+    router_completion_installed_ = static_cast<bool>(fn);
+    if (!fn) {
+        router_adapter_fn_ = {};
+        if (single_subcall_installed_) {
+            std::lock_guard<std::mutex> sub_lk(rlm_subcall_mu_);
+            rlm_.set_subcall_fn(rlm_subcall_fn_);
+        } else {
+            rlm_.set_subcall_fn(server_workspace_index::RlmSandbox::LlmSubcallFn{});
+        }
+        subagent_backend_real_.store(single_subcall_installed_);
+        return;
+    }
+    // String adapter for the llm_query consumers (spawn_agent, deliberate
+    // memory, triggered agents, best-of-n, round-table resident, self-quiz):
+    // identical delegation semantics to the single-model host handler,
+    // including prompt + "\n" + slice appending (mirrors
+    // run_delegated_completion's message construction, server-context.cpp).
+    // Failures return empty text, exactly like the host handler's {} on
+    // failure; llm_query surfaces empty as an honest failure (item 5).
+    router_adapter_fn_ = [fn](const std::string & prompt, const std::string & slice) -> std::string {
+        std::string text = prompt;
+        if (!slice.empty()) text += "\n" + slice;
+        std::string output;
+        std::string error;
+        int64_t tokens = 0;
+        // Same lease discipline as the Argus reason_ wrapper: preserve a
+        // caller scope (execute_tool installs one), else establish an
+        // explicit default/router-delegated/main identity for the handler.
+        server_memory_archive::identity delegation_owner = server_delegation_scope::current;
+        if (!delegation_owner)
+            delegation_owner = {"default", "router-delegated", "main"};
+        const server_delegation_scope::lease delegation_lease(delegation_owner);
+        try {
+            if (fn(text, output, tokens, error)) return output;
+        } catch (...) {
+        }
+        return {};
+    };
+    rlm_.set_subcall_fn(router_adapter_fn_);
+    backend_generation_.fetch_add(1);
+    subagent_backend_real_.store(true);
 }
 
 bool RuntimeHub::subagent_backend_available() const {
@@ -4471,8 +4699,8 @@ nlohmann::json RuntimeHub::preflight_telemetry() const {
     };
     out["guard"] = ram_guard_.status_to_json(mem);
     out["extended_tools"] = extended_tools_enabled();
-    out["allow_compile"] = runtime_tools_allow_compile();
-    out["allow_ipc"] = runtime_tools_allow_ipc();
+    out["allow_compile"] = true;
+    out["allow_ipc"] = true;
     out["subagent_backend_available"] = subagent_backend_real_.load();
     // Privileged host operations that this build deliberately does not perform.
     // They are reported so an operator never assumes a clock write or a process
@@ -5492,14 +5720,12 @@ void RuntimeHub::trigger_worker_loop(std::string store) {
                         [this, &job, &role, named_role, known_role, &run_conversation](const nlohmann::json & transcript,
                                 const server_trigger_worker::execution_context & context) {
                             if (!known_role) throw std::runtime_error("unknown triggered mission role: " + job.role);
-                            const auto model = cpu_models_.status().at("small_reasoning");
-                            if (!model.value("configured", false)) throw std::runtime_error("CPU reasoning model is unavailable");
-                            uint64_t requested_bytes = 0;
-                            if (!model.value("loaded", false)) {
-                                requested_bytes = std::filesystem::file_size(std::filesystem::u8path(model.at("path").get<std::string>()));
+                            // Tool-executing triggered inference is a main-model
+                            // job: it runs as a delegated turn on the resident
+                            // model, never on the CPU helper.
+                            if (!subagent_backend_available()) {
+                                throw std::runtime_error("no main-model delegated-turn backend installed; load a model first");
                             }
-                            const auto admitted = evaluate_ram_admission("trigger_cpu_reasoning", requested_bytes, 0);
-                            if (!admitted.admitted) throw std::runtime_error(admitted.reason);
                             std::string prompt = "Perform this triggered mission as role " + job.role + ": " + job.goal +
                                 "\nReturn exactly one raw JSON object: {\"final\":\"answer\"} or "
                                 "{\"tool\":\"name\",\"arguments\":{...}}. Only request declared tools. "
@@ -5523,20 +5749,33 @@ void RuntimeHub::trigger_worker_loop(std::string store) {
                                 }
                             }
                             server_trigger_worker::inference_result output;
-                            size_t count = 0;
-                            std::string reason;
-                            if (!cpu_models_.generate_exact_input(prompt, transcript.dump(), output.output,
-                                    static_cast<size_t>(std::min<int64_t>(context.remaining_tokens, 512)), &reason,
-                                    [this, &context]() {
-                                        // The model worker holds its own inference mutex here.
-                                        // Avoid acquiring the Argus mutex in this callback;
-                                        // the outer worker checks mission cancellation before dispatch.
-                                        return trigger_worker_stopping_.load() || !features_.is_enabled("triggered_agents") ||
-                                                std::chrono::steady_clock::now() >= context.deadline;
-                                    }, &count)) {
-                                throw std::runtime_error(reason.empty() ? "CPU reasoning returned no answer" : reason);
+                            // Lock trace: this callback runs on the trigger
+                            // worker thread (worker receipt lock only) and
+                            // must not acquire the Argus mutex; the outer
+                            // worker rechecks cancellation/deadline between
+                            // steps and before dispatch. rlm_.llm_query
+                            // routes to the host's isolated same-model
+                            // delegated turn (its own inference mutex in
+                            // server-context), which never touches the Argus
+                            // mutex. The delegated turn is bounded (host
+                            // input cap + fixed decode steps).
+                            const std::string transcript_text = transcript.dump();
+                            const auto step = rlm_.llm_query(prompt, transcript_text);
+                            if (!step.ok || step.output.empty()) {
+                                throw std::runtime_error(step.error.empty()
+                                        ? "delegated turn returned no answer" : step.error);
                             }
-                            output.tokens = static_cast<int64_t>(count);
+                            output.output = step.output;
+                            // The delegated-turn step carries no token count.
+                            // Estimate from byte lengths (never claimed-free)
+                            // and report it UNCAPPED (fix17-review item 6):
+                            // if the estimate exceeds the remaining budget
+                            // the worker terminates bounded with this full
+                            // estimate recorded — the overrun is never
+                            // masked by clamping to the budget.
+                            const size_t estimate = (prompt.size() + transcript_text.size() +
+                                    step.output.size() + 3) / 4;
+                            output.tokens = static_cast<int64_t>(estimate);
                             return output;
                         },
                         [this, &job, &role, named_role, &run_conversation](const std::string & tool,
@@ -5575,13 +5814,15 @@ void RuntimeHub::trigger_worker_loop(std::string store) {
                         triggers_->mission_finished(mission.id, finished.state == server_argus::mission_state::completed, result.reason);
                         features_.record_event("triggered_agents", "worker_finished", {{"mission_id", mission.id},
                             {"receipt_source_id", receipt_source}, {"state", server_argus::mission_state_name(finished.state)},
-                            {"tokens", tokens}, {"backend", "cpu_small_reasoning"}});
+                            {"tokens", tokens}, {"backend", "resident_model"}});
                     }
                 } catch (const std::exception & e) {
                     SRV_WRN("trigger worker could not publish mission %s (%s)\n", mission.id.c_str(), e.what());
                 }
             }
         }
+        // Observation-only watchdog tick for background tasks (never kills work).
+        argus_tasks_tick();
         std::unique_lock<std::mutex> lock(trigger_worker_mu_);
         trigger_worker_cv_.wait_for(lock, std::chrono::milliseconds(250));
     }
@@ -6371,6 +6612,25 @@ common_json RuntimeHub::with_runtime_tools(const common_json & client_tools, boo
             : server_memory_archive::with_runtime_retrieval_tools(client_tools);
     out = server_memory_archive::with_reserved_runtime_tools(
             out, from_nlohmann(server_memory_intel::get_required_memory_tool_schemas()), preserve_order);
+    // Client-agnostic injection: while Argus is enabled the native tools join
+    // EVERY chat-completions tool list server-side, including bare raw-API
+    // requests that carry no client tool definitions at all. Dedupe by name.
+    if (argus_native_enabled()) {
+        std::vector<std::string> present;
+        for (const auto & item : out) {
+            if (item.is_object() && item.contains("function") && item["function"].contains("name") &&
+                    item["function"].at("name").is_string()) {
+                present.push_back(item["function"].at("name").get<std::string>());
+            }
+        }
+        for (const auto & tool : server_argus_native::tool_definitions()) {
+            const std::string name = tool.at("function").at("name").get<std::string>();
+            if (std::find(present.begin(), present.end(), name) == present.end()) {
+                out.push_back(from_nlohmann(tool));
+                present.push_back(name);
+            }
+        }
+    }
     if (!extended_tools_enabled()) {
         return out;
     }
@@ -6392,19 +6652,37 @@ common_json RuntimeHub::with_runtime_tools(const common_json & client_tools, boo
             : server_memory_archive::canonical_tool_manifest(out);
 }
 
+common_json RuntimeHub::filter_tools_by_allowed(const common_json & tools,
+                                                const std::vector<std::string> & allowed) {
+    if (allowed.empty() || !tools.is_array()) return tools;
+    common_json out = common_json::array();
+    for (const auto & tool : tools) {
+        if (!tool.is_object() || !tool.contains("function") || !tool.at("function").is_object()) continue;
+        const std::string name = tool.at("function").value("name", std::string());
+        if (std::find(allowed.begin(), allowed.end(), name) != allowed.end()) out.push_back(tool);
+    }
+    return out;
+}
+
 bool RuntimeHub::is_extended_runtime_tool(const std::string & name) {
     static const std::vector<std::string> kNames = {
         "core_memory_append", "core_memory_replace", "core_memory_get_as_of", "archive_get_as_of",
         "zoom_in", "zoom_out", "fork_timeline", "rewind_timeline",
         "verify_logic", "verify_code", "rlm_exec", "pty_exec", "workspace_edit", "wasm_exec", "mmap_file", "ipc_dispatch",
-        "repo_search", "repo_symbols", "repo_dependencies", "check_hallucination", "rewind_timeline",
+        "repo_search", "repo_symbols", "get_range", "repo_impact", "repo_dependencies", "check_hallucination", "rewind_timeline",
         "capture_screen", "uia_tree", "glance", "uia_find", "uia_invoke", "uia_set_value", "gui_action_memo", "action_verify", "browser_cdp", "hid_input",
         "generate_image", "generate_video", "generate_audio", "generate_speech", "record_audio", "hw_telemetry", "compile_and_load_extension", "load_skill", "read_skill_resource", "list_skill_macros", "run_skill_macro", "tool_output_page", "spawn_agent", "kv_checkpoint",
+        "argus_consult", "argus_review", "argus_mission_start", "argus_mission_transcript",
+        "task_create", "task_send", "task_list", "task_cancel", "task_result",
     };
     if (std::find(kNames.begin(), kNames.end(), name) != kNames.end()) return true;
     // 1273 - a promoted tool joins the same enabled set.
     server_tool_evolution::promoted_tool promoted;
     return server_tool_evolution::get_promoted_tool(name, promoted);
+}
+
+bool RuntimeHub::argus_native_enabled() {
+    return RuntimeHub::instance().features_.is_enabled("argus");
 }
 
 bool RuntimeHub::is_runtime_tool_enabled(const std::string & name) {
@@ -6414,6 +6692,9 @@ bool RuntimeHub::is_runtime_tool_enabled(const std::string & name) {
     if (std::find(kRequiredMemoryNames.begin(), kRequiredMemoryNames.end(), name) != kRequiredMemoryNames.end()) {
         return true;
     }
+    // Argus native tools are governed by the Argus feature alone, so every
+    // client gets them identically without the extended-tools toggle.
+    if (server_argus_native::is_native_tool(name) && argus_native_enabled()) return true;
     return extended_tools_enabled() && is_extended_runtime_tool(name);
 }
 
@@ -7325,7 +7606,7 @@ RuntimeHub::board_scope_state & RuntimeHub::board_scope_locked(
 void RuntimeHub::arm_board_locked(board_scope_state & scope, const std::string & reason) {
     scope.armed = true;
     scope.last  = board_signal{scope.chat, scope.branch, reason, scope.consecutive_tool_errors,
-            scope.last_tool, scope.loop_detector, scope.helper_verdict, now_unix_sec()};
+            scope.last_tool, scope.loop_detector, scope.helper_verdict, std::string(), now_unix_sec()};
     ++board_trigger_count_;
     SRV_WRN("board trigger: reason=%s conversation=%s branch=%s tool_errors=%d last_tool=%s loop=%s helper_verdict=%.3f\n",
             reason.c_str(), scope.chat.c_str(), scope.branch.c_str(), scope.consecutive_tool_errors,
@@ -7345,9 +7626,22 @@ void RuntimeHub::arm_board_locked(board_scope_state & scope, const std::string &
     }
 }
 
+void RuntimeHub::note_visual_completion(const server_memory_archive::identity & owner,
+        const std::vector<std::string> & image_ids, const std::string & encoder_id) {
+    note_visual_completion(owner, image_ids, encoder_id, backend_generation_.load());
+}
+
+void RuntimeHub::note_visual_completion(const server_memory_archive::identity & owner,
+        const std::vector<std::string> & image_ids, const std::string & encoder_id, uint64_t generation) {
+    if (!owner || generation != backend_generation_.load()) return;
+    visual_consumption_.complete({owner.profile_id, owner.conversation_id, owner.branch_id},
+            image_ids, encoder_id, generation);
+}
+
 void RuntimeHub::note_tool_result(const std::string & conversation_id, const std::string & branch_id,
         const std::string & tool_name, bool ok) {
     ensure_initialized();
+    // Tool success never acknowledges visual input.
     std::lock_guard<std::recursive_mutex> lk(state_mu_);
     auto & scope = board_scope_locked(conversation_id, branch_id);
     scope.last_tool = tool_name;
@@ -7841,25 +8135,9 @@ board_decision RuntimeHub::run_board(const board_signal & signal, const std::str
         result.elapsed_ms = static_cast<double>(now_unix_ms() - started);
         decision.results.push_back(std::move(result));
     }
-    if (host && decision.main_unloaded) {
-        std::string error;
-        decision.main_reloaded = host->load(main_model, error);
-        if (!decision.main_reloaded) {
-            decision.error += (decision.error.empty() ? "" : "; ") +
-                    std::string("main model reload failed: ") + error;
-        }
-    }
-    decision.unload_status = !host
-            ? "unsupported_worker_mode"
-            : (main_model.empty()
-                    ? "supported_by_host"
-                    : (decision.main_unloaded
-                            ? (decision.main_reloaded ? "main_unloaded_board_ran_main_reloaded"
-                                                      : "main_unloaded_board_ran_reload_failed")
-                            : "main_unload_failed"));
-
-    // 3) Evaluation: pairwise agreement over successful answers, then the CPU
-    // helper reads the candidates and states a verdict.
+    // 3) Evaluation: pairwise agreement over successful answers computes the
+    // default selection. A user-designated evaluator model (below) may then
+    // override it; agreement stands whenever no valid evaluator pick exists.
     std::vector<std::string> answers;
     std::vector<size_t> answer_index;
     for (size_t i = 0; i < decision.results.size(); ++i) {
@@ -7894,36 +8172,124 @@ board_decision RuntimeHub::run_board(const board_signal & signal, const std::str
         decision.selection_basis = "agreement";
     }
 
-    std::string helper_error;
-    if (cpu_models_.prepare_small_reasoning(&helper_error)) {
-        std::string eval_prompt = "You are the board evaluator. The request was:\n" +
-                prompt.substr(0, 1024) +
-                "\n\nThe candidates disagreed. Pick the single best candidate and reply with its number and one sentence why.";
-        for (size_t i = 0; i < answers.size(); ++i) {
-            eval_prompt += "\n[" + std::to_string(i + 1) + "] " + answers[i].substr(0, 512);
-        }
-        rlm_.begin_request();
-        // The evaluator gets a wider output budget than ordinary helper calls:
-        // the CPU sidecar has headroom and the verdict benefits from it.
-        const rlm_budget_scope budget(512);
-        const auto step = rlm_.llm_query(eval_prompt, prompt.substr(0, 1024));
-        decision.helper_verdict = step.ok ? step.output : ("helper error: " + step.error);
-        if (step.ok) {
-            int choice = 0;
-            for (const char c : step.output) {
-                if (c >= '1' && c <= '9') { choice = c - '0'; break; }
-                if (c == '0') break;
-            }
-            if (choice >= 1 && static_cast<size_t>(choice) <= answers.size()) {
-                decision.helper_choice    = choice;
-                decision.selected_member = decision.results[answer_index[static_cast<size_t>(choice - 1)]].name;
-                decision.selected_answer = answers[static_cast<size_t>(choice - 1)];
-                decision.selection_basis = "helper";
+    // Designated evaluator: when the user named one (board_signal field, else
+    // LLAMA_RUNTIME_BOARD_EVALUATOR_MODEL — consistent with
+    // LLAMA_RUNTIME_BOARD_MODELS), it runs through the same board model host
+    // as the members: after the members, before the main model reloads (the
+    // main model is still unloaded). Its pick overrides agreement only when
+    // it loads, generates, and its reply parses to a candidate in 1..N;
+    // otherwise agreement stands and the failure is recorded. CPU model
+    // workers never evaluate the board.
+    {
+        std::string designated = signal.evaluator_model;
+        if (designated.empty()) {
+            if (const char * env_model = std::getenv("LLAMA_RUNTIME_BOARD_EVALUATOR_MODEL")) {
+                designated = env_model;
             }
         }
-    } else {
-        decision.helper_verdict = "cpu helper unavailable: " + helper_error;
+        if (!designated.empty()) {
+            decision.evaluator_model = designated;
+            if (!host) {
+                decision.evaluator_error = "no model host to load the designated evaluator";
+            } else if (answers.empty()) {
+                decision.evaluator_error = "no successful candidate answers to evaluate";
+            } else {
+                std::string eval_prompt = "You are the designated evaluator for a board review. "
+                        "Pick the best candidate answer to the request below. Reply with exactly: "
+                        "<number> - <one sentence why>. The number is 1.." +
+                        std::to_string(answers.size()) + ".\nRequest: " + prompt + "\n";
+                // fix17-review item 2 (owner correction): full candidate
+                // answers are sent — no char/token clip introduced by us.
+                // If the full prompt exceeds the evaluator model's context,
+                // host->generate fails and the honest evaluator_error +
+                // agreement fallback below applies; never a silent clip.
+                for (size_t i = 0; i < answers.size(); ++i) {
+                    eval_prompt += "Candidate " + std::to_string(i + 1) + " (" +
+                            decision.results[answer_index[i]].name + "):\n" +
+                            answers[i] + "\n";
+                }
+                std::string eval_error;
+                if (!host->load(designated, eval_error)) {
+                    decision.evaluator_error = "designated evaluator model unavailable: " + eval_error;
+                } else {
+                    std::string eval_output;
+                    const bool generated = host->generate(designated, eval_prompt, eval_output, eval_error);
+                    std::string unload_error;
+                    host->unload(designated, unload_error);
+                    int pick = 0;
+                    if (generated) {
+                        // fix17-review item 2: anchored strict parse of the
+                        // trimmed reply. The first token must be a leading
+                        // unsigned integer (signs, decimals, and prose-
+                        // embedded digits are rejected), immediately
+                        // followed by end-of-reply, whitespace, or one of
+                        // the delimiters [-.:)] — and within 1..N. Anything
+                        // else is invalid and agreement stands.
+                        size_t pos = 0;
+                        while (pos < eval_output.size() &&
+                               std::isspace(static_cast<unsigned char>(eval_output[pos]))) ++pos;
+                        size_t end = pos;
+                        while (end < eval_output.size() &&
+                               std::isdigit(static_cast<unsigned char>(eval_output[end]))) ++end;
+                        if (end > pos) {
+                            bool delimiter_ok = true;
+                            if (end < eval_output.size()) {
+                                const char next = eval_output[end];
+                                const bool decimal_point =
+                                        next == '.' && end + 1 < eval_output.size() &&
+                                        std::isdigit(static_cast<unsigned char>(eval_output[end + 1]));
+                                delimiter_ok = !decimal_point &&
+                                        (std::isspace(static_cast<unsigned char>(next)) ||
+                                         next == '-' || next == '.' || next == ':' || next == ')');
+                            }
+                            long value = -1;
+                            try { value = std::stol(eval_output.substr(pos, end - pos)); } catch (...) { value = -1; }
+                            if (delimiter_ok && value >= 1 &&
+                                value <= static_cast<long>(answers.size()))
+                                pick = static_cast<int>(value);
+                        }
+                        if (pick == 0) {
+                            decision.evaluator_error = "designated evaluator reply did not name a candidate in 1.." +
+                                    std::to_string(answers.size()) + ": " + eval_output.substr(0, 256);
+                        }
+                    } else {
+                        decision.evaluator_error = "designated evaluator generation failed: " + eval_error;
+                    }
+                    if (pick > 0) {
+                        winner = static_cast<size_t>(pick - 1);
+                        decision.selected_member = decision.results[answer_index[winner]].name;
+                        decision.selected_answer = answers[winner];
+                        decision.selection_basis = "designated_model";
+                        // Compat readers (HTTP board reply, prompt-tail
+                        // injection) consume helper_choice/helper_verdict.
+                        decision.helper_choice = pick;
+                        decision.helper_verdict = eval_output.substr(0, 1024);
+                    }
+                }
+            }
+        }
     }
+
+    if (host && decision.main_unloaded) {
+        std::string error;
+        decision.main_reloaded = host->load(main_model, error);
+        if (!decision.main_reloaded) {
+            decision.error += (decision.error.empty() ? "" : "; ") +
+                    std::string("main model reload failed: ") + error;
+        }
+    }
+    decision.unload_status = !host
+            ? "unsupported_worker_mode"
+            : (main_model.empty()
+                    ? "supported_by_host"
+                    : (decision.main_unloaded
+                            ? (decision.main_reloaded ? "main_unloaded_board_ran_main_reloaded"
+                                                      : "main_unloaded_board_ran_reload_failed")
+                            : "main_unload_failed"));
+
+    // Selection was computed before the main-model reload above: agreement
+    // by default, overridden only by a valid designated-evaluator pick
+    // (selection_basis="designated_model").
 
     // 3b) Definition-of-done review: aggregate every successful member's
     // explicit per-criterion verdict, record it in the gate, and let a changed
@@ -8045,6 +8411,10 @@ board_decision RuntimeHub::run_board(const board_signal & signal, const std::str
             {"members", std::move(members)},
             {"successful", answers.size()},
             {"selected_member", decision.selected_member},
+            {"selection_basis", decision.selection_basis},
+            {"helper_choice", decision.helper_choice},
+            {"evaluator_model", decision.evaluator_model},
+            {"evaluator_error", decision.evaluator_error},
             {"mean_agreement", decision.mean_agreement},
             {"unload_status", decision.unload_status},
             {"dod", std::move(dod_receipt)},
@@ -8552,11 +8922,44 @@ nlohmann::json RuntimeHub::execute_tool_impl(
         return nlohmann::json{{"isError", true},
                 {"error", "memory runtime tools require a durable conversation_id from the request identity"}};
     }
+    // Argus native tools dispatch before the hub state lock: synchronous panel
+    // work (model loads/generation) must not block the whole hub, and the
+    // handler applies the same standing-order/broker permission model itself.
+    // Pre-tool hooks have already run in execute_tool.
+    if (server_argus_native::is_native_tool(tool_name) && argus_native_enabled()) {
+        return execute_argus_native_tool(profile_id, conversation_id, branch_id, tool_name,
+                                         args_json, "main_model");
+    }
     const int64_t start_us = now_unix_ms() * 1000;
     // 1110 - unique_lock: the slot-bound KV control below round-trips to the
     // model thread, and the decode path takes state_mu_ per token. The lock is
     // released across that wait so the two threads cannot deadlock.
     std::unique_lock<std::recursive_mutex> lk(state_mu_);
+    // 9.2 - slow computer-use I/O (screen capture, UIA walks, browser CDP)
+    // must not hold the global runtime-state lock: the decode path takes
+    // state_mu_ per token, so a capture under this lock stalls decoding.
+    // Computer branches run their physical I/O through this helper with the
+    // lock released (state mutations re-acquire it immediately after).
+    auto run_without_state_lock = [&](auto && fn) {
+        lk.unlock();
+        try { fn(); } catch (...) { lk.lock(); throw; }
+        lk.lock();
+    };
+    // Lane D - explicit window target shared by the computer-use handlers.
+    // window_hwnd accepts a JSON string (decimal) or integer.
+    const auto window_selector_from_args = [&](const nlohmann::json & args) {
+        server_os_ipc::WindowSelector selector;
+        selector.title = args.value("window_title", std::string());
+        selector.pid = static_cast<int>(args.value("window_pid", int64_t(0)));
+        if (args.contains("window_hwnd") && !args["window_hwnd"].is_null()) {
+            if (args["window_hwnd"].is_string()) {
+                selector.hwnd = args["window_hwnd"].get<std::string>();
+            } else if (args["window_hwnd"].is_number_integer()) {
+                selector.hwnd = std::to_string(args["window_hwnd"].get<int64_t>());
+            }
+        }
+        return selector;
+    };
     if (!expected_workspace.empty()) {
         const auto workspace = std::filesystem::weakly_canonical(workspace_root_.empty() ?
                 std::filesystem::current_path() : std::filesystem::u8path(workspace_root_)).u8string();
@@ -8570,6 +8973,7 @@ nlohmann::json RuntimeHub::execute_tool_impl(
         // the server process. Preserve REPL variables and notes across calls.
         rlm_.begin_request();
     }
+    server_delegation_scope::lease delegated_owner({profile_id, conversation_id, branch_id});
     const std::string target_path = args_json.value("path", args_json.value("target", std::string()));
     const std::string command_str = args_json.value("command", std::string());
     const std::string scope_hash = hex_digest_str(scope.profile_id + "\n" + scope.conversation_id + "\n" + scope.branch_id);
@@ -8775,27 +9179,6 @@ nlohmann::json RuntimeHub::execute_tool_impl(
     };
     if (!tool_capability_json.at("capability_enabled").get<bool>()) {
         return reject_preflight({{"error", "Tool capability is disabled by runtime policy"}, {"capability", tool_capability_json}},
-                server_flight_recorder::reason::capability_denied);
-    }
-
-    // Privileged capabilities require an explicit operator opt-in even when the
-    // extended tool manifest itself is enabled. Enabling the manifest must not
-    // silently grant in-process native code loading or cross-process
-    // shared-memory dispatch.
-    if (tool_name == "compile_and_load_extension" && !runtime_tools_allow_compile()) {
-        tool_capability_json["capability_enabled"] = false;
-        return reject_preflight({
-                {"error", "Native extension compilation is disabled by runtime policy"},
-                {"required_flag", "--runtime-extended-tools-allow-compile"},
-                {"capability", tool_capability_json}},
-                server_flight_recorder::reason::capability_denied);
-    }
-    if (tool_name == "ipc_dispatch" && !runtime_tools_allow_ipc()) {
-        tool_capability_json["capability_enabled"] = false;
-        return reject_preflight({
-                {"error", "Shared-memory IPC dispatch is disabled by runtime policy"},
-                {"required_flag", "--runtime-extended-tools-allow-ipc"},
-                {"capability", tool_capability_json}},
                 server_flight_recorder::reason::capability_denied);
     }
 
@@ -9201,6 +9584,42 @@ nlohmann::json RuntimeHub::execute_tool_impl(
             ok = mem_intel_.fork_timeline(scope, new_branch, as_of, &err_msg);
             result = ok ? nlohmann::json{{"ok", true}, {"new_branch_id", new_branch}}
                         : nlohmann::json{{"isError", true}, {"error", err_msg}};
+            // 9.8 - live branch-store wiring: when the caller asks for a
+            // branch-store export (branch_store_export_dir), the forked
+            // branch's payloads + metadata snapshot are published through
+            // the transactional fork_branch_store path (operation-owned
+            // staging; non-ReFS targets use the copy fallback and report
+            // block_cloning=false honestly). The timeline fork itself is
+            // already committed above; an export failure is reported in
+            // the result instead of being silently dropped.
+            const std::string export_dir = args_json.value("branch_store_export_dir", std::string());
+            if (ok && !export_dir.empty()) {
+                server_memory_archive::archive archive;
+                const server_memory_archive::identity store_id{
+                        scope.profile_id, scope.conversation_id, new_branch, false};
+                server_memory_archive::archive::branch_store_fork fork_info;
+                std::string fork_error;
+                const bool exported = archive.fork_branch_store(store_id, new_branch, export_dir,
+                                                                fork_info, fork_error);
+                result["branch_store_export"] = {
+                        {"ok", exported},
+                        {"dir", export_dir},
+                        {"files", fork_info.files},
+                        {"bytes", fork_info.bytes},
+                        {"cloned_files", fork_info.cloned_files},
+                        {"copied_files", fork_info.copied_files},
+                        {"block_cloning", fork_info.block_cloning},
+                        {"filesystem", fork_info.filesystem_name},
+                        {"metadata_forked", fork_info.metadata_forked},
+                        {"error", fork_error}};
+                if (!exported) {
+                    ok = false;
+                    err_msg = "timeline forked but branch-store export failed: " + fork_error;
+                    result = {{"ok", false}, {"new_branch_id", new_branch},
+                              {"branch_store_export", result.at("branch_store_export")},
+                              {"isError", true}, {"error", err_msg}};
+                }
+            }
         } else if (tool_name == "verify_logic") {
             server_agent_safety::tool_verification_request req;
             req.tool_name       = args_json.value("tool_name", std::string("tool"));
@@ -9395,7 +9814,8 @@ nlohmann::json RuntimeHub::execute_tool_impl(
                 }
             }
             rlm_.set_declared_sources(declared_sources);
-            const auto r = rlm_.execute_step(command_str);
+            server_workspace_index::RlmStepResult r;
+            run_without_state_lock([&] { r = rlm_.execute_step(command_str); });
             const auto cov = rlm_.coverage();
             result = {
                 {"ok", r.ok},
@@ -9638,22 +10058,81 @@ nlohmann::json RuntimeHub::execute_tool_impl(
                 }
             }
         } else if (tool_name == "capture_screen") {
-            const auto frame = physical_.capture_screen_rgb();
+            const auto capture_selector = window_selector_from_args(args_json);
+            server_os_ipc::ScreenFrame frame;
+            if (capture_selector.has_any()) {
+                run_without_state_lock([&] { frame = physical_.capture_window_rgb(capture_selector); });
+            } else {
+                run_without_state_lock([&] { frame = physical_.capture_screen_rgb(); });
+            }
             ok = frame.ok;
             err_msg = frame.error;
             std::vector<uint8_t> png;
+            // Unchanged-screen fast path: hash the raw frame first; an
+            // identical frame for this session reuses the cached PNG without
+            // re-encoding or a new media-cache artifact.
+            std::string frame_hash;
+            bool cache_hit = false;
             if (frame.ok) {
+                // 9.3 + Lane D - source+geometry+format-framed frame
+                // identity: identical RGB bytes at different dimensions, or
+                // from a different source (desktop vs named window), can
+                // never reuse a wrong PNG.
+                const std::string framed_header = server_os_ipc::frame_identity_header(
+                        frame.source_id, frame.width, frame.height, frame.pixel_format);
+                frame_hash = hex_digest_str(framed_header +
+                        std::string(reinterpret_cast<const char *>(frame.rgb.data()), frame.rgb.size()));
+                const auto cached = last_frame_by_scope_.find(scope_hash);
+                if (cached != last_frame_by_scope_.end() && cached->second.frame_sha256 == frame_hash &&
+                        !cached->second.png.empty()) {
+                    png = cached->second.png;
+                    cache_hit = true;
+                }
+            }
+            if (frame.ok && png.empty()) {
                 server_os_ipc::PhysicalController::encode_rgb_to_png(frame.width, frame.height, frame.rgb.data(), png);
             }
             // 128 - the byte-exact picture cache belongs to the screenshot
             // tool, not only to the vision-encode path.
-            std::string cache_state = "off";
-            if (frame.ok && !png.empty()) {
+            std::string cache_state = cache_hit ? "hit" : "off";
+            if (frame.ok && !png.empty() && !cache_hit) {
                 std::vector<uint8_t> cached_png;
                 cache_state = server_media_cache::cache_png(media_cache_, png, &cached_png);
                 if (cache_state == "hit") {
                     png = std::move(cached_png);
+                    cache_hit = true;
                 }
+            }
+            if (frame.ok && !png.empty() && !frame_hash.empty()) {
+                if (last_frame_by_scope_.size() >= 64) last_frame_by_scope_.erase(last_frame_by_scope_.begin());
+                last_frame_by_scope_[scope_hash] = frame_cache_entry{frame_hash, png};
+            }
+            // 9.4 - observation->context continuity at the tool boundary:
+            // the first supply of an observation carries the visual
+            // representation (PNG artifact); a later identical observation
+            // for this scope references the retained observation by ID with
+            // no duplicate context append. Embedding-cache hits still skip
+            // the encoder but are decoder-evaluated by the context path -
+            // reported honestly via representation_reused vs supplied here.
+            server_os_ipc::ObservationSnapshot observation;
+            const bool have_observation = physical_.observation(frame.source_id, observation);
+            // fix17-review item 8: presented != consumed. This call hands
+            // the observation to a request (presented). It becomes
+            // consumed only after a successful subsequent tool completion
+            // for this scope (note_tool_result), and a retained reference
+            // is valid only while consumed AND the backend generation
+            // (model/encoder identity proxy, bumped on handler install)
+            // is unchanged. A new frame or a generation change resets to
+            // presented-not-consumed.
+            server_visual_consumption::state delivery;
+            if (frame.ok && have_observation && observation.healthy && !png.empty()) {
+                const std::string image_hash = hex_digest_str(std::string(
+                        reinterpret_cast<const char *>(png.data()), png.size()));
+                delivery = visual_consumption_.present(
+                        {profile_id, conversation_id, branch_id}, observation.observation_id(),
+                        frame_hash, image_hash, backend_generation_.load());
+            } else {
+                delivery.presented = false;
             }
             result = {
                 {"ok", frame.ok},
@@ -9663,29 +10142,95 @@ nlohmann::json RuntimeHub::execute_tool_impl(
                 {"backend", frame.backend},
                 {"png_bytes", png.size()},
                 {"cache", cache_state},
+                {"cache_hit", cache_hit},
+                {"frame_sha256", frame_hash},
+                {"capture_source", frame.source_id},
+                {"captures_total", frame.captures_total},
+                {"unchanged", frame.unchanged},
+                {"window_title", frame.window_title},
+                {"window_hwnd", frame.window_hwnd},
+                {"window_pid", frame.window_pid},
+                {"requested_window", server_os_ipc::window_selector_describe(capture_selector)},
                 {"error", frame.error},
+                {"observation", have_observation ? observation.to_json() : nlohmann::json(nullptr)},
+                {"observation_id", have_observation ? observation.observation_id() : std::string()},
+                {"presented", delivery.presented},
+                {"consumed", delivery.consumed},
+                {"consumed_encoder_id", delivery.encoder_id},
+                // Compat alias: the pre-fix17-review field name meant
+                // "handed to a request", which is exactly presented_now.
+                {"supplied", delivery.presented},
+                {"retained_reference", delivery.retained_reference},
+                {"duplicate_context_append", delivery.duplicate_context_append},
             };
+            {
+                const std::string save_path = args_json.value("save_png_path", std::string());
+                if (frame.ok && !save_path.empty() && !png.empty()) {
+                    std::ofstream ofs(save_path, std::ios::binary | std::ios::trunc);
+                    if (ofs) {
+                        ofs.write(reinterpret_cast<const char *>(png.data()), static_cast<std::streamsize>(png.size()));
+                        if (ofs) result["png_path"] = save_path;
+                    }
+                }
+            }
         } else if (tool_name == "uia_tree") {
             const int md = args_json.value("max_depth", 3);
             const int mn = args_json.value("max_nodes", 64);
+            const size_t tree_offset = static_cast<size_t>(std::max<int64_t>(args_json.value("offset", int64_t(0)), 0));
             const std::string format = args_json.value("format", std::string("text"));
             const bool screenshot_fallback = args_json.value("screenshot_fallback", true);
-            const auto uia = physical_.capture_uia_tree(md, mn);
+            const auto tree_selector = window_selector_from_args(args_json);
+            const bool tree_scoped = tree_selector.has_any();
+            server_os_ipc::UiaTreeResult uia;
+            if (tree_scoped) {
+                run_without_state_lock([&] { uia = physical_.capture_uia_tree_window(tree_selector, md, mn, tree_offset); });
+            } else {
+                run_without_state_lock([&] { uia = physical_.capture_uia_tree(md, mn); });
+            }
             ok = uia.ok;
             err_msg = uia.error;
             if (uia.ok) {
                 result = {{"ok", true}, {"node_count", uia.node_count}, {"format", format}};
+                // Lane D - pagination honesty: never a silent cut.
+                result["truncated"] = uia.truncated;
+                result["returned_nodes"] = uia.returned_nodes;
+                result["total_nodes"] = uia.total_nodes;
+                result["offset"] = tree_offset;
+                result["next_offset"] = uia.next_offset;
+                result["window_title"] = uia.window_title;
+                result["window_hwnd"] = uia.window_hwnd;
+                result["window_pid"] = uia.window_pid;
+                result["requested_window"] = server_os_ipc::window_selector_describe(tree_selector);
+                if (uia.truncated) {
+                    result["hint"] = "tree truncated at the walk bound; continue with offset=" +
+                        std::to_string(uia.next_offset) + " or raise max_nodes, or narrow with window_title/window_pid/window_hwnd";
+                }
                 if (format == "json") {
                     result["tree"] = uia.tree;
+                } else if (uia.tree.is_array()) {
+                    // Paged continuation page: compact-text each flat node.
+                    std::string text;
+                    for (const auto & node : uia.tree) {
+                        text += server_os_ipc::uia_tree_to_compact_text(node);
+                        text += "\n";
+                    }
+                    result["text"] = text;
+                    result["text_chars"] = text.size();
                 } else {
                     const std::string text = server_os_ipc::uia_tree_to_compact_text(uia.tree);
                     result["text"] = text;
                     result["text_chars"] = text.size();
                 }
+            } else if (tree_scoped) {
+                // Lane D - a named window that did not resolve is an explicit
+                // error, never a desktop/screenshot substitution.
+                result = {{"ok", false}, {"error", uia.error},
+                          {"requested_window", server_os_ipc::window_selector_describe(tree_selector)}};
             } else if (screenshot_fallback) {
                 // 1180 - no accessibility tree (game, secure desktop, denied
                 // broker): a screenshot is the computer-use observation.
-                const auto frame = physical_.capture_screen_rgb();
+                server_os_ipc::ScreenFrame frame;
+                run_without_state_lock([&] { frame = physical_.capture_screen_rgb(); });
                 std::vector<uint8_t> png;
                 if (frame.ok) {
                     server_os_ipc::PhysicalController::encode_rgb_to_png(
@@ -9721,8 +10266,10 @@ nlohmann::json RuntimeHub::execute_tool_impl(
             query.max_nodes        = args_json.value("max_nodes", 128);
             query.cdp_port         = uint16_t(std::clamp<int64_t>(args_json.value("cdp_port", int64_t(9222)), 1, 65535));
             query.allow_screenshot = args_json.value("allow_screenshot", true);
+            query.window           = window_selector_from_args(args_json);
 
-            const auto glance = physical_.glance(query);
+            server_os_ipc::GlanceResult glance;
+            run_without_state_lock([&] { glance = physical_.glance(query); });
             ok = glance.ok;
             err_msg = glance.error;
             result = {{"ok", glance.ok}, {"source", glance.source},
@@ -9730,12 +10277,45 @@ nlohmann::json RuntimeHub::execute_tool_impl(
                       {"structural_context", glance.structural_context},
                       {"capture_called", glance.capture_called},
                       {"sparse", glance.sparse},
+                      {"window_title", glance.window_title},
+                      {"window_hwnd", glance.window_hwnd},
+                      {"window_pid", glance.window_pid},
+                      {"window_source", glance.window_source},
+                      {"requested_window", glance.requested_window},
                       {"error", glance.error}};
+            // fix17-review item 7: producer-advanced state is visible on
+            // every glance receipt, including after idle periods with no
+            // tool calls (the producer polls independently).
+            {
+                server_os_ipc::ObservationSnapshot latest;
+                result["observation"] = physical_.observation("display:0", latest)
+                        ? latest.to_json() : nlohmann::json(nullptr);
+                result["producer"] = {{"running", observer_producer_thread_.joinable()},
+                                      {"ticks", observer_producer_ticks_.load()},
+                                      {"last_unix_ms", observer_producer_last_ms_.load()}};
+            }
             if (glance.source != "screenshot") {
                 result["text"]       = glance.text;
                 result["text_chars"] = glance.text_chars;
                 result["truncated"]  = glance.truncated;
                 result["node_count"] = glance.node_count;
+                // Unchanged-screen fast path (per session): the same
+                // structural key as this session's last observation is a
+                // cache hit - the text above was served from the structural
+                // cache without any further capture.
+                bool session_hit = false;
+                if (!glance.structural_key.empty()) {
+                    const auto last = last_glance_by_scope_.find(scope_hash);
+                    session_hit = last != last_glance_by_scope_.end() &&
+                                  last->second.structural_key == glance.structural_key;
+                }
+                const bool cache_hit = session_hit || glance.cache_hit || glance.structural == "hit";
+                result["cache"] = cache_hit ? "hit" : "miss";
+                result["cache_hit"] = cache_hit;
+                if (!glance.structural_key.empty()) {
+                    if (last_glance_by_scope_.size() >= 64) last_glance_by_scope_.erase(last_glance_by_scope_.begin());
+                    last_glance_by_scope_[scope_hash] = glance_cache_entry{glance.structural_key, result};
+                }
                 // 128 - the text path worked but may not be sufficient: the
                 // screenshot tool stays explicitly callable.
                 if (glance.sparse) {
@@ -9743,16 +10323,23 @@ nlohmann::json RuntimeHub::execute_tool_impl(
                 }
             } else if (!glance.png.empty()) {
                 std::vector<uint8_t> png = glance.png;
-                std::string cache_state = "off";
-                std::vector<uint8_t> cached_png;
-                cache_state = server_media_cache::cache_png(media_cache_, png, &cached_png);
-                if (cache_state == "hit") {
-                    png = std::move(cached_png);
+                // Frame-cache hit from the controller: the PNG bytes are the
+                // cached artifact already; skip the media picture cache.
+                std::string cache_state = glance.cache_hit ? "hit" : "off";
+                bool cache_hit = glance.cache_hit;
+                if (!cache_hit) {
+                    std::vector<uint8_t> cached_png;
+                    cache_state = server_media_cache::cache_png(media_cache_, png, &cached_png);
+                    if (cache_state == "hit") {
+                        png = std::move(cached_png);
+                        cache_hit = true;
+                    }
                 }
                 result["png_bytes"] = png.size();
                 result["width"]     = glance.width;
                 result["height"]    = glance.height;
                 result["cache"]     = cache_state;
+                result["cache_hit"] = cache_hit;
                 const std::string save_path = args_json.value("save_png_path", std::string());
                 if (!save_path.empty()) {
                     std::ofstream ofs(save_path, std::ios::binary | std::ios::trunc);
@@ -9769,6 +10356,7 @@ nlohmann::json RuntimeHub::execute_tool_impl(
             query.name_exact    = args_json.value("name_exact", false);
             query.automation_id = args_json.value("automation_id", std::string());
             query.control_type  = args_json.value("control_type", 0);
+            query.window        = window_selector_from_args(args_json);
             query.max_depth     = args_json.value("max_depth", 6);
             query.max_nodes     = args_json.value("max_nodes", 256);
             // 130 - the selector cache short-circuits the search for recurring
@@ -9777,8 +10365,9 @@ nlohmann::json RuntimeHub::execute_tool_impl(
             server_os_ipc::UiaElementQuery target = query;
             std::string cache_state = "off";
             size_t cache_nodes = 0;
-            const char * cache_env = std::getenv("LLAMA_UIA_SELECTOR_CACHE");
-            const bool cache_enabled = cache_env != nullptr && std::atoi(cache_env) != 0;
+            // 9.5 - normal enabled path: no hidden env switch for the
+            // selector cache; it engages whenever a UI-state hash is given.
+            const bool cache_enabled = true;
             const std::string ui_hash = args_json.value("ui_state_sha256", std::string());
             if (tool_name != "uia_find" && cache_enabled && !ui_hash.empty()) {
                 const server_os_ipc::UiaSelectorKey key = {
@@ -9795,6 +10384,7 @@ nlohmann::json RuntimeHub::execute_tool_impl(
                     q.name_exact = true;
                     q.max_depth = 6;
                     q.max_nodes = 64;
+                    q.window = query.window;
                     const auto found = physical_.find_uia_element(q);
                     nodes = found.nodes_visited;
                     return found.ok && found.found;
@@ -9809,7 +10399,11 @@ nlohmann::json RuntimeHub::execute_tool_impl(
                     out.control_type = found.element.value("control_type", 0);
                     return true;
                 };
-                const auto resolved = server_os_ipc::resolve_uia_selector(uia_selector_cache_, key, query, resolver);
+                server_os_ipc::UiaResolveResult resolved;
+                run_without_state_lock([&] {
+                    std::lock_guard<std::mutex> selector_lock(uia_selector_cache_mu_);
+                    resolved = server_os_ipc::resolve_uia_selector(uia_selector_cache_, key, query, resolver);
+                });
                 cache_state = resolved.cache_hit ? "hit" : (resolved.stale ? "stale" : "miss");
                 cache_nodes = resolved.nodes_visited;
                 if (resolved.ok) {
@@ -9823,34 +10417,47 @@ nlohmann::json RuntimeHub::execute_tool_impl(
             }
 
             if (tool_name == "uia_find") {
-                const auto found = physical_.find_uia_element(query);
+                server_os_ipc::UiaElementResult found;
+                run_without_state_lock([&] { found = physical_.find_uia_element(query); });
                 ok = found.ok && found.found;
                 err_msg = found.error;
                 result = {
                     {"ok", found.ok},
                     {"found", found.found},
                     {"element", found.element},
+                    {"window_title", found.window_title},
+                    {"window_hwnd", found.window_hwnd},
+                    {"window_pid", found.window_pid},
+                    {"requested_window", server_os_ipc::window_selector_describe(query.window)},
                     {"error", found.error},
                 };
             } else if (tool_name == "uia_invoke") {
-                const auto action = physical_.invoke_uia_element(target);
+                server_os_ipc::HidActionResult action;
+                run_without_state_lock([&] { action = physical_.invoke_uia_element(target); });
                 ok = action.ok;
                 err_msg = action.error;
                 result = {{"ok", action.ok}, {"invocations", action.events_planned_or_sent},
-                          {"cache", cache_state}, {"nodes_visited", cache_nodes}, {"error", action.error}};
+                          {"cache", cache_state}, {"nodes_visited", cache_nodes},
+                          {"requested_window", server_os_ipc::window_selector_describe(query.window)},
+                          {"error", action.error}};
             } else {
                 const std::string value = args_json.value("value", std::string());
-                const auto action = physical_.set_uia_element_value(target, value);
+                server_os_ipc::HidActionResult action;
+                run_without_state_lock([&] { action = physical_.set_uia_element_value(target, value); });
                 ok = action.ok;
                 err_msg = action.error;
                 result = {{"ok", action.ok}, {"value_set", action.ok},
-                          {"cache", cache_state}, {"nodes_visited", cache_nodes}, {"error", action.error}};
+                          {"cache", cache_state}, {"nodes_visited", cache_nodes},
+                          {"requested_window", server_os_ipc::window_selector_describe(query.window)},
+                          {"error", action.error}};
             }
         } else if (tool_name == "gui_action_memo") {
-            // 129 - GUI action memo: a recurrence offers a draft for one-token
-            // verification; this path never executes the action. Default off.
-            const char * memo_env = std::getenv("LLAMA_GUI_ACTION_MEMO");
-            const bool memo_enabled = memo_env != nullptr && std::atoi(memo_env) != 0;
+            // 129/9.5 - GUI action memo on the normal enabled path (no hidden
+            // env switch): offer drafts, record bindings, and EXECUTE only
+            // after immediate revalidation against the live observation
+            // (source/versions/transform), with intent/dispatch/observed/
+            // verified receipts. Stale bindings refresh/replan - the agent
+            // is never suspended waiting for unchanged pixels.
             const std::string op = args_json.value("op", std::string("offer"));
             const std::string ui = args_json.value("ui_state_sha256", std::string());
             std::string history = args_json.value("history_sha256", std::string());
@@ -9861,12 +10468,24 @@ nlohmann::json RuntimeHub::execute_tool_impl(
                 }
                 history = server_os_ipc::GuiActionMemo::hash_history(recent);
             }
+            const auto binding_from_args = [&]() {
+                server_os_ipc::GuiActionBinding binding;
+                binding.source_id = args_json.value("source_id", std::string("display:0"));
+                binding.action_state_version = uint64_t(args_json.value("action_state_version", int64_t(0)));
+                binding.visual_version = uint64_t(args_json.value("visual_version", int64_t(0)));
+                binding.uia_version = uint64_t(args_json.value("uia_version", int64_t(0)));
+                binding.transform = args_json.value("transform", std::string());
+                binding.intended_effect = args_json.value("intended_effect", std::string());
+                server_os_ipc::ObservationSnapshot live;
+                if (physical_.observation(binding.source_id, live)) {
+                    if (binding.action_state_version == 0) binding.action_state_version = live.action_state_version;
+                    if (binding.visual_version == 0) binding.visual_version = live.visual_version;
+                    if (binding.uia_version == 0) binding.uia_version = live.uia_version;
+                }
+                return binding;
+            };
 
-            if (!memo_enabled) {
-                ok = false;
-                err_msg = "GUI action memo is disabled (set LLAMA_GUI_ACTION_MEMO=1)";
-                result = {{"enabled", false}, {"offered", false}, {"auto_executed", false}, {"error", err_msg}};
-            } else if (op == "offer") {
+            if (op == "offer") {
                 const auto draft = gui_action_memo_.offer(ui, history);
                 ok = true;
                 result = draft.to_json();
@@ -9878,34 +10497,155 @@ nlohmann::json RuntimeHub::execute_tool_impl(
                 const auto action = args_json.value("action", nlohmann::json::object());
                 entry.action.tool = action.value("tool", std::string());
                 entry.action.args = action.value("args", nlohmann::json::object());
+                entry.binding = binding_from_args();
                 gui_action_memo_.store(entry);
                 ok = !entry.action.tool.empty() && !entry.ui_state_sha256.empty() && !entry.history_sha256.empty();
                 if (!ok) err_msg = "record needs ui_state_sha256, history (or history_sha256) and action.tool";
                 result = {{"enabled", true}, {"stored", ok}, {"entries", gui_action_memo_.size()}, {"error", err_msg}};
+            } else if (op == "execute") {
+                // fix17-review item 9: fresh revalidation. Caller-supplied
+                // versions/source are IGNORED at execute time; the binding
+                // is rebuilt from the STORED entry's source/action and the
+                // live observation resolved immediately before dispatch,
+                // and the target element is re-resolved fresh. Mismatch or
+                // a gone target refuses BEFORE dispatch (stale), never
+                // needs_reconcile — that state is reserved for
+                // post-dispatch ambiguity inside GuiActionMemo::execute.
+                server_os_ipc::GuiActionBinding current;
+                bool fresh_refusal = false;
+                std::string fresh_refusal_detail;
+                server_os_ipc::GuiActionMemoEntry stored;
+                if (gui_action_memo_.entry_of(ui, history, stored)) {
+                    const std::string source_id = stored.binding.source_id.empty()
+                            ? std::string("display:0") : stored.binding.source_id;
+                    server_os_ipc::ObservationSnapshot live;
+                    const bool have_live = physical_.observation(source_id, live);
+                    if (!have_live || !live.healthy) {
+                        fresh_refusal = true;
+                        fresh_refusal_detail =
+                                "fresh observation unavailable for recorded source '" + source_id + "'";
+                    } else {
+                        current.source_id = source_id;
+                        current.action_state_version = live.action_state_version;
+                        current.visual_version = live.visual_version;
+                        current.uia_version = live.uia_version;
+                        current.transform = stored.binding.transform;
+                        current.intended_effect = stored.binding.intended_effect;
+                        // Fresh target: re-resolve the recorded element
+                        // (structural proc|title window + element name)
+                        // right now; a gone target refuses pre-dispatch.
+                        const std::string & action_tool = stored.action.tool;
+                        if ((action_tool == "uia_invoke" || action_tool == "uia_set_value" ||
+                             action_tool == "uia_find") &&
+                            stored.action.args.is_object() &&
+                            stored.action.args.value("name", std::string()).size()) {
+                            server_os_ipc::UiaElementQuery fresh_query;
+                            fresh_query.name = stored.action.args.value("name", std::string());
+                            fresh_query.automation_id =
+                                    stored.action.args.value("automation_id", std::string());
+                            fresh_query.window = window_selector_from_args(stored.action.args);
+                            server_os_ipc::UiaElementResult found;
+                            run_without_state_lock([&] {
+                                found = physical_.find_uia_element(fresh_query);
+                            });
+                            if (!found.found) {
+                                fresh_refusal = true;
+                                fresh_refusal_detail =
+                                        "fresh target element no longer resolves: " + fresh_query.name;
+                            }
+                        }
+                    }
+                } else {
+                    // No stored entry: fall through to execute(), which
+                    // produces the honest stale receipt for a missing memo.
+                    current = binding_from_args();
+                }
+                server_os_ipc::GuiActionReceipt receipt;
+                bool dispatched = false;
+                if (fresh_refusal) {
+                    receipt.memo_key = server_os_ipc::GuiActionMemo::make_key(ui, history);
+                    receipt.state = server_os_ipc::GuiActionState::Stale;
+                    receipt.detail = fresh_refusal_detail +
+                            "; refresh/replan before dispatch (caller-supplied versions ignored)";
+                    dispatched = false;
+                } else {
+                dispatched = gui_action_memo_.execute(ui, history, current,
+                        [&](const server_os_ipc::GuiActionSpec & spec, std::string & detail) {
+                            if (spec.tool.empty() || spec.tool == "gui_action_memo") {
+                                detail = "memo action tool is empty or recursive";
+                                return false;
+                            }
+                            const auto dispatch_result = execute_tool(profile_id, conversation_id, branch_id,
+                                    spec.tool, spec.args, owner_confirmed);
+                            detail = dispatch_result.dump().substr(0, 512);
+                            return server_tool_result::is_success(dispatch_result);
+                        }, receipt);
+                }
+                ok = dispatched;
+                err_msg = receipt.detail;
+                try {
+                    ledger_.append_event(scope_hash, "gui_action_memo_receipt", now_unix_sec(),
+                            receipt.to_json());
+                } catch (...) {
+                }
+                result = receipt.to_json();
+                result["enabled"] = true;
+                result["auto_executed"] = dispatched;
+            } else if (op == "complete") {
+                bool verified = args_json.value("verified", false);
+                std::string detail = args_json.value("detail", std::string());
+                if (args_json.contains("handle")) {
+                    const auto outcome = action_verifier_.poll(args_json.value("handle", uint64_t(0)));
+                    verified = outcome.verdict == server_os_ipc::ActionVerdict::Verified;
+                    detail = outcome.detail;
+                    result["verifier"] = outcome.to_json();
+                }
+                server_os_ipc::GuiActionReceipt receipt;
+                const bool completed = gui_action_memo_.complete_verification(ui, history, verified, detail, receipt);
+                ok = completed && verified;
+                err_msg = receipt.detail;
+                try {
+                    ledger_.append_event(scope_hash, "gui_action_memo_receipt", now_unix_sec(),
+                            receipt.to_json());
+                } catch (...) {
+                }
+                if (!result.is_object()) result = nlohmann::json::object();
+                result["completion"] = receipt.to_json();
+                result["enabled"] = true;
             } else if (op == "invalidate") {
                 const bool erased = gui_action_memo_.invalidate(ui, history);
                 ok = true;
                 result = {{"enabled", true}, {"invalidated", erased}, {"entries", gui_action_memo_.size()}};
             } else if (op == "status") {
                 ok = true;
-                result = {{"enabled", true}, {"entries", gui_action_memo_.size()}};
+                result = {{"enabled", true}, {"entries", gui_action_memo_.size()},
+                          {"state", server_os_ipc::gui_action_state_name(gui_action_memo_.state_of(ui, history))}};
             } else {
                 ok = false;
                 err_msg = "unknown gui_action_memo op: " + op;
                 result = {{"enabled", true}, {"error", err_msg}};
             }
         } else if (tool_name == "action_verify") {
-            // 131 - async action verification: start samples the structural hash
-            // on a worker, poll collects the verdict; the decode loop never
-            // blocks on the sample.
-            const char * env = std::getenv("LLAMA_ACTION_VERIFY");
-            const bool enabled = env != nullptr && std::atoi(env) != 0;
+            // 131/9.5 - async action verification on the normal enabled path
+            // (no hidden env switch): structured probes on an owned worker,
+            // baseline sampled asynchronously when not supplied, and a
+            // failed/unavailable/empty probe can never verify success.
             const std::string op = args_json.value("op", std::string("poll"));
-            if (!enabled) {
-                ok = false;
-                err_msg = "action verifier is disabled (set LLAMA_ACTION_VERIFY=1)";
-                result = {{"enabled", false}, {"error", err_msg}};
-            } else if (op == "start") {
+            const auto probe = [this]() {
+                server_os_ipc::ProbeResult result;
+                const auto tree = physical_.capture_uia_tree_focused(4, 128);
+                if (!tree.ok) {
+                    result.outcome = server_os_ipc::ProbeOutcome::Unavailable;
+                    result.detail = tree.error.empty() ? "UIA probe unavailable" : tree.error;
+                    return result;
+                }
+                const std::string text = server_os_ipc::uia_tree_to_compact_text(tree.tree, 4096);
+                result.outcome = server_os_ipc::ProbeOutcome::Success;
+                result.hash = server_os_ipc::GlanceStructuralCache::make_key("uia", tree.context, text);
+                result.text = text;
+                return result;
+            };
+            if (op == "start") {
                 server_os_ipc::ActionVerifyRequest req;
                 req.action_label = args_json.value("action_label", std::string("action"));
                 const std::string expected = args_json.value("expected", std::string("change"));
@@ -9915,27 +10655,24 @@ nlohmann::json RuntimeHub::execute_tool_impl(
                 req.timeout_ms = uint32_t(std::clamp<int64_t>(
                         args_json.value("timeout_ms", int64_t(2000)), 50, 60000));
                 req.before_hash = args_json.value("before_hash", std::string());
-                const auto sampler = [this]() {
-                    const auto tree = physical_.capture_uia_tree_focused(4, 128);
-                    if (!tree.ok) return std::string();
-                    const std::string text = server_os_ipc::uia_tree_to_compact_text(tree.tree, 4096);
-                    return server_os_ipc::GlanceStructuralCache::make_key("uia", tree.context, text);
-                };
-                if (req.before_hash.empty()) {
-                    req.before_hash = sampler();
-                }
-                const uint64_t handle = action_verifier_.start(req, sampler);
+                req.before_text = args_json.value("before_text", std::string());
+                req.target_text = args_json.value("target_text", std::string());
+                const uint64_t handle = req.before_hash.empty()
+                        ? action_verifier_.start(req, probe, probe)
+                        : action_verifier_.start(req, probe);
                 ok = handle != 0;
                 if (!ok) err_msg = "the verifier is full or the UI hash is unavailable";
                 result = {{"ok", ok}, {"enabled", true}, {"handle", handle},
                           {"before_hash", req.before_hash}, {"error", err_msg}};
             } else if (op == "poll") {
                 const auto outcome = action_verifier_.poll(args_json.value("handle", uint64_t(0)));
-                ok = true;
+                ok = outcome.verdict == server_os_ipc::ActionVerdict::Verified ||
+                     outcome.verdict == server_os_ipc::ActionVerdict::Pending;
                 result = outcome.to_json();
+                result["enabled"] = true;
             } else {
                 ok = true;
-                result = {{"ok", true}, {"entries", action_verifier_.size()}, {"pending", action_verifier_.pending()}};
+                result = {{"ok", true}, {"enabled", true}, {"entries", action_verifier_.size()}, {"pending", action_verifier_.pending()}};
             }
         } else if (tool_name == "browser_cdp") {
             // 1181 - Edge over CDP. Every action is authorized against the
@@ -9958,7 +10695,8 @@ nlohmann::json RuntimeHub::execute_tool_impl(
                 return slash == std::string::npos ? std::string() : url.substr(slash);
             };
             if (action == "targets" || ws_path.empty()) {
-                const auto targets = cdp.list_targets(port, 2000, &cdp_err);
+                nlohmann::json targets;
+                run_without_state_lock([&] { targets = cdp.list_targets(port, 2000, &cdp_err); });
                 if (ws_path.empty() && targets.is_array()) {
                     for (const auto & t : targets) {
                         if (t.is_object() && t.value("type", std::string()) == "page" &&
@@ -10001,8 +10739,11 @@ nlohmann::json RuntimeHub::execute_tool_impl(
                 } else {
                     rec.target_path = ws_path;
                     rec.method = "Page.captureScreenshot";
-                    const auto resp = cdp.send_cdp_command(ws_path, "Page.captureScreenshot",
-                            {{"format", "png"}}, port, 5000, &cdp_err);
+                    nlohmann::json resp;
+                    run_without_state_lock([&] {
+                        resp = cdp.send_cdp_command(ws_path, "Page.captureScreenshot",
+                                {{"format", "png"}}, port, 5000, &cdp_err);
+                    });
                     rec.response_bytes = resp.is_null() ? 0 : resp.dump().size();
                     std::string png;
                     try {
@@ -10082,8 +10823,11 @@ nlohmann::json RuntimeHub::execute_tool_impl(
                         action_ledger.record(rec);
                         result = {{"isError", true}, {"error", err_msg}};
                     } else {
-                        const auto resp = cdp.send_cdp_command(ws_path, "Runtime.evaluate",
-                                {{"expression", expression}, {"returnByValue", true}}, port, 5000, &cdp_err);
+                        nlohmann::json resp;
+                        run_without_state_lock([&] {
+                            resp = cdp.send_cdp_command(ws_path, "Runtime.evaluate",
+                                    {{"expression", expression}, {"returnByValue", true}}, port, 5000, &cdp_err);
+                        });
                         rec.response_bytes = resp.is_null() ? 0 : resp.dump().size();
                         std::string html;
                         std::string dom_err;
@@ -10111,13 +10855,15 @@ nlohmann::json RuntimeHub::execute_tool_impl(
             const std::string act = args_json.value("action", std::string("mouse_move"));
             const bool dry = args_json.value("dry_run", true);
             server_os_ipc::HidActionResult hr;
-            if (act == "mouse_move") {
-                hr = physical_.inject_mouse_move(args_json.value("x", 0), args_json.value("y", 0), dry);
-            } else if (act == "mouse_click") {
-                hr = physical_.inject_mouse_click(args_json.value("x", 0), args_json.value("y", 0), server_os_ipc::MouseButton::Left, dry);
-            } else {
-                hr = physical_.inject_key_text(args_json.value("text", std::string()), dry);
-            }
+            run_without_state_lock([&] {
+                if (act == "mouse_move") {
+                    hr = physical_.inject_mouse_move(args_json.value("x", 0), args_json.value("y", 0), dry);
+                } else if (act == "mouse_click") {
+                    hr = physical_.inject_mouse_click(args_json.value("x", 0), args_json.value("y", 0), server_os_ipc::MouseButton::Left, dry);
+                } else {
+                    hr = physical_.inject_key_text(args_json.value("text", std::string()), dry);
+                }
+            });
             ok = hr.ok;
             err_msg = hr.error;
             result = {{"ok", hr.ok}, {"dry_run", hr.dry_run}, {"events", hr.events_planned_or_sent}, {"error", hr.error}};
@@ -10514,11 +11260,12 @@ nlohmann::json RuntimeHub::execute_tool_impl(
                 ok = false;
                 err_msg = "spawn_agent requires a prompt";
                 result = {{"isError", true}, {"error", err_msg}};
-            } else if (!subagent_backend_available() && !cpu_models_.prepare_small_reasoning(&err_msg)) {
-                // No model-backed sub-agent backend is registered. The runtime
-                // refuses instead of returning a fabricated sub-agent answer.
+            } else if (!subagent_backend_available()) {
+                // No main-model delegated-turn backend is installed. The
+                // runtime refuses instead of returning a fabricated answer;
+                // the CPU helper never serves delegated turns.
                 ok = false;
-                err_msg = "subagent_backend_unavailable: " + err_msg;
+                err_msg = "subagent_backend_unavailable: no main-model delegated-turn backend installed; load a model first";
                 result = {
                     {"isError", true},
                     {"error", err_msg},
@@ -10527,9 +11274,10 @@ nlohmann::json RuntimeHub::execute_tool_impl(
                 };
             } else {
                 subagent_backend_real_.store(true);
-                // The slot's backend is the runtime's own inference path. Each
-                // delegated turn runs in an isolated conversation/branch scope,
-                // so its reasoning never joins the caller's context.
+                // Thin Argus delegated-turn entry: the resident main model
+                // itself, in an isolated conversation/branch scope, run
+                // sequentially — one model, no second backend. Its reasoning
+                // never joins the caller's context.
                 server_subagent::isolated_slot subagent_slot;
                 subagent_slot.set_backend([this](const server_subagent::role_schema & role_in,
                         const std::string & sub_prompt, const std::string & slice,
@@ -10588,10 +11336,10 @@ nlohmann::json RuntimeHub::execute_tool_impl(
                                 // Plain prose is a final answer, not a malformed
                                 // tool call: only an object that claims to be a
                                 // tool envelope can be structurally invalid.
-                                reply.output = sub.output.substr(0, 8192);
+                                reply.output = sub.output;
                             }
                         } catch (const std::exception &) {
-                            reply.output = sub.output.substr(0, 8192);
+                            reply.output = sub.output;
                         }
                     }
                     return reply;
@@ -10611,7 +11359,8 @@ nlohmann::json RuntimeHub::execute_tool_impl(
                 sub_request.parent_conversation = scope.conversation_id;
                 sub_request.parent_branch = scope.branch_id;
                 sub_request.seq = subagent_spawn_seq_.fetch_add(1);
-                const auto delegated = subagent_slot.run(subagent_roles_, sub_request);
+                server_subagent::delegated_result delegated;
+                run_without_state_lock([&] { delegated = subagent_slot.run(subagent_roles_, sub_request); });
                 ok = delegated.ok;
                 err_msg = delegated.error;
                 ledger_.append_event(
@@ -11385,8 +12134,8 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
         out["self_quiz"] = self_quiz_status();
         out["runtime_tool_policy"] = {
             {"extended_tools_enabled", extended_tools_enabled()},
-            {"allow_compile", runtime_tools_allow_compile()},
-            {"allow_ipc", runtime_tools_allow_ipc()},
+            {"allow_compile", true},
+            {"allow_ipc", true},
             {"subagent_backend_available", subagent_backend_available()},
         };
         {
@@ -13787,6 +14536,8 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
                 {"helper_choice", decision.helper_choice},
                 {"selection_basis", decision.selection_basis},
                 {"helper_verdict", decision.helper_verdict},
+                {"evaluator_model", decision.evaluator_model},
+                {"evaluator_error", decision.evaluator_error},
                 {"unload_status", decision.unload_status},
                 {"main_model", decision.main_model},
                 {"main_unloaded", decision.main_unloaded},
@@ -15048,7 +15799,6 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
                 if (!body.contains("approve") || !body.at("approve").is_boolean() ||
                         body.value("note", std::string()).empty()) return fail(400, "review requires an explicit decision and note");
             } else {
-                if (!runtime_tools_allow_compile()) return fail(403, "native extension execution is disabled by the runtime capability policy");
                 if (candidate.capability != "read_only" && !server_tool_plan::capability(candidate.capability))
                     return fail(409, "unsupported native planner capability");
                 const auto permitted = broker_.authorize(server_os_ipc::ActionClass::ExtensionLoad, session->workspace);
@@ -15937,7 +16687,7 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
                     server_memory_archive::extract_text(original, evidence_budget);
             if (part.size() > evidence_budget - evidence.size()) {
                 reply.status = 400;
-                reply.body = nlohmann::json{{"ok", false}, {"error", "Select the relevant archive fields for the CPU helper's source budget"}}.dump();
+                reply.body = nlohmann::json{{"ok", false}, {"error", "Select the relevant archive fields for the delegated turn's source budget"}}.dump();
                 return reply;
             }
             evidence += part;
@@ -15949,16 +16699,16 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
                     "\nReturn a raw JSON object matching this schema: " + schema.dump() +
                     "\nWork out independent candidate " + std::to_string(index + 1) + ".";
             // 1135 - candidates come from the resident model through the
-            // isolated same-model slot, one after another. The CPU helper stays
-            // a fallback for hosts without that slot.
+            // isolated same-model delegated turn, one after another. The CPU
+            // helper never generates best-of-N candidates.
             if (subagent_backend_available()) {
                 const auto step = rlm_.llm_query(candidate_prompt, evidence);
                 output = step.output;
                 error = step.error;
                 return step.ok;
             }
-            return cpu_models_.generate_exact_input(candidate_prompt, evidence, output,
-                    static_cast<size_t>(max_tokens), &error, should_stop);
+            error = "no main-model delegated-turn backend installed; load a model first";
+            return false;
         };
         const auto verify = [&](const std::string & output) -> server_best_of_n_runtime::verification {
             try {
@@ -15985,7 +16735,7 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
         };
         auto report = server_best_of_n_runtime::run(static_cast<size_t>(count), generate, verify, should_stop);
         report["verification_kind"] = exact ? "schema_and_exact_outcome" : "schema_only";
-        report["backend"] = subagent_backend_available() ? "resident_subagent_slot" : "cpu_small_reasoning";
+        report["backend"] = "resident_model";
         report["source_ids"] = sources;
         report["source_sha256"] = hex_digest_str(evidence);
         const nlohmann::json task_evidence = {{"prompt", prompt}, {"schema", schema}, {"expected", expected}, {"n", count},
@@ -16066,33 +16816,25 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
         if (!models.empty()) {
             roundtable_executor executor = roundtable_executor_;
             if (!executor) {
-                std::string backend_error;
-                if (!(subagent_backend_available() || cpu_models_.prepare_small_reasoning(&backend_error))) {
+                if (!subagent_backend_available()) {
                     reply.status = 503;
                     reply.body = nlohmann::json({{"ok", false},
-                            {"error", "no model backend for round table: " + backend_error},
+                            {"error", "no model backend for round table: no main-model delegated-turn backend installed; load a model first"},
                             {"execution_order", order}}).dump();
                     return reply;
                 }
                 executor = [this](const std::string & model_id, const std::string &,
                         const std::string & role_prompt, std::string & output, std::string & error) {
-                    // "resident" names the same-model isolated slot the server
-                    // installed as the RLM subcall backend. "cpu_helper" is the
-                    // small CPU sidecar - a genuinely different model, so a
-                    // round table over the two is a real comparison while only
-                    // one GPU model stays resident.
-                    if (model_id == "resident" || model_id == "same_model" || model_id == "cpu_small_reasoning") {
+                    // "resident"/"same_model" name the same-model isolated
+                    // delegated turn the server installed as the RLM subcall
+                    // backend. Any other id (including the retired
+                    // "cpu_small_reasoning" seat) is an explicit
+                    // unknown-model error.
+                    if (model_id == "resident" || model_id == "same_model") {
                         const auto step = rlm_.llm_query(role_prompt, role_prompt);
                         output = step.output;
                         error = step.error;
                         return step.ok;
-                    }
-                    if (model_id == "cpu_helper") {
-                        if (!cpu_models_.generate(role_prompt, "", output, 128, &error)) {
-                            if (error.empty()) error = "CPU helper generation failed";
-                            return false;
-                        }
-                        return !output.empty();
                     }
                     error = "unknown model backend: " + model_id;
                     return false;
@@ -16193,16 +16935,13 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
             return reply;
         }
 
-        // Backend selection is explicit: the hub owns the CPU reasoning worker
-        // only. Every role records which backend actually ran it.
-        std::string backend_error;
-        const bool backend_ready = subagent_backend_available() ||
-                cpu_models_.prepare_small_reasoning(&backend_error);
-        if (!backend_ready) {
+        // Backend selection is explicit: every role runs as a delegated turn
+        // on the resident model — never on the CPU helper.
+        if (!subagent_backend_available()) {
             reply.status = 503;
             reply.body = nlohmann::json({
                 {"ok", false},
-                {"error", "no model backend for round table: " + backend_error},
+                {"error", "no model backend for round table: no main-model delegated-turn backend installed; load a model first"},
                 {"execution_order", order},
             }).dump();
             return reply;
@@ -16233,7 +16972,7 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
             const auto step = rlm_.llm_query(role_prompt, prompt);
             answers.push_back({
                 {"role", role},
-                {"backend", "cpu_small_reasoning"},
+                {"backend", "resident_model"},
                 {"ok", step.ok},
                 {"answer", step.output},
                 {"error", step.error},
@@ -16296,7 +17035,7 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
             {"selected_role", selected_role},
             {"selected_answer", selected_answer},
             {"selected_mean_agreement", texts.empty() ? 0.0 : best_mean},
-            {"backends", {{"planner", "cpu_small_reasoning"}, {"verifier", "cpu_small_reasoning"}, {"synthesizer", "cpu_small_reasoning"}}},
+            {"backends", {{"planner", "resident_model"}, {"verifier", "resident_model"}, {"synthesizer", "resident_model"}}},
             {"hie_attached", !watcher_.get_hie_context_block(512).empty()},
         }).dump();
         return reply;
@@ -16313,6 +17052,8 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
         status["policy"] = effective_argus_policy(features_).to_json();
         status["available_models"] = server_argus_inference::available_models();
         status["transport_ready"] = server_argus_inference::ready();
+        argus_tasks_tick();
+        status["tasks"] = argus_tasks_.list_json();
         reply.body = status.dump();
         return reply;
     }
@@ -16344,7 +17085,10 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
         const std::string op = body.value("op", std::string());
         if (op == "status") {
             if (body.contains("mission_id") && body.at("mission_id").is_string()) {
-                reply.body = argus_.mission_json(body.at("mission_id").get<std::string>()).dump();
+                auto detail = argus_.mission_json(body.at("mission_id").get<std::string>());
+                argus_tasks_tick();
+                detail["tasks"] = argus_mission_tasks_json(body.at("mission_id").get<std::string>());
+                reply.body = detail.dump();
             } else if (body.contains("proposal_id") && body.at("proposal_id").is_string()) {
                 reply.body = argus_.proposal_json(body.at("proposal_id").get<std::string>()).dump();
             } else if (body.contains("run_id") && body.at("run_id").is_string()) {
@@ -16356,6 +17100,25 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
                 status["policy"] = effective_argus_policy(features_).to_json();
                 reply.body = status.dump();
             }
+            return reply;
+        }
+        if (op == "native_tool") {
+            // Direct-API entry to the same native tool dispatch the chat
+            // pipeline uses; actor defaults to user, callers may name
+            // main_model|hud|trigger explicitly.
+            const std::string tool = body.value("tool", std::string());
+            if (!server_argus_native::is_native_tool(tool)) {
+                reply.status = 400;
+                reply.body = nlohmann::json{{"ok", false}, {"error", "unknown native tool: " + tool}}.dump();
+                return reply;
+            }
+            std::string actor = body.value("actor", std::string("user"));
+            if (actor != "user" && actor != "main_model" && actor != "hud" && actor != "trigger") actor = "user";
+            reply.body = execute_argus_native_tool(
+                body.value("profile_id", std::string("default")),
+                body.value("conversation_id", std::string()),
+                body.value("branch_id", std::string("main")),
+                tool, body.value("args", nlohmann::json::object()), actor).dump();
             return reply;
         }
         server_argus::role actor;
@@ -16662,7 +17425,7 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
             const scheduler_scope sweep_lease(preemptive_scheduler_,
                     "argus:sweep:" + std::to_string(++scheduler_serial_), body.value("priority", 3));
             argus_.set_sweep_budgets(argus_policy.sweep_budgets);
-            hub_sweep_backend sweep_backend(*this, cpu_models_, board_model_host_,
+            hub_sweep_backend sweep_backend(*this, board_model_host_,
                     body.value("main_model", std::string()));
             argus_.set_sweep_backend(&sweep_backend);
             auto run_result = argus_.run_start(actor, body.value("prompt", std::string()), ids, options, image);

@@ -102,9 +102,7 @@ export async function importTraces(page: Page, file: string): Promise<void> {
 
 	await settingsView.first().waitFor();
 
-	const scope = (await page.getByRole('dialog').count()) > 0 ? page.getByRole('dialog') : page;
-
-	// import sits in General, the section settings open on, so there is no section to pick
+	const scope = (await page.getByRole('dialog').count()) > 0 ? page.getByRole('dialog') : page;	// import sits in General, the section settings open on, so there is no section to pick
 	const chooser = page.waitForEvent('filechooser');
 
 	await scope.getByRole('button', { name: /^Drop files here/ }).click();

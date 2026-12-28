@@ -28,7 +28,9 @@ export interface UseToolsPanelReturn {
 	readonly noToolsInfoMessage: string | null;
 	/** The tools of the machine llama-server runs on: the Computer group. */
 	readonly computerGroup: ToolGroup | undefined;
-	/** The MCP servers' groups: custom tools are listed only under Tools. */
+	/** llama-server's own named groups (Computer use, extended families): in the main Tools list, never the MCP submenu. */
+	readonly serverGroups: ToolGroup[];
+	/** The MCP servers' groups only: custom tools are listed only under Tools. */
 	readonly otherGroups: ToolGroup[];
 	/** MCP servers set up but switched off: listed with their switch off, turned on by `enable`. */
 	readonly offGroups: ToolsPanelOffGroup[];
@@ -73,7 +75,7 @@ function isComputerGroup(group: ToolGroup): boolean {
  */
 export function hasToolsPanelServers(): boolean {
 	return (
-		listedGroups().some((group) => !!group.serverId) ||
+		listedGroups().some((group) => !!group.serverId && group.source === ToolSource.MCP) ||
 		toolsStore.providers.some(
 			(provider) => !!provider.enableGroup && (provider.offGroups?.() ?? []).length > 0
 		)
@@ -86,6 +88,11 @@ export function useToolsPanel(): UseToolsPanelReturn {
 	// groups without an id are 1:1 with tool categories; a provider's tools group by id
 	const categoryGroups = $derived(groups.filter((g) => !g.serverId));
 	const providerGroups = $derived(groups.filter((g) => !!g.serverId));
+	// MCP servers' groups only: the MCP Servers submenu shows actual MCP servers, never
+	// llama-server's own named groups (Computer use, extended families), which list
+	// in the main Tools list under their own labels (`serverGroups`).
+	const mcpGroups = $derived(providerGroups.filter((g) => g.source === ToolSource.MCP));
+	const serverGroups = $derived(providerGroups.filter((g) => g.source === ToolSource.SERVER));
 	const computerGroup = $derived(categoryGroups.find(isComputerGroup));
 	// a provider switched off has nothing to point at: what sets it up is hidden
 	const providerHints = $derived(
@@ -232,10 +239,13 @@ export function useToolsPanel(): UseToolsPanelReturn {
 			return offGroups;
 		},
 		get otherGroups() {
-			return providerGroups;
+			return mcpGroups;
 		},
 		get providerGroups() {
 			return providerGroups;
+		},
+		get serverGroups() {
+			return serverGroups;
 		},
 		get providerHints() {
 			return providerHints;

@@ -1,3 +1,4 @@
+import { CONTEXT_PART } from '#lib/constants/index.ts';
 import { ColorLevel, MessageRole } from '#lib/enums/index.ts';
 import type { ApiProcessingState, DatabaseMessage } from '#lib/types/index.ts';
 
@@ -93,4 +94,43 @@ export function hasProcessedTokens(
 	const liveOutputTokens = liveState.outputTokensUsed ?? 0;
 
 	return livePromptTokens > 0 || liveOutputTokens > 0;
+}
+
+/**
+ * Share of this turn's prefill that came back from the KV cache, as a percent, or null while
+ * neither fresh nor cached tokens were counted: a hit rate needs both sides, never a guess.
+ */
+export function cacheHitPercent(cached: number, fresh: number): number | null {
+	const total = cached + fresh;
+
+	if (!(total > 0)) return null;
+
+	return (cached / total) * 100;
+}
+
+/** The slice of a breakdown part the Setup & rules list needs. */
+export interface ContextPartLike {
+	key: string;
+	label: string;
+	tokens: number;
+	percent: number | null;
+	estimated: boolean;
+}
+
+/**
+ * The tool-catalog parts of a breakdown: every group of tool definitions, without the messages,
+ * the system prompt or the free space around them. One source of truth with the breakdown bars:
+ * the same counted parts, listed again as the setup cost they are.
+ */
+export function toolCatalogParts<T extends ContextPartLike>(parts: readonly T[]): T[] {
+	return parts.filter(
+		(part) =>
+			part.key !== CONTEXT_PART.MESSAGES &&
+			part.key !== CONTEXT_PART.SYSTEM_PROMPT &&
+			part.key !== CONTEXT_PART.FREE
+	);
+}
+
+export function toolCatalogTotal<T extends ContextPartLike>(parts: readonly T[]): number {
+	return toolCatalogParts(parts).reduce((sum, part) => sum + part.tokens, 0);
 }

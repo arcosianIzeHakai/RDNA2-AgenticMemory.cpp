@@ -8,24 +8,33 @@
 	const draft = $derived(missionsStore.draft);
 	let query = $state('');
 	let pickerOpen = $state(false);
-	const matchingModels = $derived(missionsStore.availableModels.filter((model) =>
-		model.toLowerCase().includes(query.trim().toLowerCase())));
+	const matchingModels = $derived(
+		missionsStore.availableModels.filter((model) =>
+			model.toLowerCase().includes(query.trim().toLowerCase())
+		)
+	);
 	$effect(() => {
-		if (!draft) { query = ''; pickerOpen = false; }
+		if (!draft) {
+			query = '';
+			pickerOpen = false;
+		}
 	});
+	const roundTable = $derived(draft?.mode === 'round_table');
 	const title = $derived(
-		draft?.source === 'Helper suggestion'
-			? 'Confirm mission suggestion'
-			: draft?.source?.startsWith('From a')
-				? 'Make this a mission'
-				: 'New mission'
+		roundTable
+			? 'Review / get help with the Round Table'
+			: draft?.source === 'Helper suggestion'
+				? 'Confirm mission suggestion'
+				: draft?.source?.startsWith('From a')
+					? 'Make this a mission'
+					: 'New mission'
 	);
 </script>
 
 <DialogConfirmation
 	cancelText="Cancel"
 	confirmDisabled={!draft?.goal.trim() || !draft?.models.length || missionsStore.busy === 'start'}
-	confirmText="Start mission"
+	confirmText={roundTable ? 'Ask the Round Table' : 'Start mission'}
 	description={draft?.source ?? ''}
 	onCancel={() => missionsStore.cancelDraft()}
 	onConfirm={() => void missionsStore.startDraft()}
@@ -34,44 +43,132 @@
 >
 	{#if draft}
 		<div class="flex max-h-[60dvh] flex-col gap-3 overflow-y-auto py-2">
-			<label class="flex flex-col gap-1">
-				<span class="text-caption font-medium text-muted-foreground">Goal</span>
-				<textarea class="min-h-20 w-full rounded-md border border-border bg-background px-2 py-1.5 text-body-sm"
-					oninput={(event) => missionsStore.updateDraftGoal(event.currentTarget.value)}
-					placeholder="What should the mission accomplish?" value={draft.goal}></textarea>
-			</label>
 			<fieldset class="flex flex-col gap-1.5">
-				<legend class="text-caption font-medium text-muted-foreground">Mission models</legend>
-				<p class="text-caption text-muted-foreground">Models work through the mission in this order.</p>
+				<legend class="text-caption font-medium text-muted-foreground"
+					>How should the models help?</legend
+				>
+
+				<label class="flex items-start gap-2 text-body-sm">
+					<input
+						checked={!roundTable}
+						name="mission-draft-mode"
+						onchange={() => missionsStore.setDraftMode('mission')}
+						type="radio"
+					/>
+
+					<span
+						><span class="font-medium">Make this a mission</span>
+
+						<span class="block text-caption text-muted-foreground"
+							>A driven mission with a definition of done.</span
+						></span
+					>
+				</label>
+
+				<label class="flex items-start gap-2 text-body-sm">
+					<input
+						checked={roundTable}
+						name="mission-draft-mode"
+						onchange={() => missionsStore.setDraftMode('round_table')}
+						type="radio"
+					/>
+
+					<span
+						><span class="font-medium">Review / get help with the Round Table</span>
+
+						<span class="block text-caption text-muted-foreground"
+							>The models review or answer the seeded text. No definition of done required.</span
+						></span
+					>
+				</label>
+			</fieldset>
+
+			<label class="flex flex-col gap-1">
+				<span class="text-caption font-medium text-muted-foreground"
+					>{roundTable ? 'Question' : 'Goal'}</span
+				>
+
+				<textarea
+					class="min-h-20 w-full rounded-md border border-border bg-background px-2 py-1.5 text-body-sm"
+					oninput={(event) => missionsStore.updateDraftGoal(event.currentTarget.value)}
+					placeholder={roundTable
+						? 'What should the Round Table review or answer?'
+						: 'What should the mission accomplish?'}
+					value={draft.goal}
+				></textarea>
+			</label>
+
+			<fieldset class="flex flex-col gap-1.5">
+				<legend class="text-caption font-medium text-muted-foreground"
+					>{roundTable ? 'Round Table models' : 'Mission models'}</legend
+				>
+
+				<p class="text-caption text-muted-foreground">
+					Models work through the mission in this order.
+				</p>
+
 				{#if draft.models.length}
 					<ol class="flex flex-col gap-1">
 						{#each draft.models as model, index (model)}
 							<li class="flex items-center gap-1 rounded-md border border-border px-2 py-1">
 								<span class="min-w-0 flex-1 break-all text-body-sm">{index + 1}. {model}</span>
-								<button type="button" aria-label={`Move ${model} up`} disabled={index === 0}
-									class="px-2 text-caption disabled:opacity-40" onclick={() => missionsStore.moveDraftModel(index, -1)}>↑</button>
-								<button type="button" aria-label={`Move ${model} down`} disabled={index === draft.models.length - 1}
-									class="px-2 text-caption disabled:opacity-40" onclick={() => missionsStore.moveDraftModel(index, 1)}>↓</button>
-								<button type="button" aria-label={`Remove ${model}`} class="px-2 text-caption"
-									onclick={() => missionsStore.toggleDraftModel(model)}>×</button>
+
+								<button
+									aria-label={`Move ${model} up`}
+									class="px-2 text-caption disabled:opacity-40"
+									disabled={index === 0}
+									onclick={() => missionsStore.moveDraftModel(index, -1)}
+									type="button">↑</button
+								>
+
+								<button
+									aria-label={`Move ${model} down`}
+									class="px-2 text-caption disabled:opacity-40"
+									disabled={index === draft.models.length - 1}
+									onclick={() => missionsStore.moveDraftModel(index, 1)}
+									type="button">↓</button
+								>
+
+								<button
+									aria-label={`Remove ${model}`}
+									class="px-2 text-caption"
+									onclick={() => missionsStore.toggleDraftModel(model)}
+									type="button">×</button
+								>
 							</li>
 						{/each}
 					</ol>
 				{:else}
 					<p class="text-caption text-destructive">Select at least one model to start.</p>
 				{/if}
-				<button type="button" class="self-start rounded-md border border-border px-2 py-1 text-caption hover:bg-muted"
-					aria-expanded={pickerOpen} onclick={() => (pickerOpen = !pickerOpen)}>
+
+				<button
+					aria-expanded={pickerOpen}
+					class="self-start rounded-md border border-border px-2 py-1 text-caption hover:bg-muted"
+					onclick={() => (pickerOpen = !pickerOpen)}
+					type="button"
+				>
 					{pickerOpen ? 'Close model picker' : 'Add models'}
 				</button>
+
 				{#if pickerOpen}
-					<input type="search" aria-label="Search models" placeholder="Search models" bind:value={query}
-						class="rounded-md border border-border bg-background px-2 py-1 text-body-sm" />
+					<input
+						bind:value={query}
+						aria-label="Search models"
+						class="rounded-md border border-border bg-background px-2 py-1 text-body-sm"
+						placeholder="Search models"
+						type="search"
+					/>
+
 					<div class="max-h-48 overflow-y-auto rounded-md border border-border px-2 py-1">
 						{#each matchingModels as model (model)}
 							<label class="flex items-center gap-2 py-1 text-body-sm">
-								<input type="checkbox" checked={draft.models.includes(model)}
-									onchange={() => missionsStore.toggleDraftModel(model)} />
+								<input
+									checked={draft.models.includes(model)}
+									onchange={() => missionsStore.toggleDraftModel(model)}
+									type="checkbox"
+								/>
+
 								<span class="break-all">{model}</span>
 							</label>
 						{:else}
@@ -83,7 +180,9 @@
 
 			<div class="flex flex-col gap-1.5">
 				<div class="flex items-center justify-between">
-					<span class="text-caption font-medium text-muted-foreground"> Definition of done </span>
+					<span class="text-caption font-medium text-muted-foreground">
+						{roundTable ? 'Criteria (optional)' : 'Definition of done'}
+					</span>
 
 					<button
 						class="rounded-md border border-border px-2 py-0.5 text-caption hover:bg-muted"
@@ -96,7 +195,9 @@
 
 				{#if draft.criteria.length === 0}
 					<p class="text-caption text-muted-foreground">
-						The runtime can plan criteria when none are provided.
+						{roundTable
+							? 'Optional: give criteria to review against, or leave empty for a plain consult.'
+							: 'The runtime can plan criteria when none are provided.'}
 					</p>
 				{/if}
 

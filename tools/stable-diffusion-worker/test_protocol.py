@@ -58,6 +58,19 @@ def main():
             "device": 0, "architecture": "gfx1030",
         }}, ok=False)
         request("generate", "generate_image", {"prompt": "test"}, ok=False)
+        # Tampered interp negatives (validation runs before any model/GPU use):
+        # removed rife_vulkan mode refused by name, rife_hip requires a weights
+        # key, and a nonexistent weights path is refused.
+        rv = request("rife_vulkan", "generate_video",
+                     {"prompt": "test", "latent_interp_2x": True, "latent_interp_mode": "rife_vulkan"}, ok=False)
+        assert "unsupported and removed" in rv["error"]["message"], rv
+        nw = request("rife_hip_no_weights", "generate_video",
+                     {"prompt": "test", "latent_interp_2x": True, "latent_interp_mode": "rife_hip"}, ok=False)
+        assert "interp_rife_weights is required" in nw["error"]["message"], nw
+        bad = request("rife_hip_bad_weights", "generate_video",
+                      {"prompt": "test", "latent_interp_2x": True, "latent_interp_mode": "rife_hip",
+                       "interp_rife_weights": "missing-rife-weights.packed"}, ok=False)
+        assert "does not exist or is not a regular file" in bad["error"]["message"], bad
         request("unload", "unload_model")
         request("shutdown", "shutdown")
         assert p.wait(timeout=20) == 0

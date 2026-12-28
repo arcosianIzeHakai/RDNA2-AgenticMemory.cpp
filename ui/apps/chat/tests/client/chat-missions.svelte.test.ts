@@ -69,8 +69,10 @@ describe('missions bubble and drawer', () => {
 	});
 
 	it('disables Continue with the exact DoD reason', async () => {
+		// A planned mission shows Continue (a running one shows Working…);
+		// the declared DoD gate is what blocks it here.
 		stubService(
-			{ missions: [{ id: 'm-1', state: 'running' }] },
+			{ missions: [{ id: 'm-1', state: 'planned' }] },
 			{
 				tasks: [
 					{
@@ -115,7 +117,11 @@ describe('missions bubble and drawer', () => {
 
 		await openDrawer();
 
-		document.querySelector<HTMLButtonElement>('button[aria-pressed="false"]')?.click();
+		// The Round Table tab by label: the first aria-pressed=false button in
+		// the drawer is the header's workspace expand toggle, not this tab.
+		[...document.querySelectorAll<HTMLButtonElement>('button')]
+			.find((button) => button.textContent?.includes('Round Table'))
+			?.click();
 		await tick();
 
 		expect(document.body.textContent).toContain('The mission is complete.');

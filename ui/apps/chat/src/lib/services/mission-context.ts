@@ -6,20 +6,28 @@ export function missionRequestOptions(options: Record<string, unknown>): Record<
 	const omitted = new Set(['stream', 'timings_per_token', 'model', 'systemMessage',
 		'disableReasoningParsing', 'excludeReasoningFromContext', 'custom',
 		'enableThinking', 'reasoningEffort', 'thinkingBudgetTokens']);
+
 	for (const [key, value] of Object.entries(options)) {
 		if (!omitted.has(key) && value !== undefined) result[key] = value;
 	}
+
 	if (options.disableReasoningParsing) result.reasoning_format = 'none';
+
 	if (options.enableThinking !== undefined)
 		result.chat_template_kwargs = { enable_thinking: options.enableThinking };
+
 	if (options.reasoningEffort) result.reasoning_effort = options.reasoningEffort;
+
 	if (options.thinkingBudgetTokens !== undefined) result.thinking_budget_tokens = options.thinkingBudgetTokens;
+
 	if (options.custom) {
 		try {
 			const custom = typeof options.custom === 'string' ? JSON.parse(options.custom) : options.custom;
+
 			if (custom && typeof custom === 'object' && !Array.isArray(custom)) Object.assign(result, custom);
 		} catch { /* Match chat's handling of invalid custom JSON. */ }
 	}
+
 	return result;
 }
 
@@ -38,14 +46,15 @@ export async function currentMissionContext(): Promise<Partial<MissionStartInput
 	const systemPrompt = systemMessages.join('\n\n') ||
 		chatStore.pendingSystemMessage?.trim() || settingsStore.config.systemMessage?.toString().trim();
 	const policy = {
-		disabledTools: conversationsStore.preferences.getDisabledTools(),
-		disabledToolCategories: conversationsStore.preferences.getDisabledToolCategories()
+		disabledToolCategories: conversationsStore.preferences.getDisabledToolCategories(),
+		disabledTools: conversationsStore.preferences.getDisabledTools()
 	};
 	const { tools } = await agenticStore.requestFor([], policy);
+
 	return {
+		request_options: missionRequestOptions(chatStore.getApiOptions()),
 		system_prompt: systemPrompt || undefined,
-		workspace: conversation?.cwd || undefined,
 		tools,
-		request_options: missionRequestOptions(chatStore.getApiOptions())
+		workspace: conversation?.cwd || undefined
 	};
 }

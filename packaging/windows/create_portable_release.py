@@ -38,6 +38,261 @@ def dump(path, value):
     path.write_bytes((json.dumps(value, indent=2, ensure_ascii=False) + '\n').encode('utf-8'))
 
 
+# Family schemas mirrored from the server's family_schemas() (server-media-gen.cpp):
+# kind/capabilities/task the seeded profiles must carry to validate on load.
+MEDIA_FAMILY_SCHEMAS = {
+    'flux2': {'kind': 'image', 'capabilities': ['image']},
+    'qwen_image': {'kind': 'image', 'capabilities': ['image']},
+    'wan_ti2v': {'kind': 'video', 'capabilities': ['video']},
+    'wan_s2v': {'kind': 'video', 'capabilities': ['video_audio_conditioned']},
+    'ltx2': {'kind': 'video', 'capabilities': ['video_audio_joint']},
+    'stable_audio': {'kind': 'audio', 'task': 'gen', 'capabilities': ['audio']},
+    'qwen3_tts': {'kind': 'speech', 'task': 'tts', 'capabilities': ['speech']},
+    'kokoro_tts': {'kind': 'speech', 'task': 'tts', 'capabilities': ['speech']},
+}
+
+
+def _media_score(path, comp):
+    # Mirror catalog_match_score server-side: extension gate, all_tokens all
+    # present, any_tokens any present, no exclude_token present; +10 per
+    # prefer_token present. Returns -1 for no match.
+    exts = comp.get('extensions')
+    suffix = path.suffix.lower()
+    if isinstance(exts, list):
+        if suffix not in [str(e).lower() for e in exts]:
+            return -1
+    elif suffix not in ('.gguf', '.safetensors'):
+        return -1
+    lower = path.name.lower()
+    for key in ('all_tokens',):
+        tokens = comp.get(key)
+        if isinstance(tokens, list) and any(t.lower() not in lower for t in tokens if isinstance(t, str)):
+            return -1
+    tokens = comp.get('any_tokens')
+    if isinstance(tokens, list) and tokens and not any(isinstance(t, str) and t.lower() in lower for t in tokens):
+        return -1
+    tokens = comp.get('exclude_tokens')
+    if isinstance(tokens, list) and any(isinstance(t, str) and t.lower() in lower for t in tokens):
+        return -1
+    score = 0
+    tokens = comp.get('prefer_tokens')
+    if isinstance(tokens, list):
+        score += 10 * sum(1 for t in tokens if isinstance(t, str) and t.lower() in lower)
+    return score
+
+
+def _media_select(files, comp):
+    # Mirror select_catalog_component: best score wins, ties go to the
+    # lexicographically smallest path string.
+    best, best_score = '', -1
+    for f in files:
+        score = _media_score(f, comp)
+        text = str(f)
+        if score > best_score or (score == best_score and (not best or text < best)):
+            if score >= 0:
+                best, best_score = text, score
+    return best
+
+
+def _safe_profile_id(path):
+    # Mirror safe_filename_stem: alnum/-/_ kept, space/dot become '-',
+    # truncated at 48 chars; empty falls back to 'reference'.
+    out = []
+    for ch in path.stem:
+        if ch.isalnum() or ch in '-_':
+            out.append(ch)
+        elif ch in ' .':
+            out.append('-')
+        if len(out) >= 48:
+            break
+    return ''.join(out) or 'reference'
+
+
+def seed_local_media_profiles(dest, catalog):
+    """Seed dest/user-data/workspace/media-profiles.json for the LOCAL staged
+    dir only (user-data/ is excluded from the manifest and the ZIP, exactly
+    like the seeded settings.json beside it).
+
+    Scans the device model roots (LLAMA_RUNTIME_MODELS_DIR, else D:\\models)
+    plus the package's own models/ dir when present, matches files to the
+    bundled media-model-catalog.json bundles with the same token rules the
+    server's scan_models uses, and emits FRIENDLY profiles for complete
+    bundles only (absolute paths, catalog cache/placement, friendly defaults):
+    image-1024 (flux2), video-720p-30-to-60 (wan_ti2v), video-1080p-30-to-60
+    (ltx2 preferred, else wan_ti2v), audio-music (stable_audio medium),
+    speech (kokoro_tts preferred, else qwen3_tts). Incomplete bundles are
+    counted and skipped, never seeded half-valid. Returns a report dict with
+    seeded ids and the incomplete count. The friendly templates mirror the
+    server-side auto-create constants in server-media-gen.cpp
+    (friendly_profile_templates) — keep the two in sync; the server is the
+    runtime source of truth for validation.
+    """
+    env_root = os.environ.get('LLAMA_RUNTIME_MODELS_DIR')
+    roots = []
+    for candidate in (Path(env_root) if env_root else Path(r'D:\models'), dest / 'models'):
+        if candidate.is_dir():
+            resolved = candidate.resolve()
+            if str(resolved).lower() not in [str(r).lower() for r in roots]:
+                roots.append(resolved)
+    files, seen = [], set()
+    for root in roots:
+        for path in sorted(root.rglob('*')):
+            if len(files) >= 4096:
+                break
+            if not path.is_file() or path.suffix.lower() not in ('.gguf', '.safetensors'):
+                continue
+            try:
+                if len(path.relative_to(root).parts) > 5:
+                    continue
+                resolved = path.resolve()
+            except (OSError, ValueError):
+                continue
+            key = str(resolved).lower()
+            if key not in seen:
+                seen.add(key)
+                files.append(resolved)
+    # Complete-bundle candidates per family: (primary_score, primary_path_str, prof).
+    # Friendly slots pick from these after the scan; incomplete primaries are
+    # counted exactly as before (every scanned family, friendly or not).
+    candidates, incomplete = {}, 0
+    for bundle in catalog.get('bundles', []):
+        if not isinstance(bundle, dict):
+            continue
+        family = str(bundle.get('family', '')).lower()
+        schema = MEDIA_FAMILY_SCHEMAS.get(family)
+        components = bundle.get('components')
+        if not schema or not isinstance(components, list) or not components:
+            continue
+        primary_field = bundle.get('primary') or components[0].get('field', '')
+        if not primary_field:
+            continue
+        primary_comp = next((c for c in components if isinstance(c, dict) and c.get('field') == primary_field), None)
+        if primary_comp is None:
+            continue
+        for primary_path in files:
+            primary_score = _media_score(primary_path, primary_comp)
+            if primary_score < 0:
+                continue
+            prof = {'id': _safe_profile_id(primary_path), 'kind': schema['kind'], 'family': family,
+                    'capabilities': list(schema['capabilities'])}
+            if 'task' in schema:
+                prof['task'] = schema['task']
+            if isinstance(bundle.get('weight_format'), str) and bundle['weight_format']:
+                prof['weight_format'] = bundle['weight_format']
+            complete = True
+            for comp in components:
+                if not isinstance(comp, dict) or not comp.get('field'):
+                    complete = False
+                    break
+                field = comp['field']
+                if field == primary_field:
+                    prof[field] = str(primary_path)
+                    continue
+                selected = _media_select(files, comp)
+                if not selected:
+                    complete = False
+                    break
+                prof[field] = selected
+            if not complete:
+                incomplete += 1
+                continue
+            if isinstance(bundle.get('defaults'), dict):
+                prof['defaults'] = dict(bundle['defaults'])
+            for variant in bundle.get('variant_defaults', []) if isinstance(bundle.get('variant_defaults'), list) else []:
+                if not isinstance(variant, dict) or not isinstance(variant.get('tokens'), list):
+                    continue
+                lower = primary_path.name.lower()
+                if all(isinstance(t, str) and t.lower() in lower for t in variant['tokens']) \
+                        and isinstance(variant.get('defaults'), dict):
+                    prof.setdefault('defaults', {}).update(variant['defaults'])
+            if isinstance(bundle.get('cache'), dict):
+                prof['cache'] = dict(bundle['cache'])
+            if isinstance(bundle.get('placement'), dict):
+                prof['placement'] = dict(bundle['placement'])
+            prof['backend'], prof['architecture'], prof['device'] = 'hip', 'gfx1030', 0
+            prof.setdefault('weight_format', 'q8')
+            # Persisted shape only: scan-time markers (label/already_configured)
+            # never reach the seeded file. Server validate_profile essentials:
+            # every component path absolute and an existing regular file.
+            paths = [v for k, v in prof.items() if k.endswith('_path')]
+            if not prof['id'] or not all(Path(p).is_absolute() and Path(p).is_file() for p in paths):
+                incomplete += 1
+                continue
+            candidates.setdefault(family, []).append((primary_score, str(primary_path), prof))
+
+    def _pick(family, prefer_token=None):
+        # Best primary score wins (catalog prefer_tokens), ties to the
+        # lexicographically smallest path — mirrors _media_select. A
+        # prefer_token (e.g. 'medium' for stable-audio) outranks score.
+        pool = candidates.get(family) or []
+        if not pool:
+            return None
+        if prefer_token:
+            tagged = [c for c in pool if prefer_token in c[1].lower()]
+            if tagged:
+                pool = tagged
+        return sorted(pool, key=lambda c: (-c[0], c[1]))[0][2]
+
+    def _friendly(base_prof, profile_id, default_overrides):
+        prof = dict(base_prof)
+        prof['id'] = profile_id
+        defaults = dict(base_prof.get('defaults') or {})
+        defaults.update(default_overrides)
+        prof['defaults'] = defaults
+        # Server validate_profile essentials (mirrored server/media-gen):
+        # hip/gfx1030/device0 set above; family/kind/capability consistency
+        # comes from MEDIA_FAMILY_SCHEMAS; every *_path absolute + existing.
+        paths = [v for k, v in prof.items() if k.endswith('_path')]
+        if not all(Path(p).is_absolute() and Path(p).is_file() for p in paths):
+            return None
+        return prof
+
+    interp = {'latent_interp_2x': True, 'latent_interp_alpha': 0.7,
+              'latent_interp_mode': 'rife_hip', 'interp_flow_scale': 0.5,
+              'interp_rife_weights': ''}
+    profiles = []
+    flux = _pick('flux2')
+    if flux:
+        p = _friendly(flux, 'image-1024', {'width': 1024, 'height': 1024, 'steps': 4})
+        if p:
+            profiles.append(p)
+    wan = _pick('wan_ti2v')
+    if wan:
+        p = _friendly(wan, 'video-720p-30-to-60',
+                      {'width': 1280, 'height': 720, 'video_frames': 81, 'fps': 30,
+                       'steps': 12, **interp})
+        if p:
+            profiles.append(p)
+    ltx = _pick('ltx2')
+    hi_src = ltx or wan
+    if hi_src:
+        # steps stays the bundle's own (distilled) steps from catalog defaults.
+        p = _friendly(hi_src, 'video-1080p-30-to-60',
+                      {'width': 1920, 'height': 1080, 'video_frames': 81, 'fps': 30, **interp})
+        if p:
+            profiles.append(p)
+    audio = _pick('stable_audio', prefer_token='medium')
+    if audio:
+        p = _friendly(audio, 'audio-music', {})
+        if p:
+            profiles.append(p)
+    speech_src = _pick('kokoro_tts') or _pick('qwen3_tts')
+    if speech_src:
+        p = _friendly(speech_src, 'speech', {})
+        if p:
+            profiles.append(p)
+    config = {'version': 1, 'worker_path': 'bin/rdna2-media-worker.exe',
+              'audio_worker_path': 'bin/rdna2-audio-worker.exe',
+              'output_root': 'user-data/media-output',
+              'friendly_defaults_seeded': True,
+              'model_roots': [str(r) for r in roots], 'profiles': profiles}
+    target = dest / 'user-data' / 'workspace' / 'media-profiles.json'
+    target.parent.mkdir(parents=True, exist_ok=True)
+    dump(target, config)
+    return {'seeded': [p['id'] for p in profiles], 'incomplete': incomplete,
+            'scanned_files': len(files), 'roots': [str(r) for r in roots]}
+
+
 def validate_baseline(receipt):
     required = ('source_commit', 'embedded_build_identifier', 'embedded_build_commit',
                 'embedded_build_dirty', 'embedded_build_number', 'native_version', 'artifacts')
@@ -387,25 +642,59 @@ def main():
         **({'llvm_openmp': openmp_identity} if openmp_identity is not None else {}),
         'release_gate': gate, 'rebuilt_runtime_artifacts': native,
         'qualification_scope': 'Packaging checks are not model tests; see owner gate receipt/source reports'})
+    # Lane G - device-cap seeding (explicit dir/zip split): the LOCAL
+    # staging dir is seeded with user-data/settings.json carrying this
+    # device's RAM limits, written through the staged launcher's own
+    # New-Rdna2Settings/Write-Rdna2Settings so the schema-2 shape stays
+    # canonical. user-data/ is device-local state: it is excluded from
+    # package-manifest.json AND from the ZIP artifact below, so the
+    # uploaded ZIP contains no device settings at all. The validator
+    # proves both halves (seeded dir settings; settings-free ZIP).
+    seeded_limits = {'MaxSystemRamBytes': 14000000000, 'MinFreeRamMiB': 2048}
+    settings_path = dest / 'user-data' / 'settings.json'
+    launcher_path = dest / 'RDNA2.Launcher.ps1'
+    seed_ps = (f". '{launcher_path}'; $s = New-Rdna2Settings; "
+               f"$s.limits.MaxSystemRamBytes = [int64]{seeded_limits['MaxSystemRamBytes']}; "
+               f"$s.limits.MinFreeRamMiB = [int64]{seeded_limits['MinFreeRamMiB']}; "
+               f"Write-Rdna2Settings '{settings_path}' $s")
+    subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', seed_ps], check=True)
+    seeded = json.loads(settings_path.read_text(encoding='utf-8-sig'))
+    if seeded.get('schema') != 2 or seeded.get('limits') != seeded_limits:
+        raise ValueError(f'Seeded device settings mismatch: {seeded.get("limits")}')
+    # Lane H2 - local media-profile seeding, same dir/zip split: the staged
+    # dir's user-data/workspace/media-profiles.json is seeded from complete
+    # model bundles found on this device; incomplete bundles are counted,
+    # never seeded. user-data/ stays excluded from manifest and ZIP below.
+    media_catalog_path = dest / 'config' / 'media-model-catalog.json'
+    media_catalog = json.loads(media_catalog_path.read_text(encoding='utf-8-sig'))
+    seeded_profiles = seed_local_media_profiles(dest, media_catalog)
     rows = []
     for p in sorted(dest.rglob('*')):
         if p.is_file():
             rel = p.relative_to(dest).as_posix()
+            if rel.startswith('user-data/'):
+                continue  # device-local state: seeded dir only, never manifested/zipped
             if re.search(r'(^|/)(tests?|benchmarks?|historical)/', rel, re.I) or p.suffix.lower() == '.gguf':
                 raise ValueError('Forbidden user-package content: ' + rel)
             rows.append({'path': rel, 'bytes': p.stat().st_size, 'sha256': sha(p)})
     dump(dest / 'package-manifest.json', {'schema': 1, 'package': PACKAGE, 'release': a.release,
         'packaging_source_commit': a.source_commit.lower(), 'curated_contents': True,
         'models_or_projectors_included': False, 'preset_catalog_model_count': catalog_count,
+        'user_data_in_zip': False, 'seeded_device_ram_limits': seeded_limits,
+        'seeded_local_media_profiles': seeded_profiles['seeded'],
+        'seeded_local_media_profiles_incomplete': seeded_profiles['incomplete'],
         'file_count_excluding_package_manifest': len(rows), 'files': rows})
     with zipfile.ZipFile(archive, 'x', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as z:
         for p in sorted(dest.rglob('*')):
-            if p.is_file():
+            if p.is_file() and not p.relative_to(dest).as_posix().startswith('user-data/'):
                 z.write(p, p.relative_to(dest).as_posix())
     digest = sha(archive)
     archive.with_name(archive.name + '.sha256').write_bytes((digest + '  ' + archive.name + '\n').encode('ascii'))
     print(json.dumps({'package_directory': str(dest), 'zip': str(archive), 'sha256': digest,
-                      'release_gate': gate['status'], 'files': len(rows) + 1, 'native_build_files': len(native)}))
+                      'release_gate': gate['status'], 'files': len(rows) + 1, 'native_build_files': len(native),
+                      'seeded_media_profiles': seeded_profiles['seeded'],
+                      'seeded_media_profiles_incomplete': seeded_profiles['incomplete'],
+                      'seeded_media_scan_files': seeded_profiles['scanned_files']}))
 
 
 if __name__ == '__main__':
