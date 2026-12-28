@@ -48,6 +48,8 @@ execution path does not use them.
 | audio.cpp (`0xShug0/audio.cpp` @ `e52def58`) | Apache-2.0 | [audio.cpp-Apache-2.0.txt](licenses/audio.cpp-Apache-2.0.txt) |
 | eSpeak-ng 1.52.0 (static phonemizer in `audiocpp.dll` + `bin/espeak-ng-data.bin`) | **GPL-3.0-or-later** | [licenses/espeak-ng/COPYING](licenses/espeak-ng/COPYING), [espeak_patch.cmake](licenses/espeak-ng/espeak_patch.cmake), [espeak_static.cmake](licenses/espeak-ng/espeak_static.cmake), [espeak_phonemizer.md](licenses/espeak-ng/espeak_phonemizer.md); `espeak-ng-1.52.0.tar.gz` ships in the extracted package's `licenses/espeak-ng/` and in the compliance archive below, not in this git repository |
 | heic-to 1.5.2 (bundled offline HEIC/HEIF decoder, `webui/vendor/heic-to/heic-to.js`) | LGPL-3.0-or-later | [licenses/heic-to-LGPL-3.0.txt](licenses/heic-to-LGPL-3.0.txt) |
+| Practical-RIFE v4.25 IFNet_HDv3 (`rife_hip` default packed weights) | MIT | [licenses/rife-LICENSE.txt](licenses/rife-LICENSE.txt), [licenses/rife/README.md](licenses/rife/README.md); `licenses/rife/rife-4.25.packed` (22,670,286 B, SHA-256 `7c4a804292e4f9f0b62d518d993abde642ec3b9c7b8b5d8f614476c720f91809`, ships in the extracted package) |
+| AMD FidelityFX Optical Flow subset (`fsr3_of` native HIP port) | MIT | [licenses/fidelityfx/LICENSE.fidelityfx-mit.txt](licenses/fidelityfx/LICENSE.fidelityfx-mit.txt), [licenses/fidelityfx/README.md](licenses/fidelityfx/README.md) |
 
 ## GPL-3.0-or-later notice and written source offer (eSpeak-ng 1.52.0 + `audio.cpp`)
 

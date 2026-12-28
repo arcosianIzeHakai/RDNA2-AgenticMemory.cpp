@@ -589,6 +589,45 @@ def main():
     licenses.append({'component': 'Native tool compilation / nlohmann JSON 3.12.0',
                      'notice_file': 'resources/tool-evolution/nlohmann/LICENSE.txt',
                      'sha256': sha(dest / TOOL_RESOURCES[1][1]), 'source_commit': a.source_commit.lower()})
+    # heic-to 1.5.2 LGPL-3.0-or-later text at the path cited by THIRD_PARTY_NOTICES.md.
+    heic_src = dest / 'webui/vendor/heic-to/LICENSE'
+    if not heic_src.is_file():
+        raise ValueError('Bundled heic-to LICENSE missing from webui/vendor/heic-to/LICENSE')
+    copy(heic_src, 'licenses/heic-to-LGPL-3.0.txt')
+    if not any(r.get('notice_file') == 'licenses/heic-to-LGPL-3.0.txt' for r in licenses):
+        licenses.append({'component': 'heic-to 1.5.2',
+                         'notice_file': 'licenses/heic-to-LGPL-3.0.txt',
+                         'sha256': sha(heic_src),
+                         'provenance': 'Copied verbatim from bundled webui/vendor/heic-to/LICENSE (LGPL-3.0-or-later)'})
+    # AMD FidelityFX Optical Flow subset (fsr3_of) and Practical-RIFE v4.25 packed weights + README.
+    sd_root = repo.parent / 'deps' / 'stable-diffusion.cpp'
+    ffx_dir = sd_root / 'thirdparty' / 'fidelityfx'
+    for name in ('LICENSE.fidelityfx-mit.txt', 'README.md'):
+        src_p = ffx_dir / name
+        if not src_p.is_file():
+            raise ValueError('Missing FidelityFX notice file: ' + str(src_p))
+        copy(src_p, 'licenses/fidelityfx/' + name)
+    if not any(r.get('notice_file') == 'licenses/fidelityfx/LICENSE.fidelityfx-mit.txt' for r in licenses):
+        licenses.append({'component': 'AMD FidelityFX Optical Flow subset (fsr3_of)',
+                         'notice_file': 'licenses/fidelityfx/LICENSE.fidelityfx-mit.txt',
+                         'sha256': sha(ffx_dir / 'LICENSE.fidelityfx-mit.txt'),
+                         'provenance': 'AMD FidelityFX SDK (FSR SDK 2.4.0, commit 7539ae8), MIT'})
+    rife_dir = sd_root / 'thirdparty' / 'rife'
+    rife_packed = rife_dir / 'rife-4.25.packed'
+    rife_readme = rife_dir / 'README.md'
+    if not rife_packed.is_file() or not rife_readme.is_file():
+        raise ValueError('Missing RIFE 4.25 packed weights or README in ' + str(rife_dir))
+    rife_packed_sha = sha(rife_packed)
+    if rife_packed_sha != '7c4a804292e4f9f0b62d518d993abde642ec3b9c7b8b5d8f614476c720f91809':
+        raise ValueError('Unexpected rife-4.25.packed SHA-256: ' + rife_packed_sha)
+    copy(rife_packed, 'licenses/rife/rife-4.25.packed')
+    copy(rife_readme, 'licenses/rife/README.md')
+    licenses.append({'component': 'Practical-RIFE v4.25 packed weights (rife_hip)',
+                     'notice_file': 'licenses/rife/README.md',
+                     'sha256': sha(rife_readme),
+                     'data_file': 'licenses/rife/rife-4.25.packed',
+                     'data_sha256': rife_packed_sha,
+                     'provenance': 'mlx-community/RIFE-4.25 (commit 6b650eaa5664aab280119511fe944861491aa15e) packed via tools/pack_rife_weights.py; MIT'})
     dump(dest / 'dependency-license-manifest.json', {'licenses': licenses})
     copy(notices / 'THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_NOTICES.md')
     toolchain = json.loads((repo / 'docs/rdna2/windows-release/therock-source-provenance.json').read_text())
