@@ -1,5 +1,20 @@
 # Changelog
 
+## RDNA2 Windows HIP runtime v0.2.7.1 - Ollama, Gemini REST, OpenAI Images, and MCP Streamable HTTP compat endpoints
+
+Patch release over `v0.2.7-RDNA2-Runtime` (`v0.2.7` and earlier ZIPs/tags untouched).
+
+- **New protocol-compatibility endpoints on the single server (`server-compat-apis.h` / `.cpp`, commit `86a98582d`):**
+  - **Ollama API:** `GET /api/version`, `GET /api/tags`, `POST /api/show`, `POST /api/chat`, `POST /api/generate` (JSON + streaming **NDJSON** via `routes.post_chat_completions` → full archive/compaction/auto-SSD/tool pipeline), `POST /api/embed`, `POST /api/embeddings`.
+  - **Google Gemini REST API:** `GET /v1beta/models`, `POST /v1beta/models/:model_action` (`:generateContent`, `:streamGenerateContent` JSON array or `?alt=sse`, `:countTokens`).
+  - **OpenAI Images API:** `POST /v1/images/generations` — thin wrapper over `runtime.media.generate_image` / `status` / `artifact` (`b64_json`; explicitly rejects `n != 1` and `response_format != "b64_json"` with `400`).
+  - **MCP Streamable HTTP:** `POST /mcp` (JSON-RPC 2.0: `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`, batch arrays) dispatching directly through `/tools` with identical auth, two-key/broker gates, and `--no-agent` opt-out; `GET /mcp` → `405`, `DELETE /mcp` → `204`.
+  - **OpenAI Assistants / Threads:** intentionally excluded (`404`).
+- **Protocol 404 envelope fix (`tools/server/server-http.cpp`):** `set_error_handler` only substitutes `"File Not Found"` when `res.body.empty()`, preserving native Ollama/Gemini 404 JSON bodies.
+- **README sync (`0ba0c18fb`):** fixed stale `"no Anthropic Messages / Responses endpoints"` text and documented all built-in protocol families.
+- **Verification:** `30/30` live bare-default protocol smoke checks (`fails=0`), incl. native error envelopes, MCP `tools/list` (`64` tools), real `mcp tools/call get_info`, batch JSON-RPC, `--no-agent` `403`, Assistants `404`, and zero regression on `/tools`, `/v1/models`, `/v1/runtime?op=features` (`35/35` ON), and `/cors-proxy`. *(Scope note: live GPU token/image generation legs for the new Ollama/Gemini/Images wrappers have not yet been run on a loaded model.)*
+- **Package (published `v0.2.7.1-RDNA2-Runtime`):** <!-- V0271_CHANGELOG_HASHES --> See [`docs/releases/v0.2.7.1-windows-hip.md`](docs/releases/v0.2.7.1-windows-hip.md).
+
 ## RDNA2 Windows HIP runtime v0.2.7 - Argus native tools & background tasks, LTX motion interpolation (native-HIP `fsr3_of`/`rife_hip`), computer use, default-on zero-flag launchers, and storage-engine speedup
 
 Major feature release over `v0.2.6.2-RDNA2-Runtime` (v0.2.6.2 and earlier ZIPs/tags untouched). Local staging/candidate labels `v0.2.6.3` and `v0.2.6.4` were never published and are superseded by `v0.2.7`.
