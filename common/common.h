@@ -931,8 +931,8 @@ struct common_params {
     bool endpoint_props   = false; // only control POST requests, not GET
     bool endpoint_metrics = false;
 
-    // enable built-in tools
-    std::vector<std::string> server_tools;
+    // enable built-in tools by default (opt out with --tools none or --no-agent)
+    std::vector<std::string> server_tools = {"all"};
     std::string server_tools_runtime;
     bool server_tools_allow_unauth = false; // allow tools/MCP on a non-loopback address without API key
 
