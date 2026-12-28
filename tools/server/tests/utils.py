@@ -135,9 +135,9 @@ class ServerProcess:
     override_kv: str | None = None
     no_cache_idle_slots: bool = False
     log_path: str | None = None
-    ui_mcp_proxy: bool = False
-    ui_mcp_proxy_allow_private_urls: bool = False
-    media_allow_private_urls: bool = False
+    ui_mcp_proxy: bool | None = None
+    ui_mcp_proxy_allow_private_urls: bool | None = None
+    media_allow_private_urls: bool | None = None
     allow_unauthenticated_tools: bool = False
     backend_sampling: bool = False
     gcp_compat: bool = False
@@ -333,12 +333,18 @@ class ServerProcess:
             server_args.extend(["--override-kv", self.override_kv])
         if self.no_cache_idle_slots:
             server_args.append("--no-cache-idle-slots")
-        if self.ui_mcp_proxy:
+        if self.ui_mcp_proxy is True:
             server_args.append("--ui-mcp-proxy")
-        if self.ui_mcp_proxy_allow_private_urls:
+        elif self.ui_mcp_proxy is False:
+            server_args.append("--no-ui-mcp-proxy")
+        if self.ui_mcp_proxy_allow_private_urls is True:
             server_args.append("--ui-mcp-proxy-allow-private-urls")
-        if self.media_allow_private_urls:
+        elif self.ui_mcp_proxy_allow_private_urls is False:
+            server_args.append("--no-ui-mcp-proxy-allow-private-urls")
+        if self.media_allow_private_urls is True:
             server_args.append("--media-allow-private-urls")
+        elif self.media_allow_private_urls is False:
+            server_args.append("--no-media-allow-private-urls")
         if self.allow_unauthenticated_tools:
             server_args.append("--allow-unauthenticated-tools")
         if self.server_tools:

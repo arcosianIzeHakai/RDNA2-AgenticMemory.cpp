@@ -1170,13 +1170,13 @@ void register_runtime_features(server_feature_registry::registry & features) {
 
     // 1183 - episodic continuity: anchor the salient episodes of a
     // conversation, persist them into the identity profile's episodic layer and
-    // retrieve the most relevant ones into the volatile prompt tail. Default
-    // off: with the feature disabled nothing is ingested, persisted or injected.
+    // retrieve the most relevant ones into the volatile prompt tail. Enabled
+    // by default; disabling stops ingestion, persistence and injection.
     server_feature_registry::definition episodic_anchors;
     episodic_anchors.name = "episodic_anchors";
     episodic_anchors.icon = "anchor";
     episodic_anchors.description = "Persist anchored conversation episodes across sessions and inject the most relevant ones into the prompt tail";
-    episodic_anchors.enabled = false;
+    episodic_anchors.enabled = true;
     episodic_anchors.config = {
         {"top_k", 3},
         {"min_similarity", 0.0},
@@ -1202,12 +1202,12 @@ void register_runtime_features(server_feature_registry::registry & features) {
 
     // 1253 - generative skill authoring: the model proposes a skill, the host
     // verifier grades it and only an accepted proposal reaches the queue.
-    // Default off; the route also fails closed when no model callback is set.
+    // Enabled by default; the route still fails closed when no model callback is set.
     server_feature_registry::definition skills_generative_authoring;
     skills_generative_authoring.name = "skills_generative_authoring";
     skills_generative_authoring.icon = "sparkles";
     skills_generative_authoring.description = "Ask the loaded model to propose a skill and queue it only when the host verifier accepts it";
-    skills_generative_authoring.enabled = false;
+    skills_generative_authoring.enabled = true;
     skills_generative_authoring.config = {
         {"max_tokens", 512},
     };
@@ -7001,7 +7001,7 @@ bool RuntimeHub::episodic_observe(const std::string & profile_id, const std::str
         const std::string & branch_id, const std::vector<server_episodic::turn> & transcript,
         std::string * error) {
     ensure_initialized();
-    if (!features_.is_enabled("episodic_anchors")) return true; // default off
+    if (!features_.is_enabled("episodic_anchors")) return true; // opted out
     std::lock_guard<std::mutex> lock(episodic_mu_);
     auto * session = episodic_session_locked(profile_id, conversation_id, branch_id, error);
     if (session == nullptr) return false;
@@ -7013,7 +7013,7 @@ std::vector<server_episodic::episode> RuntimeHub::episodic_retrieve(
         const std::string & branch_id, const std::string & query, size_t top_k,
         double min_similarity, std::string * error) {
     ensure_initialized();
-    if (!features_.is_enabled("episodic_anchors")) return {}; // default off
+    if (!features_.is_enabled("episodic_anchors")) return {}; // opted out
     std::lock_guard<std::mutex> lock(episodic_mu_);
     auto * session = episodic_session_locked(profile_id, conversation_id, branch_id, error);
     if (session == nullptr) return {};

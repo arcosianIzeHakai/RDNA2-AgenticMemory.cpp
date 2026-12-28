@@ -1493,7 +1493,7 @@ request_archive_state archive_and_retrieve(json & body, const server_http_req & 
     // durable anchored episodes of the conversation scope (the latest full
     // transcript wins) and the persistence pulse runs through the identity
     // store. Retrieval is injected into the volatile tail by the runtime hub.
-    // Default off: with the feature disabled nothing is read or written.
+    // Enabled by default; disabling skips reading and writing.
     if (server_runtime_hub::RuntimeHub::instance().features().is_enabled("episodic_anchors")) {
         std::vector<server_episodic::turn> turns;
         for (const auto & message : request_messages) {

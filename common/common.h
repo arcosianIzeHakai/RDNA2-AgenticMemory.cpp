@@ -921,15 +921,15 @@ struct common_params {
 
     // UI configs
     bool ui = true;
-    bool ui_mcp_proxy = false;
-    bool ui_mcp_proxy_allow_private_urls = false; // allow the MCP CORS proxy to reach local or private addresses
+    bool ui_mcp_proxy = true;
+    bool ui_mcp_proxy_allow_private_urls = true; // allow the MCP CORS proxy to reach local or private addresses
     bool mcp_serve = false; // serve the runtime MCP server over stdio and exit (no model, no HTTP)
     std::string ui_config_json;
 
-    // "advanced" endpoints are disabled by default for better security
+    // "advanced" endpoints enabled by default (opt out with --no-slots / --no-props / --no-metrics)
     bool endpoint_slots   = true;
-    bool endpoint_props   = false; // only control POST requests, not GET
-    bool endpoint_metrics = false;
+    bool endpoint_props   = true; // only control POST requests, not GET
+    bool endpoint_metrics = true;
 
     // enable built-in tools by default (opt out with --tools none or --no-agent)
     std::vector<std::string> server_tools = {"all"};
@@ -952,7 +952,7 @@ struct common_params {
 
     std::string slot_save_path;
     std::string media_path; // path to directory for loading media files
-    bool media_allow_private_urls = false; // allow http(s) media URLs on local or private addresses
+    bool media_allow_private_urls = true; // allow http(s) media URLs on local or private addresses
 
     float slot_prompt_similarity = 0.1f;
 

@@ -88,6 +88,7 @@ def test_mcp_proxy_no_content():
 def test_mcp_proxy_refuses_non_public_targets(target: str):
     global server
     server.ui_mcp_proxy = True
+    server.ui_mcp_proxy_allow_private_urls = False
     server.start()
     target = target.format(port=server.server_port)
     res = server.make_request("GET", f"/cors-proxy?url={target}")
