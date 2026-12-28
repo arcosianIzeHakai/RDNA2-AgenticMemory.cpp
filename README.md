@@ -59,7 +59,7 @@ Full op-by-op reference in [**Features Explained**](docs/rdna2/features-explaine
 
 ## Runtime API
 
-All 105 runtime operations share **one** endpoint (`/v1/runtime`, 130 method combinations), including memory archive, maintenance, experience, and rewind ops. Inference uses OpenAI Chat Completions (`/v1/chat/completions`, `/v1/models`, `/props`, `/health`; no Anthropic Messages / Responses endpoints). Media generation, defaults, profile CRUD, model scanning, reference uploads, and media jobs all use the same `/v1/runtime` op surface; no separate image/video/audio generation endpoints are added (refer to `docs/rdna2/media-generation-configuration.md` and `scripts/rdna2-media.py`).
+All 105 runtime operations share **one** endpoint (`/v1/runtime`, 130 method combinations), including memory archive, maintenance, experience, and rewind ops. On the same server and port, inference supports OpenAI Chat Completions (`/v1/chat/completions`), OpenAI Responses (`/v1/responses`), OpenAI Completions (`/v1/completions`), **Anthropic Messages** (`/v1/messages`, `/v1/messages/count_tokens`), OpenAI Audio/Speech/Realtime (`/v1/audio/transcriptions`, `/v1/audio/speech`, `/v1/realtime`), Embeddings/Rerank (`/v1/embeddings`, `/v1/rerank`), and Vertex AI compat — with `/v1/messages` and `/v1/responses` routed through the same memory archive, compaction, auto-SSD, and tool pipeline. Media generation, defaults, profile CRUD, model scanning, reference uploads, and media jobs all use the same `/v1/runtime` op surface; no separate image/video/audio generation endpoints are added (refer to `docs/rdna2/media-generation-configuration.md` and `scripts/rdna2-media.py`).
 
 ```http
 GET    /v1/runtime                                   # Op index {op, methods, args, summary}
