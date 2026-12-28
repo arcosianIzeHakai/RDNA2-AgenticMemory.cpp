@@ -661,20 +661,23 @@ struct stream_writer::impl {
         // finish() joined every hash worker and completed every callback.
         // Release their CNG resources while the trailing writes can still run.
         hasher.reset();
-        io->drain();io->cancel_and_drain();
+        io->drain();
         {std::lock_guard<std::mutex>lock(mutex);require(!failed,"storage write/hash completion failed");}
         result.root=hashed.root;result.logical_bytes=total;result.leaf_count=hashed.leaf_count;result.physical_bytes=frame_size(total,result.chunk_bytes,result.alignment_bytes);
         const uint64_t table_offset=rounded(total,result.alignment_bytes),table_bytes=result.leaf_count*32,table_padded=rounded(table_bytes,result.alignment_bytes);
-        aligned_bytes auxiliary(size_t(std::max<uint64_t>(result.alignment_bytes,table_padded)));
+        const size_t meta_bytes=size_t(table_padded+result.alignment_bytes);
+        aligned_bytes auxiliary(meta_bytes);
         if(table_bytes)std::memcpy(auxiliary.data,table.data(),size_t(table_bytes));
-        if(table_padded)table_write(auxiliary.data,size_t(table_padded),table_offset);
-        std::memset(auxiliary.data,0,size_t(result.alignment_bytes));auto*f=auxiliary.data;
+        if(table_padded>table_bytes)std::memset(auxiliary.data+size_t(table_bytes),0,size_t(table_padded-table_bytes));
+        auto*f=auxiliary.data+size_t(table_padded);
+        std::memset(f,0,size_t(result.alignment_bytes));
         put64(f,frame_magic);put64(f+8,1);put64(f+16,total);put64(f+24,result.chunk_bytes);put64(f+32,result.leaf_count);put64(f+40,table_offset);put64(f+48,table_bytes);put64(f+56,result.physical_bytes);std::memcpy(f+64,result.root.data(),32);
-        table_write(f,result.alignment_bytes,table_offset+table_padded);
+        table_write(auxiliary.data,meta_bytes,table_offset);
         const auto flush=steady::now();require(FlushFileBuffers(file.value)!=FALSE,"storage final durable flush failed");result.metrics.flush_ms=ms(flush);check();
-        result.metrics.logical_bytes=total;result.metrics.physical_bytes=result.physical_bytes;result.metrics.written_bytes=io->bytes()+table_padded+result.alignment_bytes;
+        io->cancel_and_drain();
+        result.metrics.logical_bytes=total;result.metrics.physical_bytes=result.physical_bytes;result.metrics.written_bytes=io->bytes()+meta_bytes;
         result.metrics.write_io_ms=io->duration_ms();
-        io->trace(result.metrics);result.metrics.metadata_write_count=(table_padded?1:0)+1;result.metrics.metadata_table_write_bytes=table_padded;result.metrics.metadata_footer_write_bytes=result.alignment_bytes;
+        io->trace(result.metrics);result.metrics.metadata_write_count=1;result.metrics.metadata_table_write_bytes=table_padded;result.metrics.metadata_footer_write_bytes=result.alignment_bytes;
         result.metrics.hash_completion_mean_ms=hash_completed?hash_completion_sum/hash_completed:0;result.metrics.hash_completion_max_ms=hash_completion_max;
         result.metrics.total_ms=ms(begin);result.metrics.workspace_peak_bytes=shared_workspace().snapshot().peak_reserved_bytes;
         finished=true;

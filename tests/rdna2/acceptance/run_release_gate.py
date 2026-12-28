@@ -80,6 +80,84 @@ def run_step(root, name, command, log_dir, timeout=900, cwd=None, extra_env=None
 
 STRICT_STORAGE_THRESHOLD = 0.90
 
+# Device-quiescence gate (storage-gate-close Step 2, evidence-based): before
+# EACH timed arm, untimed 4MiB write+flush probes to a fixture scratch file
+# on the same volume must reach <=1.5x the protocol-start baseline probe
+# (first recorded probe of the run, after untimed scratch warm-ups) within
+# QUIESCENCE_MAX_WAIT_S, probing every QUIESCENCE_INTERVAL_S. Probe timings
+# and wait durations are written into the gate receipt (transparent). Timed
+# sections are unchanged: every real native/raw cost stays inside its timer
+# and nothing measured is excluded. If quiescence is never reached within
+# the max wait, the sample fails honestly with the probe evidence recorded
+# (never skipped, never passed). Max wait derives from the Step-1 recovery
+# curve (evidence/storage-gate-close/recovery-receipt.json: post-load probe
+# latency returned to <=1.5x baseline at ~435s under 5s probing).
+QUIESCENCE_MAX_WAIT_S = 600
+QUIESCENCE_INTERVAL_S = 5.0
+QUIESCENCE_FACTOR = 1.5
+QUIESCENCE_PROBE_BYTES = 4 * 1024 * 1024
+QUIESCENCE_SCRATCH_BYTES = 64 * 1024 * 1024
+
+
+class StorageMeasurementPending(RuntimeError):
+    """Cooperative harness checkpoint; never an acceptance result."""
+
+
+class StorageSession:
+    def __init__(self, path, pins, work, chunk_seconds=0):
+        self.path = Path(path) if path else None
+        self.started = time.monotonic()
+        self.chunk_seconds = chunk_seconds
+        if self.path and self.path.exists():
+            self.data = json.loads(self.path.read_bytes())
+            if self.data.get("pins") != pins:
+                raise ValueError("Storage session source/binary identity changed; preserve this attempt and start a new session")
+        else:
+            self.data = {"schema": 1, "pins": pins, "work": str(work), "steps": {},
+                         "status": "in_progress", "block": {}}
+        self.work = Path(self.data["work"])
+        self.work.mkdir(parents=True, exist_ok=True)
+
+    def save(self, block=None):
+        if block is not None: self.data["block"] = block
+        if self.path:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            with tmp.open("wb") as f:
+                f.write((json.dumps(self.data, indent=2, allow_nan=False) + "\n").encode("utf-8"))
+                f.flush(); os.fsync(f.fileno())
+            os.replace(tmp, self.path)
+
+    def boundary(self):
+        if self.chunk_seconds and time.monotonic() - self.started >= self.chunk_seconds:
+            self.save()
+            raise StorageMeasurementPending("Storage measurement checkpointed: " + str(self.path))
+
+    def step(self, function, root, name, command, log_dir, **kwargs):
+        previous = self.data["steps"].get(name)
+        expected = [str(part) for part in command]
+        if previous:
+            if previous["command"] != expected:
+                raise ValueError("Resumed storage command changed: " + name)
+            if sha256(Path(previous["log"])) != previous["log_sha256"]:
+                raise ValueError("Resumed storage log changed: " + name)
+            return previous
+        self.boundary()
+        if name.startswith(("storage-native-", "storage-tracepair-", "storage-raw-")):
+            import psutil
+            available = psutil.virtual_memory().available
+            if available < 6 * 1024**3:
+                self.data["admission_blocked_bytes"] = available
+                self.save()
+                raise StorageMeasurementPending("Heavy launch RAM admission blocked: " + str(available))
+        print("[storage] " + name, flush=True)
+        kwargs["timeout"] = min(kwargs.get("timeout", 120), 120)
+        result = function(root, name, command, log_dir, **kwargs)
+        result["log_sha256"] = sha256(Path(result["log"]))
+        self.data["steps"][name] = result
+        self.save()
+        return result
+
 
 def git_value(source, *args):
     try:
@@ -103,7 +181,8 @@ def volume_identity_sha256():
     return hashlib.sha256(identity.encode("utf-8")).hexdigest(), identity
 
 
-def strict_storage_measurement(root, source, log_dir, python, steps):
+def strict_storage_measurement(root, source, log_dir, python, steps,
+                               session_path=None, chunk_seconds=0, bootstrap_path=None):
     """Real strict-storage measurement (owner-accepted 90% criterion).
 
     Runs the phase2 storage-acceptance policy suite (validator threshold
@@ -125,6 +204,14 @@ def strict_storage_measurement(root, source, log_dir, python, steps):
     strict_storage_gate_passed is true only when every per-repeat ratio
     is >=0.90 and all integrity/fault checks pass; there is no median
     criterion and no waiver.
+    Device quiescence (Step-2 protocol fix): before EACH timed arm the
+    runner awaits verified device quiescence with untimed probe writes
+    (see QUIESCENCE_* constants) and records every probe + wait in the
+    receipt; a sample whose quiescence wait exceeds the recorded max wait
+    fails honestly. Prior fixture cleanup is awaited before probing: the
+    measured sequence schedules no deletes (payloads retained) and every
+    run_step is synchronous, so prior-step completion is already awaited
+    (recorded as cleanup_wait_s=0 with that basis).
     Scope is the CPU/native-state storage-engine fixture; it is NOT an
     integrated GPU snapshot restore measurement.
     """
@@ -144,9 +231,103 @@ def strict_storage_measurement(root, source, log_dir, python, steps):
     env = {"LLAMA_RAM_CEILING_BYTES": "14000000000",
            "LLAMA_RAM_FLOOR_BYTES": "2147483648",
            "PYTHONDONTWRITEBYTECODE": "1"}
-    stamp = str(int(time.time()))
-    work = log_dir / ("strict-storage-" + stamp)
-    work.mkdir(parents=True, exist_ok=True)
+    pins = {"protocol_sha256": sha256(Path(__file__)),
+            "binaries": {name: sha256(build_bin / name) for name in
+                         ("storage-throughput.exe", "bench-storage-raw-matched.exe", "llama.dll")},
+            "bootstrap_path": str(bootstrap_path) if bootstrap_path else None}
+    session = StorageSession(session_path, pins,
+            log_dir / ("strict-storage-" + str(int(time.time()))), chunk_seconds)
+    block["pins"] = pins
+    block["session_path"] = str(session_path) if session_path else None
+    work = session.work
+    underlying_step = globals()["run_step"]
+    def run_step(*args, **kwargs):
+        result = session.step(underlying_step, *args, **kwargs)
+        session.save(block)
+        return result
+    # --- device-quiescence gate setup (untimed; outside every timer) ---
+    quiescence = session.data.get("block", {}).get("quiescence") or {
+        "max_wait_s": QUIESCENCE_MAX_WAIT_S,
+        "probe_interval_s": QUIESCENCE_INTERVAL_S,
+        "factor_vs_baseline": QUIESCENCE_FACTOR,
+        "probe_bytes": QUIESCENCE_PROBE_BYTES,
+        "scratch": None,
+        "warmup_ms": [],
+        "baseline_ms": None,
+        "baseline_threshold_ms": None,
+        "waits": [],
+        "cleanup_await_basis": "run_step synchronous; no deferred cleanup "
+                               "scheduled during measured sequence "
+                               "(payloads retained)",
+        "cleanup_wait_s": 0.0,
+    }
+    block["quiescence"] = quiescence
+    scratch = work / "quiescence-probe.bin"
+    quiescence["scratch"] = str(scratch)
+    _probe_buf = os.urandom(QUIESCENCE_PROBE_BYTES)
+    _probe_off = [0]
+
+    def _probe_once():
+        fd = os.open(str(scratch), os.O_WRONLY | os.O_CREAT, 0o666)
+        try:
+            off = _probe_off[0]
+            _probe_off[0] = (off + QUIESCENCE_PROBE_BYTES) % QUIESCENCE_SCRATCH_BYTES
+            t0 = time.perf_counter()
+            os.lseek(fd, off, os.SEEK_SET)
+            os.write(fd, _probe_buf)
+            os.fsync(fd)
+            return round((time.perf_counter() - t0) * 1000.0, 3)
+        finally:
+            os.close(fd)
+
+    # Pre-size scratch + two untimed warm-ups so the baseline (first recorded
+    # probe of the run) is not a cold-file outlier; warm-ups are recorded.
+    if quiescence["baseline_ms"] is None:
+        _fd = os.open(str(scratch), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o666)
+        try:
+            for _ in range(QUIESCENCE_SCRATCH_BYTES // QUIESCENCE_PROBE_BYTES):
+                os.write(_fd, _probe_buf)
+            os.fsync(_fd)
+        finally:
+            os.close(_fd)
+        quiescence["warmup_ms"] = [_probe_once(), _probe_once()]
+        _probe_off[0] = 0
+        quiescence["baseline_ms"] = _probe_once()
+        quiescence["baseline_threshold_ms"] = round(
+            QUIESCENCE_FACTOR * quiescence["baseline_ms"], 3)
+    session.save(block)
+
+    def await_quiescence(sample_id, arm, step_name):
+        # Completed arms retain their original probes and measured results.
+        if step_name in session.data["steps"]:
+            prior = next((w for w in quiescence["waits"] if w["sample_id"] == sample_id), None)
+            if not prior or not prior["passed"]:
+                raise ValueError("Completed arm has no passing pre-measurement probe: " + sample_id)
+            return prior
+        session.boundary()
+        wait = next((w for w in quiescence["waits"] if w["sample_id"] == sample_id), None)
+        if wait is None:
+            wait = {"sample_id": sample_id, "arm": arm, "probes_ms": [],
+                    "wait_s": 0.0, "passed": False, "start_monotonic": time.monotonic(),
+                    "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat()}
+            quiescence["waits"].append(wait)
+        # A passing probe whose arm never launched is not reusable after a pause.
+        wait["passed"] = False
+        while True:
+            session.boundary()
+            elapsed = time.monotonic() - wait["start_monotonic"]
+            if elapsed >= QUIESCENCE_MAX_WAIT_S and wait["probes_ms"]:
+                wait["wait_s"] = round(elapsed, 3); session.save(block); return wait
+            ms = _probe_once()
+            wait["probes_ms"].append(ms)
+            wait["wait_s"] = round(time.monotonic() - wait["start_monotonic"], 3)
+            wait["passed"] = ms <= quiescence["baseline_threshold_ms"]
+            session.save(block)
+            print("[storage] %s probe=%.3fms wait=%.1fs ready=%s" %
+                  (sample_id, ms, wait["wait_s"], wait["passed"]), flush=True)
+            if wait["passed"] or wait["wait_s"] >= QUIESCENCE_MAX_WAIT_S:
+                return wait
+            time.sleep(QUIESCENCE_INTERVAL_S)
     rdna2 = source / "tests/rdna2"
     policy_step = run_step(root, "storage-acceptance-policy", [
         python, "-B", str(rdna2 / "test-phase2-storage-acceptance.py"),
@@ -159,11 +340,20 @@ def strict_storage_measurement(root, source, log_dir, python, steps):
         return block, False
     # Bootstrap: three-size run establishing the cached volume profile and
     # the 16MiB producer seed that the trace-pair measurements reuse.
-    native_out = work / "native"
-    steps.append(run_step(root, "storage-native-throughput", [
-        python, "-B", str(rdna2 / "run-storage-throughput.py"),
-        "--binary", str(native_exe), "--output", str(native_out),
-    ], log_dir, timeout=300, cwd=rdna2, extra_env=env))
+    native_out = Path(bootstrap_path) if bootstrap_path else work / "native"
+    if bootstrap_path:
+        launch = json.loads((native_out / "launch.json").read_bytes())
+        completed = json.loads((native_out / "completion.json").read_bytes())
+        if launch.get("binary_sha256") != sha256(native_exe) or not completed.get("passed"):
+            raise ValueError("Reused bootstrap must match the exact native fixture binary and completed establishment run")
+        block["bootstrap_reused_geometry_only"] = {"path": str(native_out),
+                "launch_sha256": sha256(native_out / "launch.json"),
+                "completion_sha256": sha256(native_out / "completion.json")}
+    else:
+        steps.append(run_step(root, "storage-native-throughput", [
+            python, "-B", str(rdna2 / "run-storage-throughput.py"),
+            "--binary", str(native_exe), "--output", str(native_out),
+        ], log_dir, timeout=120, cwd=rdna2, extra_env=env))
     bootstrap_fixture = native_out / "fixture"
     seed16 = bootstrap_fixture / "producer-seed.bin"
     if not seed16.is_file() or not list(bootstrap_fixture.glob("*.profile")):
@@ -228,7 +418,9 @@ def strict_storage_measurement(root, source, log_dir, python, steps):
         block["error"] = "seed tile entropy %.3f below floor" % entropy
         return block, False
     tile_path = work / "seed-tile.q8"
-    tile_path.write_bytes(bytes(tile))
+    if tile_path.exists():
+        if tile_path.read_bytes() != bytes(tile): raise ValueError("Stored seed changed")
+    else: tile_path.write_bytes(bytes(tile))
     raw_cases = []
     for case in geo_cases:
         raw_cases.append({
@@ -244,7 +436,10 @@ def strict_storage_measurement(root, source, log_dir, python, steps):
                             "sha256": hashlib.sha256(bytes(tile)).hexdigest()},
               "cases": raw_cases}
     config_path = work / "raw-reviewed-config.json"
-    config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    config_bytes = (json.dumps(config, indent=2) + "\n").encode("utf-8")
+    if config_path.exists():
+        if config_path.read_bytes() != config_bytes: raise ValueError("Stored raw geometry/config changed")
+    else: config_path.write_bytes(config_bytes)
     block["volume_identity"] = vol_identity
     block["seed_tile_sha256"] = config["seed_tile"]["sha256"]
     block["seed_tile_entropy_bits_per_byte"] = round(entropy, 4)
@@ -264,6 +459,13 @@ def strict_storage_measurement(root, source, log_dir, python, steps):
             native_sample_id = "%s-r%d-native" % (size_id, repeat)
             raw_sample_id = "%s-r%d-raw" % (size_id, repeat)
             tp_out = work / ("tracepair-%s-r%d" % (size_id, repeat))
+            q_native = await_quiescence(native_sample_id, "native", "storage-tracepair-%s-r%d" % (size_id, repeat))
+            if not q_native["passed"]:
+                block["error"] = ("device quiescence not reached within "
+                                  "max wait before %s" % native_sample_id)
+                block["pairing"] = {"mode": "per_repeat_fresh_interleaved_native_first",
+                                     "order": pairing_order}
+                return block, False
             steps.append(run_step(root, "storage-tracepair-%s-r%d" % (size_id, repeat), [
                 python, "-B", str(rdna2 / "run-storage-throughput.py"),
                 "--binary", str(native_exe), "--output", str(tp_out),
@@ -321,6 +523,13 @@ def strict_storage_measurement(root, source, log_dir, python, steps):
                 "save_metrics_flush_ms": (cold_case.get("save") or {}).get("flush_ms"),
             })
             raw_out = work / ("raw-matched-%s-r%d" % (size_id, repeat))
+            q_raw = await_quiescence(raw_sample_id, "raw", "storage-raw-%s-r%d" % (size_id, repeat))
+            if not q_raw["passed"]:
+                block["error"] = ("device quiescence not reached within "
+                                  "max wait before %s" % raw_sample_id)
+                block["pairing"] = {"mode": "per_repeat_fresh_interleaved_native_first",
+                                     "order": pairing_order}
+                return block, False
             steps.append(run_step(root, "storage-raw-%s-r%d" % (size_id, repeat), [
                 str(raw_exe), "--config", str(config_path), "--output", str(raw_out),
                 "--case", size_id, "--direction", "both", "--repeats", "1",
@@ -416,6 +625,8 @@ def strict_storage_measurement(root, source, log_dir, python, steps):
     passed = bool(policy_ok and integrity_ok and ratios_ok and raw_all_completed
                   and len(block["ratios"]) == 18)
     block["passed"] = passed
+    session.data["status"] = "passed" if passed else "failed"
+    session.save(block)
     return block, passed
 
 
@@ -428,6 +639,9 @@ def main():
     parser.add_argument("--strict-storage", action="store_true",
                         help="run the real strict storage measurement; receipt "
                              "status=passed only if it measures >=90%% of matched raw")
+    parser.add_argument("--strict-storage-session", type=Path, default=None)
+    parser.add_argument("--strict-storage-chunk-seconds", type=float, default=0)
+    parser.add_argument("--strict-storage-bootstrap", type=Path, default=None)
     parser.add_argument("--skip-ui", action="store_true", help="skip Node/Playwright steps")
     args = parser.parse_args()
 
@@ -488,7 +702,8 @@ def main():
     strict_storage_passed = False
     if args.strict_storage:
         strict_storage, strict_storage_passed = strict_storage_measurement(
-            root, source, log_dir, python, steps)
+            root, source, log_dir, python, steps, args.strict_storage_session,
+            args.strict_storage_chunk_seconds, args.strict_storage_bootstrap)
 
     zip_path = package.with_suffix(".zip")
     package_manifest = package / "package-manifest.json"

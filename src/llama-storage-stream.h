@@ -43,7 +43,7 @@ struct stream_options {
     unsigned hash_workers=0; // Automatic bounded choice; never edits model sampler/thread settings.
     llama_storage_abort_callback abort=nullptr;
     void * abort_data=nullptr;
-    bool reserve_extents=false; // Diagnostic opt-in; known-size owned writes only.
+    bool reserve_extents=true; // Known-size owned writes reserve NTFS extents (no VDL/privilege changes).
     bool reuse_ring_buffers=false; // Diagnostic opt-in; one charged idle ring.
     bool buffer_metadata=false; // Diagnostic opt-in; buffered footer/table probe.
     storage_trace_sink trace_sink=nullptr;
