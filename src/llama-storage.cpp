@@ -148,7 +148,18 @@ bool owned_location(HANDLE file, const std::wstring & folder) {
         name.find(L'\\', folder.size()) == std::wstring::npos;
 }
 
-bool facts(const char * directory, llama_storage_profile & p, std::wstring & folder, std::string & error, directory_pins & pins) {
+// facts() re-pins every ancestor and re-queries volume/device identity on
+// every call, and llama_storage_profile_get pays it before its in-process
+// profile cache check. Measured ~1.0ms per writer creation (storage
+// investigation Phase 3), in fresh and long-lived processes alike. Volume
+// facts for a folder do not change within a process unless the volume is
+// replaced; force/invalidate request fresh facts and writer/reader paths
+// still pin ancestors themselves. Cache the derived skeleton keyed by the
+// normalized lexical folder; evict on profile_invalidate.
+std::mutex facts_cache_mutex;
+std::map<std::string, std::pair<llama_storage_profile, std::wstring>> facts_cache;
+
+bool normalize_folder(const char * directory, std::wstring & folder, std::string & error) {
     folder = widen(directory);
     if (folder.empty()) { error = "invalid UTF-8 directory"; return false; }
     DWORD attributes = GetFileAttributesW(folder.c_str());
@@ -160,6 +171,37 @@ bool facts(const char * directory, llama_storage_profile & p, std::wstring & fol
     if (count == 0 || count >= full.size()) { error = "cannot resolve cache directory"; return false; }
     folder.assign(full.data());
     if(folder.size()>=7 && folder.compare(0,4,L"\\\\?\\")==0 && folder[5]==L':')folder.erase(0,4);
+    std::replace(folder.begin(), folder.end(), L'/', L'\\');
+    while (folder.size() > 3 && folder.back() == L'\\' && folder[folder.size()-2]!=L'}') { folder.pop_back(); }
+    return true;
+}
+
+bool facts(const char * directory, llama_storage_profile & p, std::wstring & folder, std::string & error, directory_pins & pins, bool use_cache = true) {
+    std::wstring lexical;
+    if (!normalize_folder(directory, lexical, error)) { return false; }
+    if (use_cache) {
+        std::lock_guard<std::mutex> lock(facts_cache_mutex);
+        const auto it = facts_cache.find(narrow(lexical));
+        if (it != facts_cache.end()) {
+            const DWORD attributes = GetFileAttributesW(it->second.second.c_str());
+            if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+                const llama_storage_profile & s = it->second.first;
+                std::memcpy(p.volume_id, s.volume_id, sizeof(p.volume_id));
+                std::memcpy(p.filesystem, s.filesystem, sizeof(p.filesystem));
+                std::memcpy(p.host_id, s.host_id, sizeof(p.host_id));
+                p.capacity_bytes = s.capacity_bytes; p.free_bytes = s.free_bytes;
+                p.host_memory_bytes = s.host_memory_bytes;
+                p.logical_sector_bytes = s.logical_sector_bytes;
+                p.physical_sector_bytes = s.physical_sector_bytes;
+                p.alignment_bytes = s.alignment_bytes; p.drive_type = s.drive_type;
+                p.bus_type = s.bus_type; p.device_number = s.device_number;
+                p.device_partition = s.device_partition;
+                folder = it->second.second; pins.clear(); return true;
+            }
+            facts_cache.erase(it);
+        }
+    }
+    folder = lexical;
     // Pin every ancestor without DELETE sharing. Reject reparse points rather
     // than trusting lexical drive-letter paths; all subsequent file names use
     // the final volume-GUID path while these handles remain alive.
@@ -168,8 +210,6 @@ bool facts(const char * directory, llama_storage_profile & p, std::wstring & fol
     if (!root_length || root_length>folder.size()) {
         error = "absolute local cache directory required"; return false;
     }
-    std::replace(folder.begin(), folder.end(), L'/', L'\\');
-    while (folder.size() > 3 && folder.back() == L'\\' && folder[folder.size()-2]!=L'}') { folder.pop_back(); }
     for (size_t end = root_length;;) {
         const auto path = folder.substr(0, end);
         auto pin = std::make_unique<handle>(CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
@@ -246,6 +286,7 @@ bool facts(const char * directory, llama_storage_profile & p, std::wstring & fol
         p.logical_sector_bytes == 0 || p.physical_sector_bytes == 0) {
         error = "unsupported or unreported sector alignment"; return false;
     }
+    { std::lock_guard<std::mutex> lock(facts_cache_mutex); facts_cache[narrow(lexical)] = {p, folder}; }
     return true;
 }
 
@@ -679,7 +720,7 @@ enum llama_storage_status llama_storage_profile_get(const char * directory, bool
     return LLAMA_STORAGE_FALLBACK;
 #else
     std::wstring folder;std::string error;directory_pins pins;
-    if(!facts(directory,*out,folder,error,pins)){copy_text(out->reason,error);return LLAMA_STORAGE_FALLBACK;}
+    if(!facts(directory,*out,folder,error,pins,!force)){copy_text(out->reason,error);return LLAMA_STORAGE_FALLBACK;}
     const auto state=volume_entry(out->volume_id);
     {
         std::lock_guard<std::mutex> lock(state->mutex);
@@ -731,7 +772,8 @@ enum llama_storage_status llama_storage_profile_invalidate(const char * director
     if (!directory || !*directory) { return LLAMA_STORAGE_INVALID_ARGUMENT; }
 #ifdef _WIN32
     auto p = conservative(""); std::wstring folder; std::string error; directory_pins pins;
-    if (!facts(directory, p, folder, error, pins)) { return LLAMA_STORAGE_FALLBACK; }
+    { std::wstring lexical; std::string nerror; if (normalize_folder(directory, lexical, nerror)) { std::lock_guard<std::mutex> lock(facts_cache_mutex); facts_cache.erase(narrow(lexical)); } }
+    if (!facts(directory, p, folder, error, pins, false)) { return LLAMA_STORAGE_FALLBACK; }
     const auto state=volume_entry(p.volume_id);std::lock_guard<std::mutex> lock(state->mutex);auto & saved=*state;
     if (saved.profile.schema == 0) { load_latest(profile_path(folder, p), folder, p, saved.profile); }
     saved.invalid = true; saved.profile.recalibration_pending = 2;

@@ -23,6 +23,8 @@ static json metrics(const stream_metrics&m){json out={{"logical_bytes",m.logical
     TRACE_FIELD(hash_leaf_work_wall_sum_ms);TRACE_FIELD(io_submit_mutex_wait_ms);TRACE_FIELD(io_submit_mutex_wait_max_ms);TRACE_FIELD(io_error_mutex_wait_ms);TRACE_FIELD(io_error_mutex_wait_max_ms);TRACE_FIELD(io_submit_mutex_acquisitions);TRACE_FIELD(io_error_mutex_acquisitions);TRACE_FIELD(io_relock_wait_ms);TRACE_FIELD(io_submission_start_span_ms);
     TRACE_FIELD(io_sync_failed_requests);TRACE_FIELD(io_completion_packets);TRACE_FIELD(io_job_callbacks);TRACE_FIELD(io_cancel_during_submit);TRACE_FIELD(io_post_accept_cancelled);TRACE_FIELD(io_peak_submitting);TRACE_FIELD(read_unique_bytes);TRACE_FIELD(read_reread_bytes);TRACE_FIELD(read_at_calls);TRACE_FIELD(visit_verified_calls);
     TRACE_FIELD(io_pending_requests);TRACE_FIELD(io_submitting_requests);TRACE_FIELD(io_sync_accepted_requests);TRACE_FIELD(io_async_accepted_requests);
+    // Phase3 bench-only decomposition (storage-investigation): expose constructor sub-stages and finish tail already measured in stream_metrics.
+    TRACE_FIELD(setup_path_pin_ms);TRACE_FIELD(setup_profile_lookup_ms);TRACE_FIELD(setup_pool_metadata_ms);TRACE_FIELD(setup_open_validate_ms);TRACE_FIELD(setup_queue_create_ms);TRACE_FIELD(setup_worker_start_ms);TRACE_FIELD(setup_frame_io_ms);
 #undef TRACE_FIELD
     return out;}
 int main(int argc,char**argv){json receipt={{"schema",1},{"scope","CPU RAM-to-storage engine component diagnostic; not native snapshot/GPU or95percent acceptance"},{"cases",json::array()}};fs::path root;
@@ -55,15 +57,17 @@ int main(int argc,char**argv){json receipt={{"schema",1},{"scope","CPU RAM-to-st
             const auto name=std::to_string(bytes);const auto temporary=root/(name+".new"),destination=root/(name+".bin");
             stream_options options;options.cache_root=root.u8string();options.logical_bytes=bytes;options.maximum_logical_bytes=bytes;
             options.integrity_chunk_bytes=integrity_chunk;
-            const auto start=timer::now();auto writer=stream_writer::create(temporary.u8string(),options);
+            const auto start=timer::now();auto writer=stream_writer::create(temporary.u8string(),options);const auto create_ms=elapsed(start);
+            const auto producer_start=timer::now();
             for(uint64_t offset=0;offset<bytes;){const size_t n=size_t(std::min<uint64_t>(seed.size(),bytes-offset));writer->append(seed.data(),n);offset+=n;}
-            const auto written=writer->finish();const auto publication=timer::now();writer->publish_as(destination.u8string());const auto publish_ms=elapsed(publication);const auto save_ms=elapsed(start);writer.reset();
+            const auto producer_ms=elapsed(producer_start);const auto finish_start=timer::now();
+            const auto written=writer->finish();const auto finish_ms=elapsed(finish_start);const auto publication=timer::now();writer->publish_as(destination.u8string());const auto publish_ms=elapsed(publication);const auto save_ms=elapsed(start);writer.reset();
             for(unsigned restore_index=0;restore_index<(trace_pair?2u:1u);++restore_index){
             const auto restore_start=timer::now();auto reader=stream_reader::open(destination.u8string(),written,options);uint64_t compared=0;
             reader->visit_verified(0,bytes,[&](uint64_t offset,const unsigned char*data,size_t count){
                 while(count){const size_t at=size_t(offset%seed.size()),n=std::min({count,seed.size()-at,copy.size()});std::memcpy(copy.data(),data,n);if(std::memcmp(copy.data(),seed.data()+at,n))throw std::runtime_error("verified diagnostic data mismatch");offset+=n;data+=n;count-=n;compared+=n;}
             });const auto read=reader->verify_all();const auto restore_ms=elapsed(restore_start);reader.reset();
-            receipt["cases"].push_back({{"logical_bytes",bytes},{"actual_framed_bytes",written.physical_bytes},{"alignment_bytes",written.alignment_bytes},{"chunk_bytes",written.chunk_bytes},{"leaf_count",written.leaf_count},{"root",hex(written.root)},{"file",destination.u8string()},{"save_total_ms",save_ms},{"publish_ms",publish_ms},{"restore_total_ms",restore_ms},{"save_MBps",double(written.physical_bytes)/1000/save_ms},{"restore_MBps",double(written.physical_bytes)/1000/restore_ms},{"save",metrics(written.metrics)},{"restore",metrics(read)},{"compared_bytes",compared},{"single_payload_read",read.read_bytes==written.physical_bytes},{"passed_integrity",compared==bytes}});
+            receipt["cases"].push_back({{"logical_bytes",bytes},{"actual_framed_bytes",written.physical_bytes},{"alignment_bytes",written.alignment_bytes},{"chunk_bytes",written.chunk_bytes},{"leaf_count",written.leaf_count},{"root",hex(written.root)},{"file",destination.u8string()},{"save_total_ms",save_ms},{"create_ms",create_ms},{"producer_ms",producer_ms},{"finish_ms",finish_ms},{"publish_ms",publish_ms},{"restore_total_ms",restore_ms},{"save_MBps",double(written.physical_bytes)/1000/save_ms},{"restore_MBps",double(written.physical_bytes)/1000/restore_ms},{"save",metrics(written.metrics)},{"restore",metrics(read)},{"compared_bytes",compared},{"single_payload_read",read.read_bytes==written.physical_bytes},{"passed_integrity",compared==bytes}});
             receipt["cases"].back()["restore_index"]=restore_index;receipt["cases"].back()["save_reused_for_pair"]=restore_index!=0;
             {std::ofstream out(root/"results.json",std::ios::binary|std::ios::trunc);out<<receipt.dump(2)<<'\n';}
             std::cout<<"storage throughput logical="<<bytes<<" physical="<<written.physical_bytes<<" save_MBps="<<double(written.physical_bytes)/1000/save_ms<<" restore_MBps="<<double(written.physical_bytes)/1000/restore_ms<<" compared="<<compared<<"\n"<<std::flush;

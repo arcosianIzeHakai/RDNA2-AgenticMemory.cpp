@@ -71,6 +71,15 @@ int main(int argc,char**argv){try{
     // volume profile without performing another calibration, even with abort.
     llama_storage_profile cached={};CHECK(llama_storage_profile_get(path.c_str(),false,abort_now,nullptr,&cached)==LLAMA_STORAGE_CACHED);
     CHECK(std::strcmp(cached.volume_id,p.volume_id)==0);CHECK(child(root,LLAMA_STORAGE_CACHED)==0);
+    // Storage-investigation Phase 4: repeated in-process lookups reuse the
+    // cached volume facts skeleton; every facts-derived field must match the
+    // originally calibrated profile exactly (free_bytes excluded: it is a
+    // calibration-time snapshot in the persisted record).
+    CHECK(std::strcmp(cached.filesystem,p.filesystem)==0);
+    CHECK(std::strcmp(cached.host_id,p.host_id)==0);
+    CHECK(cached.capacity_bytes==p.capacity_bytes && cached.host_memory_bytes==p.host_memory_bytes);
+    CHECK(cached.logical_sector_bytes==p.logical_sector_bytes && cached.physical_sector_bytes==p.physical_sector_bytes && cached.alignment_bytes==p.alignment_bytes);
+    CHECK(cached.drive_type==p.drive_type && cached.bus_type==p.bus_type && cached.device_number==p.device_number && cached.device_partition==p.device_partition);
     reenter re{path};llama_storage_profile cancelled={};
     CHECK(llama_storage_profile_get(path.c_str(),true,abort_reenter,&re,&cancelled)==LLAMA_STORAGE_CANCELLED);CHECK(re.calls>0);CHECK(read(profile)==original);
     CHECK(llama_storage_profile_get(path.c_str(),false,abort_now,nullptr,&cached)==LLAMA_STORAGE_CACHED);
