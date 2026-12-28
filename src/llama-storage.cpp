@@ -181,7 +181,7 @@ bool facts(const char * directory, llama_storage_profile & p, std::wstring & fol
     if (!normalize_folder(directory, lexical, error)) { return false; }
     if (use_cache) {
         std::lock_guard<std::mutex> lock(facts_cache_mutex);
-        const auto it = facts_cache.find(narrow(lexical));
+        const auto it = facts_cache.find(narrow(lexical.c_str()));
         if (it != facts_cache.end()) {
             const DWORD attributes = GetFileAttributesW(it->second.second.c_str());
             if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) {
@@ -286,7 +286,7 @@ bool facts(const char * directory, llama_storage_profile & p, std::wstring & fol
         p.logical_sector_bytes == 0 || p.physical_sector_bytes == 0) {
         error = "unsupported or unreported sector alignment"; return false;
     }
-    { std::lock_guard<std::mutex> lock(facts_cache_mutex); facts_cache[narrow(lexical)] = {p, folder}; }
+    { std::lock_guard<std::mutex> lock(facts_cache_mutex); facts_cache[narrow(lexical.c_str())] = {p, folder}; }
     return true;
 }
 
@@ -772,7 +772,7 @@ enum llama_storage_status llama_storage_profile_invalidate(const char * director
     if (!directory || !*directory) { return LLAMA_STORAGE_INVALID_ARGUMENT; }
 #ifdef _WIN32
     auto p = conservative(""); std::wstring folder; std::string error; directory_pins pins;
-    { std::wstring lexical; std::string nerror; if (normalize_folder(directory, lexical, nerror)) { std::lock_guard<std::mutex> lock(facts_cache_mutex); facts_cache.erase(narrow(lexical)); } }
+    { std::wstring lexical; std::string nerror; if (normalize_folder(directory, lexical, nerror)) { std::lock_guard<std::mutex> lock(facts_cache_mutex); facts_cache.erase(narrow(lexical.c_str())); } }
     if (!facts(directory, p, folder, error, pins, false)) { return LLAMA_STORAGE_FALLBACK; }
     const auto state=volume_entry(p.volume_id);std::lock_guard<std::mutex> lock(state->mutex);auto & saved=*state;
     if (saved.profile.schema == 0) { load_latest(profile_path(folder, p), folder, p, saved.profile); }
