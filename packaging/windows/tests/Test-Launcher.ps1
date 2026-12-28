@@ -77,16 +77,16 @@ $aux.ini.ple='@MODEL_ROOT@/../escape.gguf_file';Save-AuxCatalog;Reject {Get-Rdna
 $auxPaths=@{model=(Join-Path $auxRoot $aux.model_id);ple=(Join-Path $auxRoot 'companion.gguf_file')};Write-ModelFixture $auxPaths.model $false;Write-ModelFixture $auxPaths.ple $false
 $auxArgs=New-Rdna2Arguments $aux $auxPaths 8080 $work (Join-Path $work 'aux-ui.json')
 $pleAt=[array]::IndexOf($auxArgs,'--ple');Check ($pleAt -ge 0 -and $auxArgs[$pleAt+1] -eq $auxPaths.ple -and ($auxArgs -notmatch '@MODEL_ROOT@').Count -eq $auxArgs.Count) 'PLE resolves to selected companion file'
-$toolsAt=[array]::IndexOf($auxArgs,'--tools');Check ($toolsAt -ge 0 -and $auxArgs[$toolsAt+1] -eq 'all') 'all built-in tools are enabled by default'
+Check ($auxArgs -notcontains '--tools' -and $auxArgs -notcontains '--no-agent') 'built-in tools rely on server default (no redundant --tools flag)'
 Check (@($auxArgs | Where-Object { $_ -match 'extend' }).Count -eq 0) 'no extended-tools feature flag is passed (manifest is unconditional)'
 Check ($auxArgs -notcontains '--allow-unauthenticated-tools') 'loopback tools need no unauthenticated acknowledgement'
-Check ($auxArgs -contains '--tools' -and @($auxArgs | Where-Object { $_ -match 'extend' }).Count -eq 0) 'tool flags are unconditional (no opt-out path remains)'
+Check ($auxArgs -notcontains '--jinja' -and $auxArgs -notcontains '--no-jinja' -and $auxArgs -notcontains '--webui' -and $auxArgs -notcontains '--no-webui' -and @($auxArgs | Where-Object { $_ -match 'extend' }).Count -eq 0) 'default-on server features need no flags'
 $trustedArgs=New-Rdna2Arguments $aux $auxPaths 8080 $work (Join-Path $work 'aux-ui.json') $work '0.0.0.0' '' -AllowNoKey
 Check ($trustedArgs -contains '--allow-unauthenticated-tools') 'trusted LAN without a key acknowledges unauthenticated tools'
 $keyedArgs=New-Rdna2Arguments $aux $auxPaths 8080 $work (Join-Path $work 'aux-ui.json') $work '0.0.0.0' 'lan-key'
 Check ($keyedArgs -notcontains '--allow-unauthenticated-tools') 'API-key LAN needs no unauthenticated acknowledgement'
 $lanArgs=New-Rdna2Arguments $aux $auxPaths 8080 $work (Join-Path $work 'aux-ui.json') $work '0.0.0.0' '' -AllowNoKey
-Check ($lanArgs -contains '--tools' -and @($lanArgs | Where-Object { $_ -match 'extend' }).Count -eq 0 -and $lanArgs -contains '--allow-unauthenticated-tools') 'LAN trusted args always carry the tool flags'
+Check ($lanArgs -notcontains '--tools' -and @($lanArgs | Where-Object { $_ -match 'extend' }).Count -eq 0 -and $lanArgs -contains '--allow-unauthenticated-tools') 'LAN trusted args rely on default tools and keep network ack'
 $auxPaths.ple=Join-Path $auxRoot 'missing.gguf_file';Reject {New-Rdna2Arguments $aux $auxPaths 8080 $work (Join-Path $work 'aux-ui.json')} 'missing PLE companion rejected'
 $settings=New-Rdna2Settings;Check ($settings.schema -eq 2) 'version 2 settings';Check ($settings.limits.MaxSystemRamBytes -eq 0 -and $settings.limits.MinFreeRamMiB -eq 0) 'unlocked RAM defaults (0 = disabled)';Check (Test-Rdna2Limits $settings.limits) 'default limits'
 Check ((Test-Rdna2Budget 500 32000 $settings.limits) -eq '') 'unlocked defaults allow >14 GB and <2 GiB free'
@@ -111,7 +111,7 @@ foreach($preset in $presets){
  Check (Test-Rdna2ModelPaths $preset $paths) 'complete model requirements'
  $argumentsList=New-Rdna2Arguments $preset $paths 8080 'relative webui' 'relative ui.json' $dir
  foreach($pair in @(@('--ctx-size',[string]$preset.ini.c),@('--threads','8'),@('--threads-batch','8'),@('--n-predict','32768'),@('--cache-type-k','q8_0'),@('--cache-type-v','q8_0'),@('--temp','0.4'),@('--host','127.0.0.1'),@('--alias',$preset.model_id))){$at=[array]::IndexOf($argumentsList,$pair[0]);Check ($at -ge 0 -and $argumentsList[$at+1] -eq $pair[1]) "argument:$($pair[0])"}
- Check ($argumentsList -contains '--path') 'external UI path';Check ($argumentsList -contains '--jinja') 'native Jinja';Check (@($argumentsList|Where-Object{$_ -eq '--jinja'}).Count -eq 1) 'Jinja is passed exactly once';Check (@($argumentsList|Where-Object{$_ -eq '--tools'}).Count -eq 1 -and $argumentsList[[array]::IndexOf($argumentsList,'--tools')+1] -eq 'all') 'every preset enables all tools once';Check ($argumentsList -notcontains '--no-webui') 'UI available'
+ Check ($argumentsList -contains '--path') 'external UI path';Check ($argumentsList -notcontains '--jinja' -and $argumentsList -notcontains '--no-jinja') 'Jinja relies on server default';Check ($argumentsList -notcontains '--tools' -and $argumentsList -notcontains '--no-agent') 'tools rely on server default';Check ($argumentsList -notcontains '--webui' -and $argumentsList -notcontains '--no-webui') 'UI available by default'
  $ui=New-Rdna2UiConfig $preset;Check ($ui.max_tokens -eq 32768) 'UI max';Check (($ui.customJson|ConvertFrom-Json).parallel_tool_calls -eq $false) 'nonparallel request'
  if($preset.vision){$old=$paths.projector;$paths.projector='';Reject {Test-Rdna2ModelPaths $preset $paths} 'missing projector refused';$paths.projector=$old}
  if($preset.model_id -like 'glm-*'){$old=$paths.template;$paths.template='';Reject {Test-Rdna2ModelPaths $preset $paths} 'missing GLM template refused';$paths.template=$old}

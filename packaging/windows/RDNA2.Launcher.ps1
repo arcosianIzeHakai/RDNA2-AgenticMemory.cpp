@@ -580,7 +580,7 @@ function New-Rdna2Arguments($Preset,$Paths,[int]$Port,[string]$WebRoot,[string]$
  $values=New-Object Collections.Generic.List[string]
  foreach($property in $Preset.ini.PSObject.Properties){
   $key=$property.Name;$value=[string]$property.Value
-  # --jinja is always passed below; a second "--jinja true" is an invalid argument.
+  # jinja is enabled by default in llama-server; skip any redundant preset key.
   if($key -eq 'jinja'){continue}
   if($key -eq 'model'){$value=$Paths.model}elseif($key -eq 'mmproj'){$value=$Paths.projector}elseif($key -eq 'chat-template-file'){$value=$Paths.template}elseif($key -eq 'ple'){$value=$Paths.ple}elseif($key -eq 'spec-draft-model'){$value=[string](Get-Rdna2CacheValue $Paths 'draft' '')}
   if($aliases.ContainsKey($key)){$key=$aliases[$key]}
@@ -594,14 +594,11 @@ function New-Rdna2Arguments($Preset,$Paths,[int]$Port,[string]$WebRoot,[string]$
  if($Preset.ini.PSObject.Properties.Name -notcontains 'spec-type'){$values.Add('--spec-type');$values.Add('none')}
  if($preserveReasoning -and !($Preset.ini.PSObject.Properties.Name -contains 'chat-template-file')){$values.Add('--chat-template-file');$values.Add([string]$Paths.template)}
  $alias=[string](Get-Rdna2CacheValue $Preset 'alias' '');if([string]::IsNullOrWhiteSpace($alias)){$alias=[string]$Preset.model_id}
- foreach($value in @('--host',$BindAddress,'--port',[string]$Port,'--alias',$alias,'--jinja','--webui','--path',$WebRoot,'--ui-config-file',$UiConfig)){$values.Add([string]$value)}
- # Native tools and skills are always on: --tools all enables every
- # built-in tool registered by the server; the server always injects the
- # extended runtime manifest (archive/working-state/inspection tools and
- # the skill tools). Tools can run shell commands, so a non-loopback bind
- # without an API key needs the same trusted network acknowledgement as
- # -AllowNoKey.
- $values.Add('--tools');$values.Add('all')
+ foreach($value in @('--host',$BindAddress,'--port',[string]$Port,'--alias',$alias,'--path',$WebRoot,'--ui-config-file',$UiConfig)){$values.Add([string]$value)}
+ # Native tools, skills, Jinja, WebUI, MCP proxy, metrics, POST /props, and
+ # local/private media URLs are enabled by default in llama-server (no flags
+ # required). Tools can run shell commands, so a non-loopback bind without an
+ # API key still needs the trusted network acknowledgement (-AllowNoKey).
  if([string]::IsNullOrWhiteSpace($ApiKey) -and $BindAddress -notin @('127.0.0.1','localhost','::1','[::1]')){$values.Add('--allow-unauthenticated-tools')}
  if($Preset.ini.PSObject.Properties.Name -notcontains 'n-predict'){$values.Add('--n-predict');$values.Add('-1')}
  if($Preset.ini.PSObject.Properties.Name -notcontains 'image-max-tokens'){$values.Add('--image-max-tokens');$values.Add('512')}
@@ -620,8 +617,7 @@ function New-Rdna2RouterArguments([int]$Port,[string]$PresetIni,[string]$WebRoot
  if($Port -lt 1024 -or $Port -gt 65535){throw 'Invalid port'}
  if(!(Test-Path -LiteralPath $PresetIni -PathType Leaf)){throw 'Router preset INI is missing.'}
  $values=New-Object Collections.Generic.List[string]
- foreach($value in @('--host',$BindAddress,'--port',[string]$Port,'--models-preset',$PresetIni,'--models-max','1','--models-autoload','--jinja','--webui','--path',$WebRoot,'--ui-config-file',$UiConfig)){$values.Add([string]$value)}
- $values.Add('--tools');$values.Add('all')
+ foreach($value in @('--host',$BindAddress,'--port',[string]$Port,'--models-preset',$PresetIni,'--models-max','1','--path',$WebRoot,'--ui-config-file',$UiConfig)){$values.Add([string]$value)}
  if([string]::IsNullOrWhiteSpace($ApiKey) -and $BindAddress -notin @('127.0.0.1','localhost','::1','[::1]')){$values.Add('--allow-unauthenticated-tools')}
  return ,$values.ToArray()
 }

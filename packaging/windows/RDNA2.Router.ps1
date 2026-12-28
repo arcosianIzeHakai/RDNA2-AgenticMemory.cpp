@@ -110,7 +110,7 @@ function Start-Rdna2Router([string]$Root,[switch]$NoHud) {
   $stamp=[DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ')
   $routerOut=Join-Path $logs "$stamp-router.stdout.log"
   $routerErr=Join-Path $logs "$stamp-router.stderr.log"
-  $argsList=@('--host','127.0.0.1','--port',[string]$port,'--models-preset',$ini,'--models-max','1','--models-autoload','--jinja','--webui','--path',$webRoot,'--tools','all')
+  $argsList=@('--host','127.0.0.1','--port',[string]$port,'--models-preset',$ini,'--models-max','1','--path',$webRoot)
   $process=Start-Process -FilePath $exe -ArgumentList (($argsList|ForEach-Object{ConvertTo-Rdna2Argument $_}) -join ' ') -WorkingDirectory (Join-Path $Root 'bin') -WindowStyle Hidden -PassThru -RedirectStandardOutput $routerOut -RedirectStandardError $routerErr
   try{$null=$process.Handle;$process.ProcessorAffinity=[IntPtr]255;$process.PriorityClass='BelowNormal';$job.Assign($process.Handle)}catch{if(!$process.HasExited){$process.Kill()};throw}
   $ready=$false
