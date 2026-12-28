@@ -4,14 +4,14 @@
 
 **Local AI runtime for Windows & 16 GB AMD RDNA 2 GPUs (`gfx1030`)**
 
-[![Release](https://img.shields.io/badge/release-v0.2.6.4-e8501a)](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest)
+[![Release](https://img.shields.io/badge/release-v0.2.7-e8501a)](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest)
 [![Platform](https://img.shields.io/badge/Windows-ROCm%2010.2%20%7C%20gfx1030-0078D6)](docs/hardware-facts.md)
 [![Runtime API](https://img.shields.io/badge/%2Fv1%2Fruntime-105%20ops-3a82f6)](docs/rdna2/features-explained.md)
 [![Presets](https://img.shields.io/badge/presets-36%20models-2e7d32)](docs/presets.md)
-[![Tests](https://img.shields.io/badge/ctest-421%2F424%20(%23188%20skipped)-brightgreen)](docs/releases/v0.2.6.4-windows-hip.md)
+[![Tests](https://img.shields.io/badge/ctest-421%2F424%20(%23188%20skipped)-brightgreen)](docs/releases/v0.2.7-windows-hip.md)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[**Download v0.2.6.4**](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/download/v0.2.6.4-RDNA2-Runtime/RDNA2-16GB-Windows-HIP-gfx1030-v0.2.6.4.zip) ·
+[**Download v0.2.7**](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/download/v0.2.7-RDNA2-Runtime/RDNA2-16GB-Windows-HIP-gfx1030-v0.2.7.zip) ·
 [**Quick Start**](#quick-start) ·
 [**Features**](#features) ·
 [**Performance**](#measured-performance) ·
@@ -27,7 +27,7 @@ A **Windows-native** HIP fork of [`llama.cpp`](https://github.com/ggml-org/llama
 
 ## Quick Start
 
-1. Extract **`RDNA2-16GB-Windows-HIP-gfx1030-v0.2.6.4.zip`** from [Releases](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest).
+1. Extract **`RDNA2-16GB-Windows-HIP-gfx1030-v0.2.7.zip`** from [Releases](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest).
 2. Run **`Start-RDNA2.cmd`** and pick a preset. For the **`RDNA2 Runtime`** GUI shortcut, first run **`Create-Shortcuts.ps1`**.
 3. Point it at your local GGUF file(s) — models, projectors, and PLE tables are kept locally and not bundled.
 
@@ -86,7 +86,7 @@ Benchmark host: **RX 6800 XT · Ryzen 7 7800X3D · 16 GB DDR5-5200 · Windows ·
 | **Argus HUD** | Windows PowerShell 5.1, live `/props` trigger | **127.71 MB** private / **141.93 MB** WS · **96.5 ms** trigger |
 | **RAM pressure guard** | `-cram auto`, 6 GiB external pressure | **448 → 200.6 MiB** (no thrash, regrew on release) |
 | **Model presets** | 36 profiles (`q8_0` K/V, temp `0.4`, 32K max out) | `131K × 3` · `262K × 29` · `500K × 4` (22 vision) |
-| **Test suite** | Full 423-test `ctest` (`v0.2.6.1` run) + `v0.2.6.4` targeted suites | **422/423** (`v0.2.6.1`, `#188` skipped) · `v0.2.6.4` storage `7/7`, feature registry `70/70`, episodic anchors `79/79`, launcher `672/672` (see [v0.2.6.4 notes](docs/releases/v0.2.6.4-windows-hip.md)) |
+| **Test suite** | Full 423-test `ctest` (`v0.2.6.1` run) + `v0.2.7` targeted suites | **422/423** (`v0.2.6.1`, `#188` skipped) · `v0.2.7` storage `7/7`, feature registry `70/70`, episodic anchors `79/79`, launcher `672/672` (see [v0.2.7 notes](docs/releases/v0.2.7-windows-hip.md)) |
 
 <details>
 <summary><b>Charts</b> — all-model sweep, ROCm 7 vs 10, Qwen4, SSD pipeline</summary>
@@ -128,7 +128,7 @@ Benchmark host: **RX 6800 XT · Ryzen 7 7800X3D · 16 GB DDR5-5200 · Windows ·
 | [Build from Source](docs/build-windows-hip.md) | Windows HIP / ROCm 10.2 build and patch provenance |
 | [Measured Metrics](docs/rdna2/metrics-2026-12-21.md) | Full benchmark table and SVG charts |
 | [SSD Streaming](docs/ssd-streaming.md) · [Cache Limits](docs/auto-ssd-limitations.md) | Storage pipeline and checkpoint-quantized prefix reuse |
-| [v0.2.6.4 Release Notes](docs/releases/v0.2.6.4-windows-hip.md) | Published release: Argus native tools, LTX native-HIP `fsr3_of`/`rife_hip`, computer use, storage-engine speedup, default-on features with zero launcher flags, checksums, and known gaps |
+| [v0.2.7 Release Notes](docs/releases/v0.2.7-windows-hip.md) | Published release: Argus native tools, LTX native-HIP `fsr3_of`/`rife_hip`, computer use, storage-engine speedup, default-on features with zero launcher flags, checksums, and known gaps |
 | [v0.2.6.2 Release Notes](docs/releases/v0.2.6.2-windows-hip.md) | Historical: TGA/WebP validation fix, bundled `scripts/rdna2-media.py` CLI, doc/link/status reconciliation |
 
 ---
