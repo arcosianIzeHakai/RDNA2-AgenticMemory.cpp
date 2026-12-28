@@ -80,6 +80,15 @@ int main(int argc,char**argv){try{
     CHECK(cached.capacity_bytes==p.capacity_bytes && cached.host_memory_bytes==p.host_memory_bytes);
     CHECK(cached.logical_sector_bytes==p.logical_sector_bytes && cached.physical_sector_bytes==p.physical_sector_bytes && cached.alignment_bytes==p.alignment_bytes);
     CHECK(cached.drive_type==p.drive_type && cached.bus_type==p.bus_type && cached.device_number==p.device_number && cached.device_partition==p.device_partition);
+    // Storage-closeout Phase 3: a DIFFERENT folder on the same volume reuses
+    // the volume-keyed facts skeleton (CACHED, identical facts fields)
+    // instead of re-deriving volume facts for the new folder.
+    const auto other_path=(root/"model-a").u8string();llama_storage_profile other={};
+    CHECK(llama_storage_profile_get(other_path.c_str(),false,abort_now,nullptr,&other)==LLAMA_STORAGE_CACHED);
+    CHECK(std::strcmp(other.volume_id,p.volume_id)==0);
+    CHECK(std::strcmp(other.filesystem,p.filesystem)==0 && std::strcmp(other.host_id,p.host_id)==0);
+    CHECK(other.logical_sector_bytes==p.logical_sector_bytes && other.physical_sector_bytes==p.physical_sector_bytes && other.alignment_bytes==p.alignment_bytes);
+    CHECK(other.drive_type==p.drive_type && other.bus_type==p.bus_type && other.capacity_bytes==p.capacity_bytes);
     reenter re{path};llama_storage_profile cancelled={};
     CHECK(llama_storage_profile_get(path.c_str(),true,abort_reenter,&re,&cancelled)==LLAMA_STORAGE_CANCELLED);CHECK(re.calls>0);CHECK(read(profile)==original);
     CHECK(llama_storage_profile_get(path.c_str(),false,abort_now,nullptr,&cached)==LLAMA_STORAGE_CACHED);

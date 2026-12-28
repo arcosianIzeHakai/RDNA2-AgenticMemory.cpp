@@ -156,8 +156,17 @@ bool owned_location(HANDLE file, const std::wstring & folder) {
 // replaced; force/invalidate request fresh facts and writer/reader paths
 // still pin ancestors themselves. Cache the derived skeleton keyed by the
 // normalized lexical folder; evict on profile_invalidate.
+// Second level (storage closeout Phase 3): a fresh folder on an already
+// derived volume (e.g. the throughput fixture's per-invocation root) misses
+// the folder key and repaid the full ~1.1ms derivation on every save. Key
+// a copy by volume_id as well: derive the id cheaply (volume path/name/
+// serial only), verify the target directory's canonical GUID path belongs
+// to that volume, and reuse the skeleton. Folder hit remains first level;
+// full derivation remains the fallback; invalidate re-derives via
+// use_cache=false and overwrites both levels.
 std::mutex facts_cache_mutex;
 std::map<std::string, std::pair<llama_storage_profile, std::wstring>> facts_cache;
+std::map<std::string, llama_storage_profile> facts_cache_by_volume;
 
 bool normalize_folder(const char * directory, std::wstring & folder, std::string & error) {
     folder = widen(directory);
@@ -176,6 +185,32 @@ bool normalize_folder(const char * directory, std::wstring & folder, std::string
     return true;
 }
 
+void copy_facts_skeleton(llama_storage_profile & p, const llama_storage_profile & s) {
+    std::memcpy(p.volume_id, s.volume_id, sizeof(p.volume_id));
+    std::memcpy(p.filesystem, s.filesystem, sizeof(p.filesystem));
+    std::memcpy(p.host_id, s.host_id, sizeof(p.host_id));
+    p.capacity_bytes = s.capacity_bytes; p.free_bytes = s.free_bytes;
+    p.host_memory_bytes = s.host_memory_bytes;
+    p.logical_sector_bytes = s.logical_sector_bytes;
+    p.physical_sector_bytes = s.physical_sector_bytes;
+    p.alignment_bytes = s.alignment_bytes; p.drive_type = s.drive_type;
+    p.bus_type = s.bus_type; p.device_number = s.device_number;
+    p.device_partition = s.device_partition;
+}
+
+// Cheap volume identity only (mount point + GUID name + serial): enough to
+// key the second-level cache without ancestor pins or device queries.
+bool cheap_volume_identity(const std::wstring & lexical, std::string & volume_id, std::wstring & volume_guid) {
+    wchar_t root[32768] = {}, volume[256] = {};
+    DWORD serial = 0;
+    if (!GetVolumePathNameW(lexical.c_str(), root, 32768)) { return false; }
+    if (!GetVolumeNameForVolumeMountPointW(root, volume, 256)) { return false; }
+    if (!GetVolumeInformationW(root, nullptr, 0, &serial, nullptr, nullptr, nullptr, 0)) { return false; }
+    volume_guid.assign(volume);
+    volume_id = narrow(volume) + ":" + std::to_string(serial);
+    return true;
+}
+
 bool facts(const char * directory, llama_storage_profile & p, std::wstring & folder, std::string & error, directory_pins & pins, bool use_cache = true) {
     std::wstring lexical;
     if (!normalize_folder(directory, lexical, error)) { return false; }
@@ -185,20 +220,49 @@ bool facts(const char * directory, llama_storage_profile & p, std::wstring & fol
         if (it != facts_cache.end()) {
             const DWORD attributes = GetFileAttributesW(it->second.second.c_str());
             if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) {
-                const llama_storage_profile & s = it->second.first;
-                std::memcpy(p.volume_id, s.volume_id, sizeof(p.volume_id));
-                std::memcpy(p.filesystem, s.filesystem, sizeof(p.filesystem));
-                std::memcpy(p.host_id, s.host_id, sizeof(p.host_id));
-                p.capacity_bytes = s.capacity_bytes; p.free_bytes = s.free_bytes;
-                p.host_memory_bytes = s.host_memory_bytes;
-                p.logical_sector_bytes = s.logical_sector_bytes;
-                p.physical_sector_bytes = s.physical_sector_bytes;
-                p.alignment_bytes = s.alignment_bytes; p.drive_type = s.drive_type;
-                p.bus_type = s.bus_type; p.device_number = s.device_number;
-                p.device_partition = s.device_partition;
+                copy_facts_skeleton(p, it->second.first);
                 folder = it->second.second; pins.clear(); return true;
             }
             facts_cache.erase(it);
+        }
+    }
+    if (use_cache) {
+        // Volume-keyed second level: same volume, new folder. Reuse the
+        // skeleton only after pinning THIS directory and verifying its
+        // canonical GUID path belongs to the derived volume.
+        std::string volume_id; std::wstring volume_guid;
+        if (cheap_volume_identity(lexical, volume_id, volume_guid)) {
+            llama_storage_profile skeleton; bool have = false;
+            {
+                std::lock_guard<std::mutex> lock(facts_cache_mutex);
+                const auto vit = facts_cache_by_volume.find(volume_id);
+                if (vit != facts_cache_by_volume.end()) { skeleton = vit->second; have = true; }
+            }
+            if (have) {
+                auto pin = std::make_unique<handle>(CreateFileW(lexical.c_str(), FILE_READ_ATTRIBUTES,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+                FILE_ATTRIBUTE_TAG_INFO tag = {};
+                if (pin->value != INVALID_HANDLE_VALUE &&
+                        GetFileInformationByHandleEx(pin->value, FileAttributeTagInfo, &tag, sizeof(tag)) &&
+                        (tag.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+                    std::wstring canonical;
+                    if (final_name(pin->value, canonical)) {
+                        if (canonical.back() != L'\\') { canonical += L'\\'; }
+                        if (CompareStringOrdinal(canonical.data(), int(volume_guid.size()), volume_guid.data(),
+                                int(volume_guid.size()), TRUE) == CSTR_EQUAL) {
+                            copy_facts_skeleton(p, skeleton);
+                            folder = canonical;
+                            pins.clear(); pins.push_back(std::move(pin));
+                            {
+                                std::lock_guard<std::mutex> lock(facts_cache_mutex);
+                                facts_cache[narrow(lexical.c_str())] = {skeleton, folder};
+                            }
+                            return true;
+                        }
+                    }
+                }
+            }
         }
     }
     folder = lexical;
@@ -286,7 +350,7 @@ bool facts(const char * directory, llama_storage_profile & p, std::wstring & fol
         p.logical_sector_bytes == 0 || p.physical_sector_bytes == 0) {
         error = "unsupported or unreported sector alignment"; return false;
     }
-    { std::lock_guard<std::mutex> lock(facts_cache_mutex); facts_cache[narrow(lexical.c_str())] = {p, folder}; }
+    { std::lock_guard<std::mutex> lock(facts_cache_mutex); facts_cache[narrow(lexical.c_str())] = {p, folder}; facts_cache_by_volume[std::string(p.volume_id)] = p; }
     return true;
 }
 

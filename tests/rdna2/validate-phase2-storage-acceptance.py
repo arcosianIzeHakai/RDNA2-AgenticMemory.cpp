@@ -82,6 +82,71 @@ def contract_errors(contract, direction, framed, geometry):
     return errors
 
 
+def strict_storage_block_errors(block):
+    """Validate a release-gate strict_storage block (offline, no I/O).
+
+    New format (pairing.mode startswith 'per_repeat_fresh'): every repeat
+    must carry a distinct native_sample_id (and raw_sample_id), must not be
+    flagged reused, the interleaved order must be recorded, and ratio_i
+    must equal native_i/raw_i for the same repeat i. Legacy format (no
+    per_repeat_fresh pairing; historical single native sample paired
+    against three raw repeats) is validated for arithmetic/threshold only
+    and is labeled reused legacy -- it is not rewritten to look paired.
+    Every sample must clear THRESHOLD=0.90; there is no median criterion.
+    """
+    errors = []
+    if not isinstance(block, dict):
+        return ['strict_storage block missing']
+    if block.get('measured') is not True:
+        return ['strict_storage not measured']
+    ratios = block.get('ratios')
+    if not isinstance(ratios, list) or len(ratios) != 18:
+        errors.append('strict_storage requires 18 per-repeat ratios (3 sizes x 2 directions x 3 repeats)')
+        ratios = ratios if isinstance(ratios, list) else []
+    pairing = block.get('pairing') if isinstance(block.get('pairing'), dict) else {}
+    mode = pairing.get('mode', '')
+    strict_new = isinstance(mode, str) and mode.startswith('per_repeat_fresh')
+    if strict_new and not pairing.get('order'):
+        errors.append('strict paired receipt must record the interleaved measurement order')
+    groups = {}
+    for r in ratios:
+        tag = f"{r.get('size_id')}/{r.get('direction')}/r{r.get('repeat')}"
+        native, raw, ratio = r.get('native_MBps'), r.get('raw_MBps'), r.get('ratio')
+        try:
+            expected = float(native) / float(raw)
+        except (TypeError, ValueError, ZeroDivisionError):
+            errors.append(tag + ': ratio arithmetic inputs missing/nonfinite')
+            continue
+        if ratio is None or not math.isclose(expected, float(ratio), rel_tol=1e-5, abs_tol=1e-6):
+            errors.append(tag + ': per-repeat ratio arithmetic mismatch (ratio != native_i/raw_i)')
+        if expected < THRESHOLD:
+            errors.append(tag + ': below90%matched ceiling')
+        groups.setdefault((r.get('size_id'), r.get('direction')), []).append(r)
+    if ratios and block.get('min_ratio') is not None:
+        vals = []
+        for r in ratios:
+            try:
+                vals.append(float(r.get('native_MBps')) / float(r.get('raw_MBps')))
+            except (TypeError, ValueError, ZeroDivisionError):
+                pass
+        if vals and not math.isclose(float(block['min_ratio']), min(vals), rel_tol=0, abs_tol=2e-6):
+            errors.append('strict_storage min_ratio arithmetic mismatch')
+    for (size, direction), grp in sorted(groups.items(), key=lambda kv: str(kv[0])):
+        tag = f"{size}/{direction}"
+        if sorted(g.get('repeat') for g in grp) != [1, 2, 3]:
+            errors.append(tag + ': repeats must be exactly 1,2,3')
+        if strict_new:
+            nids = [g.get('native_sample_id') for g in grp]
+            rids = [g.get('raw_sample_id') for g in grp]
+            if any(not i for i in nids) or len(set(nids)) != len(nids):
+                errors.append(tag + ': strict paired receipt native samples must be distinct per repeat (save_reused rejected)')
+            if any(not i for i in rids) or len(set(rids)) != len(rids):
+                errors.append(tag + ': strict paired receipt raw samples must be distinct per repeat')
+            if any(g.get('save_reused_across_repeats') for g in grp):
+                errors.append(tag + ': strict paired receipt marks a native sample reused across repeats (rejected)')
+    return errors
+
+
 def review(j, base_dir=None):
     if not isinstance(j, dict) or j.get('schema') != 2:
         return ['Version 1 is historical: migrate explicitly to schema 2 with actual raw receipts; do not relabel historical measurements']
@@ -98,6 +163,20 @@ def review(j, base_dir=None):
     expected = {(size, direction, i) for size in SIZE_RANGES for direction in ('save', 'restore') for i in (1, 2, 3)}
     if {(x['size_id'], x['direction'], x['repeat']) for x in rows} != expected or len(rows) != 18:
         errors.append('Require 18 unique measured samples: 3 sizes x 2 directions x 3 repeats')
+    # Strict per-repeat pairing (new format): if a sample group carries
+    # native_sample_id, every repeat must carry a DISTINCT id and must not
+    # be flagged save_reused_for_pair. Rows without the field are the
+    # historical single-native shape and are validated as-is (labeled
+    # reused legacy); history is never rewritten.
+    for size in SIZE_RANGES:
+        for direction in ('save', 'restore'):
+            grp = [x for x in rows if x['size_id'] == size and x['direction'] == direction]
+            if any('native_sample_id' in x for x in grp):
+                ids = [x.get('native_sample_id') for x in grp]
+                if any(not i for i in ids) or len(set(ids)) != len(ids):
+                    errors.append(size + '/' + direction + ': strict paired receipt native samples must be distinct per repeat (save_reused rejected)')
+                if any(x.get('save_reused_for_pair') for x in grp):
+                    errors.append(size + '/' + direction + ': strict paired receipt marks a native sample reused (save_reused_for_pair rejected)')
     for size, (low, high) in SIZE_RANGES.items():
         values = {(x['actual_payload_bytes'], x['actual_framed_bytes']) for x in rows if x['size_id'] == size}
         if len(values) != 1: errors.append(size + ': payload/frame size must be stable across directions/repeats')

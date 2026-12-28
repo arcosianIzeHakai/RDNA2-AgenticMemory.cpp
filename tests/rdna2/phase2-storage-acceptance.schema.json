@@ -476,6 +476,16 @@
           },
           "runtime_io_contract": {
             "$ref": "#/$defs/io_contract"
+          },
+          "native_sample_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "Optional strict-pairing identity of THIS repeat's native sample. Absent = historical single-native shape (labeled reused legacy). Present must be distinct per repeat within size/direction; validator rejects duplicates and save_reused_for_pair."
+          },
+          "save_reused_for_pair": {
+            "type": "boolean",
+            "description": "Optional reuse flag. Validator rejects true in any group carrying native_sample_id (strict paired format)."
           }
         },
         "required": [

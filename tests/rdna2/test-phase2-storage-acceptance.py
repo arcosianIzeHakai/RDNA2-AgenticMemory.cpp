@@ -150,6 +150,69 @@ class Boundary(unittest.TestCase):
     def test_runtime_guard_limits(self): self.j['samples'][0]['minimum_windows_available_bytes']=2*1024**3-1;self.reject('outer reserve')
     def test_second_type_if_available_authorized_requires_receipt(self): self.j['second_drive_type'].update(available_different_type=True,authorized=True);self.reject('Second drive')
     def test_sustained_not_burst(self): self.j['sustained_thermal_scope']['status']='burst_only';self.reject('Sustained')
+    def test_old_format_without_native_ids_still_validates(self):
+        # Historical single-native shape: no native_sample_id fields anywhere.
+        # Must still validate exactly as before (labeled reused legacy; not rewritten).
+        for row in self.j['samples']:
+            self.assertNotIn('native_sample_id', row)
+        self.assertEqual(self.review(),[])
+    def test_new_format_distinct_native_ids_validates(self):
+        for row in self.j['samples']:
+            row['native_sample_id']=f"{row['size_id']}-{row['direction']}-r{row['repeat']}-native"
+            row['save_reused_for_pair']=False
+        self.assertEqual(self.review(),[])
+    def test_new_format_reused_native_id_rejects(self):
+        for row in self.j['samples']:
+            row['native_sample_id']=f"{row['size_id']}-{row['direction']}-r{row['repeat']}-native"
+            row['save_reused_for_pair']=False
+        for row in self.j['samples']:
+            if row['size_id']=='small' and row['direction']=='save':
+                row['native_sample_id']='small-save-SHARED-native'
+        self.reject('distinct per repeat')
+    def test_new_format_save_reused_flag_rejects(self):
+        for row in self.j['samples']:
+            row['native_sample_id']=f"{row['size_id']}-{row['direction']}-r{row['repeat']}-native"
+            row['save_reused_for_pair']=False
+        self.j['samples'][1]['save_reused_for_pair']=True
+        self.reject('save_reused')
+    def strict_block(self, mode='per_repeat_fresh_interleaved_native_first', native=95.0, raw=100.0, reused=False):
+        ratios=[]
+        for size in ['small','medium','large']:
+            for direction in ['save','restore']:
+                for repeat in [1,2,3]:
+                    r=dict(size_id=size,direction=direction,repeat=repeat,native_MBps=native,raw_MBps=raw,ratio=round(native/raw,6))
+                    if mode.startswith('per_repeat_fresh'):
+                        r['native_sample_id']=f"{size}-{direction}-r{repeat}-native"
+                        r['raw_sample_id']=f"{size}-{direction}-r{repeat}-raw"
+                        r['save_reused_across_repeats']=reused
+                        if reused and repeat>1: r['native_sample_id']=f"{size}-{direction}-r1-native"
+                    ratios.append(r)
+        block=dict(measured=True,threshold=.90,ratios=ratios,min_ratio=min(x['ratio'] for x in ratios))
+        if mode.startswith('per_repeat_fresh'):
+            block['pairing']=dict(mode=mode,order=[dict(seq=i+1,size_id=r['size_id'],repeat=r['repeat']) for i,r in enumerate(ratios)])
+        return block
+    def test_strict_block_old_format_validates(self):
+        block=self.strict_block(mode='legacy_single_native', native=95.0)
+        self.assertEqual(module.strict_storage_block_errors(block),[])
+    def test_strict_block_old_format_below_threshold_rejects(self):
+        block=self.strict_block(mode='legacy_single_native', native=90.0-1e-9, raw=100.0)
+        errors=module.strict_storage_block_errors(block)
+        self.assertTrue(any('below90' in e for e in errors),errors)
+    def test_strict_block_new_format_distinct_validates(self):
+        self.assertEqual(module.strict_storage_block_errors(self.strict_block()),[])
+    def test_strict_block_new_format_reused_rejects(self):
+        errors=module.strict_storage_block_errors(self.strict_block(reused=True))
+        self.assertTrue(any('distinct per repeat' in e or 'reused' in e for e in errors),errors)
+    def test_strict_block_ratio_arithmetic_per_repeat(self):
+        block=self.strict_block()
+        block['ratios'][0]['ratio']=0.99  # claimed, contradicts 95/100
+        errors=module.strict_storage_block_errors(block)
+        self.assertTrue(any('arithmetic' in e for e in errors),errors)
+    def test_strict_block_requires_recorded_order(self):
+        block=self.strict_block()
+        block['pairing']['order']=[]
+        errors=module.strict_storage_block_errors(block)
+        self.assertTrue(any('order' in e for e in errors),errors)
     def test_legacy_fixture_explicitly_historical(self): self.assertTrue(any('historical' in e for e in module.review(legacy_fixture(),self.base)))
 
 if __name__=='__main__':unittest.main()

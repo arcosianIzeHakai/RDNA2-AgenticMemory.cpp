@@ -33,7 +33,7 @@ int main(int argc,char**argv){json receipt={{"schema",1},{"scope","CPU RAM-to-st
         const uint64_t integrity_chunk=argc>=4?std::stoull(argv[3]):8ull*1024*1024;
         if(integrity_chunk!=4ull*1024*1024 && integrity_chunk!=8ull*1024*1024)throw std::runtime_error("Diagnostic chunk must be4MiB or8MiB");
         const uint64_t diagnostic_bytes=argc==6?std::stoull(argv[5]):100ull*1024*1024;
-        if(diagnostic_bytes<1024*1024 || diagnostic_bytes>1024ull*1024*1024)throw std::runtime_error("Bounded diagnostic bytes required");
+        if(diagnostic_bytes<1024*1024 || diagnostic_bytes>4ull*1024*1024*1024)throw std::runtime_error("Bounded diagnostic bytes required (<=4GiB; allows the gate's 3GiB large trace-pair repeat)");
         root=fs::absolute(fs::u8path(argv[1]));if(root.root_name()!=L"D:" || fs::exists(root))throw std::runtime_error("fresh D fixture required");fs::create_directories(root);
         constexpr size_t seed_bytes=16*1024*1024,copy_bytes=8*1024*1024;
         auto seed_ticket=shared_workspace().try_acquire(seed_bytes),copy_ticket=shared_workspace().try_acquire(copy_bytes);if(!seed_ticket || !copy_ticket)throw std::runtime_error("diagnostic producer budget refused");
@@ -50,7 +50,7 @@ int main(int argc,char**argv){json receipt={{"schema",1},{"scope","CPU RAM-to-st
         llama_storage_profile profile={};const auto calibration=timer::now();const auto status=llama_storage_profile_get(trace_pair?argv[2]:root.u8string().c_str(),false,nullptr,nullptr,&profile);
         receipt["volume_profile_setup_ms"]=elapsed(calibration);receipt["volume_profile_status"]=status;receipt["volume_identity"]=profile.volume_id;
         receipt["profile_schema"]=profile.schema;receipt["profile_revision"]=profile.profile_revision;receipt["profile_calibrated_unix_seconds"]=profile.calibrated_unix_seconds;
-        receipt["protocol"]=trace_pair?"One configured-size save then two immediate same-process unbuffered restores; explicit integrity chunk/final flush unchanged":"Three-size initial diagnostic";
+        receipt["protocol"]=trace_pair?"One configured-size save then two immediate same-process unbuffered restores; explicit integrity chunk/final flush unchanged":"Three-size initial diagnostic";receipt["pairing_scope"]="Within one invocation the second restore reuses that invocation's save (save_reused_for_pair=true on restore_index=1). A strict gate pairing must use a FRESH invocation (fresh save) per repeat and must not pair one invocation's save against multiple raw repeats.";
         receipt["configured_integrity_chunk_bytes"]=integrity_chunk;
         const std::vector<uint64_t>sizes=trace_pair?std::vector<uint64_t>{diagnostic_bytes}:std::vector<uint64_t>{100ull*1024*1024,1024ull*1024*1024,3ull*1024*1024*1024};
         for(uint64_t bytes:sizes){
