@@ -12,11 +12,13 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <fstream>
 #include <mutex>
 #include <sstream>
@@ -470,6 +472,8 @@ struct moe_cache_reader {
     static constexpr int32_t n_threads = 8;
     static constexpr size_t  slot_size = 2ull*1024*1024; // per read
     static constexpr int32_t n_slots   = 4*n_threads;    // per device, so that the reads run ahead of the uploads
+    static constexpr int32_t n_prefetch_threads = 2;
+    static constexpr int32_t n_prefetch_slots   = 16;    // 32 MiB bounded host RAM ring (outside 192 MiB shared workspace)
 
 #ifdef _WIN32
     using native_file = HANDLE; // opened for overlapped I/O, so that the reads of the threads run concurrently
@@ -518,6 +522,32 @@ struct moe_cache_reader {
     std::unordered_map<ggml_backend_t, stage> stages;
     bool   ok    = true; // false after a failed read, then the uploads read through mmap
     size_t bytes = 0;    // read with direct I/O
+    double upload_stall_ms = 0.0; // cumulative foreground upload() wait time
+
+    // bounded cross-layer async prefetch ring keyed by immutable (fd, offs, size)
+    struct prefetch_slot {
+        uint8_t *   buf      = nullptr;
+        native_file fd       = {};
+        size_t      offs     = 0;
+        size_t      size     = 0;
+        size_t      n_need   = 0;
+        size_t      align    = 0;
+        uint64_t    gen      = 0;
+        bool        valid    = false;
+        bool        ready    = false;
+        bool        inflight = false;
+    };
+    bool   prefetch_enabled = true;
+    bool   prefetch_stop    = false; // guarded by prefetch_mutex
+    size_t prefetch_hits    = 0;
+    size_t prefetch_bytes   = 0;
+    size_t prefetch_issued  = 0;
+    uint64_t prefetch_gen   = 0;
+    std::vector<prefetch_slot> prefetch_ring;
+    std::deque<int32_t> prefetch_queue;
+    std::mutex prefetch_mutex;
+    std::condition_variable cv_prefetch;
+    std::vector<std::thread> prefetch_workers;
 
     // the workers read pieces[n_taken, n_ready), the calling thread uploads them in order
     std::vector<std::thread> workers;
@@ -603,7 +633,28 @@ struct moe_cache_reader {
         for (int32_t i = 0; i < n_threads; ++i) {
             workers.emplace_back([this] { worker(); });
         }
-        LLAMA_LOG_INFO("%s: reading the uploaded experts with direct I/O, %d threads, %d pinned slots of %zu MiB per device\n", __func__, n_threads, n_slots, slot_size/1024/1024);
+        {
+            const char * pf_env = std::getenv("LLAMA_MOE_CACHE_PREFETCH");
+            prefetch_enabled = (pf_env == nullptr) || (std::atoi(pf_env) != 0);
+        }
+        if (prefetch_enabled && align_max > 0) {
+            prefetch_ring.resize(n_prefetch_slots);
+            for (auto & ps : prefetch_ring) {
+#ifdef _WIN32
+                ps.buf = (uint8_t *) _aligned_malloc(slot_size, std::max<size_t>(align_max, 4096));
+#else
+                void * p = nullptr;
+                if (posix_memalign(&p, std::max<size_t>(align_max, 4096), slot_size) == 0) {
+                    ps.buf = (uint8_t *) p;
+                }
+#endif
+            }
+            for (int32_t i = 0; i < n_prefetch_threads; ++i) {
+                prefetch_workers.emplace_back([this] { prefetch_worker(); });
+            }
+        }
+        LLAMA_LOG_INFO("%s: reading the uploaded experts with direct I/O, %d threads, %d pinned slots of %zu MiB per device (async L+1 prefetch: %s, %d x %zu MiB)\n",
+                __func__, n_threads, n_slots, slot_size/1024/1024, prefetch_enabled ? "on" : "off", n_prefetch_slots, slot_size/1024/1024);
 #else
         GGML_UNUSED(model);
         GGML_UNUSED(backends);
@@ -617,9 +668,27 @@ struct moe_cache_reader {
             std::lock_guard<std::mutex> lock(mutex);
             stop = true;
         }
+        {
+            std::lock_guard<std::mutex> lock(prefetch_mutex);
+            prefetch_stop = true;
+        }
         cv_work.notify_all();
+        cv_prefetch.notify_all();
         for (auto & t : workers) {
             t.join();
+        }
+        for (auto & t : prefetch_workers) {
+            t.join();
+        }
+        for (auto & ps : prefetch_ring) {
+            if (ps.buf != nullptr) {
+#ifdef _WIN32
+                _aligned_free(ps.buf);
+#else
+                std::free(ps.buf);
+#endif
+                ps.buf = nullptr;
+            }
         }
         // the backends may already be freed, the events belong to the devices
         for (auto & [backend, st] : stages) {
@@ -694,6 +763,129 @@ struct moe_cache_reader {
 #endif
     }
 
+    bool try_consume_prefetch(const piece & p) {
+        if (!prefetch_enabled || prefetch_ring.empty() || p.buf == nullptr) {
+            return false;
+        }
+        std::lock_guard<std::mutex> lock(prefetch_mutex);
+        for (auto & ps : prefetch_ring) {
+            if (ps.valid && ps.ready && !ps.inflight &&
+                    ps.fd == p.fd && ps.offs == p.offs && ps.size == p.size && ps.buf != nullptr) {
+                std::memcpy(p.buf, ps.buf, p.n_need);
+                ps.valid = false;
+                ps.ready = false;
+                prefetch_hits++;
+                prefetch_bytes += p.n_need;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void prefetch_worker() {
+        for (;;) {
+            int32_t idx = -1;
+            piece p = {};
+            {
+                std::unique_lock<std::mutex> lock(prefetch_mutex);
+                cv_prefetch.wait(lock, [&] { return prefetch_stop || !prefetch_queue.empty(); });
+                if (prefetch_stop) {
+                    return;
+                }
+                idx = prefetch_queue.front();
+                prefetch_queue.pop_front();
+                auto & ps = prefetch_ring[idx];
+                if (!ps.valid || ps.buf == nullptr) {
+                    continue;
+                }
+                ps.inflight = true;
+                p.fd     = ps.fd;
+                p.offs   = ps.offs;
+                p.size   = ps.size;
+                p.n_need = ps.n_need;
+                p.align  = ps.align;
+                p.buf    = ps.buf;
+            }
+            const bool res = read_piece(p);
+            {
+                std::lock_guard<std::mutex> lock(prefetch_mutex);
+                auto & ps = prefetch_ring[idx];
+                ps.inflight = false;
+                if (res && ps.valid) {
+                    ps.ready = true;
+                } else {
+                    ps.valid = false;
+                    ps.ready = false;
+                }
+            }
+        }
+    }
+
+    void schedule_prefetch(const uint8_t * src, size_t size) {
+        if (!ok || !prefetch_enabled || prefetch_ring.empty() || size == 0) {
+            return;
+        }
+        const file * f = find(src, size);
+        if (f == nullptr) {
+            return;
+        }
+        std::lock_guard<std::mutex> lock(prefetch_mutex);
+        for (size_t done = 0; done < size; ) {
+            const size_t offs   = (size_t) (src - f->addr) + done;
+            const size_t skew   = offs & (f->align - 1);
+            const size_t n      = std::min(size - done, slot_size - skew);
+            const size_t n_read = GGML_PAD(skew + n, f->align);
+            const size_t start  = offs - skew;
+            const size_t n_need = std::min(n_read, f->size - start);
+            done += n;
+
+            // skip if already resident or in-flight
+            bool exists = false;
+            for (const auto & ps : prefetch_ring) {
+                if (ps.valid && ps.fd == f->fd && ps.offs == start && ps.size == n_read) {
+                    exists = true;
+                    break;
+                }
+            }
+            if (exists) {
+                continue;
+            }
+            // pick an empty slot, else evict the oldest ready (non-inflight) slot
+            int32_t victim = -1;
+            uint64_t best_gen = UINT64_MAX;
+            for (int32_t i = 0; i < (int32_t) prefetch_ring.size(); ++i) {
+                const auto & ps = prefetch_ring[i];
+                if (ps.buf == nullptr || ps.inflight) {
+                    continue;
+                }
+                if (!ps.valid) {
+                    victim = i;
+                    break;
+                }
+                if (ps.ready && ps.gen < best_gen) {
+                    best_gen = ps.gen;
+                    victim = i;
+                }
+            }
+            if (victim < 0) {
+                break;
+            }
+            auto & ps = prefetch_ring[victim];
+            ps.fd     = f->fd;
+            ps.offs   = start;
+            ps.size   = n_read;
+            ps.n_need = n_need;
+            ps.align  = f->align;
+            ps.gen    = ++prefetch_gen;
+            ps.valid  = true;
+            ps.ready  = false;
+            ps.inflight = false;
+            prefetch_queue.push_back(victim);
+            prefetch_issued++;
+            cv_prefetch.notify_one();
+        }
+    }
+
     void worker() {
         std::unique_lock<std::mutex> lock(mutex);
         for (;;) {
@@ -704,7 +896,7 @@ struct moe_cache_reader {
             const size_t i = n_taken++;
             const piece p = pieces[i];
             lock.unlock();
-            const bool res = read_piece(p);
+            const bool res = try_consume_prefetch(p) || read_piece(p);
             lock.lock();
             state[i] = res ? 1 : 2;
             cv_done.notify_all();
@@ -713,6 +905,7 @@ struct moe_cache_reader {
 
     // the ranges outside of the mappings with direct I/O are uploaded from their source
     void upload(ggml_backend_t backend, const std::vector<range> & ranges) {
+        const auto t_upload_start = std::chrono::steady_clock::now();
         const auto it = stages.find(backend);
         if (!ok || it == stages.end()) {
             for (const range & r : ranges) {
@@ -791,6 +984,7 @@ struct moe_cache_reader {
         }
 
         st.next = (st.next + n_disp) % st.slots.size();
+        upload_stall_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_upload_start).count();
     }
 };
 
@@ -1018,6 +1212,7 @@ struct llama_moe_cache::impl {
         std::vector<int32_t> cpu_experts;   // experts set in cpu_map
         uint32_t cpu_acc = 0;               // fraction of a miss carried over to the next plan, in 1/65536
         int32_t n_used = 0;                 // experts selected per token by the graph, set by build_lookup
+        std::vector<int32_t> last_misses;   // recently missed experts for cross-layer async L+1 prefetch
         std::vector<ggml_tensor *> experts; // host expert tensors, in the order of the banks
         std::vector<std::array<std::vector<float>, LLAMA_MOE_CACHE_SCALE_COUNT>> scales;
     };
@@ -1954,6 +2149,36 @@ struct llama_moe_cache::impl {
             uploads.clear();
         }
 
+        // record misses for this layer and asynchronously prefetch layer L+1's likely misses while layer L computes
+        l.last_misses.clear();
+        l.last_misses.reserve(fills.size());
+        for (const auto & f : fills) {
+            l.last_misses.push_back(f.expert);
+        }
+        if (reader && reader->prefetch_enabled && il + 1 < (int32_t) layers.size()) {
+            const layer & ln = layers[il + 1];
+            if (ln.ig == l.ig && !ln.last_misses.empty()) {
+                const int32_t * slots_next = g.lru.slot_map[il + 1];
+                int32_t queued = 0;
+                for (int32_t e : ln.last_misses) {
+                    if (queued >= moe_cache_reader::n_prefetch_slots) {
+                        break;
+                    }
+                    if (slots_next != nullptr && e >= 0 && e < g.lru.n_expert && slots_next[e] < g.n_slots) {
+                        continue; // already resident
+                    }
+                    for (size_t ip = 0; ip < ln.experts.size(); ++ip) {
+                        const ggml_tensor * wn = ln.experts[ip];
+                        if (!pins.has(wn)) {
+                            const size_t esz = wn->nb[2];
+                            reader->schedule_prefetch((const uint8_t *) wn->data + (size_t) e * esz, esz);
+                        }
+                    }
+                    queued++;
+                }
+            }
+        }
+
         stats & st = ids.size() <= (size_t) 8*n_expert_used ? stats_small : stats_large;
         st.hits   += n_hit;
         st.misses += fills.size() + cpu.size();
@@ -1981,7 +2206,10 @@ struct llama_moe_cache::impl {
             LLAMA_LOG_INFO("llama_moe_cache: large batches: %zu experts copied from the cache, %.2f MiB\n", stats_copy.hits, stats_copy.bytes/1024.0/1024.0);
         }
         if (reader) {
-            LLAMA_LOG_INFO("llama_moe_cache: direct I/O: %.2f MiB read%s\n", reader->bytes/1024.0/1024.0, reader->ok ? "" : ", disabled after a failed read");
+            LLAMA_LOG_INFO("llama_moe_cache: direct I/O: %.2f MiB read, upload_stall=%.1f ms, prefetch issued=%zu hits=%zu (%.2f MiB)%s\n",
+                reader->bytes/1024.0/1024.0, reader->upload_stall_ms,
+                reader->prefetch_issued, reader->prefetch_hits, reader->prefetch_bytes/1024.0/1024.0,
+                reader->ok ? "" : ", disabled after a failed read");
         }
     }
 };

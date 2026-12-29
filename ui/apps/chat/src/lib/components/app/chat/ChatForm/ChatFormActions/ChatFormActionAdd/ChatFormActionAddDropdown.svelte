@@ -3,7 +3,7 @@
 	import * as DropdownMenu from '@ggml-org/llama-ui/ui/dropdown-menu';
 	import * as Tooltip from '@ggml-org/llama-ui/ui/tooltip';
 	import { cn } from '@ggml-org/llama-ui/utils';
-	import { AudioLines, Clapperboard, Film, Folder, Image, MessageSquare, Music, Paperclip, Plus } from '@lucide/svelte';
+	import { AudioLines, Clapperboard, FileAudio, Film, Folder, Image, MessageSquare, Music, Paperclip, Plus } from '@lucide/svelte';
 	import {
 		ChatFormActionAddMcpServersSubmenu,
 		ChatFormActionAddToolsRow
@@ -151,6 +151,22 @@
 
 				<span>{ATTACHMENT_MENU_TEXT.SYSTEM_MESSAGE}</span>
 			</DropdownMenu.Item>
+
+			{#if chatFormActions.onTranscribeAudioFile}
+				<DropdownMenu.Item
+					class="flex cursor-pointer items-center gap-2"
+					data-voice-action="transcribe_file"
+					onclick={() => {
+						suppressCloseAutoFocus = true;
+						dropdownOpen = false;
+						chatFormActions.onTranscribeAudioFile?.();
+					}}
+				>
+					<FileAudio class={ICON_CLASS_DEFAULT} />
+
+					<span>Transcribe audio file</span>
+				</DropdownMenu.Item>
+			{/if}
 
 			{#if computerOn && chatFormActions.onWorkingDirectoryClick}
 				<DropdownMenu.Item

@@ -94,6 +94,7 @@
 	import { onMount, tick, untrack } from 'svelte';
 	import type { ClassValue } from 'svelte/elements';
 	import { toast } from 'svelte-sonner';
+	import { VoiceService } from '#lib/services/voice.service.ts';
 
 	interface Props {
 		// Data
@@ -756,6 +757,37 @@
 		fileInputRef?.click();
 	}
 
+	let audioTranscribeInputRef: HTMLInputElement | undefined = $state();
+	let isTranscribingAudioFile = $state(false);
+
+	function handleTranscribeAudioTrigger() {
+		audioTranscribeInputRef?.click();
+	}
+
+	async function handleTranscribeAudioSelect(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file || isTranscribingAudioFile) return;
+		isTranscribingAudioFile = true;
+		try {
+			const text = await VoiceService.transcribeFile(file, {
+				filename: file.name,
+				model: serverStore.isRouterMode ? (modelsStore.selectedModelName ?? undefined) : undefined
+			});
+			if (text) {
+				value = value.trim() ? `${value.trim()} ${text}` : text;
+				toast.success('Audio transcribed');
+			} else {
+				toast.error('No speech detected in audio file');
+			}
+		} catch (e) {
+			toast.error(e instanceof Error ? e.message : 'Audio transcription failed');
+		} finally {
+			isTranscribingAudioFile = false;
+		}
+	}
+
 	function handleFileRemove(fileId: string) {
 		if (fileId.startsWith('attachment-')) {
 			const index = parseInt(fileId.replace('attachment-', ''), 10);
@@ -1023,6 +1055,14 @@
 {/snippet}
 
 <ChatFormInputFileInputInvisible bind:this={fileInputRef} onFileSelect={handleFileSelect} />
+<input
+	accept="audio/*"
+	bind:this={audioTranscribeInputRef}
+	class="hidden"
+	data-voice-transcribe-input
+	onchange={(e) => void handleTranscribeAudioSelect(e)}
+	type="file"
+/>
 
 <form
 	class={[
@@ -1247,6 +1287,7 @@
 							}}
 							onFileUpload={handleFileUpload}
 							onFilesSelect={handleFileSelect}
+							onTranscribeAudioFile={handleTranscribeAudioTrigger}
 							onMicClick={handleMicClick}
 							{onStop}
 							onSystemModeExit={systemMode ? onSystemModeExit : undefined}

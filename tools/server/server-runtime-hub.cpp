@@ -15700,6 +15700,22 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
             server_memory_archive::identity scope;
             std::string error;
             if (!server_output_origin_scope::resolve(archive, headers, body, scope, error)) return fail(400, error);
+            if (action == "search") {
+                const std::string query = body.value("query", std::string());
+                const int64_t lim = std::clamp<int64_t>(body.value("limit", int64_t(8)), 1, 50);
+                if (query.empty()) return fail(400, "query is required");
+                const auto hits = archive.search(scope, scope.branch_id, query, {}, static_cast<size_t>(lim), error);
+                if (!error.empty()) return fail(400, error);
+                nlohmann::json items = nlohmann::json::array();
+                for (const auto & h : hits) {
+                    items.push_back({{"source_id", h.source_id}, {"role", h.role}, {"kind", h.kind},
+                            {"text", h.text}, {"byte_offset", h.byte_offset}, {"rank_source", h.rank_source}});
+                }
+                reply.body = nlohmann::json{{"ok", true}, {"profile_id", scope.profile_id},
+                        {"conversation_id", scope.conversation_id}, {"branch_id", scope.branch_id},
+                        {"hits", std::move(items)}}.dump();
+                return reply;
+            }
             if (action == "adopt_current_readers") {
                 const auto principal = dod_gate_.authenticate(bearer_credential(headers));
                 if (!principal || principal.role() != "reviewer") return fail(403, "archive adoption requires an authenticated operator");

@@ -396,6 +396,8 @@ export interface ChatFormActionsContext {
 	readonly hasVideoModality: boolean;
 	readonly hasVisionModality: boolean;
 	onFileUpload?: () => void;
+	/** Triggers an audio-file picker that transcribes via VoiceService.transcribeFile(). */
+	onTranscribeAudioFile?: () => void;
 	/** Adds files picked outside the form's own file input, such as the camera or photo library. */
 	onFilesSelect?: (files: File[]) => void;
 	onSystemPromptClick?: () => void;

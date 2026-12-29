@@ -14,6 +14,7 @@
 	import { getChatMessageEditContext } from '#lib/contexts/index.ts';
 	import { MessageRole } from '#lib/enums/index.ts';
 	import { useProcessingState } from '#lib/hooks/use-processing-state.svelte.ts';
+	import { VoiceService } from '#lib/services/voice.service.ts';
 	import {
 		chatStore,
 		missionsStore,
@@ -22,6 +23,8 @@
 		settingsStore
 	} from '#lib/stores/index.ts';
 	import { hasAgenticContent, modelLoadProgressText } from '#lib/utils/index.ts';
+	import { onDestroy } from 'svelte';
+	import { toast } from 'svelte-sonner';
 
 	interface Props {
 		class?: string;
@@ -52,6 +55,67 @@
 	let isRouter = $derived(serverStore.isRouterMode);
 
 	let showRawOutput = $state(false);
+	let isReadingAloud = $state(false);
+	let isSpeechPlaying = $state(false);
+	let speechAbort: AbortController | null = null;
+	let speechAudio: HTMLAudioElement | null = null;
+	let speechUrl: string | null = null;
+
+	function stopSpeech() {
+		if (speechAbort) {
+			speechAbort.abort();
+			speechAbort = null;
+		}
+		if (speechAudio) {
+			speechAudio.pause();
+			speechAudio.src = '';
+			speechAudio = null;
+		}
+		if (speechUrl) {
+			URL.revokeObjectURL(speechUrl);
+			speechUrl = null;
+		}
+		isReadingAloud = false;
+		isSpeechPlaying = false;
+	}
+
+	async function handleReadAloud() {
+		if (isReadingAloud || isSpeechPlaying) {
+			stopSpeech();
+			return;
+		}
+		const text = (message.content ?? '').trim();
+		if (!text) return;
+		const ctrl = new AbortController();
+		speechAbort = ctrl;
+		isReadingAloud = true;
+		try {
+			const result = await VoiceService.synthesizeSpeech(text, {
+				autoplay: true,
+				signal: ctrl.signal
+			});
+			if (ctrl.signal.aborted) {
+				URL.revokeObjectURL(result.url);
+				return;
+			}
+			speechUrl = result.url;
+			isReadingAloud = false;
+			if (result.audio) {
+				speechAudio = result.audio;
+				isSpeechPlaying = true;
+				result.audio.addEventListener('ended', stopSpeech, { once: true });
+				result.audio.addEventListener('error', stopSpeech, { once: true });
+			} else {
+				stopSpeech();
+			}
+		} catch (e) {
+			if (ctrl.signal.aborted) return;
+			stopSpeech();
+			toast.error(e instanceof Error ? e.message : 'Speech synthesis failed');
+		}
+	}
+
+	onDestroy(stopSpeech);
 
 	// A reply that ran the agentic loop ( it called tools ) is an Agent Trace;
 	// a basic chat reply is just its reasoning and its answer. A live reply
@@ -241,10 +305,13 @@
 		<div class={isLastAssistantMessage ? undefined : 'message-meta'}>
 			<ChatMessageActionIcons
 				actionsPosition="left"
+				{isReadingAloud}
+				{isSpeechPlaying}
 				justify="start"
 				onContinue={currentConfig.enableContinueGeneration ? onContinue : undefined}
 				onMakeMission={() => missionsStore.seedFromMessage(message.content, 'assistant')}
 				onRawOutputToggle={(enabled) => (showRawOutput = enabled)}
+				onReadAloud={message.content?.trim() ? () => void handleReadAloud() : undefined}
 				{onRegenerate}
 				rawOutputEnabled={showRawOutput}
 				showRawOutputSwitch={currentConfig.showRawOutputSwitch}

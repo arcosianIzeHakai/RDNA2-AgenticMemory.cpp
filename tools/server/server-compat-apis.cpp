@@ -817,7 +817,7 @@ static server_http_res_ptr handle_openai_images(
 }
 
 static common_json mcp_handle_one(const common_json & rpc, const server_http_req & req,
-        const common_params & params, server_tools & tools, bool & is_notification) {
+        const common_params & params, server_tools & tools, const compat_dispatch & dispatch, bool & is_notification) {
     is_notification = false;
     const bool has_id = rpc.is_object() && rpc.contains("id") && !rpc.at("id").is_null();
     const common_json id = has_id ? rpc.at("id") : common_json(nullptr);
@@ -877,6 +877,46 @@ static common_json mcp_handle_one(const common_json & rpc, const server_http_req
                 });
             }
         }
+        // Curated runtime MCP tools routed strictly through existing /v1/runtime handlers
+        // with the caller's exact scope/auth/reviewer headers forwarded unchanged.
+        mcp_tools.push_back({
+            {"name", "archive_search"},
+            {"description", "Search the caller-scoped conversation archive (no cross-profile access)."},
+            {"inputSchema", {
+                {"type", "object"},
+                {"properties", {
+                    {"query", {{"type", "string"}, {"description", "Search query text"}}},
+                    {"limit", {{"type", "integer"}, {"description", "Max results (1-50, default 8)"}}},
+                }},
+                {"required", common_json::array({"query"})},
+            }},
+        });
+        mcp_tools.push_back({
+            {"name", "definition_of_done_verify"},
+            {"description", "Check or reviewer-verify a task definition-of-done gate via /v1/runtime/definition-of-done."},
+            {"inputSchema", {
+                {"type", "object"},
+                {"properties", {
+                    {"task_id", {{"type", "string"}, {"description", "Task identifier"}}},
+                    {"action", {{"type", "string"}, {"description", "status | declare | verify (verify requires reviewer auth)"}}},
+                    {"criteria", {{"type", "array"}}},
+                    {"verdicts", {{"type", "object"}}},
+                }},
+                {"required", common_json::array({"task_id"})},
+            }},
+        });
+        mcp_tools.push_back({
+            {"name", "dream_trigger"},
+            {"description", "Trigger a scoped memory consolidation / dream cycle via /v1/runtime/dream."},
+            {"inputSchema", {
+                {"type", "object"},
+                {"properties", {
+                    {"action", {{"type", "string"}, {"description", "dream | plan-consolidation | adapters"}}},
+                    {"min_promoted", {{"type", "integer"}}},
+                    {"min_mean_quality", {{"type", "number"}}},
+                }},
+            }},
+        });
         return {{"jsonrpc", "2.0"}, {"id", id}, {"result", {{"tools", std::move(mcp_tools)}}}};
     }
     if (method == "tools/call") {
@@ -888,6 +928,68 @@ static common_json mcp_handle_one(const common_json & rpc, const server_http_req
         const common_json args = rparams.contains("arguments") && rparams.at("arguments").is_object()
             ? rparams.at("arguments")
             : common_json::object();
+        // Route curated runtime MCP tools through /v1/runtime with exact caller headers/scope.
+        // Reject cross-scope overrides in arguments if caller supplied header scope.
+        if (tname == "archive_search" || tname == "definition_of_done_verify" || tname == "dream_trigger") {
+            if (!dispatch.post_runtime_endpoint) {
+                return make_err(-32000, "runtime endpoint unavailable");
+            }
+            const auto header_val = [&](const std::string & wanted) -> std::string {
+                for (const auto & kv : req.headers) {
+                    std::string k = kv.first;
+                    std::transform(k.begin(), k.end(), k.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+                    if (k == wanted) return kv.second;
+                }
+                return {};
+            };
+            const std::string h_prof = header_val("x-llama-profile-id");
+            const std::string h_conv = header_val("x-llama-conversation-id");
+            if (!h_prof.empty() && args.contains("profile_id") && args.at("profile_id").is_string() &&
+                    args.at("profile_id").get<std::string>() != h_prof) {
+                return {{"jsonrpc", "2.0"}, {"id", id}, {"result", {
+                    {"content", common_json::array({{{"type", "text"}, {"text", R"({"ok":false,"error":"cross-profile scope rejected"})"}}})},
+                    {"isError", true},
+                }}};
+            }
+            if (!h_conv.empty() && args.contains("conversation_id") && args.at("conversation_id").is_string() &&
+                    args.at("conversation_id").get<std::string>() != h_conv) {
+                return {{"jsonrpc", "2.0"}, {"id", id}, {"result", {
+                    {"content", common_json::array({{{"type", "text"}, {"text", R"({"ok":false,"error":"cross-conversation scope rejected"})"}}})},
+                    {"isError", true},
+                }}};
+            }
+            std::string rt_path;
+            common_json rt_body = args;
+            if (tname == "archive_search") {
+                rt_path = "/v1/runtime/archive/maintenance";
+                rt_body["action"] = "search";
+                if (!h_prof.empty()) rt_body["profile_id"] = h_prof;
+                if (!h_conv.empty()) rt_body["conversation_id"] = h_conv;
+            } else if (tname == "definition_of_done_verify") {
+                rt_path = "/v1/runtime/definition-of-done";
+                if (!rt_body.contains("action")) rt_body["action"] = "status";
+                if (!h_prof.empty()) rt_body["profile_id"] = h_prof;
+                if (!h_conv.empty()) rt_body["conversation_id"] = h_conv;
+            } else {
+                rt_path = "/v1/runtime/dream";
+                if (!rt_body.contains("action")) rt_body["action"] = "dream";
+                if (!h_prof.empty()) rt_body["profile_id"] = h_prof;
+                if (!h_conv.empty()) rt_body["conversation_id"] = h_conv;
+            }
+            auto rreq = make_forwarded_req(req, rt_path, rt_body.dump());
+            auto rres = dispatch.post_runtime_endpoint(rreq);
+            if (!rres) return make_err(-32000, "runtime dispatch returned no response");
+            const std::string raw = collect_response_body(*rres);
+            bool is_err = (rres->status != 200);
+            try {
+                const auto p = common_json::parse(raw);
+                if (p.is_object() && p.contains("ok") && p.at("ok").is_boolean() && !p.at("ok").get<bool>()) is_err = true;
+            } catch (...) {}
+            return {{"jsonrpc", "2.0"}, {"id", id}, {"result", {
+                {"content", common_json::array({{{"type", "text"}, {"text", raw}}})},
+                {"isError", is_err},
+            }}};
+        }
         const common_json dispatch_body = {
             {"tool", tname},
             {"params", args},
@@ -1200,7 +1302,7 @@ void server_register_compat_apis(
     // ------------------------------------------------------------------
     // MCP Streamable HTTP (delegates straight to existing /tools handler)
     // ------------------------------------------------------------------
-    ctx_http.post("/mcp", [&params, &tools](const server_http_req & req) {
+    ctx_http.post("/mcp", [&params, &tools, dispatch](const server_http_req & req) {
         common_json parsed;
         try {
             parsed = common_json::parse(req.body);
@@ -1211,7 +1313,7 @@ void server_register_compat_apis(
             common_json replies = common_json::array();
             for (const auto & item : parsed) {
                 bool is_notif = false;
-                auto r = mcp_handle_one(item, req, params, tools, is_notif);
+                auto r = mcp_handle_one(item, req, params, tools, dispatch, is_notif);
                 if (!is_notif) replies.push_back(std::move(r));
             }
             if (replies.empty()) {
@@ -1222,7 +1324,7 @@ void server_register_compat_apis(
             return json_res(200, replies);
         }
         bool is_notif = false;
-        auto reply = mcp_handle_one(parsed, req, params, tools, is_notif);
+        auto reply = mcp_handle_one(parsed, req, params, tools, dispatch, is_notif);
         if (is_notif) {
             auto res = std::make_unique<server_http_res>();
             res->status = 202;

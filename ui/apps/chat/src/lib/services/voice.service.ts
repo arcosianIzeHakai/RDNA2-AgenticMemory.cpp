@@ -15,7 +15,16 @@ import {
 } from '#lib/constants/index.ts';
 import type { SettingsConfigType } from '#lib/types/index.ts';
 import { getAuthHeaders } from '#lib/utils/api-headers.ts';
+import {
+	mediaArtifacts,
+	mediaJob,
+	mediaPreview,
+	mediaReceipt,
+	mediaRecord,
+	mediaTerminal
+} from '#lib/utils/media-generation.mjs';
 import { serverUrl } from '#lib/utils/server-config.ts';
+import { RuntimeService } from './runtime.service.ts';
 
 /** What a feature asks of the voice wiring, besides the settings. */
 export interface VoiceSessionRequest {
@@ -134,5 +143,145 @@ export class VoiceService {
 							model: request.isRouter && request.model ? request.model : undefined
 						}
 		};
+	}
+
+	/**
+	 * File-upload fallback for mic-less environments: submits an audio File/Blob
+	 * to POST /v1/audio/transcriptions using the active server and auth headers.
+	 */
+	static async transcribeFile(
+		file: Blob,
+		options: { filename?: string; model?: string; language?: string; signal?: AbortSignal } = {}
+	): Promise<string> {
+		const { context } = VoiceService.serverContext();
+		const form = new FormData();
+		form.append('file', file, options.filename ?? 'upload.wav');
+		if (options.model) form.append('model', options.model);
+		if (options.language) form.append('language', options.language);
+		form.append('response_format', 'json');
+		const headers = { ...context.getHeaders?.() };
+		for (const k of Object.keys(headers)) {
+			if (k.toLowerCase() === 'content-type') delete headers[k];
+		}
+		const res = await fetch(context.resolveUrl('/v1/audio/transcriptions'), {
+			method: 'POST',
+			headers,
+			body: form,
+			signal: options.signal
+		});
+		if (!res.ok) {
+			throw new VoiceTranscriptionError(await res.text(), res.status);
+		}
+		const data = (await res.json()) as { text?: unknown };
+		if (typeof data?.text !== 'string') {
+			throw new VoiceTranscriptionError('No transcript returned by server', res.status);
+		}
+		return data.text.trim();
+	}
+
+	/**
+	 * Synthesizes reply text and returns playable audio bytes.
+	 * Defaults to the server-owned /v1/runtime media.generate_speech pipeline
+	 * (Kokoro / Qwen3-TTS, zero extra LLM load). Pass `model` to call the
+	 * OpenAI-compatible POST /v1/audio/speech route directly instead.
+	 */
+	static async synthesizeSpeech(
+		text: string,
+		options: {
+			model?: string;
+			profileId?: string;
+			voice?: string;
+			responseFormat?: 'wav' | 'mp3';
+			autoplay?: boolean;
+			signal?: AbortSignal;
+		} = {}
+	): Promise<{ blob: Blob; url: string; audio?: HTMLAudioElement; jobId?: string }> {
+		const trimmed = text.trim();
+		if (!trimmed) {
+			throw new VoiceTranscriptionError('No text to speak', 400);
+		}
+		let blob: Blob;
+		let jobId: string | undefined;
+
+		if (options.model) {
+			const { context } = VoiceService.serverContext();
+			const headers = { ...context.getHeaders?.(), 'Content-Type': 'application/json' };
+			const res = await fetch(context.resolveUrl('/v1/audio/speech'), {
+				method: 'POST',
+				headers,
+				body: JSON.stringify({
+					input: trimmed,
+					model: options.model,
+					voice: options.voice,
+					response_format: options.responseFormat ?? 'wav'
+				}),
+				signal: options.signal
+			});
+			if (!res.ok) {
+				throw new VoiceTranscriptionError(await res.text(), res.status);
+			}
+			blob = await res.blob();
+		} else {
+			const params: Record<string, unknown> = { prompt: trimmed };
+			if (options.profileId) params.profile_id = options.profileId;
+			if (options.voice) params.speaker = options.voice;
+			const submit = mediaRecord(await RuntimeService.postOp('media.generate_speech', params));
+			const id = mediaReceipt(submit);
+			if (submit.ok !== true || !id) {
+				throw new VoiceTranscriptionError(
+					String(submit.error || 'No speech profile configured — set one up in Settings → Media generation.'),
+					400
+				);
+			}
+			jobId = id;
+			const abortHandler = () => {
+				void RuntimeService.postOp('media.cancel', { job_id: id }).catch(() => {});
+			};
+			options.signal?.addEventListener('abort', abortHandler, { once: true });
+			try {
+				let terminalJob: ReturnType<typeof mediaJob> = null;
+				for (let attempt = 0; attempt < 240; attempt++) {
+					if (options.signal?.aborted) {
+						throw new DOMException('Speech synthesis aborted', 'AbortError');
+					}
+					const statusAnswer = await RuntimeService.postOp('media.status', { job_id: id });
+					const next = mediaJob(statusAnswer);
+					if (next && mediaTerminal(next.state)) {
+						terminalJob = next;
+						break;
+					}
+					await new Promise((resolve) => setTimeout(resolve, 400));
+				}
+				if (!terminalJob) {
+					throw new VoiceTranscriptionError('Speech synthesis timed out', 504);
+				}
+				if (terminalJob.state !== 'completed' && terminalJob.state !== 'succeeded') {
+					throw new VoiceTranscriptionError(
+						String(terminalJob.error || `Speech job ended in state: ${terminalJob.state}`),
+						500
+					);
+				}
+				const artifacts = mediaArtifacts(terminalJob);
+				if (artifacts.length === 0) {
+					throw new VoiceTranscriptionError('Speech job produced no audio artifact', 500);
+				}
+				const artReply = await RuntimeService.postOp('media.artifact', { job_id: id, index: 0 });
+				const dataUrl = mediaPreview(artReply);
+				if (!dataUrl) {
+					throw new VoiceTranscriptionError('Could not load speech audio artifact', 500);
+				}
+				blob = await (await fetch(dataUrl)).blob();
+			} finally {
+				options.signal?.removeEventListener('abort', abortHandler);
+			}
+		}
+
+		const url = URL.createObjectURL(blob);
+		if (options.autoplay && typeof Audio !== 'undefined') {
+			const audio = new Audio(url);
+			void audio.play().catch(() => {});
+			return { blob, url, audio, jobId };
+		}
+		return { blob, url, jobId };
 	}
 }

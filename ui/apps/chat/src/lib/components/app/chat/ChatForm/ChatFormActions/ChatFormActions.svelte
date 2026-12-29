@@ -63,6 +63,7 @@
 		workingDirectory?: string | null;
 		onFileUpload?: () => void;
 		onFilesSelect?: (files: File[]) => void;
+		onTranscribeAudioFile?: () => void;
 		onMicClick?: () => void;
 		onStop?: () => void;
 		/** Leaves system message mode: the button sits at the very left of the row. */
@@ -98,6 +99,7 @@
 		onSystemModeExit,
 		onSystemPromptClick,
 		onToolsClick,
+		onTranscribeAudioFile,
 		onWorkingDirectoryChange,
 		onWorkingDirectoryClick,
 		showAddButton = true,
@@ -170,6 +172,9 @@
 		},
 		get onFileUpload() {
 			return onFileUpload;
+		},
+		get onTranscribeAudioFile() {
+			return onTranscribeAudioFile;
 		},
 		get onSystemPromptClick() {
 			return onSystemPromptClick;

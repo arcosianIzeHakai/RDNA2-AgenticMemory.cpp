@@ -1,8 +1,19 @@
 # Changelog
 
-## RDNA2 Windows HIP runtime v0.2.8 (Local Draft — Unpublished) - DFlash2 Q8_0 speculative decode, 64-tool chat latency cut, Group A defaults, and compat/vision/media/Argus fixes
+## RDNA2 Windows HIP runtime v0.2.8 (Local Draft — Unpublished) - RDNA2 Q8_0 FlashAttention fix (+38% @ 64K), DFlash2 Q8_0 speculative decode, 64-tool chat latency cut, Group A defaults, MCP/voice/watcher fixes, and compat/vision/media/Argus fixes
 
 > **Status:** Working-tree candidate only (`UNPUBLISHED`, no commit/push/tag/package). Base: `v0.2.7.1-RDNA2-Runtime` (`6803482c3`).
+
+- **Kernel Work & Runtime Extensions (`evidence/v028-kernel-work/summary.json`, Phases 0–9):**
+  - **Phase 1 (`GGML_CUDA_FA_QUANTS` fix):** `build/runtime-prod-hip/CMakeCache.txt` omitted `q8_0-q8_0`, `q8_0-q4_0`, `q8_0-q4_1`, `q4_0-q4_0`, `q4_0-q4_1`. Enabling them (`4,951/4,951` `FLASH_ATTN_EXT` PASS) lifted `Qwen3.5-9B.Q8_0` `d64k` decode `29.51 →` **`40.77 tok/s`** (**`+38.2%`**), `d24k` decode `40.22 →` **`45.30 tok/s`** (**`+12.6%`**), and `Moon-Beam-2` `pp512` **`+6.5%`**. Reverted `VEC_MAX_COLS=16` (`−3.9%` on `dflash2 d24k`) and `fattn-rdna2-tile.cuh` (`−17.3%/−29.1%` prefill; deleted).
+  - **Phase 2 (`phase2-gemm-mmq-vs-hpa.json`):** `Q8_0 × Q8_1` `sdot4` MMQ beats rocBLAS `HH_HPA` (`4.3×–6.8×` faster) and `HH` (`13/14` e2e) across all 14 generic 9B/35B shapes; no rocBLAS crossover added.
+  - **Phase 3 (`ggml/src/ggml-cuda/ggml-cuda.cu`):** RDNA2 `Q8_0` `MUL_MAT_ID` switches to `MMQ` at `avg_tpe >= 1.0` (`17/17` `q8_0` parity PASS; `e8_k2` `+9.0%` / `+42.7%` / `+88.7%` at `nt=4/6/8`).
+  - **Phase 4 (`src/llama-moe-cache.cpp`):** bounded `16 × 2 MiB` cross-layer async prefetch ring + telemetry (`3/3` bit-exact; order-controlled A-B-A neutral on host-RAM `mmap` path).
+  - **Phase 5 (`phase5-kv-recall.json`):** opt-in KV tiers (`q8_0/q8_0` default) pass `8/8` needle recall (`q4_0/q4_0` hits `46.67 / 43.29 tok/s`).
+  - **Phase 6 (`phase6-lora-spike.json`):** honest `NO_GO_IN_TREE_MODEL_LORA_TRAINER` spike.
+  - **Phase 7 (`server-runtime-hub.cpp`, `server-compat-apis.cpp`):** `archive/maintenance` `action="search"` + curated `archive_search`/`definition_of_done_verify`/`dream_trigger` on `POST /mcp` (`67` tools, `0.2.8`, 3/3 cross-scope rejections, zero new routes).
+  - **Phase 8 (`server-workspace-index.cpp`, `voice.service.ts`):** fixed default-ON workspace-watcher locking bug (`read_file_bytes` now opens with `FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE`; ignores `media-out`/`media-output`/`media-cache` and staging extensions `.tmp`/`.partial`/`.part`/`.lock`/WAL/SHM). Kokoro TTS via `/v1/runtime` now passes `ok: true` with watcher default-ON (`139,244` B RIFF/WAVE, `24 kHz`, `2.9 s`, non-silent); `voice.service.ts` helpers added (pending Vite `dist/` rebuild).
+  - **Phase 9 (`phase9-ctest.log`):** **`17/17`** targeted `ctest` PASS (`35.30 s`), incl. `test-storage-*` (`7/7`), `test-media-gen-handoff`, `test-workspace-index-bounds`, `test-moe-fit`, `test-feature-registry`, `test-episodic-anchors`, `test-argus-*` (`5/5`). Final `llama-server.exe`: `ebe0dd29…`.
 
 - **DFlash2 Q8_0 speculative decode (`tools/server/server-context.cpp`):** fixed two DFlash/DFlash2 conflicts in chat mode: (1) skip `embeddings_layer_inp_fraction` at init and inside `ensure_prefill_embedding_layer()` so DFlash owns `layer_inp_dev` with exact `ne[0]` (eliminates `dflash.cpp:227` assert); (2) skip transactional auto-SSD snapshot refusal via `auto_ssd_dflash_mode()` so `/v1/chat/completions` runs with full tools, archive, compaction, and live in-memory KV cache instead of HTTP `500`.
   - `/v1/completions` (`Qwen3.5-9B.Q8_0.gguf` + `qwen3.5-9b-dflash2-Q8_0.gguf`, `n_max=15`, `--load-mode dio`, `q8_0` KV): `prose` `48.07 → 62.70` (`1.30×`), `code` `48.09 → 89.78` (`1.87×`), `reasoning` `47.96 → 176.87 tok/s` (`3.69×`, `wall: 5.46s → 1.59s`).

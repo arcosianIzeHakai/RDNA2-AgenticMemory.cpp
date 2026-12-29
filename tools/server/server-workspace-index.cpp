@@ -70,9 +70,19 @@ std::string normalize_slashes(std::string s) {
 bool is_ignored_component(const std::string & name) {
     static const std::unordered_set<std::string> kIgnored = {
         ".git", ".hg", ".svn", "build", "node_modules", "target",
-        "__pycache__", ".venv", "venv", ".pytest_cache", ".vs"
+        "__pycache__", ".venv", "venv", ".pytest_cache", ".vs",
+        "media-out", "media-output", "media-cache"
     };
     return kIgnored.count(name) > 0;
+}
+
+bool is_transient_staging_ext(const fs::path & p) {
+    const std::string ext = to_lower(p.extension().string());
+    static const std::unordered_set<std::string> kTransient = {
+        ".tmp", ".partial", ".part", ".lock",
+        ".sqlite-wal", ".sqlite-shm", ".db-wal", ".db-shm"
+    };
+    return kTransient.count(ext) > 0;
 }
 
 bool path_has_ignored_segment(const std::string & rel_path) {
@@ -137,6 +147,53 @@ bool is_binary_buffer(const std::string & buf) {
 }
 
 bool read_file_bytes(const fs::path & p, std::string & out, std::string * err = nullptr) {
+#if defined(_WIN32)
+    // Allow concurrent writers, atomic renames (MoveFileExW), and deletes while indexing.
+    HANDLE h = CreateFileW(
+        p.c_str(),
+        GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr,
+        OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        if (err) {
+            *err = "failed to open file: " + p.string();
+        }
+        return false;
+    }
+    LARGE_INTEGER sz{};
+    if (!GetFileSizeEx(h, &sz) || sz.QuadPart < 0) {
+        CloseHandle(h);
+        if (err) {
+            *err = "failed to stat file: " + p.string();
+        }
+        return false;
+    }
+    out.resize(static_cast<size_t>(sz.QuadPart));
+    size_t total = 0;
+    while (total < out.size()) {
+        const size_t rem = out.size() - total;
+        const DWORD chunk = static_cast<DWORD>(std::min<size_t>(rem, 1u << 24));
+        DWORD got = 0;
+        if (!ReadFile(h, &out[total], chunk, &got, nullptr)) {
+            CloseHandle(h);
+            out.clear();
+            if (err) {
+                *err = "failed reading file: " + p.string();
+            }
+            return false;
+        }
+        if (got == 0) {
+            out.resize(total);
+            break;
+        }
+        total += got;
+    }
+    CloseHandle(h);
+    return true;
+#else
     std::ifstream ifs(p, std::ios::binary);
     if (!ifs) {
         if (err) {
@@ -161,6 +218,7 @@ bool read_file_bytes(const fs::path & p, std::string & out, std::string * err = 
         }
     }
     return true;
+#endif
 }
 
 int64_t get_file_mtime_ns(const fs::path & p) {
@@ -2990,7 +3048,7 @@ bool WorkspaceIndexer::index_file(const std::string & path, bool * reindexed_out
         return false;
     }
     std::string rel = normalize_rel_path(p.string());
-    if (path_has_ignored_segment(rel)) {
+    if (path_has_ignored_segment(rel) || is_transient_staging_ext(p)) {
         return false;
     }
     int64_t sz = static_cast<int64_t>(fs::file_size(p, ec));
@@ -4596,7 +4654,7 @@ bool ProactiveFileWatcher::handle_file_event(const std::string & abs_path, const
 #endif
     }
 
-    if (path_has_ignored_segment(rel)) {
+    if (path_has_ignored_segment(rel) || is_transient_staging_ext(p)) {
         return false;
     }
 

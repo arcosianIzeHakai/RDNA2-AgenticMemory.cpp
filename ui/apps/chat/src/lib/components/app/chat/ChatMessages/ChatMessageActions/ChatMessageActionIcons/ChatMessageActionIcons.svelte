@@ -3,7 +3,7 @@
 	import { Input } from '@ggml-org/llama-ui/ui/input';
 	import { Label } from '@ggml-org/llama-ui/ui/label';
 	import { Switch } from '@ggml-org/llama-ui/ui/switch';
-	import { ArrowRight, Copy, Edit, GitBranch, Radar, RefreshCw, Trash2 } from '@lucide/svelte';
+	import { ArrowRight, Copy, Edit, GitBranch, LoaderCircle, Radar, RefreshCw, Square, Trash2, Volume2 } from '@lucide/svelte';
 	import {
 		ActionIcon,
 		ChatMessageActionIconsBranchingControls,
@@ -21,6 +21,10 @@
 		onContinue?: () => void;
 		/** Seeds a mission draft from this message; absent when missions are not shown. */
 		onMakeMission?: () => void;
+		/** Synthesizes and plays this message via VoiceService.synthesizeSpeech(). */
+		onReadAloud?: () => void;
+		isReadingAloud?: boolean;
+		isSpeechPlaying?: boolean;
 		showRawOutputSwitch?: boolean;
 		rawOutputEnabled?: boolean;
 		onRawOutputToggle?: (enabled: boolean) => void;
@@ -32,10 +36,13 @@
 
 	let {
 		actionsPosition,
+		isReadingAloud = false,
+		isSpeechPlaying = false,
 		justify,
 		onContinue,
 		onMakeMission,
 		onRawOutputToggle,
+		onReadAloud,
 		onRegenerate,
 		rawOutputEnabled = false,
 		showRawOutputSwitch = false
@@ -113,6 +120,15 @@
 					icon={Radar}
 					onclick={onMakeMission}
 					tooltip="Make this a mission"
+				/>
+			{/if}
+
+			{#if onReadAloud}
+				<ActionIcon
+					class="{ACTION_ICON_PROPS.class} {isReadingAloud ? 'animate-spin' : ''}"
+					icon={isReadingAloud ? LoaderCircle : isSpeechPlaying ? Square : Volume2}
+					onclick={onReadAloud}
+					tooltip={isReadingAloud ? 'Generating speech…' : isSpeechPlaying ? 'Stop speech' : 'Read aloud'}
 				/>
 			{/if}
 

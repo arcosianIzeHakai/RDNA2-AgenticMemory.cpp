@@ -2511,7 +2511,15 @@ static bool ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor * 
         static_assert(MMVQ_MAX_BATCH_SIZE == MMVF_MAX_BATCH_SIZE);
         if (!use_mmq_few && ne2 <= MMVQ_MAX_BATCH_SIZE) {
             if (ggml_is_quantized(src0->type)) {
-                const int mmvq_mmid_max = get_mmvq_mmid_max_batch(src0->type, cc);
+                int mmvq_mmid_max = get_mmvq_mmid_max_batch(src0->type, cc);
+                if (GGML_CUDA_CC_IS_RDNA2(cc) && src0->type == GGML_TYPE_Q8_0 &&
+                        ne2 > 1 && ne02 > 0 && ne2 * ids->ne[0] >= ne02 &&
+                        ggml_cuda_should_use_mmq(src0->type, cc, ne12, /*n_experts=*/ne02)) {
+                    // Measured on RX 6800 XT across generic Q8_0 MoE shapes (Phase 3):
+                    // when average tokens/expert >= 1.0 (ne2 * k >= n_experts), MMQ beats MMVQ
+                    // by +8.8% (1.0), +41.9% (1.5), and +88.6% (2.0); below 1.0 MMVQ wins.
+                    mmvq_mmid_max = 0;
+                }
                 if (ne2 <= mmvq_mmid_max) {
                     const bool fold = scale_fold && ggml_cuda_should_fuse_mul_mat_vec_q(dst);
                     // RDNA2 per-shape autotuner (roadmap 1220), see ggml_cuda_mul_mat.
