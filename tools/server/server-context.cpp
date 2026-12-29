@@ -7840,13 +7840,39 @@ private:
         // device memory; it is disabled by --no-vram-preflight or
         // GGML_RDNA2_VRAM_PREFLIGHT=0.
         if (!common_vram_preflight(params_base)) {
+            // When moe_fit is enabled, it runs inside common_init_from_params()
+            // *after* this preflight and spills routed experts to host/NVMe
+            // with a VRAM ClassLRU cache. Check GGUF metadata cheaply (<5 ms)
+            // so oversized MoE models are not falsely refused before moe_fit
+            // can place them. Dense models stay strictly gated here.
+            bool defer_to_moe_fit = false;
+            if (params_base.moe_fit_plan && params_base.moe_fit_apply && !params_base.model.path.empty()) {
+                struct gguf_init_params gp = { /*.no_alloc =*/ true, /*.ctx =*/ nullptr };
+                if (gguf_context * g = gguf_init_from_file(params_base.model.path.c_str(), gp)) {
+                    const int64_t arch_id = gguf_find_key(g, "general.architecture");
+                    if (arch_id >= 0 && gguf_get_kv_type(g, arch_id) == GGUF_TYPE_STRING) {
+                        const std::string ec_key = std::string(gguf_get_val_str(g, arch_id)) + ".expert_count";
+                        const int64_t ec_id = gguf_find_key(g, ec_key.c_str());
+                        if (ec_id >= 0) {
+                            uint32_t n_exp = 0;
+                            if (gguf_get_kv_type(g, ec_id) == GGUF_TYPE_UINT32) n_exp = gguf_get_val_u32(g, ec_id);
+                            else if (gguf_get_kv_type(g, ec_id) == GGUF_TYPE_INT32 && gguf_get_val_i32(g, ec_id) > 0) n_exp = (uint32_t) gguf_get_val_i32(g, ec_id);
+                            if (n_exp > 0) {
+                                defer_to_moe_fit = true;
+                                SRV_INF("vram preflight: deferring MoE placement (%u experts) to common_moe_fit_run\n", n_exp);
+                            }
+                        }
+                    }
+                    gguf_free(g);
+                }
+            }
             // 1233 - weights on the GPU, KV elsewhere. When the KV cache is
             // what does not fit, the placement planner checks whether host
             // memory can hold it; if so, retry with the KV cache off the GPU
             // (offload_kqv = false) instead of refusing the whole model.
             bool retry_with_host_kv = false;
             common_vram_estimate estimate;
-            if (!params_base.no_kv_offload && common_vram_estimate_fill(params_base, estimate) &&
+            if (!defer_to_moe_fit && !params_base.no_kv_offload && common_vram_estimate_fill(params_base, estimate) &&
                     estimate.kv > 0 && estimate.weights + estimate.compute + estimate.overhead <= estimate.gpu_free) {
                 const uint64_t gpu_for_weights = estimate.gpu_free - estimate.compute - estimate.overhead;
                 const auto choice = server_placement::choose_kv_location(estimate.weights, estimate.kv,
@@ -7859,7 +7885,7 @@ private:
                             (unsigned long long) (estimate.host_free >> 20));
                 }
             }
-            if (!retry_with_host_kv || !common_vram_preflight(params_base)) {
+            if (!defer_to_moe_fit && (!retry_with_host_kv || !common_vram_preflight(params_base))) {
                 return false;
             }
         }
@@ -7929,8 +7955,18 @@ private:
         // configured layer fraction: the runtime feature is toggled per
         // request, and a mid-run scheduler growth spills ROCm memory under
         // WDDM, permanently slowing prefill and decode.
-        params_base.embeddings_layer_inp_fraction = (float) server_runtime_hub::RuntimeHub::instance()
-                .features().config("prefill_embedding_index").value("layer_fraction", 0.6);
+        // Skip when DFlash/DFlash2 is active: DFlash reads the exact extracted
+        // layer count from ctx_other's layer_inp_dev buffer, so an extra
+        // reserved layer mismatches n_embd_inp and trips dflash.cpp's assert.
+        const bool dflash_active =
+                std::find(params_base.speculative.types.begin(), params_base.speculative.types.end(),
+                        COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH) != params_base.speculative.types.end() ||
+                std::find(params_base.speculative.types.begin(), params_base.speculative.types.end(),
+                        COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH2) != params_base.speculative.types.end();
+        if (!dflash_active) {
+            params_base.embeddings_layer_inp_fraction = (float) server_runtime_hub::RuntimeHub::instance()
+                    .features().config("prefill_embedding_index").value("layer_fraction", 0.6);
+        }
         llama_init = common_init_from_params(params_base, false, reserve_tree ? 2 : 0);
 
         model_tgt = llama_init->model();
@@ -11319,6 +11355,12 @@ private:
         const auto &p=params_base.speculative;
         return spec && ctx_dft && draft_owns_state && !p.has_synth() && server_speculative_has_only_type(p.types,COMMON_SPECULATIVE_TYPE_DRAFT_MTP);
     }
+    bool auto_ssd_dflash_mode() const {
+        const auto & p = params_base.speculative;
+        return std::any_of(p.types.begin(), p.types.end(), [](auto t) {
+            return t == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH || t == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH2;
+        });
+    }
     bool auto_ssd_spec_supported() const {
         const auto &p=params_base.speculative;
         const bool requested=p.has_dft() || p.has_synth() || std::any_of(p.types.begin(),p.types.end(),[](auto t){return t!=COMMON_SPECULATIVE_TYPE_NONE;});
@@ -11556,6 +11598,17 @@ private:
                 return;
             }
             if(!auto_ssd_spec_supported()){
+                if (auto_ssd_dflash_mode()) {
+                    // DFlash/DFlash2 do not yet implement transactional draft-state
+                    // serialization; skip SSD snapshots cleanly instead of refusing
+                    // every /v1/chat/completions request with HTTP 500. Full tools,
+                    // archive, compaction, and live in-memory KV cache stay active.
+                    static std::atomic<bool> logged{false};
+                    if (!logged.exchange(true)) {
+                        SRV_WRN("%s", "automatic SSD skipped for draft-dflash/draft-dflash2 (no draft snapshot contract yet); continuing with live in-memory KV cache\n");
+                    }
+                    return;
+                }
                 refuse_preflight("requested speculative state mode is not qualified for transactional SSD snapshots");
                 SRV_WRN("%s","automatic SSD: requested speculative state mode is not qualified for transactional snapshots\n");return;
             }
@@ -13881,6 +13934,16 @@ private:
     }
 
     bool ensure_prefill_embedding_layer(const server_slot & slot) {
+        if (auto_ssd_dflash_mode()) {
+            // DFlash/DFlash2 owns ctx_tgt's layer_inp_dev buffer with exact
+            // extracted-layer count matching n_embd_inp; adding a mid-layer
+            // capture tensor mismatches ne[0] and asserts in dflash.cpp:227.
+            static std::atomic<bool> logged{false};
+            if (!logged.exchange(true)) {
+                SRV_INF("%s", "prefill embedding capture skipped for draft-dflash/draft-dflash2 (shared layer_inp_dev buffer)\n");
+            }
+            return false;
+        }
         auto & hub = server_runtime_hub::RuntimeHub::instance();
         if (!hub.features().is_enabled("prefill_embedding_index")) {
             disable_prefill_embedding_layer();
@@ -20181,13 +20244,28 @@ std::string server_routes::run_memory_worker_completion(const server_http_req & 
 }
 
 void server_routes::install_delegated_host() {
-    server_runtime_hub::RuntimeHub::instance().set_rlm_subcall_handler(
+    auto & hub = server_runtime_hub::RuntimeHub::instance();
+    hub.set_rlm_subcall_handler(
             [this](const std::string & prompt, const std::string & slice) {
                 return run_delegated_completion(prompt, slice);
             });
+    hub.set_single_delegated_completion(
+            [this](const std::string & prompt, std::string & output, int64_t & tokens, std::string & error) {
+                try {
+                    tokens = 0;
+                    output = run_delegated_completion(prompt, "", &tokens);
+                    return !output.empty();
+                } catch (const std::exception & e) {
+                    output.clear();
+                    tokens = 0;
+                    error = e.what();
+                    return false;
+                }
+            });
 }
 
-std::string server_routes::run_delegated_completion(const std::string & prompt, const std::string & slice) {
+std::string server_routes::run_delegated_completion(const std::string & prompt, const std::string & slice, int64_t * out_tokens) {
+    if (out_tokens) *out_tokens = 0;
     static std::atomic<uint64_t> next_sequence{0};
     static const std::function<bool()> never_stop = [] { return false; };
     const auto parent = server_delegation_scope::current;
@@ -20228,8 +20306,16 @@ std::string server_routes::run_delegated_completion(const std::string & prompt, 
     const auto & choice = result.at("choices").front();
     const auto content = json_value(choice.at("message"), "content", std::string());
     if (content.empty()) throw std::runtime_error("delegated main-context request returned no answer");
-    SRV_INF("delegated main-context sequence completed: conversation=%s context=%u archive=true compaction=normal wiped=true\n",
-            conversation.c_str(), meta->slot_n_ctx);
+    if (out_tokens && result.contains("usage") && result.at("usage").is_object()) {
+        const auto & u = result.at("usage");
+        int64_t total = json_value(u, "total_tokens", int64_t(0));
+        if (total <= 0) {
+            total = json_value(u, "prompt_tokens", int64_t(0)) + json_value(u, "completion_tokens", int64_t(0));
+        }
+        *out_tokens = std::max<int64_t>(0, total);
+    }
+    SRV_INF("delegated main-context sequence completed: conversation=%s context=%u archive=true compaction=normal wiped=true tokens=%lld\n",
+            conversation.c_str(), meta->slot_n_ctx, out_tokens ? (long long) *out_tokens : 0LL);
     return content;
 }
 

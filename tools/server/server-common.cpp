@@ -1930,6 +1930,9 @@ server_tokens tokenize_oai_content_array(const llama_vocab * vocab, mtmd_context
 
 // Build complete reusable boundaries from the same structured/template inputs.
 // Probes never mutate the actual chat session or its input/provenance parts.
+// Cache setup and tools_append prefixes keyed on exact template+tools+leading-prefix
+// identity so repeat turns skip up to 4 full Jinja renders of large tool schemas;
+// every cached prefix is still checked against actual `rendered` before use.
 static json msty_autossd_pre_prompt_metadata(
         const common_chat_templates * templates,
         const common_chat_templates_inputs & inputs,
@@ -1939,7 +1942,8 @@ static json msty_autossd_pre_prompt_metadata(
                    {"tool_schema_sha256", ""}, {"boundaries", json::array()}};
     try {
         const auto schema = nlohmann::json::parse((tools.is_array() ? tools : json::array()).dump()).dump();
-        result["tool_schema_sha256"] = hash_sha256_hex(schema.data(), schema.size());
+        const std::string tool_sha = hash_sha256_hex(schema.data(), schema.size());
+        result["tool_schema_sha256"] = tool_sha;
         if (!templates || !inputs.use_jinja) return result;
         const auto rendered = actual.str();
         static const std::string probes[] = {
@@ -1953,38 +1957,86 @@ static json msty_autossd_pre_prompt_metadata(
             last = i;
         }
         if (first == inputs.messages.size()) return result;
+
+        // Build exact cache key covering template source, tools hash, leading
+        // messages before first user turn, and relevant template options.
+        const std::string tmpl_src = common_chat_templates_source(templates);
+        std::string key_buf = hash_sha256_hex(tmpl_src.data(), tmpl_src.size()) + "|" + tool_sha + "|" +
+                std::to_string(first) + "|" + (inputs.enable_thinking ? "1" : "0") + "|" +
+                (inputs.force_pure_content ? "1" : "0") + "|" + (inputs.add_generation_prompt ? "1" : "0") + "|" +
+                std::to_string(int(inputs.reasoning_format)) + "|";
+        for (const auto & kv : inputs.chat_template_kwargs) {
+            key_buf += kv.first + "=" + kv.second + ";";
+        }
+        for (size_t i = 0; i < first; ++i) {
+            key_buf += inputs.messages[i].role + ":" + inputs.messages[i].content + "|";
+        }
+        const std::string cache_key = hash_sha256_hex(key_buf.data(), key_buf.size());
+
+        struct boundary_cache_entry {
+            bool has_setup = false;
+            std::string setup_prefix;
+            bool has_tools_append = false;
+            std::string tools_append_prefix;
+        };
+        static std::mutex cache_mu;
+        static std::map<std::string, boundary_cache_entry> cache;
+        boundary_cache_entry cached_entry;
+        bool cache_hit = false;
+        {
+            std::lock_guard<std::mutex> lk(cache_mu);
+            const auto it = cache.find(cache_key);
+            if (it != cache.end()) {
+                cached_entry = it->second;
+                cache_hit = true;
+            }
+        }
+        bool cache_dirty = false;
         std::string previous_prefix;
         for (size_t which = 0; which < 2; ++which) {
             const size_t index = which == 0 ? first : last;
             if (which && first == last) continue;
             try {
-                std::string prefixes[2];
-                bool usable = true;
-                for (size_t probe = 0; probe < 2; ++probe) {
-                    auto cloned = inputs;
-                    auto & message = cloned.messages[index];
-                    if (message.content_parts.empty()) {
-                        message.content = probes[probe];
-                    } else {
-                        message.content.clear();
-                        message.content_parts.clear();
-                        common_chat_msg_content_part part;
-                        part.type = "text"; part.text = probes[probe];
-                        message.content_parts.push_back(std::move(part));
+                std::string matched_prefix;
+                if (which == 0 && cache_hit && cached_entry.has_setup) {
+                    matched_prefix = cached_entry.setup_prefix;
+                } else {
+                    std::string prefixes[2];
+                    bool usable = true;
+                    for (size_t probe = 0; probe < 2; ++probe) {
+                        auto cloned = inputs;
+                        auto & message = cloned.messages[index];
+                        if (message.content_parts.empty()) {
+                            message.content = probes[probe];
+                        } else {
+                            message.content.clear();
+                            message.content_parts.clear();
+                            common_chat_msg_content_part part;
+                            part.type = "text"; part.text = probes[probe];
+                            message.content_parts.push_back(std::move(part));
+                        }
+                        const auto text = common_chat_templates_apply(templates, cloned).prompt.str();
+                        const auto at = text.find(probes[probe]);
+                        if (at == std::string::npos || text.find(probes[probe], at + probes[probe].size()) != std::string::npos) {
+                            usable = false; break;
+                        }
+                        prefixes[probe] = text.substr(0, at);
                     }
-                    const auto text = common_chat_templates_apply(templates, cloned).prompt.str();
-                    const auto at = text.find(probes[probe]);
-                    if (at == std::string::npos || text.find(probes[probe], at + probes[probe].size()) != std::string::npos) {
-                        usable = false; break;
+                    if (usable && !prefixes[0].empty() && prefixes[0] == prefixes[1]) {
+                        matched_prefix = std::move(prefixes[0]);
                     }
-                    prefixes[probe] = text.substr(0, at);
+                    if (which == 0) {
+                        cached_entry.has_setup = !matched_prefix.empty();
+                        cached_entry.setup_prefix = matched_prefix;
+                        cache_dirty = true;
+                    }
                 }
-                if (!usable || prefixes[0].empty() || prefixes[0] != prefixes[1] ||
-                    rendered.compare(0, prefixes[0].size(), prefixes[0]) != 0 || prefixes[0] == previous_prefix) continue;
+                if (matched_prefix.empty() ||
+                    rendered.compare(0, matched_prefix.size(), matched_prefix) != 0 || matched_prefix == previous_prefix) continue;
                 // Truncate ORIGINAL parts, preserving control/user-input provenance.
                 // Prefix tokenization must use the corresponding original media files.
                 json parts = json::array();
-                size_t remaining = prefixes[0].size();
+                size_t remaining = matched_prefix.size();
                 for (const auto & part : actual.parts) {
                     if (!remaining) break;
                     const size_t take = std::min(remaining, part.text.size());
@@ -1993,7 +2045,7 @@ static json msty_autossd_pre_prompt_metadata(
                 }
                 if (remaining || parts.empty()) continue;
                 result["boundaries"].push_back({{"kind", which == 0 ? "setup" : "turn"}, {"prefix_parts", std::move(parts)}});
-                previous_prefix = std::move(prefixes[0]);
+                previous_prefix = std::move(matched_prefix);
             } catch (const std::exception &) {
                 // Unsupported template/provenance: fresh inference remains valid.
             }
@@ -2002,26 +2054,35 @@ static json msty_autossd_pre_prompt_metadata(
           // tools block. Find its exact shared prefix without trusting delimiters.
           if (!inputs.tools.empty()) {
               try {
-                  size_t common = rendered.size();
-                  for (size_t probe = 0; probe < 2; ++probe) {
-                      auto cloned = inputs;
-                      common_chat_tool sentinel;
-                      sentinel.name = probes[probe];
-                      sentinel.description = "Internal cache-boundary probe; never an executable tool.";
-                      sentinel.parameters = "{\"type\":\"object\",\"properties\":{}}";
-                      cloned.tools.push_back(std::move(sentinel));
-                      const auto text = common_chat_templates_apply(templates, cloned).prompt.str();
-                      size_t matching = 0;
-                      while (matching < common && matching < text.size() && rendered[matching] == text[matching]) ++matching;
-                      common = matching;
+                  std::string tools_prefix;
+                  if (cache_hit && cached_entry.has_tools_append) {
+                      tools_prefix = cached_entry.tools_append_prefix;
+                  } else {
+                      size_t common = rendered.size();
+                      for (size_t probe = 0; probe < 2; ++probe) {
+                          auto cloned = inputs;
+                          common_chat_tool sentinel;
+                          sentinel.name = probes[probe];
+                          sentinel.description = "Internal cache-boundary probe; never an executable tool.";
+                          sentinel.parameters = "{\"type\":\"object\",\"properties\":{}}";
+                          cloned.tools.push_back(std::move(sentinel));
+                          const auto text = common_chat_templates_apply(templates, cloned).prompt.str();
+                          size_t matching = 0;
+                          while (matching < common && matching < text.size() && rendered[matching] == text[matching]) ++matching;
+                          common = matching;
+                      }
+                      if (common) tools_prefix = rendered.substr(0, common);
+                      cached_entry.has_tools_append = !tools_prefix.empty();
+                      cached_entry.tools_append_prefix = tools_prefix;
+                      cache_dirty = true;
                   }
-                  if (common) {
-                      const auto prefix = rendered.substr(0, common);
+                  if (!tools_prefix.empty() && rendered.compare(0, tools_prefix.size(), tools_prefix) == 0) {
+                      const size_t common = tools_prefix.size();
                       bool duplicate = false;
                       for (const auto & boundary : result["boundaries"]) {
                           std::string existing;
                           for (const auto & part : boundary["prefix_parts"]) existing += part["text"].get<std::string>();
-                          if (existing == prefix) duplicate = true;
+                          if (existing == tools_prefix) duplicate = true;
                       }
                       json parts = json::array();
                       size_t remaining = common;
@@ -2037,6 +2098,11 @@ static json msty_autossd_pre_prompt_metadata(
               } catch (const std::exception &) {
                   // Templates that cannot render the extra tool still use setup/turn.
               }
+          }
+          if (cache_dirty) {
+              std::lock_guard<std::mutex> lk(cache_mu);
+              if (cache.size() >= 16) cache.clear();
+              cache[cache_key] = std::move(cached_entry);
           }
     } catch (const std::exception &) {
         result["boundaries"] = json::array();
@@ -2205,7 +2271,10 @@ json oaicompat_chat_params_parse(
     if (!body.contains("messages")) {
         throw std::invalid_argument("'messages' is required");
     }
-    json & messages = body.at("messages");
+    // Work on a local copy so re-parsing the same request body (e.g. after
+    // attachment/compaction projection updates) preserves original image_url
+    // parts instead of seeing already-rewritten media_marker placeholders.
+    json messages = body.at("messages");
     if (!messages.is_array()) {
         throw std::invalid_argument("Expected 'messages' to be an array");
     }

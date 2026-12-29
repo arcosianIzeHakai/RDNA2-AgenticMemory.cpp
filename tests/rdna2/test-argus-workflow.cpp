@@ -152,7 +152,9 @@ int main(int argc, char ** argv) {
             check(calls.size() == 9, "unexpected number of turns");
             for (size_t i = 0; i < calls.size(); ++i) {
                 const auto & r = calls[i];
-                check(r.at("tools").size() == 1 && r.at("temperature") == 0.25 &&
+                const bool has_fixture_first = r.at("tools").is_array() && !r.at("tools").empty() &&
+                    r.at("tools").at(0).at("function").at("name") == "fixture";
+                check(has_fixture_first && r.at("temperature") == 0.25 &&
                     r.at("thinking_budget_tokens") == 99 && r.at("messages").at(0).at("content") == "fixture system",
                     "normal chat settings lost");
             }

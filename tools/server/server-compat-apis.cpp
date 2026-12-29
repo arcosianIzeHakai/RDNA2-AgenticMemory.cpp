@@ -43,6 +43,36 @@ static server_http_res_ptr json_res(int status, const common_json & body,
     return res;
 }
 
+static std::string safe_json_str(const common_json & obj, const char * key) {
+    if (!obj.is_object() || !obj.contains(key)) return {};
+    const auto & v = obj.at(key);
+    return v.is_string() ? v.get<std::string>() : std::string();
+}
+
+static std::string url_decode(const std::string & in) {
+    std::string out;
+    out.reserve(in.size());
+    auto hex = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    };
+    for (size_t i = 0; i < in.size(); ++i) {
+        if (in[i] == '%' && i + 2 < in.size()) {
+            const int hi = hex(in[i + 1]);
+            const int lo = hex(in[i + 2]);
+            if (hi >= 0 && lo >= 0) {
+                out.push_back(static_cast<char>((hi << 4) | lo));
+                i += 2;
+                continue;
+            }
+        }
+        out.push_back(in[i]);
+    }
+    return out;
+}
+
 static std::string extract_error_message(const std::string & body, const std::string & fallback) {
     try {
         const auto j = common_json::parse(body);
@@ -166,7 +196,7 @@ struct stream_adapter_res : server_http_res {
                     out += on_eof();
                 }
                 finished = true;
-                return false;
+                return !out.empty();
             }
         }
     }
@@ -528,32 +558,54 @@ static server_http_res_ptr handle_ollama_chat_or_generate(
         res->content_type = "application/x-ndjson";
         res->upstream = std::move(up);
         auto sent_done = std::make_shared<bool>(false);
-        res->on_event = [model, is_generate, sent_done](const std::string & payload, bool is_done) -> std::string {
+        auto pending_finish = std::make_shared<std::string>();
+        auto last_usage = std::make_shared<common_json>(common_json::object());
+        auto last_model = std::make_shared<std::string>(model);
+        auto emit_done = [last_model, is_generate, sent_done, pending_finish, last_usage]() -> std::string {
+            if (*sent_done) return {};
+            *sent_done = true;
+            const std::string reason = pending_finish->empty() ? "stop" : map_finish_reason_ollama(*pending_finish);
+            common_json end = {
+                {"model", *last_model},
+                {"created_at", iso8601_utc_now()},
+                {"done", true},
+                {"done_reason", reason},
+            };
+            if (is_generate) end["response"] = "";
+            else end["message"] = {{"role", "assistant"}, {"content", ""}};
+            if (last_usage->is_object() && !last_usage->empty()) {
+                end["prompt_eval_count"] = last_usage->value("prompt_tokens", 0);
+                end["eval_count"]        = last_usage->value("completion_tokens", 0);
+            }
+            return safe_json_to_str(end) + "\n";
+        };
+        res->on_event = [last_model, is_generate, sent_done, pending_finish, last_usage, emit_done](const std::string & payload, bool is_done) -> std::string {
             if (is_done) {
-                if (*sent_done) return {};
-                *sent_done = true;
-                common_json end = {
-                    {"model", model},
-                    {"created_at", iso8601_utc_now()},
-                    {"done", true},
-                    {"done_reason", "stop"},
-                };
-                if (is_generate) end["response"] = "";
-                else end["message"] = {{"role", "assistant"}, {"content", ""}};
-                return safe_json_to_str(end) + "\n";
+                return emit_done();
             }
             common_json j;
             try { j = common_json::parse(payload); } catch (...) { return {}; }
-            const std::string resolved_model = j.value("model", model);
+            if (j.contains("model") && j.at("model").is_string()) {
+                *last_model = j.at("model").get<std::string>();
+            }
+            if (j.contains("usage") && j.at("usage").is_object()) {
+                *last_usage = j.at("usage");
+            }
             std::string delta_text;
+            std::string delta_thinking;
             std::string finish_reason;
             common_json tool_calls = common_json::array();
+            bool has_choice = false;
             if (j.contains("choices") && j.at("choices").is_array() && !j.at("choices").empty()) {
+                has_choice = true;
                 const auto & ch = j.at("choices").at(0);
                 if (ch.contains("delta") && ch.at("delta").is_object()) {
                     const auto & d = ch.at("delta");
                     if (d.contains("content") && d.at("content").is_string()) {
                         delta_text = d.at("content").get<std::string>();
+                    }
+                    if (d.contains("reasoning_content") && d.at("reasoning_content").is_string()) {
+                        delta_thinking = d.at("reasoning_content").get<std::string>();
                     }
                     if (d.contains("tool_calls") && d.at("tool_calls").is_array()) {
                         tool_calls = oai_tool_calls_to_ollama(d.at("tool_calls"));
@@ -563,41 +615,32 @@ static server_http_res_ptr handle_ollama_chat_or_generate(
                     finish_reason = ch.at("finish_reason").get<std::string>();
                 }
             }
+            if (!finish_reason.empty()) {
+                *pending_finish = finish_reason;
+            }
+            // Do not emit a trailing done:false chunk for the empty usage-only
+            // SSE event that OpenAI sends after finish_reason; emit done:true
+            // once at [DONE]/EOF with final usage counts attached.
+            if (!has_choice || (*sent_done) || (delta_text.empty() && delta_thinking.empty() && tool_calls.empty() && !finish_reason.empty())) {
+                return {};
+            }
             common_json out = {
-                {"model", resolved_model},
+                {"model", *last_model},
                 {"created_at", iso8601_utc_now()},
-                {"done", !finish_reason.empty()},
+                {"done", false},
             };
             if (is_generate) {
                 out["response"] = delta_text;
+                if (!delta_thinking.empty()) out["thinking"] = delta_thinking;
             } else {
                 common_json msg = {{"role", "assistant"}, {"content", delta_text}};
+                if (!delta_thinking.empty()) msg["thinking"] = delta_thinking;
                 if (!tool_calls.empty()) msg["tool_calls"] = std::move(tool_calls);
                 out["message"] = std::move(msg);
             }
-            if (!finish_reason.empty()) {
-                *sent_done = true;
-                out["done_reason"] = map_finish_reason_ollama(finish_reason);
-                if (j.contains("usage") && j.at("usage").is_object()) {
-                    out["prompt_eval_count"] = j.at("usage").value("prompt_tokens", 0);
-                    out["eval_count"]        = j.at("usage").value("completion_tokens", 0);
-                }
-            }
             return safe_json_to_str(out) + "\n";
         };
-        res->on_eof = [model, is_generate, sent_done]() -> std::string {
-            if (*sent_done) return {};
-            *sent_done = true;
-            common_json end = {
-                {"model", model},
-                {"created_at", iso8601_utc_now()},
-                {"done", true},
-                {"done_reason", "stop"},
-            };
-            if (is_generate) end["response"] = "";
-            else end["message"] = {{"role", "assistant"}, {"content", ""}};
-            return safe_json_to_str(end) + "\n";
-        };
+        res->on_eof = emit_done;
         auto * raw = res.get();
         res->next = [raw](std::string & out) { return raw->step(out); };
         return res;
@@ -609,6 +652,7 @@ static server_http_res_ptr handle_ollama_chat_or_generate(
         return make_ollama_error(500, "invalid JSON from completion handler");
     }
     std::string content;
+    std::string thinking;
     std::string finish_reason = "stop";
     common_json tool_calls = common_json::array();
     if (j.contains("choices") && j.at("choices").is_array() && !j.at("choices").empty()) {
@@ -617,6 +661,9 @@ static server_http_res_ptr handle_ollama_chat_or_generate(
             const auto & m = ch.at("message");
             if (m.contains("content") && m.at("content").is_string()) {
                 content = m.at("content").get<std::string>();
+            }
+            if (m.contains("reasoning_content") && m.at("reasoning_content").is_string()) {
+                thinking = m.at("reasoning_content").get<std::string>();
             }
             if (m.contains("tool_calls") && m.at("tool_calls").is_array()) {
                 tool_calls = oai_tool_calls_to_ollama(m.at("tool_calls"));
@@ -634,8 +681,10 @@ static server_http_res_ptr handle_ollama_chat_or_generate(
     };
     if (is_generate) {
         out["response"] = content;
+        if (!thinking.empty()) out["thinking"] = thinking;
     } else {
         common_json msg = {{"role", "assistant"}, {"content", content}};
+        if (!thinking.empty()) msg["thinking"] = thinking;
         if (!tool_calls.empty()) msg["tool_calls"] = std::move(tool_calls);
         out["message"] = std::move(msg);
     }
@@ -729,11 +778,11 @@ static server_http_res_ptr handle_openai_images(
         std::string state;
         std::string err_msg;
         if (sj.contains("job") && sj.at("job").is_object()) {
-            state   = sj.at("job").value("state", std::string());
-            err_msg = sj.at("job").value("error", std::string());
+            state   = safe_json_str(sj.at("job"), "state");
+            err_msg = safe_json_str(sj.at("job"), "error");
         } else {
-            state   = sj.value("state", std::string());
-            err_msg = sj.value("error", std::string());
+            state   = safe_json_str(sj, "state");
+            err_msg = safe_json_str(sj, "error");
         }
         if (state == "completed") {
             break;
@@ -792,7 +841,7 @@ static common_json mcp_handle_one(const common_json & rpc, const server_http_req
         return {{"jsonrpc", "2.0"}, {"id", id}, {"result", {
             {"protocolVersion", proto},
             {"capabilities", {{"tools", {{"listChanged", false}}}}},
-            {"serverInfo", {{"name", "rdna2-agenticmemory"}, {"version", "0.2.7.1"}}},
+            {"serverInfo", {{"name", "rdna2-agenticmemory"}, {"version", "0.2.8"}}},
         }}};
     }
     if (method == "ping") {
@@ -1033,7 +1082,7 @@ void server_register_compat_apis(
     });
 
     ctx_http.post("/v1beta/models/:model_action", [dispatch](const server_http_req & req) -> server_http_res_ptr {
-        const std::string ma = req.get_param("model_action");
+        const std::string ma = url_decode(req.get_param("model_action"));
         const size_t colon = ma.rfind(':');
         if (colon == std::string::npos || colon == 0 || colon + 1 >= ma.size()) {
             return make_gemini_error(400, "expected /v1beta/models/<model>:<action>");

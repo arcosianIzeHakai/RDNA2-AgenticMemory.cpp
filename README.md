@@ -4,14 +4,14 @@
 
 **Local AI runtime for Windows & 16 GB AMD RDNA 2 GPUs (`gfx1030`)**
 
-[![Release](https://img.shields.io/badge/release-v0.2.7.1-e8501a)](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest)
+[![Release](https://img.shields.io/badge/release-v0.2.8-e8501a)](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest)
 [![Platform](https://img.shields.io/badge/Windows-ROCm%2010.2%20%7C%20gfx1030-0078D6)](docs/hardware-facts.md)
 [![Runtime API](https://img.shields.io/badge/%2Fv1%2Fruntime-105%20ops-3a82f6)](docs/rdna2/features-explained.md)
 [![Presets](https://img.shields.io/badge/presets-36%20models-2e7d32)](docs/presets.md)
-[![Tests](https://img.shields.io/badge/ctest-421%2F424%20(%23188%20skipped)-brightgreen)](docs/releases/v0.2.7.1-windows-hip.md)
+[![Tests](https://img.shields.io/badge/ctest-421%2F424%20(%23188%20skipped)-brightgreen)](docs/releases/v0.2.8-windows-hip.md)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[**Download v0.2.7.1**](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/download/v0.2.7.1-RDNA2-Runtime/RDNA2-16GB-Windows-HIP-gfx1030-v0.2.7.1.zip) ·
+[**Download v0.2.8**](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/download/v0.2.8-RDNA2-Runtime/RDNA2-16GB-Windows-HIP-gfx1030-v0.2.8.zip) ·
 [**Quick Start**](#quick-start) ·
 [**Features**](#features) ·
 [**Performance**](#measured-performance) ·
@@ -27,7 +27,7 @@ A **Windows-native** HIP fork of [`llama.cpp`](https://github.com/ggml-org/llama
 
 ## Quick Start
 
-1. Extract **`RDNA2-16GB-Windows-HIP-gfx1030-v0.2.7.1.zip`** from [Releases](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest).
+1. Extract **`RDNA2-16GB-Windows-HIP-gfx1030-v0.2.8.zip`** from [Releases](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest).
 2. Run **`Start-RDNA2.cmd`** and pick a preset. For the **`RDNA2 Runtime`** GUI shortcut, first run **`Create-Shortcuts.ps1`**.
 3. Point it at your local GGUF file(s) — models, projectors, and PLE tables are kept locally and not bundled.
 
@@ -47,8 +47,8 @@ Full op-by-op reference in [**Features Explained**](docs/rdna2/features-explaine
 | --- | --- |
 | **Memory & Compaction** | Append-only archive of original messages, tool outputs, and documents with hash-verified source IDs; automatic evidence retrieval; 85% context compaction with frozen summaries; archive maintenance and related memory operations use `/v1/runtime` ops such as `archive/maintenance`, `experience`, and `rewind`. |
 | **SSD Cache & Checkpoints** | Per-model prefix cache with atomic writes and SHA-256 verification; KV checkpoint registry, `rewind`, durable `game-mode` (unload/reload), and preemptive `scheduler`. |
-| **KV, Attention & MoE** | `q8_0` K/V presets, KVarN precision tails (`--kv-tail-tokens`), activation steering (`steer`), cascade `advisory`/`whiflash`, per-model MoE expert cache (`--moe-cache-mib`), placement planner (`--fit-plan`), and `--moe-router-delta`. |
-| **Speculation & Sampling** | SSSD suffix-automaton decoding, `spork` planner, `speculative/plan`, and `best-of-n`. *(MTP & Palette KV remain default-off.)* |
+| **KV, Attention & MoE** | `q8_0` K/V presets, KVarN precision tails (`--kv-tail-tokens`), activation steering (`steer`), cascade `advisory`/`whiflash`, automatic MoE placement planner & device cache (`--fit-plan on` / `--fit-apply` **ON by default**, `--fit-plan off` opts out; explicit `--moe-cache-mib N` wins), dynamic prompt RAM cache (`cache_ram_auto` **ON by default**, explicit `-cram N` wins), and `--moe-router-delta`. |
+| **Speculation & Sampling** | DFlash2 (`--spec-type draft-dflash2`, **up to 2.0–4.2×** on VRAM-resident dense `Q8_0`; *speculative wins dense, loses on host-spilling MoE — keep off for that case*), SSSD suffix-automaton decoding (default off), `spork` planner, `speculative/plan`, and `best-of-n`. *(MTP & Palette KV remain default-off.)* |
 | **Vision, Video & LoRA** | Local `mmproj` image input, ffmpeg-backed `input_video` decoding, multimodal `media-cache`, and `--lora` adapters with adapter- and scale-bound SSD cache identity. |
 | **Media Generation** | Native HIP media workers for FLUX.2 images, Wan 2.2 video / audio-conditioned video, LTX-2.3 joint video+audio, Stable Audio 3 music/SFX, and Qwen3-TTS / Kokoro speech; server-owned `config/media-model-catalog.json` profile discovery, actions and defaults over `/v1/runtime`; one-click chat `+` composer, reference uploads, audible AVI preview, durable FIFO job queue with cancellation and opt-in retention/queue/output/disk policies (all `0` = unlimited by default), placement controls, and direct-job archive/ledger/log/telemetry records. |
 | **Tools, Indexing & Skills** | All **68 tools** (`64` server + `4` browser built-ins) and **35/35** runtime features **enabled by default with zero flags** (opt out via `--tools none`, `--no-agent`, or `--no-*`); multi-step `tool/program`, MCP host + default-on `/cors-proxy` (localhost/LAN allowed), workspace indexing (search, embed, rerank, scan, HIE, coverage), `rlm/exec`, capability packs, hooks, triggers, personas, episodic anchors, generative skill authoring/macros/shootouts, and `tools/evolve`. |
@@ -86,7 +86,7 @@ Benchmark host: **RX 6800 XT · Ryzen 7 7800X3D · 16 GB DDR5-5200 · Windows ·
 | **Argus HUD** | Windows PowerShell 5.1, live `/props` trigger | **127.71 MB** private / **141.93 MB** WS · **96.5 ms** trigger |
 | **RAM pressure guard** | `-cram auto`, 6 GiB external pressure | **448 → 200.6 MiB** (no thrash, regrew on release) |
 | **Model presets** | 36 profiles (`q8_0` K/V, temp `0.4`, 32K max out) | `131K × 3` · `262K × 29` · `500K × 4` (22 vision) |
-| **Test suite** | Full 423-test `ctest` (`v0.2.6.1` run) + `v0.2.7.1` targeted & protocol suites | **422/423** (`v0.2.6.1`, `#188` skipped) · `v0.2.7.1` compat protocol smoke `30/30`, storage `7/7`, feature registry `70/70`, episodic anchors `79/79`, launcher `672/672` (see [v0.2.7.1 notes](docs/releases/v0.2.7.1-windows-hip.md)) |
+| **Test suite** | Full 423-test `ctest` (`v0.2.6.1` run) + `v0.2.8` targeted, launcher & live GPU suites | **422/423** (`v0.2.6.1`, `#188` skipped) · `v0.2.8` live GPU Ollama/Gemini/Images/Vision/Argus/MoE suites pass (see [v0.2.8 notes](docs/releases/v0.2.8-windows-hip.md)) |
 
 <details>
 <summary><b>Charts</b> — all-model sweep, ROCm 7 vs 10, Qwen4, SSD pipeline</summary>
@@ -128,7 +128,8 @@ Benchmark host: **RX 6800 XT · Ryzen 7 7800X3D · 16 GB DDR5-5200 · Windows ·
 | [Build from Source](docs/build-windows-hip.md) | Windows HIP / ROCm 10.2 build and patch provenance |
 | [Measured Metrics](docs/rdna2/metrics-2026-12-21.md) | Full benchmark table and SVG charts |
 | [SSD Streaming](docs/ssd-streaming.md) · [Cache Limits](docs/auto-ssd-limitations.md) | Storage pipeline and checkpoint-quantized prefix reuse |
-| [v0.2.7.1 Release Notes](docs/releases/v0.2.7.1-windows-hip.md) | Published release: Ollama, Gemini REST, OpenAI Images, and MCP Streamable HTTP compat APIs on the single server (no Assistants), plus README Anthropic/Responses sync |
+| [v0.2.8 Release Notes](docs/releases/v0.2.8-windows-hip.md) | Latest release: DFlash2 Q8_0 (1.66–4.17× dense; off for host-spilling MoE), 9.9× lower 64-tool latency, zero-flag 60 GB streaming MoE (11s load, BCrypt SHA-256, global ClassLRU), Group A defaults, live GPU compat/vision/FLUX.2/Argus-token fixes |
+| [v0.2.7.1 Release Notes](docs/releases/v0.2.7.1-windows-hip.md) | Previous release: Ollama, Gemini REST, OpenAI Images, and MCP Streamable HTTP compat APIs on the single server (no Assistants), plus README Anthropic/Responses sync |
 | [v0.2.7 Release Notes](docs/releases/v0.2.7-windows-hip.md) | Previous release: Argus native tools, LTX native-HIP `fsr3_of`/`rife_hip`, computer use, storage-engine speedup, default-on zero-flag launchers, bundled FidelityFX/`heic-to`/RIFE-4.25 assets |
 | [v0.2.6.2 Release Notes](docs/releases/v0.2.6.2-windows-hip.md) | Historical: TGA/WebP validation fix, bundled `scripts/rdna2-media.py` CLI, doc/link/status reconciliation |
 

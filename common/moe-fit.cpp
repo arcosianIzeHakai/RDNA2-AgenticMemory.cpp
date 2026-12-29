@@ -25,6 +25,7 @@
 
 #if defined(_WIN32)
 #include <windows.h>
+#include <bcrypt.h>
 #include <psapi.h>
 #else
 #include <sys/stat.h>
@@ -70,18 +71,56 @@ std::string sha256_file(const std::string & path) {
     if (!f) {
         throw std::runtime_error("moe fit: cannot open model file: " + path);
     }
-    sha256_t state;
-    sha256_init(&state);
-    std::vector<char> buf(8*MiB);
-    while (f) {
-        f.read(buf.data(), (std::streamsize) buf.size());
-        const std::streamsize n = f.gcount();
-        if (n > 0) {
-            sha256_update(&state, (const unsigned char *) buf.data(), (size_t) n);
+    unsigned char digest[SHA256_DIGEST_SIZE] = {};
+    bool hashed = false;
+#if defined(_WIN32)
+    // Hardware-accelerated CNG SHA-256 (SHA-NI on modern x64): ~10x faster than
+    // the fallback software loop on multi-tens-of-GiB MoE shards.
+    BCRYPT_ALG_HANDLE alg = nullptr;
+    BCRYPT_HASH_HANDLE hash = nullptr;
+    DWORD obj_len = 0, got = 0;
+    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) >= 0 &&
+            BCryptGetProperty(alg, BCRYPT_OBJECT_LENGTH, (PUCHAR) &obj_len, sizeof(obj_len), &got, 0) >= 0 &&
+            obj_len > 0) {
+        std::vector<UCHAR> obj(obj_len);
+        if (BCryptCreateHash(alg, &hash, obj.data(), obj_len, nullptr, 0, 0) >= 0) {
+            std::vector<char> buf(8*MiB);
+            bool ok = true;
+            while (f) {
+                f.read(buf.data(), (std::streamsize) buf.size());
+                const std::streamsize n = f.gcount();
+                if (n > 0 && BCryptHashData(hash, (PUCHAR) buf.data(), (ULONG) n, 0) < 0) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (ok && f.eof() && BCryptFinishHash(hash, digest, sizeof(digest), 0) >= 0) {
+                hashed = true;
+            }
+            BCryptDestroyHash(hash);
         }
     }
-    unsigned char digest[SHA256_DIGEST_SIZE];
-    sha256_final(&state, digest);
+    if (alg) {
+        BCryptCloseAlgorithmProvider(alg, 0);
+    }
+    if (!hashed) {
+        f.clear();
+        f.seekg(0, std::ios::beg);
+    }
+#endif
+    if (!hashed) {
+        sha256_t state;
+        sha256_init(&state);
+        std::vector<char> buf(8*MiB);
+        while (f) {
+            f.read(buf.data(), (std::streamsize) buf.size());
+            const std::streamsize n = f.gcount();
+            if (n > 0) {
+                sha256_update(&state, (const unsigned char *) buf.data(), (size_t) n);
+            }
+        }
+        sha256_final(&state, digest);
+    }
     std::string out(SHA256_DIGEST_SIZE*2, '0');
     static const char * hex = "0123456789abcdef";
     for (size_t i = 0; i < SHA256_DIGEST_SIZE; ++i) {
@@ -504,7 +543,7 @@ uint64_t estimate_kv_bytes(const common_moe_fit_model_facts & model, uint32_t co
 std::string make_plan_key(const common_moe_fit_machine_facts & machine,
         const common_moe_fit_model_facts & model, uint32_t context) {
     std::ostringstream s;
-    s << machine.hardware_fingerprint << "|" << model.sha256 << "|" << model.quant << "|" << context;
+    s << machine.hardware_fingerprint << "|" << model.sha256 << "|" << model.quant << "|" << context << "|lru_stream_v3";
     return sha256_hex(s.str());
 }
 
@@ -566,6 +605,15 @@ common_moe_fit_plan common_moe_fit_make_plan(
         const uint64_t free_for_experts = (uint64_t) surplus;
         if (free_for_experts >= model.expert_bytes) {
             resident_experts = model.expert_bytes;
+        } else if (model.expert_bytes > free_for_experts + p.ram_budget_bytes) {
+            // Streaming MoE (experts exceed VRAM + RAM): static GPU layers
+            // copied through mmap fault multi-GiB into host WorkingSetSize,
+            // starving the RAM floor and disabling moe_cache_reader's 64 MiB
+            // direct-I/O NVMe ring. Put all layers behind the global ClassLRU
+            // pool so every GiB of free VRAM caches hot experts across the
+            // entire model while keeping host RAM minimal.
+            resident_experts = 0;
+            cache_bytes = (free_for_experts / (64*MiB)) * (64*MiB);
         } else {
             // hosts experts stay fully in RAM even when cached, so a cache is
             // only useful when not all experts can be resident; reserve a
@@ -811,8 +859,12 @@ uint32_t common_moe_fit_apply(const common_moe_fit_plan & plan, common_params & 
         // bounded like the planner's own reservation.
         cache_mib = (uint32_t) ((std::min<uint64_t>(2048*MiB, (uint64_t) plan.vram_surplus_bytes / 4) / MiB) / 64 * 64);
     }
-    params.moe_cache_size  = (size_t) cache_mib * MiB;
-    cparams.moe_cache_size = params.moe_cache_size;
+    if (params.moe_cache_size == 0) {
+        params.moe_cache_size  = (size_t) cache_mib * MiB;
+        cparams.moe_cache_size = params.moe_cache_size;
+    } else {
+        cparams.moe_cache_size = params.moe_cache_size;
+    }
 
     if (want == 0) {
         return 0;
@@ -859,7 +911,7 @@ void common_moe_fit_run(common_params & params, llama_model_params & mparams, ll
         std::string key;
         {
             std::ostringstream s;
-            s << machine.hardware_fingerprint << "|" << model.sha256 << "|" << model.quant << "|" << context;
+            s << machine.hardware_fingerprint << "|" << model.sha256 << "|" << model.quant << "|" << context << "|lru_stream_v3";
             key = sha256_hex(s.str());
         }
 
@@ -917,11 +969,17 @@ void common_moe_fit_record_guard(const std::string & dir, bool admitted, const s
     g_last_plan->guard_checked = true;
     g_last_plan->guard_agrees  = admitted == g_last_plan->fits_vram_ram;
     g_last_plan->guard_reason  = reason;
-    if (fallback_cpu_expert && !g_last_plan->fallback_cpu_expert) {
+    const bool direct_io_streaming = g_last_plan->needs_streaming &&
+            g_last_plan->n_layer > 0 &&
+            g_last_plan->recommended_n_cpu_moe == g_last_plan->n_layer &&
+            g_last_plan->recommended_moe_cache_mib > 0;
+    if (fallback_cpu_expert && !g_last_plan->fallback_cpu_expert && !direct_io_streaming) {
         g_last_plan->fallback_cpu_expert = true;
         g_last_plan->recommended_moe_cache_mib = 0;
         g_last_plan->reasons.push_back("the RAM guard refused the page-cache bound: falling back to the "
                 "CPU-expert path (no device cache)");
+    } else if (fallback_cpu_expert && direct_io_streaming) {
+        g_last_plan->reasons.push_back("page-cache bound refused by RAM guard, keeping global ClassLRU direct-I/O streaming plan");
     }
     if (!dir.empty()) {
         std::string error;

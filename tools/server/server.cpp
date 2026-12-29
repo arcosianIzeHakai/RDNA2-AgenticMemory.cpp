@@ -973,6 +973,7 @@ static int server_run_instance(common_params & params, server_role & role, commo
         sse_stopping.store(true); // disconnect the SSE clients
         ctx_http.stop();
         server_runtime_hub::RuntimeHub::instance().set_rlm_subcall_handler({});
+        server_runtime_hub::RuntimeHub::instance().set_single_delegated_completion({});
         ctx_server.terminate();
         mcp_mgr.shutdown();
         llama_backend_free();

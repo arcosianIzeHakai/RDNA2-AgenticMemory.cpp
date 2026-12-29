@@ -687,8 +687,8 @@ struct common_params {
     bool    fit_params_print   = false; // print the estimated required memory to run the model
     bool    vram_preflight     = true;  // refuse to load when the estimated VRAM need clearly exceeds free device memory
     int32_t fit_params_min_ctx = 4096;  // minimum context size to set when trying to reduce memory use
-    bool    moe_fit_plan       = false; // probe and persist an MoE placement plan (advisory)
-    bool    moe_fit_apply      = false; // apply the plan's cache size and host-expert placement for this run only
+    bool    moe_fit_plan       = true;  // probe and persist an MoE placement plan (advisory; --fit-plan off disables)
+    bool    moe_fit_apply      = true;  // apply the plan's cache size and host-expert placement for this run only
     bool    moe_fit_remeasure  = false; // ignore a stored plan and measure again
     std::string moe_fit_plan_dir;       // where plans are stored, the server sets <runtime data>/fit-plans
 
@@ -879,7 +879,7 @@ struct common_params {
     int32_t checkpoint_min_step = 8192;  // minimum spacing between context checkpoints
     int32_t cache_ram_mib       = 8192;  // -1 = no limit, 0 - disable, 1 = 1 MiB, etc.
     bool    cache_ram_explicit  = false; // set by --cache-ram, decision models disable the cache otherwise
-    bool    cache_ram_auto      = false; // -cram auto: follow live free RAM, cache_ram_mib is the cap
+    bool    cache_ram_auto      = true;  // -cram auto: follow live free RAM, cache_ram_mib is the cap (explicit -cram N overrides)
     bool    debug_force_frozen_layer_merge = false; // diagnostic A/B only
     bool    debug_disable_archive_drafts = false; // diagnostic A/B only; preserve stock ngram-cache drafting
 

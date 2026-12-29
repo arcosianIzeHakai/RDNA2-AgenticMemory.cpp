@@ -836,7 +836,24 @@ static void generate(const std::string& id,const json& p,bool video) {
    };
    settings["streaming_telemetry"]=streaming_telemetry;
    if(const char* h=std::getenv("BEELLAMA_MEDIA_TEST_HOLD_WRITE_MS");h&&*h){const int ms=std::atoi(h);if(ms>0)Sleep(DWORD(ms));}
-   fs::rename(tmp,final);
+   {
+    bool moved = false;
+    DWORD last_err = 0;
+    for (int attempt = 0; attempt < 20; ++attempt) {
+     if (MoveFileExW(tmp.c_str(), final.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+      moved = true;
+      break;
+     }
+     last_err = GetLastError();
+     if (last_err != ERROR_SHARING_VIOLATION && last_err != ERROR_LOCK_VIOLATION && last_err != ERROR_ACCESS_DENIED) {
+      break;
+     }
+     Sleep(50);
+    }
+    if (!moved) {
+     throw std::system_error(int(last_err), std::system_category(), "rename " + utf8(tmp) + " -> " + utf8(final));
+    }
+   }
    if(checkpoint_enabled){std::error_code ec;fs::remove(fs::u8path(checkpoint_path),ec);}
    if(resume_used&&resume_checkpoint!=checkpoint_path){std::error_code ec;fs::remove(fs::u8path(resume_checkpoint),ec);}
    json artifact={{"path",utf8(final)},{"mime",video?"video/x-msvideo":"image/png"},{"sha256",hash},{"width",w},{"height",h},{"frames",count},{"seed",seed},{"settings",settings}};

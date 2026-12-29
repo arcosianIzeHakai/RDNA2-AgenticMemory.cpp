@@ -3225,14 +3225,41 @@ void RuntimeHub::ensure_initialized(const std::string & workspace_root, const st
                     if (tokens < 0) tokens = 0;
                     return true;
                 }
-                // Single-model host path (finish1): the delegated handler
-                // returns text only — no token count exists to report.
-                // 0 means unknown, not free; it is never estimated or
-                // fabricated here.
+                // Single-model host path: prefer the usage-reporting handler
+                // when installed so delegated Argus calls report real token counts.
+                router_completion_fn single_fn;
                 server_workspace_index::RlmSandbox::LlmSubcallFn handler;
                 {
                     std::lock_guard<std::mutex> sub_lk(rlm_subcall_mu_);
+                    single_fn = single_delegated_fn_;
                     handler = rlm_subcall_fn_;
+                }
+                if (single_fn) {
+                    try {
+                        if (!single_fn(prompt, output, tokens, error)) {
+                            output.clear();
+                            tokens = 0;
+                            if (error.empty()) error = "main-model reasoning backend refused";
+                            return false;
+                        }
+                    } catch (const std::exception & e) {
+                        output.clear();
+                        tokens = 0;
+                        error = std::string("main-model reasoning backend failed: ") + e.what();
+                        return false;
+                    } catch (...) {
+                        output.clear();
+                        tokens = 0;
+                        error = "main-model reasoning backend failed with an unknown exception";
+                        return false;
+                    }
+                    if (output.empty()) {
+                        tokens = 0;
+                        error = "main-model reasoning backend returned no output";
+                        return false;
+                    }
+                    if (tokens < 0) tokens = 0;
+                    return true;
                 }
                 if (!handler || !subagent_backend_available()) {
                     error = "no main-model reasoning backend installed; load a model first";
@@ -3541,7 +3568,9 @@ void RuntimeHub::ensure_initialized(const std::string & workspace_root, const st
             std::string err;
             const std::string idx_db = (std::filesystem::path(chosen_dir) / "workspace-index.sqlite").u8string();
             if (indexer_.open(chosen_ws, idx_db, &err)) {
-                if (const char * watch_env = std::getenv("LLAMA_RUNTIME_WATCH_WORKSPACE"); watch_env && std::string(watch_env) == "1") {
+                const char * watch_env = std::getenv("LLAMA_RUNTIME_WATCH_WORKSPACE");
+                const bool watch_on = !watch_env || !*watch_env || (std::string(watch_env) != "0" && std::string(watch_env) != "false" && std::string(watch_env) != "off");
+                if (watch_on) {
                     // Deltas only: a full reconciliation here runs before the
                     // server can listen, and on a stale index it can take
                     // minutes. The explicit index.scan op does that cleanup.
@@ -4604,6 +4633,11 @@ bool RuntimeHub::extended_tools_enabled() {
     // and ipc_dispatch, still subject to their two-key/broker gates) is always
     // on; there is no feature flag.
     return true;
+}
+
+void RuntimeHub::set_single_delegated_completion(router_completion_fn fn) {
+    std::lock_guard<std::mutex> sub_lk(rlm_subcall_mu_);
+    single_delegated_fn_ = std::move(fn);
 }
 
 void RuntimeHub::set_router_delegated_completion(router_completion_fn fn) {

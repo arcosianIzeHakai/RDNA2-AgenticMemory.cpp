@@ -222,6 +222,10 @@ endif()
 
 target_link_libraries(${TARGET} PUBLIC llama Threads::Threads)
 
+if (WIN32)
+    target_link_libraries(${TARGET} PRIVATE bcrypt)
+endif()
+
 if (CMAKE_SYSTEM_NAME MATCHES "AIX")
     # AIX's flock() function comes from libbsd.a
     target_link_libraries(${TARGET} PRIVATE -lbsd)

@@ -279,7 +279,11 @@ std::vector<fs::path> approved_model_roots(const std::string & workspace, const 
     const fs::path pkg = package_root_dir();
     push_if_abs(pkg / "models");
 #ifdef _WIN32
-    push_if_abs(fs::u8path("D:\\models"));
+    // Respect explicit BEELLAMA_MEDIA_MODEL_ROOTS instead of overriding it with
+    // the developer host's D:\models library (fixes isolated empty-root checks).
+    if (!env_roots || !*env_roots) {
+        push_if_abs(fs::u8path("D:\\models"));
+    }
 #endif
     // Smart ordering (H1): roots that actually contain model files sort
     // first so UI defaults scanning modelRoots[0] land somewhere populated

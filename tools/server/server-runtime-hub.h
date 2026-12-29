@@ -673,6 +673,8 @@ public:
     using router_completion_fn = std::function<bool(const std::string & prompt,
             std::string & output, int64_t & tokens, std::string & error)>;
     void set_router_delegated_completion(router_completion_fn fn);
+    // Single-model rich delegated completion handler with real token accounting (0 = unknown).
+    void set_single_delegated_completion(router_completion_fn fn);
 
     // 1266 - bounded self-quiz recall monitor. `run` executes one bounded quiz
     // (the idle consumer) and returns the latest measured recall status;
@@ -1305,6 +1307,7 @@ private:
     // only ever held to copy the std::function out, never across invocation.
     mutable std::mutex rlm_subcall_mu_;
     server_workspace_index::RlmSandbox::LlmSubcallFn rlm_subcall_fn_;
+    router_completion_fn single_delegated_fn_;
     // fix17-finish2: router-mode rich delegated handler (see
     // set_router_delegated_completion). Same copy-out discipline as
     // rlm_subcall_fn_: the mutex is never held across invocation.

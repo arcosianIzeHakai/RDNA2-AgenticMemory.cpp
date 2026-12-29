@@ -243,7 +243,7 @@ private:
     std::unique_ptr<server_res_generator> handle_chat_archive(
             const server_http_req & req, json body, task_response_type res_type);
     std::string run_memory_worker_completion(const server_http_req & parent_req, const json & body);
-    std::string run_delegated_completion(const std::string & prompt, const std::string & slice);
+    std::string run_delegated_completion(const std::string & prompt, const std::string & slice, int64_t * out_tokens = nullptr);
     std::unique_ptr<server_res_generator> handle_slots_save(const server_http_req & req, int id_slot);
     std::unique_ptr<server_res_generator> handle_slots_restore(const server_http_req & req, int id_slot);
     std::unique_ptr<server_res_generator> handle_slots_erase(const server_http_req &, int id_slot);

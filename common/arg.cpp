@@ -3344,6 +3344,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
                 params.moe_fit_plan = true;
             } else if (is_falsey(value)) {
                 params.moe_fit_plan = false;
+                params.moe_fit_apply = false;
             } else {
                 throw std::runtime_error(
                     string_format("error: unknown value for --fit-plan: '%s'\n", value.c_str()));
