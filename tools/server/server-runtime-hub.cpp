@@ -44,6 +44,7 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -52,6 +53,7 @@
 #include <limits>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <type_traits>
 
 #include <cpp-httplib/httplib.h>
@@ -11918,7 +11920,15 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
         }
         nlohmann::json params = nlohmann::json::object();
         if (body.is_object()) {
-            if (body.contains("params") && body.at("params").is_object()) params = body.at("params");
+            if (body.contains("params")) {
+                if (!body.at("params").is_object()) {
+                    reply.status = 400;
+                    reply.body = nlohmann::json({{"op", route->base},
+                            {"error", "params must be a JSON object"}}).dump();
+                    return reply;
+                }
+                params = body.at("params");
+            }
             for (auto it = body.begin(); it != body.end(); ++it) {
                 if (it.key() == "op" || it.key() == "params") continue;
                 if (!params.contains(it.key())) params[it.key()] = it.value();
@@ -11984,6 +11994,11 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
             reply.status = 400;
             reply.body = nlohmann::json({{"op", route->base},
                     {"error", "runtime op argument type error: " + std::string(e.what())}}).dump();
+            return reply;
+        } catch (const std::exception & e) {
+            reply.status = 500;
+            reply.body = nlohmann::json({{"op", route->base},
+                    {"error", "runtime op failed: " + std::string(e.what())}}).dump();
             return reply;
         }
         const double elapsed_ms = std::chrono::duration<double, std::milli>(
@@ -12651,8 +12666,24 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
                     return reply;
                 }
                 try {
-                    if (params.count("after")) f.after_seq = std::stoull(params["after"]);
-                    if (params.count("limit")) f.limit = size_t(std::clamp<int64_t>(std::stoll(params["limit"]), 1, 2000));
+                    if (params.count("after")) {
+                        const std::string & after_s = params["after"];
+                        if (after_s.empty() || !std::all_of(after_s.begin(), after_s.end(),
+                                [](unsigned char c) { return c >= '0' && c <= '9'; })) {
+                            throw std::invalid_argument("non-digit in after");
+                        }
+                        f.after_seq = std::stoull(after_s);
+                    }
+                    if (params.count("limit")) {
+                        const std::string & lim_s = params["limit"];
+                        if (lim_s.empty()) throw std::invalid_argument("empty limit");
+                        const size_t start_pos = (lim_s[0] == '-') ? 1 : 0;
+                        if (start_pos >= lim_s.size() || !std::all_of(lim_s.begin() + static_cast<std::ptrdiff_t>(start_pos), lim_s.end(),
+                                [](unsigned char c) { return c >= '0' && c <= '9'; })) {
+                            throw std::invalid_argument("non-digit in limit");
+                        }
+                        f.limit = size_t(std::clamp<int64_t>(std::stoll(lim_s), 1, 2000));
+                    }
                 } catch (...) {
                     reply.status = 400;
                     reply.body = nlohmann::json{{"error", "after must be a non-negative integer and limit an integer"}}.dump();
@@ -12676,8 +12707,23 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
     }
 
     if ((method == "GET" || method == "POST") && path == "/v1/runtime/features") {
+        if (!body.is_object()) {
+            reply.status = 400;
+            reply.body = nlohmann::json({{"ok", false}, {"error", "request body must be a JSON object"}}).dump();
+            return reply;
+        }
         if (method == "POST") {
-            const std::string name = body.value("name", std::string());
+            if (!body.contains("name") || !body.at("name").is_string()) {
+                reply.status = 400;
+                reply.body = nlohmann::json({{"ok", false}, {"error", "name must be a string"}}).dump();
+                return reply;
+            }
+            if (body.contains("config") && !body.at("config").is_object()) {
+                reply.status = 400;
+                reply.body = nlohmann::json({{"ok", false}, {"error", "config must be an object"}}).dump();
+                return reply;
+            }
+            const std::string name = body.at("name").get<std::string>();
             nlohmann::json changes = body.contains("config") ? body.at("config") : nlohmann::json::object();
             if (body.contains("enabled")) changes["enabled"] = body.at("enabled");
             std::string error;
@@ -12696,7 +12742,17 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
     }
 
     if ((method == "GET" || method == "POST") && path == "/v1/runtime/features/status") {
-        const std::string name = body.value("name", std::string());
+        if (!body.is_object()) {
+            reply.status = 400;
+            reply.body = nlohmann::json({{"ok", false}, {"error", "request body must be a JSON object"}}).dump();
+            return reply;
+        }
+        if (body.contains("name") && !body.at("name").is_string()) {
+            reply.status = 400;
+            reply.body = nlohmann::json({{"ok", false}, {"error", "name must be a string"}}).dump();
+            return reply;
+        }
+        const std::string name = body.contains("name") ? body.at("name").get<std::string>() : std::string();
         if (name.empty()) {
             nlohmann::json all = nlohmann::json::array();
             for (const auto & item : features_.names()) all.push_back(features_.status(item));
@@ -12713,11 +12769,22 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
     }
 
     if ((method == "GET" || method == "POST") && path == "/v1/runtime/features/trigger") {
+        if (!body.is_object()) {
+            reply.status = 400;
+            reply.body = nlohmann::json({{"ok", false}, {"error", "request body must be a JSON object"}}).dump();
+            return reply;
+        }
         // 1130 - manual retrieval trigger. It is queued here and executed by
         // the next request preparation that owns the archive identity, whose
         // evidence then joins the volatile tail.
         if (method == "POST") {
-            const std::string query = body.value("query", std::string());
+            if (!body.contains("query") || !body.at("query").is_string()) {
+                reply.status = 400;
+                reply.body = nlohmann::json({{"ok", false},
+                        {"error", "query must be a non-empty string at most 64 KiB"}}).dump();
+                return reply;
+            }
+            const std::string query = body.at("query").get<std::string>();
             if (query.empty() || query.size() > 64 * 1024) {
                 reply.status = 400;
                 reply.body = nlohmann::json({{"ok", false},
@@ -12730,9 +12797,17 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
                         {"error", "uncertainty_retrieval is disabled"}}).dump();
                 return reply;
             }
-            const std::string profile = body.value("profile_id", std::string());
-            const std::string conversation = body.value("conversation_id", std::string());
-            const std::string branch = body.value("branch_id", std::string());
+            for (const char * k : {"profile_id", "conversation_id", "branch_id"}) {
+                if (body.contains(k) && !body.at(k).is_string()) {
+                    reply.status = 400;
+                    reply.body = nlohmann::json({{"ok", false},
+                            {"error", std::string(k) + " must be a string"}}).dump();
+                    return reply;
+                }
+            }
+            const std::string profile = body.contains("profile_id") ? body.at("profile_id").get<std::string>() : std::string();
+            const std::string conversation = body.contains("conversation_id") ? body.at("conversation_id").get<std::string>() : std::string();
+            const std::string branch = body.contains("branch_id") ? body.at("branch_id").get<std::string>() : std::string();
             if (!request_uncertainty_retrieval(profile, conversation, branch, query)) {
                 reply.status = 400;
                 reply.body = nlohmann::json({{"ok", false}, {"error", "trigger refused"}}).dump();
@@ -16812,12 +16887,131 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
     }
 
     if (method == "POST" && path == "/v1/runtime/roundtable") {
+        if (!body.is_object()) {
+            reply.status = 400;
+            reply.body = nlohmann::json({{"ok", false}, {"error", "request body must be a JSON object"}}).dump();
+            return reply;
+        }
         if (!features_.is_enabled("round_table")) {
             reply.status = 409;
             reply.body = nlohmann::json({{"ok", false}, {"error", "round_table is disabled"}}).dump();
             return reply;
         }
-        const std::string prompt = body.value("prompt", std::string());
+        if (body.contains("prompt") && !body.at("prompt").is_string()) {
+            reply.status = 400;
+            reply.body = nlohmann::json({{"ok", false}, {"error", "prompt must be a string"}}).dump();
+            return reply;
+        }
+        if (body.contains("roles") && !body.at("roles").is_array()) {
+            reply.status = 400;
+            reply.body = nlohmann::json({{"ok", false}, {"error", "roles must be an array"}}).dump();
+            return reply;
+        }
+        if (body.contains("models") && !body.at("models").is_array()) {
+            reply.status = 400;
+            reply.body = nlohmann::json({{"ok", false}, {"error", "models must be an array"}}).dump();
+            return reply;
+        }
+        if (body.contains("max_roles") && (!body.at("max_roles").is_number_integer() || body.at("max_roles").get<int64_t>() < 0)) {
+            reply.status = 400;
+            reply.body = nlohmann::json({{"ok", false}, {"error", "max_roles must be a non-negative integer"}}).dump();
+            return reply;
+        }
+        if (body.contains("priority") && !body.at("priority").is_number_integer()) {
+            reply.status = 400;
+            reply.body = nlohmann::json({{"ok", false}, {"error", "priority must be an integer"}}).dump();
+            return reply;
+        }
+        std::string rt_prof;
+        std::string rt_conv;
+        if (body.contains("profile_id")) {
+            if (!body.at("profile_id").is_string()) {
+                reply.status = 400;
+                reply.body = nlohmann::json({{"ok", false}, {"error", "profile_id must be a string"}}).dump();
+                return reply;
+            }
+            rt_prof = body.at("profile_id").get<std::string>();
+        }
+        if (body.contains("conversation_id")) {
+            if (!body.at("conversation_id").is_string()) {
+                reply.status = 400;
+                reply.body = nlohmann::json({{"ok", false}, {"error", "conversation_id must be a string"}}).dump();
+                return reply;
+            }
+            rt_conv = body.at("conversation_id").get<std::string>();
+        }
+        {
+            auto hget = [&](const char * wanted) -> std::string {
+                for (const auto & kv : headers) {
+                    std::string k = kv.first;
+                    std::transform(k.begin(), k.end(), k.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                    if (k == wanted) return kv.second;
+                }
+                return {};
+            };
+            const std::string hp = hget("x-llama-profile-id");
+            const std::string hc = hget("x-llama-conversation-id");
+            if (!hp.empty()) {
+                if (!rt_prof.empty() && rt_prof != hp) {
+                    reply.status = 403;
+                    reply.body = nlohmann::json({{"ok", false}, {"error", "cross-profile scope rejected"}}).dump();
+                    return reply;
+                }
+                rt_prof = hp;
+            }
+            if (!hc.empty()) {
+                if (!rt_conv.empty() && rt_conv != hc) {
+                    reply.status = 403;
+                    reply.body = nlohmann::json({{"ok", false}, {"error", "cross-conversation scope rejected"}}).dump();
+                    return reply;
+                }
+                rt_conv = hc;
+            }
+        }
+        const std::string steer_scope_key = rt_prof + "\n" + rt_conv;
+        constexpr size_t kMaxSteerAppliedHistory = 128;
+        auto drain_rt_steer = [&](int step_index, std::string & role_prompt) -> std::vector<server_argus::steer_note> {
+            std::vector<server_argus::steer_note> drained;
+            std::lock_guard<std::mutex> sl(round_table_steer_mu_);
+            auto qit = round_table_steer_queues_.find(steer_scope_key);
+            if (qit == round_table_steer_queues_.end() || qit->second.empty()) return drained;
+            drained.swap(qit->second);
+            const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count();
+            role_prompt += "\nUser steering notes (apply at this turn without resetting):";
+            for (auto & sn : drained) {
+                sn.applied_unix_ms = now_ms;
+                sn.applied_at_step = step_index;
+                role_prompt += "\n- [" + sn.source + " " + sn.note_id + "] " + sn.text;
+            }
+            return drained;
+        };
+        auto finish_rt_steer = [&](std::vector<server_argus::steer_note> & drained, bool ok) {
+            if (drained.empty()) return;
+            std::lock_guard<std::mutex> sl(round_table_steer_mu_);
+            if (ok) {
+                auto & applied = round_table_steer_applied_[steer_scope_key];
+                for (auto & sn : drained) {
+                    sn.applied = true;
+                    applied.push_back(std::move(sn));
+                }
+                if (applied.size() > kMaxSteerAppliedHistory) {
+                    applied.erase(applied.begin(),
+                        applied.begin() + static_cast<std::ptrdiff_t>(applied.size() - kMaxSteerAppliedHistory));
+                }
+            } else {
+                auto & queue = round_table_steer_queues_[steer_scope_key];
+                for (auto & sn : drained) {
+                    sn.applied = false;
+                    sn.applied_unix_ms = 0;
+                    sn.applied_at_step = -1;
+                }
+                queue.insert(queue.begin(), drained.begin(), drained.end());
+            }
+            drained.clear();
+        };
+
+        const std::string prompt = body.contains("prompt") ? body.at("prompt").get<std::string>() : std::string();
         const auto round_table_config = features_.config("round_table");
         // The role set is caller/config driven: no invented ceiling. The plan
         // graph is built from it instead of a fixed three nodes.
@@ -16833,7 +17027,8 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
                 roles.push_back(i % 3 == 0 ? "planner" : (i % 3 == 1 ? "verifier" : "synthesizer"));
             }
         }
-        const size_t max_roles = body.value("max_roles", roles.size());
+        const size_t max_roles = body.contains("max_roles") ? static_cast<size_t>(body.at("max_roles").get<int64_t>()) : roles.size();
+        const int rt_priority = body.contains("priority") ? static_cast<int>(body.at("priority").get<int64_t>()) : 4;
         if (prompt.find_first_not_of(" \t\r\n") == std::string::npos) {
             reply.status = 400;
             reply.body = nlohmann::json({{"ok", false}, {"error", "prompt is required"}}).dump();
@@ -16909,7 +17104,7 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
             std::vector<std::string> finals;
             std::vector<std::set<std::string>> final_tokens;
             const scheduler_scope roundtable_lease(preemptive_scheduler_,
-                    "roundtable:" + std::to_string(++scheduler_serial_), body.value("priority", 4));
+                    "roundtable:" + std::to_string(++scheduler_serial_), rt_priority);
             rlm_.begin_request();
             for (const auto & model : models) {
                 nlohmann::json answers = nlohmann::json::array();
@@ -16930,9 +17125,11 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
                         role_prompt = "You are the synthesizer. Give the final answer.\nRequest: " +
                                 prompt + "\nPrior:\n" + prior;
                     }
+                    auto drained = drain_rt_steer(static_cast<int>(answers.size()), role_prompt);
                     std::string out;
                     std::string err;
                     const bool ok = executor(model, role, role_prompt, out, err);
+                    finish_rt_steer(drained, ok);
                     answers.push_back({{"role", role}, {"ok", ok}, {"answer", out}, {"error", err}});
                     if (ok) {
                         prior += "\n[" + role + "]\n" + out;
@@ -17001,10 +17198,11 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
         // 1218 - the whole round table is one bounded ubatch: it participates
         // in the priority scheduler at its boundary, never mid-role.
         const scheduler_scope roundtable_lease(preemptive_scheduler_,
-                "roundtable:" + std::to_string(++scheduler_serial_), body.value("priority", 4));
+                "roundtable:" + std::to_string(++scheduler_serial_), rt_priority);
         rlm_.begin_request();
         nlohmann::json answers = nlohmann::json::array();
         std::vector<std::string> texts;
+        std::vector<std::string> text_roles;
         std::string prior;
         for (const auto & node_id : order) {
             if (answers.size() >= max_roles) break;
@@ -17020,23 +17218,9 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
                 role_prompt = "You are the synthesizer. Give the final answer.\nRequest: " +
                         prompt + "\nPrior:\n" + prior;
             }
-            {
-                std::lock_guard<std::mutex> sl(round_table_steer_mu_);
-                if (!round_table_steer_queue_.empty()) {
-                    const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                        std::chrono::system_clock::now().time_since_epoch()).count();
-                    role_prompt += "\nUser steering notes (apply at this turn without resetting):";
-                    for (auto & sn : round_table_steer_queue_) {
-                        sn.applied = true;
-                        sn.applied_unix_ms = now_ms;
-                        sn.applied_at_step = static_cast<int>(answers.size());
-                        role_prompt += "\n- [" + sn.source + " " + sn.note_id + "] " + sn.text;
-                        round_table_steer_applied_.push_back(sn);
-                    }
-                    round_table_steer_queue_.clear();
-                }
-            }
+            auto drained = drain_rt_steer(static_cast<int>(answers.size()), role_prompt);
             const auto step = rlm_.llm_query(role_prompt, prompt);
+            finish_rt_steer(drained, step.ok);
             answers.push_back({
                 {"role", role},
                 {"backend", "resident_model"},
@@ -17047,6 +17231,7 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
             if (step.ok) {
                 prior += "\n[" + role + "]\n" + step.output;
                 texts.push_back(step.output);
+                text_roles.push_back(role);
             }
         }
 
@@ -17089,12 +17274,16 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
                     ? agreement_sum[i] / static_cast<double>(texts.size() - 1) : 1.0;
             if (mean > best_mean) { best_mean = mean; winner = i; }
         }
-        const std::string selected_role = texts.empty() ? std::string() : roles[std::min(winner, roles.size() - 1)];
+        const std::string selected_role = texts.empty() ? std::string() : text_roles[winner];
         const std::string selected_answer = texts.empty() ? std::string() : texts[winner];
+        nlohmann::json backends = nlohmann::json::object();
+        for (const auto & r : roles) {
+            backends[r] = "resident_model";
+        }
 
         reply.body = nlohmann::json({
             {"ok", !texts.empty()},
-            {"roles", {"planner", "verifier", "synthesizer"}},
+            {"roles", roles},
             {"execution_order", order},
             {"executed_roles", static_cast<int64_t>(texts.size())},
             {"answers", answers},
@@ -17102,7 +17291,7 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
             {"selected_role", selected_role},
             {"selected_answer", selected_answer},
             {"selected_mean_agreement", texts.empty() ? 0.0 : best_mean},
-            {"backends", {{"planner", "resident_model"}, {"verifier", "resident_model"}, {"synthesizer", "resident_model"}}},
+            {"backends", std::move(backends)},
             {"hie_attached", !watcher_.get_hie_context_block(512).empty()},
         }).dump();
         return reply;
@@ -17126,6 +17315,11 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
     }
 
     if (method == "POST" && path == "/v1/runtime/argus") {
+        if (!body.is_object()) {
+            reply.status = 400;
+            reply.body = nlohmann::json{{"ok", false}, {"error", "request body must be a JSON object"}}.dump();
+            return reply;
+        }
         std::string refresh_error;
         if (!argus_.refresh_if_stale(&refresh_error)) {
             reply.status = 503;
@@ -17149,7 +17343,12 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
                 {"depth", result.depth},
             };
         };
-        const std::string op = body.value("op", std::string());
+        if (body.contains("op") && !body.at("op").is_string()) {
+            reply.status = 400;
+            reply.body = nlohmann::json{{"ok", false}, {"error", "op must be a string"}}.dump();
+            return reply;
+        }
+        const std::string op = body.contains("op") ? body.at("op").get<std::string>() : std::string();
         if (op == "status") {
             if (body.contains("mission_id") && body.at("mission_id").is_string()) {
                 auto detail = argus_.mission_json(body.at("mission_id").get<std::string>());
@@ -17173,76 +17372,235 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
             // Direct-API entry to the same native tool dispatch the chat
             // pipeline uses; actor defaults to user, callers may name
             // main_model|hud|trigger explicitly.
-            const std::string tool = body.value("tool", std::string());
+            if (!body.contains("tool") || !body.at("tool").is_string()) {
+                reply.status = 400;
+                reply.body = nlohmann::json{{"ok", false}, {"error", "tool must be a string"}}.dump();
+                return reply;
+            }
+            for (const char * k : {"actor", "profile_id", "conversation_id", "branch_id"}) {
+                if (body.contains(k) && !body.at(k).is_string()) {
+                    reply.status = 400;
+                    reply.body = nlohmann::json{{"ok", false}, {"error", std::string(k) + " must be a string"}}.dump();
+                    return reply;
+                }
+            }
+            if (body.contains("args") && !body.at("args").is_object()) {
+                reply.status = 400;
+                reply.body = nlohmann::json{{"ok", false}, {"error", "args must be an object"}}.dump();
+                return reply;
+            }
+            const std::string tool = body.at("tool").get<std::string>();
             if (!server_argus_native::is_native_tool(tool)) {
                 reply.status = 400;
                 reply.body = nlohmann::json{{"ok", false}, {"error", "unknown native tool: " + tool}}.dump();
                 return reply;
             }
-            std::string actor = body.value("actor", std::string("user"));
+            std::string actor = body.contains("actor") ? body.at("actor").get<std::string>() : std::string("user");
             if (actor != "user" && actor != "main_model" && actor != "hud" && actor != "trigger") actor = "user";
             reply.body = execute_argus_native_tool(
-                body.value("profile_id", std::string("default")),
-                body.value("conversation_id", std::string()),
-                body.value("branch_id", std::string("main")),
-                tool, body.value("args", nlohmann::json::object()), actor).dump();
+                body.contains("profile_id") ? body.at("profile_id").get<std::string>() : std::string("default"),
+                body.contains("conversation_id") ? body.at("conversation_id").get<std::string>() : std::string(),
+                body.contains("branch_id") ? body.at("branch_id").get<std::string>() : std::string("main"),
+                tool, body.contains("args") ? body.at("args") : nlohmann::json::object(), actor).dump();
             return reply;
         }
-        if (op == "steer") {
-            const std::string target = body.value("target", std::string("argus"));
-            const std::string text = body.value("text", std::string());
-            const std::string source = body.value("source", std::string("voice"));
-            if (text.find_first_not_of(" \t\r\n") == std::string::npos) {
+        if (op == "steer" || op == "steer_status") {
+            constexpr size_t kMaxSteerTextBytes = 16384;
+            constexpr size_t kMaxSteerQueueDepth = 64;
+            if (body.contains("role")) {
+                if (!body.at("role").is_string()) {
+                    reply.status = 400;
+                    reply.body = nlohmann::json{{"ok", false}, {"error", "role must be a string"}}.dump();
+                    return reply;
+                }
+                server_argus::role steer_actor;
+                if (!server_argus::parse_role(body.at("role").get<std::string>(), steer_actor)) {
+                    reply.status = 400;
+                    reply.body = nlohmann::json{{"ok", false},
+                        {"error", "invalid role (manager, planner, engineer or reviewer)"}}.dump();
+                    return reply;
+                }
+                if (op == "steer" && steer_actor != server_argus::role::manager && steer_actor != server_argus::role::engineer) {
+                    reply.status = 403;
+                    reply.body = nlohmann::json{{"ok", false},
+                        {"error", "role " + std::string(server_argus::role_name(steer_actor)) + " cannot perform steer"}}.dump();
+                    return reply;
+                }
+            }
+            if (body.contains("target") && !body.at("target").is_string()) {
                 reply.status = 400;
-                reply.body = nlohmann::json{{"ok", false}, {"error", "text is required"}}.dump();
+                reply.body = nlohmann::json{{"ok", false}, {"error", "target must be a string"}}.dump();
                 return reply;
             }
-            if (target == "round_table") {
-                std::lock_guard<std::mutex> sl(round_table_steer_mu_);
-                server_argus::steer_note n;
-                n.note_id = "rt-steer-" + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
-                    std::chrono::system_clock::now().time_since_epoch()).count()) + "-" +
-                    std::to_string(round_table_steer_queue_.size() + round_table_steer_applied_.size() + 1);
-                n.target = "round_table";
-                n.text = text;
-                n.source = (source == "text") ? "text" : "voice";
-                n.queued_unix_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                    std::chrono::system_clock::now().time_since_epoch()).count();
-                round_table_steer_queue_.push_back(n);
-                reply.body = nlohmann::json{{"ok", true}, {"note_id", n.note_id}, {"target", "round_table"},
-                    {"state", "queued"}, {"source", n.source}, {"queue_depth", round_table_steer_queue_.size()}}.dump();
+            const std::string target = body.contains("target") ? body.at("target").get<std::string>() : std::string("argus");
+            if (target != "argus" && target != "round_table") {
+                reply.status = 400;
+                reply.body = nlohmann::json{{"ok", false}, {"error", "target must be argus or round_table"}}.dump();
                 return reply;
             }
-            const std::string mid = body.value("mission_id", std::string());
-            auto res = argus_.steer_mission(mid, text, source);
-            reply.status = res.value("ok", false) ? 200 : 400;
-            reply.body = res.dump();
-            return reply;
-        }
-        if (op == "steer_status") {
-            const std::string target = body.value("target", std::string("argus"));
+            if (body.contains("mission_id") && !body.at("mission_id").is_string()) {
+                reply.status = 400;
+                reply.body = nlohmann::json{{"ok", false}, {"error", "mission_id must be a string"}}.dump();
+                return reply;
+            }
+            std::string steer_prof;
+            std::string steer_conv;
+            if (body.contains("profile_id")) {
+                if (!body.at("profile_id").is_string()) {
+                    reply.status = 400;
+                    reply.body = nlohmann::json{{"ok", false}, {"error", "profile_id must be a string"}}.dump();
+                    return reply;
+                }
+                steer_prof = body.at("profile_id").get<std::string>();
+            }
+            if (body.contains("conversation_id")) {
+                if (!body.at("conversation_id").is_string()) {
+                    reply.status = 400;
+                    reply.body = nlohmann::json{{"ok", false}, {"error", "conversation_id must be a string"}}.dump();
+                    return reply;
+                }
+                steer_conv = body.at("conversation_id").get<std::string>();
+            }
+            {
+                auto hget = [&](const char * wanted) -> std::string {
+                    for (const auto & kv : headers) {
+                        std::string k = kv.first;
+                        std::transform(k.begin(), k.end(), k.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                        if (k == wanted) return kv.second;
+                    }
+                    return {};
+                };
+                const std::string hp = hget("x-llama-profile-id");
+                const std::string hc = hget("x-llama-conversation-id");
+                if (!hp.empty()) {
+                    if (!steer_prof.empty() && steer_prof != hp) {
+                        reply.status = 403;
+                        reply.body = nlohmann::json{{"ok", false}, {"error", "cross-profile scope rejected"}}.dump();
+                        return reply;
+                    }
+                    steer_prof = hp;
+                }
+                if (!hc.empty()) {
+                    if (!steer_conv.empty() && steer_conv != hc) {
+                        reply.status = 403;
+                        reply.body = nlohmann::json{{"ok", false}, {"error", "cross-conversation scope rejected"}}.dump();
+                        return reply;
+                    }
+                    steer_conv = hc;
+                }
+            }
+            const std::string scope_key = steer_prof + "\n" + steer_conv;
+
+            if (op == "steer") {
+                if (!body.contains("text") || !body.at("text").is_string()) {
+                    reply.status = 400;
+                    reply.body = nlohmann::json{{"ok", false}, {"error", "text must be a string"}}.dump();
+                    return reply;
+                }
+                const std::string text = body.at("text").get<std::string>();
+                if (text.find_first_not_of(" \t\r\n") == std::string::npos) {
+                    reply.status = 400;
+                    reply.body = nlohmann::json{{"ok", false}, {"error", "text is required"}}.dump();
+                    return reply;
+                }
+                if (text.size() > kMaxSteerTextBytes) {
+                    reply.status = 400;
+                    reply.body = nlohmann::json{{"ok", false}, {"error", "text exceeds 16384 byte limit"}}.dump();
+                    return reply;
+                }
+                if (body.contains("source") && !body.at("source").is_string()) {
+                    reply.status = 400;
+                    reply.body = nlohmann::json{{"ok", false}, {"error", "source must be a string"}}.dump();
+                    return reply;
+                }
+                const std::string source = body.contains("source") ? body.at("source").get<std::string>() : std::string("voice");
+                if (source != "voice" && source != "text") {
+                    reply.status = 400;
+                    reply.body = nlohmann::json{{"ok", false}, {"error", "source must be voice or text"}}.dump();
+                    return reply;
+                }
+                if (target == "round_table") {
+                    std::lock_guard<std::mutex> sl(round_table_steer_mu_);
+                    auto & queue = round_table_steer_queues_[scope_key];
+                    if (queue.size() >= kMaxSteerQueueDepth) {
+                        reply.status = 400;
+                        reply.body = nlohmann::json{{"ok", false}, {"error", "steering queue is full (max 64 notes)"}}.dump();
+                        return reply;
+                    }
+                    const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::system_clock::now().time_since_epoch()).count();
+                    server_argus::steer_note n;
+                    n.note_id = "rt-steer-" + std::to_string(now_ms) + "-" + std::to_string(++steer_serial_);
+                    n.target = "round_table";
+                    n.text = text;
+                    n.source = source;
+                    n.queued_unix_ms = now_ms;
+                    queue.push_back(n);
+                    reply.body = nlohmann::json{{"ok", true}, {"note_id", n.note_id}, {"target", "round_table"},
+                        {"state", "queued"}, {"source", n.source}, {"queue_depth", queue.size()}}.dump();
+                    return reply;
+                }
+                const std::string mid = body.contains("mission_id") ? body.at("mission_id").get<std::string>() : std::string();
+                auto res = argus_.steer_mission(mid, text, source);
+                reply.status = res.value("ok", false) ? 200 : 400;
+                reply.body = res.dump();
+                return reply;
+            }
             if (target == "round_table") {
                 std::lock_guard<std::mutex> sl(round_table_steer_mu_);
                 nlohmann::json q = nlohmann::json::array(), a = nlohmann::json::array();
-                for (const auto & n : round_table_steer_queue_)
-                    q.push_back({{"note_id", n.note_id}, {"text", n.text}, {"source", n.source}, {"queued_unix_ms", n.queued_unix_ms}, {"state", "queued"}});
-                for (const auto & n : round_table_steer_applied_)
-                    a.push_back({{"note_id", n.note_id}, {"text", n.text}, {"source", n.source}, {"queued_unix_ms", n.queued_unix_ms},
-                                 {"applied_unix_ms", n.applied_unix_ms}, {"applied_at_step", n.applied_at_step}, {"state", "applied"}});
+                auto qit = round_table_steer_queues_.find(scope_key);
+                if (qit != round_table_steer_queues_.end()) {
+                    for (const auto & n : qit->second)
+                        q.push_back({{"note_id", n.note_id}, {"text", n.text}, {"source", n.source}, {"queued_unix_ms", n.queued_unix_ms}, {"state", "queued"}});
+                }
+                auto ait = round_table_steer_applied_.find(scope_key);
+                if (ait != round_table_steer_applied_.end()) {
+                    for (const auto & n : ait->second)
+                        a.push_back({{"note_id", n.note_id}, {"text", n.text}, {"source", n.source}, {"queued_unix_ms", n.queued_unix_ms},
+                                     {"applied_unix_ms", n.applied_unix_ms}, {"applied_at_step", n.applied_at_step}, {"state", "applied"}});
+                }
                 reply.body = nlohmann::json{{"ok", true}, {"target", "round_table"}, {"queued", std::move(q)}, {"applied", std::move(a)}}.dump();
                 return reply;
             }
-            auto res = argus_.steer_status(body.value("mission_id", std::string()));
+            auto res = argus_.steer_status(body.contains("mission_id") ? body.at("mission_id").get<std::string>() : std::string());
             reply.status = res.value("ok", false) ? 200 : 400;
             reply.body = res.dump();
             return reply;
         }
-        server_argus::role actor;
-        if (!server_argus::parse_role(body.value("role", std::string()), actor)) {
+        if (body.contains("role") && !body.at("role").is_string()) {
             reply.status = 400;
             reply.body = nlohmann::json{{"ok", false},
                 {"error", "role is required (manager, planner, engineer or reviewer)"}}.dump();
             return reply;
+        }
+        server_argus::role actor;
+        if (!server_argus::parse_role(body.contains("role") ? body.at("role").get<std::string>() : std::string(), actor)) {
+            reply.status = 400;
+            reply.body = nlohmann::json{{"ok", false},
+                {"error", "role is required (manager, planner, engineer or reviewer)"}}.dump();
+            return reply;
+        }
+        for (const char * k : {"mission_id", "goal", "tool", "kind", "name"}) {
+            if (body.contains(k) && !body.at(k).is_string()) {
+                reply.status = 400;
+                reply.body = nlohmann::json{{"ok", false}, {"error", std::string(k) + " must be a string"}}.dump();
+                return reply;
+            }
+        }
+        for (const char * k : {"priority", "max_steps"}) {
+            if (body.contains(k) && !body.at(k).is_number_integer()) {
+                reply.status = 400;
+                reply.body = nlohmann::json{{"ok", false}, {"error", std::string(k) + " must be an integer"}}.dump();
+                return reply;
+            }
+        }
+        for (const char * k : {"args", "content", "evidence"}) {
+            if (body.contains(k) && !body.at(k).is_object()) {
+                reply.status = 400;
+                reply.body = nlohmann::json{{"ok", false}, {"error", std::string(k) + " must be an object"}}.dump();
+                return reply;
+            }
         }
         // ONE argus.enabled policy: config-driven extensions only while
         // enabled; explicit operator ops stay available either way.

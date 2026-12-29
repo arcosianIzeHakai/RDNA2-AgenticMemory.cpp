@@ -1181,8 +1181,9 @@ private:
     uint64_t scheduler_serial_ = 0;
     server_argus::runtime argus_;
     mutable std::mutex round_table_steer_mu_;
-    std::vector<server_argus::steer_note> round_table_steer_queue_;
-    std::vector<server_argus::steer_note> round_table_steer_applied_;
+    std::map<std::string, std::vector<server_argus::steer_note>> round_table_steer_queues_;
+    std::map<std::string, std::vector<server_argus::steer_note>> round_table_steer_applied_;
+    uint64_t steer_serial_ = 0;
     server_argus_native::task_store argus_tasks_;
     void inject_argus_completion(const server_argus::mission & mission);
     void execute_native_panel_mission(const std::string & mission_id);

@@ -1958,35 +1958,82 @@ static json msty_autossd_pre_prompt_metadata(
         }
         if (first == inputs.messages.size()) return result;
 
-        // Build exact cache key covering template source, tools hash, leading
-        // messages before first user turn, and relevant template options.
+        // Build exact length-prefixed cache key covering template sources,
+        // tools hash, leading messages (all template-visible fields), and
+        // relevant template options so delimiter collisions are impossible.
+        auto append_field = [](std::string & out, const std::string & v) {
+            out += std::to_string(v.size());
+            out.push_back(':');
+            out += v;
+            out.push_back('\n');
+        };
         const std::string tmpl_src = common_chat_templates_source(templates);
-        std::string key_buf = hash_sha256_hex(tmpl_src.data(), tmpl_src.size()) + "|" + tool_sha + "|" +
-                std::to_string(first) + "|" + (inputs.enable_thinking ? "1" : "0") + "|" +
-                (inputs.force_pure_content ? "1" : "0") + "|" + (inputs.add_generation_prompt ? "1" : "0") + "|" +
-                std::to_string(int(inputs.reasoning_format)) + "|";
+        const std::string tmpl_tool_src = common_chat_templates_source(templates, "tool_use");
+        std::string key_buf;
+        append_field(key_buf, hash_sha256_hex(tmpl_src.data(), tmpl_src.size()));
+        append_field(key_buf, hash_sha256_hex(tmpl_tool_src.data(), tmpl_tool_src.size()));
+        append_field(key_buf, tool_sha);
+        append_field(key_buf, std::to_string(first));
+        append_field(key_buf, inputs.enable_thinking ? "1" : "0");
+        append_field(key_buf, inputs.force_pure_content ? "1" : "0");
+        append_field(key_buf, inputs.add_generation_prompt ? "1" : "0");
+        append_field(key_buf, inputs.parallel_tool_calls ? "1" : "0");
+        append_field(key_buf, std::to_string(int(inputs.continue_final_message)));
+        append_field(key_buf, std::to_string(int(inputs.reasoning_format)));
+        append_field(key_buf, std::to_string(int(inputs.tool_choice.mode)));
+        append_field(key_buf, std::to_string(inputs.tool_choice.allowed.size()));
+        for (const auto & name : inputs.tool_choice.allowed) {
+            append_field(key_buf, name);
+        }
+        append_field(key_buf, hash_sha256_hex(inputs.json_schema.data(), inputs.json_schema.size()));
+        append_field(key_buf, hash_sha256_hex(inputs.grammar.data(), inputs.grammar.size()));
+        append_field(key_buf, std::to_string(inputs.chat_template_kwargs.size()));
         for (const auto & kv : inputs.chat_template_kwargs) {
-            key_buf += kv.first + "=" + kv.second + ";";
+            append_field(key_buf, kv.first);
+            append_field(key_buf, kv.second);
         }
         for (size_t i = 0; i < first; ++i) {
-            key_buf += inputs.messages[i].role + ":" + inputs.messages[i].content + "|";
+            const auto & msg = inputs.messages[i];
+            append_field(key_buf, msg.role);
+            append_field(key_buf, msg.content);
+            append_field(key_buf, std::to_string(msg.content_parts.size()));
+            for (const auto & part : msg.content_parts) {
+                append_field(key_buf, part.type);
+                append_field(key_buf, part.text);
+                append_field(key_buf, part.name);
+            }
+            append_field(key_buf, std::to_string(msg.tool_calls.size()));
+            for (const auto & tc : msg.tool_calls) {
+                append_field(key_buf, tc.id);
+                append_field(key_buf, tc.name);
+                append_field(key_buf, tc.arguments);
+            }
+            append_field(key_buf, msg.reasoning_content);
+            append_field(key_buf, msg.tool_name);
+            append_field(key_buf, msg.tool_call_id);
+            append_field(key_buf, msg.extra_json);
         }
         const std::string cache_key = hash_sha256_hex(key_buf.data(), key_buf.size());
 
         struct boundary_cache_entry {
+            bool setup_probed = false;
             bool has_setup = false;
             std::string setup_prefix;
+            bool tools_append_probed = false;
             bool has_tools_append = false;
             std::string tools_append_prefix;
+            uint64_t last_used = 0;
         };
         static std::mutex cache_mu;
         static std::map<std::string, boundary_cache_entry> cache;
+        static uint64_t cache_clock = 0;
         boundary_cache_entry cached_entry;
         bool cache_hit = false;
         {
             std::lock_guard<std::mutex> lk(cache_mu);
             const auto it = cache.find(cache_key);
             if (it != cache.end()) {
+                it->second.last_used = ++cache_clock;
                 cached_entry = it->second;
                 cache_hit = true;
             }
@@ -1998,8 +2045,10 @@ static json msty_autossd_pre_prompt_metadata(
             if (which && first == last) continue;
             try {
                 std::string matched_prefix;
-                if (which == 0 && cache_hit && cached_entry.has_setup) {
-                    matched_prefix = cached_entry.setup_prefix;
+                if (which == 0 && cache_hit && cached_entry.setup_probed) {
+                    if (cached_entry.has_setup) {
+                        matched_prefix = cached_entry.setup_prefix;
+                    }
                 } else {
                     std::string prefixes[2];
                     bool usable = true;
@@ -2026,6 +2075,7 @@ static json msty_autossd_pre_prompt_metadata(
                         matched_prefix = std::move(prefixes[0]);
                     }
                     if (which == 0) {
+                        cached_entry.setup_probed = true;
                         cached_entry.has_setup = !matched_prefix.empty();
                         cached_entry.setup_prefix = matched_prefix;
                         cache_dirty = true;
@@ -2055,8 +2105,10 @@ static json msty_autossd_pre_prompt_metadata(
           if (!inputs.tools.empty()) {
               try {
                   std::string tools_prefix;
-                  if (cache_hit && cached_entry.has_tools_append) {
-                      tools_prefix = cached_entry.tools_append_prefix;
+                  if (cache_hit && cached_entry.tools_append_probed) {
+                      if (cached_entry.has_tools_append) {
+                          tools_prefix = cached_entry.tools_append_prefix;
+                      }
                   } else {
                       size_t common = rendered.size();
                       for (size_t probe = 0; probe < 2; ++probe) {
@@ -2072,6 +2124,7 @@ static json msty_autossd_pre_prompt_metadata(
                           common = matching;
                       }
                       if (common) tools_prefix = rendered.substr(0, common);
+                      cached_entry.tools_append_probed = true;
                       cached_entry.has_tools_append = !tools_prefix.empty();
                       cached_entry.tools_append_prefix = tools_prefix;
                       cache_dirty = true;
@@ -2101,8 +2154,33 @@ static json msty_autossd_pre_prompt_metadata(
           }
           if (cache_dirty) {
               std::lock_guard<std::mutex> lk(cache_mu);
-              if (cache.size() >= 16) cache.clear();
-              cache[cache_key] = std::move(cached_entry);
+              constexpr size_t max_cache_entries = 16;
+              auto it = cache.find(cache_key);
+              if (it == cache.end() && cache.size() >= max_cache_entries) {
+                  auto oldest = cache.begin();
+                  for (auto cit = cache.begin(); cit != cache.end(); ++cit) {
+                      if (cit->second.last_used < oldest->second.last_used) {
+                          oldest = cit;
+                      }
+                  }
+                  cache.erase(oldest);
+              }
+              cached_entry.last_used = ++cache_clock;
+              if (it != cache.end()) {
+                  if (cached_entry.setup_probed) {
+                      it->second.setup_probed = true;
+                      it->second.has_setup = cached_entry.has_setup;
+                      it->second.setup_prefix = cached_entry.setup_prefix;
+                  }
+                  if (cached_entry.tools_append_probed) {
+                      it->second.tools_append_probed = true;
+                      it->second.has_tools_append = cached_entry.has_tools_append;
+                      it->second.tools_append_prefix = cached_entry.tools_append_prefix;
+                  }
+                  it->second.last_used = cached_entry.last_used;
+              } else {
+                  cache[cache_key] = std::move(cached_entry);
+              }
           }
     } catch (const std::exception &) {
         result["boundaries"] = json::array();

@@ -770,7 +770,7 @@
 		const input = event.currentTarget as HTMLInputElement;
 		const file = input.files?.[0];
 		input.value = '';
-		if (!file || isTranscribingAudioFile) return;
+		if (!file || disabled || isTranscribingAudioFile || voiceChatStore.isTranscribing) return;
 		isTranscribingAudioFile = true;
 		try {
 			const text = voiceChatStore.sttProfile
@@ -780,7 +780,9 @@
 					model: serverStore.isRouterMode ? (modelsStore.selectedModelName ?? undefined) : undefined
 				});
 			if (text) {
+				if (disabled) return;
 				value = value.trim() ? `${value.trim()} ${text}` : text;
+				onValueChange?.(value);
 				toast.success('Audio transcribed');
 			} else {
 				toast.error('No speech detected in audio file');
@@ -1131,6 +1133,16 @@
 			class="pointer-events-none absolute inset-x-0 top-0 bottom-0 -z-10 bg-linear-to-b from-transparent via-background via-50% to-background md:group-data-[chat-form-lifted]/chat-form-host:hidden"
 		></div>
 
+		{#if !systemMode && !disabled}
+			<ChatVoiceBar
+				onMainTranscript={(txt) => {
+					if (disabled) return;
+					value = value.trim() ? `${value.trim()} ${txt}` : txt;
+					onValueChange?.(value);
+				}}
+			/>
+		{/if}
+
 		<div
 			bind:this={cardEl}
 			class={[
@@ -1195,7 +1207,6 @@
 					isExpanded && 'max-md:rounded-none max-md:shadow-none max-md:focus-within:shadow-none'
 				]}
 			>
-				<ChatVoiceBar onMainTranscript={(txt) => { value = value.trim() ? `${value.trim()} ${txt}` : txt; }} />
 				{#if activeMediaAction}
 					<ChatFormMediaBar
 						action={activeMediaAction}

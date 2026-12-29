@@ -139,9 +139,18 @@ static std::string sha256_file(const fs::path & path) {
             throw std::runtime_error("CryptHashData failed");
         }
     }
+    if (in.bad()) {
+        CryptDestroyHash(hash);
+        CryptReleaseContext(prov, 0);
+        throw std::runtime_error("failed reading file for sha256: " + path.u8string());
+    }
     DWORD dlen = 32;
     BYTE digest[32]{};
-    CryptGetHashParam(hash, HP_HASHVAL, digest, &dlen, 0);
+    if (!CryptGetHashParam(hash, HP_HASHVAL, digest, &dlen, 0)) {
+        CryptDestroyHash(hash);
+        CryptReleaseContext(prov, 0);
+        throw std::runtime_error("CryptGetHashParam failed");
+    }
     CryptDestroyHash(hash);
     CryptReleaseContext(prov, 0);
     std::ostringstream oss;
@@ -161,8 +170,9 @@ static bool beneath(const fs::path & path, const fs::path & root) {
 
 static std::string current_exe_path() {
     wchar_t buf[MAX_PATH * 4]{};
-    const DWORD n = GetModuleFileNameW(nullptr, buf, DWORD(sizeof(buf) / sizeof(buf[0])));
-    if (!n) return {};
+    const DWORD cap = DWORD(sizeof(buf) / sizeof(buf[0]));
+    const DWORD n = GetModuleFileNameW(nullptr, buf, cap);
+    if (!n || n >= cap) return {};
     return fs::path(std::wstring(buf, n)).u8string();
 }
 
@@ -225,33 +235,60 @@ static std::vector<std::string> read_kokoro_voices_from_gguf(const fs::path & pa
     std::vector<std::string> voices;
     std::ifstream f(path, std::ios::binary);
     if (!f) return voices;
+    f.seekg(0, std::ios::end);
+    const std::streamoff file_end = f.tellg();
+    if (file_end < 24) return voices;
+    f.seekg(0, std::ios::beg);
     char magic[4]{};
     if (!f.read(magic, 4) || std::memcmp(magic, "GGUF", 4) != 0) return voices;
     uint32_t ver = 0; uint64_t nt = 0, nkv = 0;
     if (!f.read(reinterpret_cast<char *>(&ver), 4) ||
         !f.read(reinterpret_cast<char *>(&nt), 8) ||
-        !f.read(reinterpret_cast<char *>(&nkv), 8) || nkv > 4096) return voices;
+        !f.read(reinterpret_cast<char *>(&nkv), 8) ||
+        (ver != 2 && ver != 3) || nkv > 4096) return voices;
+    auto can_advance = [&](uint64_t bytes) -> bool {
+        if (bytes > uint64_t(std::numeric_limits<std::streamoff>::max())) return false;
+        const std::streamoff pos = f.tellg();
+        if (pos < 0 || pos > file_end) return false;
+        return bytes <= uint64_t(file_end - pos);
+    };
+    auto skip_bytes = [&](uint64_t bytes) -> bool {
+        if (!can_advance(bytes)) return false;
+        f.seekg(std::streamoff(bytes), std::ios::cur);
+        return bool(f);
+    };
     auto rstr = [&](std::string & out) -> bool {
         uint64_t n = 0;
-        if (!f.read(reinterpret_cast<char *>(&n), 8) || n > (1u << 24)) return false;
+        if (!f.read(reinterpret_cast<char *>(&n), 8) || n > (1u << 24) || !can_advance(n)) return false;
         out.resize(size_t(n));
         return n == 0 || bool(f.read(&out[0], std::streamsize(n)));
     };
-    auto skip_val = [&](auto && self, uint32_t t) -> bool {
+    auto skip_val = [&](auto && self, uint32_t t, int depth) -> bool {
+        if (depth > 8) return false;
         switch (t) {
-            case 0: case 1: case 7: f.seekg(1, std::ios::cur); return bool(f);
-            case 2: case 3: f.seekg(2, std::ios::cur); return bool(f);
-            case 4: case 5: case 6: f.seekg(4, std::ios::cur); return bool(f);
-            case 10: case 11: case 12: f.seekg(8, std::ios::cur); return bool(f);
-            case 8: { uint64_t n = 0; if (!f.read(reinterpret_cast<char *>(&n), 8)) return false; f.seekg(std::streamoff(n), std::ios::cur); return bool(f); }
+            case 0: case 1: case 7: return skip_bytes(1);
+            case 2: case 3: return skip_bytes(2);
+            case 4: case 5: case 6: return skip_bytes(4);
+            case 10: case 11: case 12: return skip_bytes(8);
+            case 8: {
+                uint64_t n = 0;
+                if (!f.read(reinterpret_cast<char *>(&n), 8)) return false;
+                return skip_bytes(n);
+            }
             case 9: {
                 uint32_t et = 0; uint64_t cnt = 0;
                 if (!f.read(reinterpret_cast<char *>(&et), 4) || !f.read(reinterpret_cast<char *>(&cnt), 8) || cnt > (1ull << 29)) return false;
-                if (et == 0 || et == 1 || et == 7) { f.seekg(std::streamoff(cnt), std::ios::cur); return bool(f); }
-                if (et == 2 || et == 3) { f.seekg(std::streamoff(cnt * 2), std::ios::cur); return bool(f); }
-                if (et == 4 || et == 5 || et == 6) { f.seekg(std::streamoff(cnt * 4), std::ios::cur); return bool(f); }
-                if (et == 10 || et == 11 || et == 12) { f.seekg(std::streamoff(cnt * 8), std::ios::cur); return bool(f); }
-                for (uint64_t i = 0; i < cnt; ++i) if (!self(self, et)) return false;
+                uint64_t elem_sz = 0;
+                if (et == 0 || et == 1 || et == 7) elem_sz = 1;
+                else if (et == 2 || et == 3) elem_sz = 2;
+                else if (et == 4 || et == 5 || et == 6) elem_sz = 4;
+                else if (et == 10 || et == 11 || et == 12) elem_sz = 8;
+                if (elem_sz > 0) {
+                    if (cnt > uint64_t(std::numeric_limits<std::streamoff>::max()) / elem_sz) return false;
+                    return skip_bytes(cnt * elem_sz);
+                }
+                if (cnt > 65536) return false;
+                for (uint64_t i = 0; i < cnt; ++i) if (!self(self, et, depth + 1)) return false;
                 return true;
             }
             default: return false;
@@ -273,7 +310,7 @@ static std::vector<std::string> read_kokoro_voices_from_gguf(const fs::path & pa
             std::sort(voices.begin(), voices.end());
             return voices;
         }
-        if (!skip_val(skip_val, t)) break;
+        if (!skip_val(skip_val, t, 0)) break;
     }
     return voices;
 }
@@ -311,12 +348,14 @@ static void read_wav_pcm_float(const fs::path & in_path, std::vector<float> & sa
         if (!f.read(cid, 4) || !f.read(reinterpret_cast<char *>(&csz), 4)) break;
         if (std::memcmp(cid, "fmt ", 4) == 0 && csz >= 16) {
             uint32_t byte_rate = 0; uint16_t align = 0;
-            f.read(reinterpret_cast<char *>(&audio_fmt), 2);
-            f.read(reinterpret_cast<char *>(&ch), 2);
-            f.read(reinterpret_cast<char *>(&sr), 4);
-            f.read(reinterpret_cast<char *>(&byte_rate), 4);
-            f.read(reinterpret_cast<char *>(&align), 2);
-            f.read(reinterpret_cast<char *>(&bps), 2);
+            if (!f.read(reinterpret_cast<char *>(&audio_fmt), 2) ||
+                !f.read(reinterpret_cast<char *>(&ch), 2) ||
+                !f.read(reinterpret_cast<char *>(&sr), 4) ||
+                !f.read(reinterpret_cast<char *>(&byte_rate), 4) ||
+                !f.read(reinterpret_cast<char *>(&align), 2) ||
+                !f.read(reinterpret_cast<char *>(&bps), 2)) {
+                throw std::runtime_error("truncated input wav fmt chunk");
+            }
             if (csz > 16) f.seekg(std::streamoff(csz - 16), std::ios::cur);
         } else if (std::memcmp(cid, "data", 4) == 0) {
             if (csz > (512u << 20)) throw std::runtime_error("input wav exceeds 512 MiB limit");
@@ -328,8 +367,8 @@ static void read_wav_pcm_float(const fs::path & in_path, std::vector<float> & sa
         }
         if (csz & 1) f.seekg(1, std::ios::cur);
     }
-    if (ch == 0 || sr == 0 || data.empty())
-        throw std::runtime_error("input wav missing fmt/data chunks");
+    if (ch == 0 || ch > 8 || sr == 0 || sr > uint32_t(std::numeric_limits<int>::max()) || data.empty())
+        throw std::runtime_error("input wav missing or invalid fmt/data chunks");
     channels = int(ch);
     sample_rate = int(sr);
     if (audio_fmt == 1 && bps == 16) {
@@ -353,10 +392,15 @@ static void write_wav_pcm16(const fs::path & out_path, const float * samples,
                             double & out_rms, float & out_peak, uint64_t & out_clipped) {
     if (!samples || frames == 0 || sample_rate <= 0 || channels <= 0 || channels > 8)
         throw std::runtime_error("invalid generated audio buffer");
+    if (frames > std::numeric_limits<size_t>::max() / size_t(channels))
+        throw std::runtime_error("audio buffer size overflow");
     const size_t total_samples = frames * size_t(channels);
-    const uint64_t data_bytes = uint64_t(total_samples) * 2ull;
-    if (data_bytes > (uint64_t(UINT32_MAX) - 44ull))
+    if (uint64_t(total_samples) > (uint64_t(UINT32_MAX) - 44ull) / 2ull)
         throw std::runtime_error("audio output exceeds RIFF WAV 4 GiB limit");
+    const uint64_t data_bytes = uint64_t(total_samples) * 2ull;
+    const uint64_t byte_rate64 = uint64_t(sample_rate) * uint64_t(channels) * 2ull;
+    if (byte_rate64 > uint64_t(UINT32_MAX))
+        throw std::runtime_error("audio byte_rate exceeds RIFF WAV limit");
     std::vector<int16_t> pcm(total_samples);
     double sum_sq = 0.0;
     float peak = 0.0f;
@@ -384,7 +428,7 @@ static void write_wav_pcm16(const fs::path & out_path, const float * samples,
         auto w16 = [&](uint16_t v) { f.write(reinterpret_cast<const char *>(&v), 2); };
         auto w32 = [&](uint32_t v) { f.write(reinterpret_cast<const char *>(&v), 4); };
         const uint32_t riff_size = uint32_t(36ull + data_bytes);
-        const uint32_t byte_rate = uint32_t(sample_rate * channels * 2);
+        const uint32_t byte_rate = uint32_t(byte_rate64);
         const uint16_t block_align = uint16_t(channels * 2);
         f.write("RIFF", 4);
         w32(riff_size);
@@ -411,8 +455,12 @@ static void write_wav_pcm16(const fs::path & out_path, const float * samples,
     // Flush and atomically publish
     HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h != INVALID_HANDLE_VALUE) {
-        FlushFileBuffers(h);
+        const BOOL flushed = FlushFileBuffers(h);
         CloseHandle(h);
+        if (!flushed) {
+            DeleteFileW(tmp.c_str());
+            throw std::runtime_error("failed flushing wav output");
+        }
     }
     bool moved = false;
     DWORD last_err = 0;
@@ -434,30 +482,39 @@ static void write_wav_pcm16(const fs::path & out_path, const float * samples,
 }
 
 static json build_fingerprint(const json & trusted) {
-    hipDeviceProp_t prop{};
-    const auto rc = hipGetDeviceProperties(&prop, 0);
-    if (rc != hipSuccess) return {{"available", false}, {"reason", "hipGetDeviceProperties failed"}};
-    const std::string arch = prop.gcnArchName;
-    if (arch.rfind("gfx1030", 0) != 0)
-        return {{"available", false}, {"reason", "architecture mismatch: " + arch}};
-    const uint32_t abi = audiocpp_abi_version();
-    const char * ver = audiocpp_build_version();
-    const auto exe = current_exe_path();
-    const std::string exe_sha = (!exe.empty() && fs::is_regular_file(fs::u8path(exe))) ? sha256_file(fs::u8path(exe)) : "";
-    json fp = {
-        {"available", true},
-        {"backend", "hip"},
-        {"architecture", "gfx1030"},
-        {"device", 0},
-        {"device_name", std::string(prop.name)},
-        {"audiocpp_abi", uint32_t(abi)},
-        {"audiocpp_version", ver ? std::string(ver) : std::string()},
-        {"worker_sha256", exe_sha}
-    };
-    if (trusted.is_object() && trusted.contains("worker_sha256")) {
-        fp["trusted_match"] = (trusted.at("worker_sha256").get<std::string>() == exe_sha);
+    try {
+        hipDeviceProp_t prop{};
+        const auto rc = hipGetDeviceProperties(&prop, 0);
+        if (rc != hipSuccess) return {{"available", false}, {"reason", "hipGetDeviceProperties failed"}};
+        const std::string arch = prop.gcnArchName;
+        if (arch.rfind("gfx1030", 0) != 0)
+            return {{"available", false}, {"reason", "architecture mismatch: " + arch}};
+        const uint32_t abi = audiocpp_abi_version();
+        const char * ver = audiocpp_build_version();
+        const auto exe = current_exe_path();
+        std::string exe_sha;
+        if (!exe.empty()) {
+            std::error_code ec;
+            const fs::path exe_path = fs::u8path(exe);
+            if (fs::is_regular_file(exe_path, ec) && !ec) exe_sha = sha256_file(exe_path);
+        }
+        json fp = {
+            {"available", true},
+            {"backend", "hip"},
+            {"architecture", "gfx1030"},
+            {"device", 0},
+            {"device_name", std::string(prop.name)},
+            {"audiocpp_abi", uint32_t(abi)},
+            {"audiocpp_version", ver ? std::string(ver) : std::string()},
+            {"worker_sha256", exe_sha}
+        };
+        if (trusted.is_object() && trusted.contains("worker_sha256") && trusted.at("worker_sha256").is_string()) {
+            fp["trusted_match"] = (trusted.at("worker_sha256").get<std::string>() == exe_sha);
+        }
+        return fp;
+    } catch (const std::exception & e) {
+        return {{"available", false}, {"reason", std::string("fingerprint error: ") + e.what()}};
     }
-    return fp;
 }
 
 static void unload_locked() {
@@ -481,6 +538,7 @@ static void unload_locked() {
 static void handle_load_model(const std::string & id, const json & params) {
     try {
     if (g_busy.load()) { emit_fail(id, "busy", "worker is busy"); return; }
+    if (g_task_thread.joinable()) g_task_thread.join();
     if (!params.is_object() || !params.contains("profile") || !params.at("profile").is_object()) {
         emit_fail(id, "invalid_argument", "load_model requires profile object");
         return;
@@ -512,7 +570,6 @@ static void handle_load_model(const std::string & id, const json & params) {
     const std::string task = p.value("task", default_task);
 
     std::lock_guard<std::mutex> lk(state_mu);
-    unload_locked();
     if (!g_registry) {
         audiocpp_status st = audiocpp_registry_create(nullptr, &g_registry);
         if (st != AUDIOCPP_OK || !g_registry) {
@@ -532,25 +589,37 @@ static void handle_load_model(const std::string & id, const json & params) {
         emit_fail(id, "load_failed", std::string("audiocpp_model_load failed: ") + audiocpp_last_error());
         return;
     }
-    g_model = model;
+    struct model_guard {
+        audiocpp_model * m = nullptr;
+        ~model_guard() { if (m) audiocpp_model_free(m); }
+    } new_model_guard{model};
+
+    const char * resolved_family = audiocpp_model_family(model);
+    const std::string new_family = resolved_family ? std::string(resolved_family) : family;
+    const json voices = known_voices_for_model(new_family, model_path);
+    const std::string model_sha = sha256_file(fs::u8path(model_path));
+    json new_identity = {
+        {"model_path", model_path},
+        {"model_sha256", model_sha},
+        {"family", new_family},
+        {"task", task},
+        {"backend", req_backend},
+        {"threads", req_threads},
+        {"supports_offline", audiocpp_model_supports(model, task.c_str(), "offline") != 0},
+        {"voices", voices},
+        {"supports_blending", new_family == "kokoro_tts"}
+    };
+
+    // Only unload the previous model and swap state after loading and hashing succeed.
+    unload_locked();
+    g_model = new_model_guard.m;
+    new_model_guard.m = nullptr;
     g_profile = p;
-    const char * resolved_family = audiocpp_model_family(g_model);
-    g_family = resolved_family ? std::string(resolved_family) : family;
+    g_family = new_family;
     g_task = task;
     g_backend = req_backend;
     g_threads = req_threads;
-    const json voices = known_voices_for_model(g_family, model_path);
-    g_model_identity = {
-        {"model_path", model_path},
-        {"model_sha256", sha256_file(fs::u8path(model_path))},
-        {"family", g_family},
-        {"task", g_task},
-        {"backend", g_backend},
-        {"threads", g_threads},
-        {"supports_offline", audiocpp_model_supports(g_model, g_task.c_str(), "offline") != 0},
-        {"voices", voices},
-        {"supports_blending", g_family == "kokoro_tts"}
-    };
+    g_model_identity = std::move(new_identity);
     g_stage = "idle";
     const json io_after = process_io_and_mem_sample();
     const json mem_after = (req_backend == "hip") ? hip_memory_sample() : json{{"ok", false}, {"backend", "cpu"}};
@@ -569,6 +638,10 @@ static void handle_load_model(const std::string & id, const json & params) {
         {"model_identity", g_model_identity}
     });
     } catch (const std::exception & e) {
+        {
+            std::lock_guard<std::mutex> lk(state_mu);
+            g_stage = "idle";
+        }
         emit_fail(id, "load_exception", e.what());
     }
 }
@@ -585,7 +658,8 @@ static void run_generate(const std::string & id, const std::string & cmd, const 
 
     try {
         audiocpp_model * model = nullptr;
-        std::string task, family;
+        std::string task, family, backend_use;
+        int threads_use = 4;
         json profile;
         {
             std::lock_guard<std::mutex> lk(state_mu);
@@ -593,13 +667,16 @@ static void run_generate(const std::string & id, const std::string & cmd, const 
             model = g_model;
             task = g_task;
             family = g_family;
+            backend_use = g_backend;
+            threads_use = g_threads;
             profile = g_profile;
         }
         if (cmd == "generate_speech") task = "tts";
         const std::string text = params.contains("text") && params.at("text").is_string()
                 ? params.at("text").get<std::string>()
                 : params.value("prompt", std::string());
-        if (text.empty()) throw std::runtime_error("prompt/text is required");
+        if (text.empty() || text.find_first_not_of(" \t\r\n") == std::string::npos)
+            throw std::runtime_error("prompt/text is required");
 
         const std::string output_root = params.value("output_root", std::string());
         if (output_root.empty() || !fs::u8path(output_root).is_absolute())
@@ -667,8 +744,6 @@ static void run_generate(const std::string & id, const std::string & cmd, const 
         }
         const std::string instruct = params.value("instruct", std::string());
 
-        const std::string backend_use = g_backend;
-        const int threads_use = g_threads;
         const json mem_before = (backend_use == "hip") ? hip_memory_sample() : json{{"ok", false}, {"backend", "cpu"}};
         const json io_before = process_io_and_mem_sample();
         const auto t0 = std::chrono::steady_clock::now();
@@ -778,7 +853,7 @@ static void run_generate(const std::string & id, const std::string & cmd, const 
         const double gen_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         const double audio_dur_s = double(frames) / double(sample_rate);
         const std::string out_sha = sha256_file(out_path);
-        const json mem_after = hip_memory_sample();
+        const json mem_after = (backend_use == "hip") ? hip_memory_sample() : json{{"ok", false}, {"backend", "cpu"}};
         const json io_after = process_io_and_mem_sample();
 
         json artifact = {
@@ -866,12 +941,14 @@ static void run_transcribe(const std::string & id, const json & params) {
 
         const json io_before = process_io_and_mem_sample();
         const auto t0 = std::chrono::steady_clock::now();
+        if (g_cancelled.load()) throw std::runtime_error("cancelled");
         std::vector<float> samples;
         size_t frames = 0; int sr = 0, ch = 0;
         read_wav_pcm_float(fs::u8path(wav_path), samples, frames, sr, ch);
         if (frames == 0 || sr <= 0) throw std::runtime_error("empty input wav");
         const double audio_dur_s = double(frames) / double(sr);
 
+        if (g_cancelled.load()) throw std::runtime_error("cancelled");
         emit_progress(id, "loading", 0, 1);
         audiocpp_backend_config bcfg{};
         bcfg.backend = backend_use.c_str();
@@ -909,21 +986,25 @@ static void run_transcribe(const std::string & id, const json & params) {
             if (st != AUDIOCPP_OK) throw std::runtime_error(std::string("set_audio failed: ") + audiocpp_last_error());
             if (!language.empty()) audiocpp_request_set_option(req, "language", language.c_str());
 
-            emit_progress(id, "transcribing", 0, 1);
-            audiocpp_result * res = nullptr;
-            st = audiocpp_session_run(session, req, &res);
-            if (st == AUDIOCPP_ERR_CANCELLED || g_cancelled.load()) {
-                if (res) audiocpp_result_free(res);
+            if (g_cancelled.load()) {
                 cancelled = true;
             } else {
-                if (st != AUDIOCPP_OK || !res)
-                    throw std::runtime_error(std::string("audiocpp_session_run (asr) failed: ") + audiocpp_last_error());
-                struct res_guard { audiocpp_result * r; ~res_guard() { audiocpp_result_free(r); } } resg{res};
-                const char * out_text = nullptr; const char * out_lang = nullptr;
-                st = audiocpp_result_text(res, &out_text, &out_lang);
-                if (st == AUDIOCPP_OK && out_text) text = out_text;
-                if (st == AUDIOCPP_OK && out_lang) lang_out = out_lang;
-                gen_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                emit_progress(id, "transcribing", 0, 1);
+                audiocpp_result * res = nullptr;
+                st = audiocpp_session_run(session, req, &res);
+                if (st == AUDIOCPP_ERR_CANCELLED || g_cancelled.load()) {
+                    if (res) audiocpp_result_free(res);
+                    cancelled = true;
+                } else {
+                    if (st != AUDIOCPP_OK || !res)
+                        throw std::runtime_error(std::string("audiocpp_session_run (asr) failed: ") + audiocpp_last_error());
+                    struct res_guard { audiocpp_result * r; ~res_guard() { audiocpp_result_free(r); } } resg{res};
+                    const char * out_text = nullptr; const char * out_lang = nullptr;
+                    st = audiocpp_result_text(res, &out_text, &out_lang);
+                    if (st == AUDIOCPP_OK && out_text) text = out_text;
+                    if (st == AUDIOCPP_OK && out_lang) lang_out = out_lang;
+                    gen_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                }
             }
         }
         const json io_after = process_io_and_mem_sample();
@@ -977,16 +1058,27 @@ int main() {
             emit_fail("", "bad_json", e.what());
             continue;
         }
-        if (msg.value("protocol", 0) != 1 || !msg.contains("id") || !msg.contains("command")) {
-            emit_fail(msg.value("id", std::string()), "bad_frame", "protocol 1, id, and command required");
+        if (!msg.is_object() ||
+            !msg.contains("protocol") || !msg.at("protocol").is_number_integer() || msg.at("protocol").get<int64_t>() != 1 ||
+            !msg.contains("id") || !msg.at("id").is_string() ||
+            !msg.contains("command") || !msg.at("command").is_string()) {
+            const std::string fallback_id = (msg.is_object() && msg.contains("id") && msg.at("id").is_string())
+                ? msg.at("id").get<std::string>() : std::string();
+            emit_fail(fallback_id, "bad_frame", "protocol 1, string id, and string command required");
             continue;
         }
         const std::string id = msg.at("id").get<std::string>();
         const std::string cmd = msg.at("command").get<std::string>();
-        const json params = msg.value("params", json::object());
+        if (msg.contains("params") && !msg.at("params").is_object()) {
+            emit_fail(id, "bad_frame", "params must be an object");
+            continue;
+        }
+        const json params = msg.contains("params") ? msg.at("params") : json::object();
 
+        try {
         if (cmd == "health") {
-            const json trusted = params.value("trusted", json::object());
+            const json trusted = (params.contains("trusted") && params.at("trusted").is_object())
+                ? params.at("trusted") : json::object();
             const json fp = build_fingerprint(trusted);
             emit_result(id, true, json::array(), {
                 {"backend", "hip"},
@@ -1063,6 +1155,11 @@ int main() {
             return 0;
         } else {
             emit_fail(id, "unknown_command", "unsupported command: " + cmd);
+        }
+        } catch (const std::exception & e) {
+            emit_fail(id, "runtime_error", e.what());
+        } catch (...) {
+            emit_fail(id, "runtime_error", "unknown command error");
         }
     }
     if (g_task_thread.joinable()) g_task_thread.join();

@@ -4,8 +4,10 @@
 #include "hash/hash.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -15,6 +17,11 @@
 namespace server_argus {
 
 namespace {
+
+constexpr size_t kMaxSteerTextBytes = 16384;
+constexpr size_t kMaxSteerQueueDepth = 64;
+constexpr size_t kMaxSteerAppliedHistory = 128;
+std::atomic<uint64_t> g_argus_steer_serial{0};
 
 int64_t now_unix_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -111,6 +118,36 @@ review_record review_from_json(const nlohmann::json & value) {
     return out;
 }
 
+nlohmann::json steer_note_to_json(const steer_note & n) {
+    return {
+        {"note_id", n.note_id},
+        {"mission_id", n.mission_id},
+        {"target", n.target},
+        {"text", n.text},
+        {"source", n.source},
+        {"queued_unix_ms", n.queued_unix_ms},
+        {"applied_unix_ms", n.applied_unix_ms},
+        {"applied_at_step", n.applied_at_step},
+        {"applied", n.applied},
+    };
+}
+
+steer_note steer_note_from_json(const nlohmann::json & j, const std::string & mission_id, bool default_applied) {
+    steer_note n;
+    if (!j.is_object()) return n;
+    n.note_id = j.contains("note_id") && j.at("note_id").is_string() ? j.at("note_id").get<std::string>() : std::string();
+    n.mission_id = j.contains("mission_id") && j.at("mission_id").is_string() ? j.at("mission_id").get<std::string>() : mission_id;
+    n.target = j.contains("target") && j.at("target").is_string() ? j.at("target").get<std::string>() : std::string("argus");
+    n.text = j.contains("text") && j.at("text").is_string() ? j.at("text").get<std::string>() : std::string();
+    const std::string src = j.contains("source") && j.at("source").is_string() ? j.at("source").get<std::string>() : std::string("voice");
+    n.source = (src == "text") ? "text" : "voice";
+    n.queued_unix_ms = j.contains("queued_unix_ms") && j.at("queued_unix_ms").is_number_integer() ? j.at("queued_unix_ms").get<int64_t>() : int64_t(0);
+    n.applied_unix_ms = j.contains("applied_unix_ms") && j.at("applied_unix_ms").is_number_integer() ? j.at("applied_unix_ms").get<int64_t>() : int64_t(0);
+    n.applied_at_step = j.contains("applied_at_step") && j.at("applied_at_step").is_number_integer() ? j.at("applied_at_step").get<int>() : -1;
+    n.applied = j.contains("applied") && j.at("applied").is_boolean() ? j.at("applied").get<bool>() : default_applied;
+    return n;
+}
+
 mission mission_from_json(const nlohmann::json & value) {
     mission out;
     out.id   = value.at("id").get<std::string>();
@@ -151,6 +188,23 @@ mission mission_from_json(const nlohmann::json & value) {
     out.promotion_summary = value.value("promotion_summary", std::string());
     out.returned_unix_ms = value.value("returned_unix_ms", int64_t(0));
     out.promoted_unix_ms = value.value("promoted_unix_ms", int64_t(0));
+    if (value.contains("steering_queue") && value.at("steering_queue").is_array()) {
+        for (const auto & entry : value.at("steering_queue")) {
+            if (!entry.is_object()) continue;
+            if (out.steering_queue.size() >= kMaxSteerQueueDepth) break;
+            out.steering_queue.push_back(steer_note_from_json(entry, out.id, false));
+        }
+    }
+    if (value.contains("steering_applied") && value.at("steering_applied").is_array()) {
+        for (const auto & entry : value.at("steering_applied")) {
+            if (!entry.is_object()) continue;
+            out.steering_applied.push_back(steer_note_from_json(entry, out.id, true));
+        }
+        if (out.steering_applied.size() > kMaxSteerAppliedHistory) {
+            out.steering_applied.erase(out.steering_applied.begin(),
+                out.steering_applied.begin() + static_cast<std::ptrdiff_t>(out.steering_applied.size() - kMaxSteerAppliedHistory));
+        }
+    }
     // A root always names itself; an old snapshot without the field is a root.
     if (out.parent_id.empty()) {
         out.root_id = out.id;
@@ -510,6 +564,10 @@ std::string normalize_goal(const std::string & goal) {
 nlohmann::json mission_to_json(const mission & value) {
     nlohmann::json steps = nlohmann::json::array();
     for (const auto & step : value.steps) steps.push_back(step_to_json(step));
+    nlohmann::json steering_queue = nlohmann::json::array();
+    for (const auto & note : value.steering_queue) steering_queue.push_back(steer_note_to_json(note));
+    nlohmann::json steering_applied = nlohmann::json::array();
+    for (const auto & note : value.steering_applied) steering_applied.push_back(steer_note_to_json(note));
     // Additive per-member token accounting: round-table member records carry a
     // usage object; surface the same total (total_tokens, else completion_tokens)
     // the mission transcript reports, as a plain tokens field for clients.
@@ -554,6 +612,8 @@ nlohmann::json mission_to_json(const mission & value) {
         {"promotion_summary", value.promotion_summary},
         {"returned_unix_ms", value.returned_unix_ms},
         {"promoted_unix_ms", value.promoted_unix_ms},
+        {"steering_queue", steering_queue},
+        {"steering_applied", steering_applied},
     };
 }
 
@@ -1466,7 +1526,13 @@ bool runtime::open_locked(const std::string & dir, bool reconcile_runs, std::str
                 continue; // replay from the journal
             }
             if (!snapshot.is_object() || !snapshot.contains("mission") || !snapshot.contains("journal_seq")) continue;
-            const uint64_t seq = snapshot.at("journal_seq").get<uint64_t>();
+            uint64_t seq = 0;
+            try {
+                if (!snapshot.at("journal_seq").is_number_unsigned()) continue;
+                seq = snapshot.at("journal_seq").get<uint64_t>();
+            } catch (...) {
+                continue; // replay from the journal
+            }
             if (seq > journal_tip) return fail("argus snapshot is ahead of the journal: " + entry.path().filename().u8string());
             try {
                 mission loaded = mission_from_json(snapshot.at("mission"));
@@ -1604,15 +1670,20 @@ bool runtime::append_and_apply(const std::string & type, const std::string & mis
         last_error_ = error;
         return false;
     }
-    journal_seq_ = record.seq;
-    last_hash_ = record.hash;
+    const uint64_t prev_seq = journal_seq_;
+    const std::string prev_hash = last_hash_;
     try {
         apply_record(record);
     } catch (const std::exception & ex) {
+        journal_seq_ = prev_seq;
+        last_hash_ = prev_hash;
+        open_ = false;
         error = std::string("cannot apply argus journal record: ") + ex.what();
         last_error_ = error;
         return false;
     }
+    journal_seq_ = record.seq;
+    last_hash_ = record.hash;
     if (!mission_id.empty()) {
         std::string snapshot_error;
         if (!write_snapshot(mission_id, snapshot_error)) last_error_ = snapshot_error;
@@ -1782,6 +1853,10 @@ void runtime::apply_record(const journal_record & record) {
         n.applied_at_step = p.value("applied_at_step", -1);
         n.applied = true;
         target.steering_applied.push_back(std::move(n));
+        if (target.steering_applied.size() > kMaxSteerAppliedHistory) {
+            target.steering_applied.erase(target.steering_applied.begin(),
+                target.steering_applied.begin() + static_cast<std::ptrdiff_t>(target.steering_applied.size() - kMaxSteerAppliedHistory));
+        }
         return;
     }
     if (type == "trigger_worker_finished") {
@@ -2723,20 +2798,14 @@ action_result runtime::step(role actor, const std::string & mission_id, const st
         const int64_t steer_now = clock_ ? clock_() : now_unix_ms();
         steer_block = "\nUser steering notes (apply without resetting mission):";
         for (auto & sn : drained_notes) {
-            sn.applied = true;
             sn.applied_unix_ms = steer_now;
             sn.applied_at_step = next_idx;
             steer_block += "\n- [" + sn.source + " " + sn.note_id + "] " + sn.text;
-            std::string serror;
-            append_and_apply("mission_steered", mission_id, role::manager,
-                {{"mission_id", mission_id}, {"note_id", sn.note_id}, {"target", sn.target},
-                 {"text", sn.text}, {"source", sn.source}, {"queued_unix_ms", sn.queued_unix_ms},
-                 {"applied_unix_ms", sn.applied_unix_ms}, {"applied_at_step", sn.applied_at_step}}, serror);
         }
     }
     const std::string prompt = "Argus engineer step. Mission goal: " + it->second.goal +
             steer_block +
-            "\nTool: " + tool + "\nArguments: " + args.dump() +
+            "\nTool: " + tool + "\nArguments: " + args.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) +
             "\nReturn one short execution note.";
     std::string output;
     std::string error;
@@ -2749,18 +2818,55 @@ action_result runtime::step(role actor, const std::string & mission_id, const st
     catch (const std::exception & e) { error = e.what(); }
     catch (...) { error = "reasoning backend threw"; }
     lock.lock();
+    auto requeue_front = [&](mission & m, size_t from_idx) {
+        if (from_idx >= drained_notes.size()) return;
+        for (size_t k = from_idx; k < drained_notes.size(); ++k) {
+            drained_notes[k].applied = false;
+            drained_notes[k].applied_unix_ms = 0;
+            drained_notes[k].applied_at_step = -1;
+        }
+        m.steering_queue.insert(m.steering_queue.begin(),
+            drained_notes.begin() + static_cast<std::ptrdiff_t>(from_idx),
+            drained_notes.end());
+    };
     it = missions_.find(mission_id);
     if (!open_ || it == missions_.end() || it->second.state != mission_state::running ||
             it->second.steps.size() != expected_steps) {
+        if (it != missions_.end()) requeue_front(it->second, 0);
         result.refused = true;
         result.reason = "mission changed while its delegated reasoning ran; result not committed";
         return result;
     }
     if (!reason_ok) {
+        requeue_front(it->second, 0);
         result.refused = true;
         result.state = it->second.state;
         result.reason = "engineer reasoning failed: " + (error.empty() ? std::string("backend unavailable") : error);
         return result;
+    }
+    if (!drained_notes.empty()) {
+        for (size_t i = 0; i < drained_notes.size(); ++i) {
+            auto & sn = drained_notes[i];
+            sn.applied = true;
+            std::string serror;
+            if (!append_and_apply("mission_steered", mission_id, role::manager,
+                    {{"mission_id", mission_id}, {"note_id", sn.note_id}, {"target", sn.target},
+                     {"text", sn.text}, {"source", sn.source}, {"queued_unix_ms", sn.queued_unix_ms},
+                     {"applied_unix_ms", sn.applied_unix_ms}, {"applied_at_step", sn.applied_at_step}}, serror)) {
+                auto mit = missions_.find(mission_id);
+                if (mit != missions_.end()) requeue_front(mit->second, i);
+                result.refused = true;
+                result.state = (mit != missions_.end()) ? mit->second.state : mission_state::running;
+                result.reason = serror.empty() ? "failed to persist mission steering note" : serror;
+                return result;
+            }
+        }
+        it = missions_.find(mission_id);
+        if (it == missions_.end()) {
+            result.refused = true;
+            result.reason = "mission disappeared while committing steering notes";
+            return result;
+        }
     }
     if (tokens < 0) tokens = 0;
     step_record record;
@@ -2798,19 +2904,35 @@ nlohmann::json runtime::steer_mission(const std::string & mission_id, const std:
     if (!open_) return {{"ok", false}, {"error", "argus runtime is not open"}};
     auto it = missions_.find(mission_id);
     if (it == missions_.end()) return {{"ok", false}, {"error", "unknown mission: " + mission_id}};
+    if (it->second.round_table.is_object() && it->second.round_table.value("schema", 0) == 1) {
+        return {{"ok", false}, {"error", "Round Table workflow missions do not support step steering"}};
+    }
+    if (it->second.run_id.rfind("trigger-dispatch:", 0) == 0) {
+        return {{"ok", false}, {"error", "triggered mission steps are owned by the autonomous CPU worker"}};
+    }
     if (mission_state_terminal(it->second.state)) {
         return {{"ok", false}, {"error", std::string("mission is already terminal (") + mission_state_name(it->second.state) + ")"}};
     }
-    if (text.find_first_not_of(" \t\r\n") == std::string::npos) {
+    if (source != "voice" && source != "text") {
+        return {{"ok", false}, {"error", "source must be voice or text"}};
+    }
+    if (trim_ascii(text).empty()) {
         return {{"ok", false}, {"error", "steering text is required"}};
+    }
+    if (text.size() > kMaxSteerTextBytes) {
+        return {{"ok", false}, {"error", "steering text exceeds 16384 byte limit"}};
+    }
+    if (it->second.steering_queue.size() >= kMaxSteerQueueDepth) {
+        return {{"ok", false}, {"error", "steering queue is full (max 64 notes)"}};
     }
     steer_note note;
     const int64_t now = clock_ ? clock_() : now_unix_ms();
-    note.note_id = "steer-" + std::to_string(now) + "-" + std::to_string(it->second.steering_queue.size() + it->second.steering_applied.size() + 1);
+    const uint64_t serial = ++g_argus_steer_serial;
+    note.note_id = "steer-" + std::to_string(now) + "-" + std::to_string(serial);
     note.mission_id = mission_id;
     note.target = "argus";
     note.text = text;
-    note.source = (source == "text") ? "text" : "voice";
+    note.source = source;
     note.queued_unix_ms = now;
     it->second.steering_queue.push_back(note);
     return {{"ok", true}, {"note_id", note.note_id}, {"mission_id", mission_id}, {"target", "argus"},
@@ -2820,6 +2942,7 @@ nlohmann::json runtime::steer_mission(const std::string & mission_id, const std:
 
 nlohmann::json runtime::steer_status(const std::string & mission_id) const {
     std::lock_guard<std::mutex> lock(mutex_);
+    if (!open_) return {{"ok", false}, {"error", "argus runtime is not open"}};
     auto it = missions_.find(mission_id);
     if (it == missions_.end()) return {{"ok", false}, {"error", "unknown mission: " + mission_id}};
     nlohmann::json q = nlohmann::json::array(), a = nlohmann::json::array();

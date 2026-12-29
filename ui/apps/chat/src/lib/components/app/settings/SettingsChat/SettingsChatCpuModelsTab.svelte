@@ -73,7 +73,9 @@
 	const statusBySlot = $derived(new Map((models?.slots ?? []).map((entry) => [entry.slot, entry])));
 	const mediaCards = $derived.by(() => {
 		if (mediaDefaultsStore.actions.length > 0) {
-			return mediaDefaultsStore.actions.map((a) => ({
+			return mediaDefaultsStore.actions
+				.filter((a) => a.capability !== 'stt')
+				.map((a) => ({
 				capability: String(a.capability),
 				hint: CAPABILITY_HINTS[String(a.capability)] ?? `Default profile for ${String(a.label)}.`,
 				label: MEDIA_CAPABILITY_LABELS[String(a.capability)] ?? String(a.label)

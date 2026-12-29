@@ -172,7 +172,12 @@ export class VoiceService {
 		if (!res.ok) {
 			throw new VoiceTranscriptionError(await res.text(), res.status);
 		}
-		const data = (await res.json()) as { text?: unknown };
+		let data: { text?: unknown };
+		try {
+			data = (await res.json()) as { text?: unknown };
+		} catch {
+			throw new VoiceTranscriptionError('Invalid JSON response from transcription server', res.status);
+		}
 		if (typeof data?.text !== 'string') {
 			throw new VoiceTranscriptionError('No transcript returned by server', res.status);
 		}
@@ -220,6 +225,17 @@ export class VoiceService {
 			if (!res.ok) {
 				throw new VoiceTranscriptionError(await res.text(), res.status);
 			}
+			const contentType = res.headers.get('content-type') ?? '';
+			if (
+				contentType &&
+				!contentType.toLowerCase().includes('audio/') &&
+				!contentType.toLowerCase().includes('octet-stream')
+			) {
+				throw new VoiceTranscriptionError(
+					`Unexpected speech response content-type: ${contentType}`,
+					res.status
+				);
+			}
 			blob = await res.blob();
 		} else {
 			const params: Record<string, unknown> = { prompt: trimmed };
@@ -237,23 +253,57 @@ export class VoiceService {
 				);
 			}
 			jobId = id;
+			if (options.signal?.aborted) {
+				void RuntimeService.postOp('media.cancel', { job_id: id }).catch(() => {});
+				throw new DOMException('Speech synthesis aborted', 'AbortError');
+			}
 			const abortHandler = () => {
 				void RuntimeService.postOp('media.cancel', { job_id: id }).catch(() => {});
 			};
 			options.signal?.addEventListener('abort', abortHandler, { once: true });
 			try {
 				let terminalJob: ReturnType<typeof mediaJob> = null;
+				let consecutiveNulls = 0;
 				for (let attempt = 0; attempt < 240; attempt++) {
 					if (options.signal?.aborted) {
 						throw new DOMException('Speech synthesis aborted', 'AbortError');
 					}
 					const statusAnswer = await RuntimeService.postOp('media.status', { job_id: id });
-					const next = mediaJob(statusAnswer);
-					if (next && mediaTerminal(next.state)) {
-						terminalJob = next;
-						break;
+					const statusRec = mediaRecord(statusAnswer);
+					if (statusRec.ok === false) {
+						throw new VoiceTranscriptionError(
+							String(statusRec.error || 'Speech job status check failed'),
+							500
+						);
 					}
-					await new Promise((resolve) => setTimeout(resolve, 400));
+					const next = mediaJob(statusAnswer);
+					if (!next) {
+						consecutiveNulls++;
+						if (consecutiveNulls >= 3) {
+							throw new VoiceTranscriptionError('Speech job status unavailable', 502);
+						}
+					} else {
+						consecutiveNulls = 0;
+						if (mediaTerminal(next.state)) {
+							terminalJob = next;
+							break;
+						}
+					}
+					await new Promise<void>((resolve, reject) => {
+						if (options.signal?.aborted) {
+							reject(new DOMException('Speech synthesis aborted', 'AbortError'));
+							return;
+						}
+						const onAbort = () => {
+							clearTimeout(timer);
+							reject(new DOMException('Speech synthesis aborted', 'AbortError'));
+						};
+						const timer = setTimeout(() => {
+							options.signal?.removeEventListener('abort', onAbort);
+							resolve();
+						}, 400);
+						options.signal?.addEventListener('abort', onAbort, { once: true });
+					});
 				}
 				if (!terminalJob) {
 					throw new VoiceTranscriptionError('Speech synthesis timed out', 504);
@@ -273,7 +323,19 @@ export class VoiceService {
 				if (!dataUrl) {
 					throw new VoiceTranscriptionError('Could not load speech audio artifact', 500);
 				}
-				blob = await (await fetch(dataUrl)).blob();
+				const commaIdx = dataUrl.indexOf(',');
+				const header = commaIdx >= 0 ? dataUrl.slice(0, commaIdx) : '';
+				const b64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : '';
+				const mimeMatch = header.match(/^data:([^;]+);base64$/i);
+				if (!mimeMatch || !b64) {
+					throw new VoiceTranscriptionError('Invalid speech audio artifact payload', 500);
+				}
+				const binary = atob(b64);
+				const bytes = new Uint8Array(binary.length);
+				for (let i = 0; i < binary.length; i++) {
+					bytes[i] = binary.charCodeAt(i);
+				}
+				blob = new Blob([bytes], { type: mimeMatch[1] });
 			} finally {
 				options.signal?.removeEventListener('abort', abortHandler);
 			}
@@ -282,7 +344,14 @@ export class VoiceService {
 		const url = URL.createObjectURL(blob);
 		if (options.autoplay && typeof Audio !== 'undefined') {
 			const audio = new Audio(url);
-			void audio.play().catch(() => {});
+			const revoke = () => {
+				audio.removeEventListener('ended', revoke);
+				audio.removeEventListener('error', revoke);
+				URL.revokeObjectURL(url);
+			};
+			audio.addEventListener('ended', revoke, { once: true });
+			audio.addEventListener('error', revoke, { once: true });
+			void audio.play().catch(revoke);
 			return { blob, url, audio, jobId };
 		}
 		return { blob, url, jobId };

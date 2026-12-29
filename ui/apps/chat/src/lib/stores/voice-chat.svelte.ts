@@ -15,6 +15,9 @@ import { blobToBase64, buildSpeechChunks } from '#lib/utils/speech-text.ts';
 export type VoiceTargetRole = 'main' | 'argus' | 'round_table';
 
 const PREFS_KEY = 'rdna2.voiceChat.prefs.v1';
+const VALID_ROLES: readonly VoiceTargetRole[] = ['main', 'argus', 'round_table'];
+const MAX_SPOKEN_IDS = 500;
+const MAX_TRANSCRIBE_BYTES = 32 * 1024 * 1024;
 
 interface SavedPrefs {
 	expanded?: boolean;
@@ -25,10 +28,36 @@ interface SavedPrefs {
 	customBlend?: string;
 }
 
+function sanitizeVoiceByRole(raw: unknown): Partial<Record<VoiceTargetRole, string>> {
+	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+	const rec = raw as Record<string, unknown>;
+	const out: Partial<Record<VoiceTargetRole, string>> = {};
+	for (const role of VALID_ROLES) {
+		const v = rec[role];
+		if (typeof v === 'string' && v.trim()) {
+			out[role] = v.trim();
+		}
+	}
+	return out;
+}
+
 function loadPrefs(): SavedPrefs {
 	if (typeof window === 'undefined') return {};
 	try {
-		return JSON.parse(window.localStorage.getItem(PREFS_KEY) || '{}') as SavedPrefs;
+		const parsed: unknown = JSON.parse(window.localStorage.getItem(PREFS_KEY) || '{}');
+		if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+		const rec = parsed as Record<string, unknown>;
+		return {
+			expanded: typeof rec.expanded === 'boolean' ? rec.expanded : undefined,
+			autoReadReplies: typeof rec.autoReadReplies === 'boolean' ? rec.autoReadReplies : undefined,
+			readThoughts: typeof rec.readThoughts === 'boolean' ? rec.readThoughts : undefined,
+			target:
+				rec.target === 'main' || rec.target === 'argus' || rec.target === 'round_table'
+					? rec.target
+					: undefined,
+			voiceByRole: sanitizeVoiceByRole(rec.voiceByRole),
+			customBlend: typeof rec.customBlend === 'string' ? rec.customBlend : undefined
+		};
 	} catch {
 		return {};
 	}
@@ -59,6 +88,7 @@ class VoiceChatStore {
 	isSpeaking = $state(false);
 	isTranscribing = $state(false);
 	isRecording = $state(false);
+	activeMessageId = $state<string | null>(null);
 	lastError = $state('');
 	lastSteerReceipt = $state('');
 
@@ -66,6 +96,8 @@ class VoiceChatStore {
 	private activeAudio: HTMLAudioElement | null = null;
 	private activeUrl: string | null = null;
 	private spokenMessageIds = new Set<string>();
+	private transcribingCount = 0;
+	private voiceMutationGen = 0;
 
 	constructor() {
 		const p = loadPrefs();
@@ -88,7 +120,7 @@ class VoiceChatStore {
 			readThoughts: this.readThoughts,
 			target: this.target,
 			voiceByRole: this.voiceByRole,
-			customBlend: this.customBlend
+			customBlend: this.customBlend.trim()
 		});
 	}
 
@@ -113,7 +145,7 @@ class VoiceChatStore {
 	}
 
 	setCustomBlend(expr: string): void {
-		this.customBlend = expr.trim();
+		this.customBlend = expr;
 		this.persist();
 	}
 
@@ -121,7 +153,9 @@ class VoiceChatStore {
 		const defId = mediaDefaultsStore.defaults?.speech;
 		const list = mediaDefaultsStore.profiles as Array<Record<string, unknown>>;
 		return (
-			(defId ? list.find((p) => p.id === defId && p.kind === 'speech') : undefined) ??
+			(defId
+				? list.find((p) => p.id === defId && p.kind === 'speech' && p.valid !== false)
+				: undefined) ??
 			list.find((p) => p.kind === 'speech' && p.valid !== false) ??
 			null
 		);
@@ -159,23 +193,36 @@ class VoiceChatStore {
 	}
 
 	async setVoiceForRole(role: VoiceTargetRole, voiceId: string): Promise<void> {
+		this.voiceMutationGen++;
 		this.voiceByRole = { ...this.voiceByRole, [role]: voiceId };
 		this.persist();
 		try {
-			await RuntimeService.postOp('media.set_default', { voice_role: role, voice_id: voiceId });
-		} catch {
+			const res = (await RuntimeService.postOp('media.set_default', {
+				voice_role: role,
+				voice_id: voiceId
+			})) as { ok?: boolean; error?: string };
+			if (res?.ok !== true) {
+				this.lastError = res?.error || `Failed to save voice for ${role}`;
+			} else {
+				this.lastError = '';
+			}
+		} catch (e) {
 			// Local pref remains active if server defaults file is read-only.
+			this.lastError = e instanceof Error ? e.message : String(e);
 		}
 	}
 
 	async syncVoicesFromServer(): Promise<void> {
+		const gen = this.voiceMutationGen;
 		await mediaDefaultsStore.refresh();
 		try {
 			const res = (await RuntimeService.postOp('media.models', {})) as {
 				voice_roles?: Partial<Record<VoiceTargetRole, string>>;
 			};
-			if (res?.voice_roles && typeof res.voice_roles === 'object') {
-				this.voiceByRole = { ...this.voiceByRole, ...res.voice_roles };
+			if (gen !== this.voiceMutationGen) return;
+			const sanitized = sanitizeVoiceByRole(res?.voice_roles);
+			if (Object.keys(sanitized).length > 0) {
+				this.voiceByRole = { ...this.voiceByRole, ...sanitized };
 				this.persist();
 			}
 		} catch {
@@ -183,7 +230,10 @@ class VoiceChatStore {
 		}
 	}
 
-	stopSpeaking(): void {
+	stopSpeaking(onlyIfMessageId?: string): void {
+		if (onlyIfMessageId !== undefined && this.activeMessageId !== onlyIfMessageId) {
+			return;
+		}
 		if (this.abortCtrl) {
 			this.abortCtrl.abort();
 			this.abortCtrl = null;
@@ -197,6 +247,7 @@ class VoiceChatStore {
 			URL.revokeObjectURL(this.activeUrl);
 			this.activeUrl = null;
 		}
+		this.activeMessageId = null;
 		this.isGenerating = false;
 		this.isSpeaking = false;
 	}
@@ -209,9 +260,17 @@ class VoiceChatStore {
 		this.lastError = '';
 		const chunks = buildSpeechChunks(content, options.reasoning, this.readThoughts);
 		if (chunks.length === 0) return;
-		if (options.messageId) this.spokenMessageIds.add(options.messageId);
+		if (options.messageId) {
+			this.spokenMessageIds.add(options.messageId);
+			while (this.spokenMessageIds.size > MAX_SPOKEN_IDS) {
+				const oldest = this.spokenMessageIds.values().next().value;
+				if (oldest === undefined) break;
+				this.spokenMessageIds.delete(oldest);
+			}
+		}
 		const ctrl = new AbortController();
 		this.abortCtrl = ctrl;
+		this.activeMessageId = options.messageId ?? null;
 		const chosenVoice = options.voice ?? this.activeVoice(options.role ?? this.target);
 		const profileId = this.speechProfile?.id ? String(this.speechProfile.id) : undefined;
 
@@ -232,27 +291,43 @@ class VoiceChatStore {
 				this.isGenerating = false;
 				this.activeUrl = res.url;
 				if (typeof Audio !== 'undefined') {
+					let playError: unknown = null;
 					await new Promise<void>((resolve) => {
 						const audio = new Audio(res.url);
 						this.activeAudio = audio;
 						this.isSpeaking = true;
+						let settled = false;
+						const onAbort = () => {
+							audio.pause();
+							done();
+						};
 						const done = () => {
+							if (settled) return;
+							settled = true;
 							audio.removeEventListener('ended', done);
 							audio.removeEventListener('error', done);
+							ctrl.signal.removeEventListener('abort', onAbort);
+							audio.src = '';
 							URL.revokeObjectURL(res.url);
-							if (this.activeUrl === res.url) this.activeUrl = null;
-							if (this.activeAudio === audio) this.activeAudio = null;
-							this.isSpeaking = false;
+							if (this.activeAudio === audio) {
+								if (this.activeUrl === res.url) this.activeUrl = null;
+								this.activeAudio = null;
+								this.isSpeaking = false;
+							}
 							resolve();
 						};
 						audio.addEventListener('ended', done, { once: true });
 						audio.addEventListener('error', done, { once: true });
-						ctrl.signal.addEventListener('abort', () => {
-							audio.pause();
+						ctrl.signal.addEventListener('abort', onAbort, { once: true });
+						void audio.play().catch((err) => {
+							playError = err;
 							done();
-						}, { once: true });
-						void audio.play().catch(done);
+						});
 					});
+					if (playError && !ctrl.signal.aborted) {
+						this.lastError = playError instanceof Error ? playError.message : String(playError);
+						break;
+					}
 				} else {
 					URL.revokeObjectURL(res.url);
 					this.activeUrl = null;
@@ -265,6 +340,7 @@ class VoiceChatStore {
 		} finally {
 			if (this.abortCtrl === ctrl) {
 				this.abortCtrl = null;
+				this.activeMessageId = null;
 				this.isGenerating = false;
 				this.isSpeaking = false;
 			}
@@ -276,6 +352,12 @@ class VoiceChatStore {
 	}
 
 	async transcribeWavBlob(wav: Blob): Promise<string> {
+		if (wav.size > MAX_TRANSCRIBE_BYTES) {
+			const msg = `Audio exceeds maximum size of ${MAX_TRANSCRIBE_BYTES / (1024 * 1024)} MiB`;
+			this.lastError = msg;
+			throw new Error(msg);
+		}
+		this.transcribingCount++;
 		this.isTranscribing = true;
 		this.lastError = '';
 		try {
@@ -292,7 +374,8 @@ class VoiceChatStore {
 			}
 			return await VoiceService.transcribeFile(wav, { filename: 'ptt.wav' });
 		} finally {
-			this.isTranscribing = false;
+			this.transcribingCount = Math.max(0, this.transcribingCount - 1);
+			this.isTranscribing = this.transcribingCount > 0;
 		}
 	}
 

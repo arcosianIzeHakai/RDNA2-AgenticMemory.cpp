@@ -73,7 +73,11 @@ bool is_ignored_component(const std::string & name) {
         "__pycache__", ".venv", "venv", ".pytest_cache", ".vs",
         "media-out", "media-output", "media-cache"
     };
+#if defined(_WIN32)
+    return kIgnored.count(to_lower(name)) > 0;
+#else
     return kIgnored.count(name) > 0;
+#endif
 }
 
 bool is_transient_staging_ext(const fs::path & p) {
@@ -159,15 +163,26 @@ bool read_file_bytes(const fs::path & p, std::string & out, std::string * err = 
         nullptr);
     if (h == INVALID_HANDLE_VALUE) {
         if (err) {
-            *err = "failed to open file: " + p.string();
+            *err = "failed to open file: " + p.u8string();
         }
         return false;
     }
+    struct handle_closer {
+        HANDLE handle;
+        ~handle_closer() {
+            CloseHandle(handle);
+        }
+    } closer{ h };
     LARGE_INTEGER sz{};
     if (!GetFileSizeEx(h, &sz) || sz.QuadPart < 0) {
-        CloseHandle(h);
         if (err) {
-            *err = "failed to stat file: " + p.string();
+            *err = "failed to stat file: " + p.u8string();
+        }
+        return false;
+    }
+    if (static_cast<uint64_t>(sz.QuadPart) > out.max_size()) {
+        if (err) {
+            *err = "file too large to read: " + p.u8string();
         }
         return false;
     }
@@ -178,10 +193,9 @@ bool read_file_bytes(const fs::path & p, std::string & out, std::string * err = 
         const DWORD chunk = static_cast<DWORD>(std::min<size_t>(rem, 1u << 24));
         DWORD got = 0;
         if (!ReadFile(h, &out[total], chunk, &got, nullptr)) {
-            CloseHandle(h);
             out.clear();
             if (err) {
-                *err = "failed reading file: " + p.string();
+                *err = "failed reading file: " + p.u8string();
             }
             return false;
         }
@@ -191,13 +205,12 @@ bool read_file_bytes(const fs::path & p, std::string & out, std::string * err = 
         }
         total += got;
     }
-    CloseHandle(h);
     return true;
 #else
     std::ifstream ifs(p, std::ios::binary);
     if (!ifs) {
         if (err) {
-            *err = "failed to open file: " + p.string();
+            *err = "failed to open file: " + p.u8string();
         }
         return false;
     }
@@ -212,7 +225,7 @@ bool read_file_bytes(const fs::path & p, std::string & out, std::string * err = 
         ifs.read(&out[0], sz);
         if (!ifs && !ifs.eof()) {
             if (err) {
-                *err = "failed reading file: " + p.string();
+                *err = "failed reading file: " + p.u8string();
             }
             return false;
         }
@@ -2841,12 +2854,20 @@ IndexStats WorkspaceIndexer::index_workspace(const std::function<bool()> & shoul
                 continue;
             }
             const fs::path p = fs::path(root_dir_) / fs::u8path(rel);
+            if (is_transient_staging_ext(p)) {
+                continue;
+            }
             std::error_code fec;
             if (!fs::is_regular_file(p, fec)) {
                 delta_deleted.insert(rel);
                 continue;
             }
-            const int64_t sz = static_cast<int64_t>(fs::file_size(p, fec));
+            const uintmax_t raw_sz = fs::file_size(p, fec);
+            if (fec) {
+                delta_deleted.insert(rel);
+                continue;
+            }
+            const int64_t sz = static_cast<int64_t>(raw_sz);
             const int64_t mt = get_file_mtime_ns(p);
             discovered.push_back({rel, p.string(), mt, sz});
         }
@@ -2869,7 +2890,7 @@ IndexStats WorkspaceIndexer::index_workspace(const std::function<bool()> & shoul
                 continue;
             }
             std::string rel = normalize_rel_path(p.string());
-            if (path_has_ignored_segment(rel)) {
+            if (path_has_ignored_segment(rel) || is_transient_staging_ext(p)) {
                 continue;
             }
             int64_t sz = static_cast<int64_t>(fs::file_size(p, ec));
@@ -3051,7 +3072,11 @@ bool WorkspaceIndexer::index_file(const std::string & path, bool * reindexed_out
     if (path_has_ignored_segment(rel) || is_transient_staging_ext(p)) {
         return false;
     }
-    int64_t sz = static_cast<int64_t>(fs::file_size(p, ec));
+    const uintmax_t raw_sz = fs::file_size(p, ec);
+    if (ec) {
+        return false;
+    }
+    int64_t sz = static_cast<int64_t>(raw_sz);
     int64_t mt = get_file_mtime_ns(p);
     if (sqlite3_exec(db_, "BEGIN IMMEDIATE;", nullptr, nullptr, nullptr) != SQLITE_OK) return false;
     bool ok = upsert_file_locked(rel, p.string(), "", mt, sz, reindexed_out);

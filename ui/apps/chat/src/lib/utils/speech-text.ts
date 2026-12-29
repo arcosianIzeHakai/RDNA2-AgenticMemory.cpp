@@ -6,19 +6,28 @@
 export function sanitizeTextForSpeech(input: string): string {
 	let s = input ?? '';
 	if (!s.trim()) return '';
-	// Replace fenced code blocks with a brief spoken cue.
-	s = s.replace(/```[\s\S]*?```/g, ' Code block omitted. ');
+	// Replace fenced code blocks (including trailing unclosed fences) with a brief spoken cue.
+	s = s.replace(/```[\s\S]*?(?:```|$)/g, ' Code block omitted. ');
 	// Replace <think>...</think> wrappers when already split out.
 	s = s.replace(/<\/?think>/gi, ' ');
+	// Drop markdown table separator rows.
+	s = s.replace(/^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*(?::?-{3,}:?\s*\|?)?\s*$/gm, ' ');
+	// Strip markdown images ![alt](url) cleanly.
+	s = s.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1');
 	// Markdown links [label](url) -> label.
 	s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '$1');
-	// Bare URLs.
-	s = s.replace(/https?:\/\/\S+/g, ' link ');
+	// Bare URLs (preserve trailing punctuation).
+	s = s.replace(/https?:\/\/\S+/g, (m) => {
+		const tail = m.match(/[.,;:!?)}\]"']+$/)?.[0] ?? '';
+		return ` link ${tail}`;
+	});
 	// Inline code backticks.
 	s = s.replace(/`([^`]+)`/g, '$1');
 	// Markdown headings, bullets, blockquotes, emphasis markers.
 	s = s.replace(/^\s{0,3}(?:#{1,6}|[-*+]|\d+\.|>)\s+/gm, '');
-	s = s.replace(/[*_~]{1,3}/g, '');
+	s = s.replace(/[*~]{1,3}/g, '');
+	// Only strip paired emphasis underscores at word boundaries so foo_bar_baz stays intact.
+	s = s.replace(/(?<![\p{L}\p{N}])(_{1,3})(?=\S)([^\n]*?\S)\1(?![\p{L}\p{N}])/gu, '$2');
 	// Collapse table pipes/separators.
 	s = s.replace(/\|/g, ', ');
 	s = s.replace(/\s+/g, ' ').trim();
@@ -28,7 +37,20 @@ export function sanitizeTextForSpeech(input: string): string {
 export function chunkTextForSpeech(input: string, maxChars = 240): string[] {
 	const cleaned = sanitizeTextForSpeech(input);
 	if (!cleaned) return [];
-	if (cleaned.length <= maxChars) return [cleaned];
+	const limit = Math.max(1, Math.floor(Number.isFinite(maxChars) ? maxChars : 240));
+	if (cleaned.length <= limit) return [cleaned];
+
+	const pushLong = (text: string, target: string[]) => {
+		let rest = text.trim();
+		while (rest.length > limit) {
+			let splitAt = rest.lastIndexOf(' ', limit);
+			if (splitAt <= 0) splitAt = limit;
+			const part = rest.slice(0, splitAt).trim();
+			if (part) target.push(part);
+			rest = rest.slice(splitAt).trim();
+		}
+		if (rest) target.push(rest);
+	};
 
 	const sentences = cleaned.split(/(?<=[.!?])\s+/);
 	const chunks: string[] = [];
@@ -37,24 +59,22 @@ export function chunkTextForSpeech(input: string, maxChars = 240): string[] {
 		const trimmed = sent.trim();
 		if (!trimmed) continue;
 		if (!cur) {
-			if (trimmed.length <= maxChars) {
+			if (trimmed.length <= limit) {
 				cur = trimmed;
 			} else {
-				for (let i = 0; i < trimmed.length; i += maxChars) {
-					chunks.push(trimmed.slice(i, i + maxChars).trim());
-				}
+				pushLong(trimmed, chunks);
 			}
 			continue;
 		}
-		if (cur.length + 1 + trimmed.length <= maxChars) {
+		if (cur.length + 1 + trimmed.length <= limit) {
 			cur = `${cur} ${trimmed}`;
 		} else {
 			chunks.push(cur);
-			cur = trimmed.length <= maxChars ? trimmed : '';
-			if (!cur) {
-				for (let i = 0; i < trimmed.length; i += maxChars) {
-					chunks.push(trimmed.slice(i, i + maxChars).trim());
-				}
+			if (trimmed.length <= limit) {
+				cur = trimmed;
+			} else {
+				cur = '';
+				pushLong(trimmed, chunks);
 			}
 		}
 	}
@@ -108,9 +128,17 @@ const PREFIX_GROUP: Record<string, string> = {
 
 export function groupVoicesByLanguage(voices: string[]): VoiceGroup[] {
 	const buckets = new Map<string, string[]>();
-	for (const v of voices) {
+	const seen = new Set<string>();
+	for (const raw of voices) {
+		const v = typeof raw === 'string' ? raw.trim() : '';
+		if (!v || seen.has(v)) continue;
+		seen.add(v);
 		const prefix = v.slice(0, 2).toLowerCase();
-		const label = v.includes('_') && PREFIX_GROUP[prefix] ? PREFIX_GROUP[prefix] : 'Built-in Voices';
+		const label = v.includes('+')
+			? 'Blends'
+			: v.includes('_') && PREFIX_GROUP[prefix]
+				? PREFIX_GROUP[prefix]
+				: 'Built-in Voices';
 		if (!buckets.has(label)) buckets.set(label, []);
 		buckets.get(label)!.push(v);
 	}
@@ -118,6 +146,13 @@ export function groupVoicesByLanguage(voices: string[]): VoiceGroup[] {
 }
 
 export function encodePcm16Wav(samples: Float32Array, sampleRate: number): Blob {
+	if (!Number.isFinite(sampleRate) || sampleRate <= 0) {
+		throw new RangeError(`Invalid sampleRate: ${sampleRate}`);
+	}
+	const rate = Math.round(sampleRate);
+	if (rate <= 0) {
+		throw new RangeError(`Invalid sampleRate: ${sampleRate}`);
+	}
 	const n = samples.length;
 	const buf = new ArrayBuffer(44 + n * 2);
 	const view = new DataView(buf);
@@ -131,14 +166,15 @@ export function encodePcm16Wav(samples: Float32Array, sampleRate: number): Blob 
 	view.setUint32(16, 16, true);
 	view.setUint16(20, 1, true); // PCM
 	view.setUint16(22, 1, true); // mono
-	view.setUint32(24, sampleRate, true);
-	view.setUint32(28, sampleRate * 2, true);
+	view.setUint32(24, rate, true);
+	view.setUint32(28, rate * 2, true);
 	view.setUint16(32, 2, true);
 	view.setUint16(34, 16, true);
 	writeStr(36, 'data');
 	view.setUint32(40, n * 2, true);
 	for (let i = 0; i < n; i++) {
-		const clamped = Math.max(-1, Math.min(1, samples[i]));
+		const raw = samples[i];
+		const clamped = Number.isFinite(raw) ? Math.max(-1, Math.min(1, raw)) : 0;
 		view.setInt16(44 + i * 2, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
 	}
 	return new Blob([buf], { type: 'audio/wav' });

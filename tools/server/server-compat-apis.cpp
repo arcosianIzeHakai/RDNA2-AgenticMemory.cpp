@@ -3,7 +3,10 @@
 #include "common.h"
 #include "server-common.h"
 
+#include <algorithm>
+#include <cctype>
 #include <chrono>
+#include <climits>
 #include <cstdio>
 #include <ctime>
 #include <sstream>
@@ -43,14 +46,31 @@ static server_http_res_ptr json_res(int status, const common_json & body,
     return res;
 }
 
-static std::string safe_json_str(const common_json & obj, const char * key) {
-    if (!obj.is_object() || !obj.contains(key)) return {};
+static std::string safe_str(const common_json & obj, const char * key,
+        const std::string & fallback = {}) {
+    if (!obj.is_object() || !obj.contains(key)) return fallback;
     const auto & v = obj.at(key);
-    return v.is_string() ? v.get<std::string>() : std::string();
+    return v.is_string() ? v.get<std::string>() : fallback;
 }
 
-static std::string url_decode(const std::string & in) {
-    std::string out;
+static std::string safe_json_str(const common_json & obj, const char * key) {
+    return safe_str(obj, key);
+}
+
+static bool safe_bool(const common_json & obj, const char * key, bool fallback = false) {
+    if (!obj.is_object() || !obj.contains(key)) return fallback;
+    const auto & v = obj.at(key);
+    return v.is_boolean() ? v.get<bool>() : fallback;
+}
+
+static int64_t safe_int(const common_json & obj, const char * key, int64_t fallback = 0) {
+    if (!obj.is_object() || !obj.contains(key)) return fallback;
+    const auto & v = obj.at(key);
+    return v.is_number_integer() ? v.get<int64_t>() : fallback;
+}
+
+static bool url_decode(const std::string & in, std::string & out) {
+    out.clear();
     out.reserve(in.size());
     auto hex = [](char c) -> int {
         if (c >= '0' && c <= '9') return c - '0';
@@ -59,18 +79,59 @@ static std::string url_decode(const std::string & in) {
         return -1;
     };
     for (size_t i = 0; i < in.size(); ++i) {
+        unsigned char ch = static_cast<unsigned char>(in[i]);
         if (in[i] == '%' && i + 2 < in.size()) {
             const int hi = hex(in[i + 1]);
             const int lo = hex(in[i + 2]);
             if (hi >= 0 && lo >= 0) {
-                out.push_back(static_cast<char>((hi << 4) | lo));
+                ch = static_cast<unsigned char>((hi << 4) | lo);
+                if (ch < 0x20 || ch == 0x7f) {
+                    return false;
+                }
+                out.push_back(static_cast<char>(ch));
                 i += 2;
                 continue;
             }
         }
-        out.push_back(in[i]);
+        if (ch < 0x20 || ch == 0x7f) {
+            return false;
+        }
+        out.push_back(static_cast<char>(ch));
     }
-    return out;
+    return true;
+}
+
+static bool parse_strict_image_size(const std::string & sz, int & width, int & height) {
+    const size_t x = sz.find('x');
+    if (x == std::string::npos || x == 0 || x + 1 >= sz.size()) return false;
+    if (sz.find('x', x + 1) != std::string::npos) return false;
+    auto parse_pos_int = [](const std::string & s, int & out) -> bool {
+        if (s.empty() || s.size() > 5) return false;
+        int64_t val = 0;
+        for (char c : s) {
+            if (c < '0' || c > '9') return false;
+            val = val * 10 + (c - '0');
+            if (val > 16384) return false;
+        }
+        if (val <= 0) return false;
+        out = static_cast<int>(val);
+        return true;
+    };
+    return parse_pos_int(sz.substr(0, x), width) && parse_pos_int(sz.substr(x + 1), height);
+}
+
+static server_http_context::handler_t guard_route(
+        server_http_context::handler_t fn,
+        std::function<server_http_res_ptr(int, const std::string &)> make_err) {
+    return [fn = std::move(fn), make_err = std::move(make_err)](const server_http_req & req) -> server_http_res_ptr {
+        try {
+            return fn(req);
+        } catch (const nlohmann::json::exception & e) {
+            return make_err(400, std::string("invalid JSON field: ") + e.what());
+        } catch (const std::exception & e) {
+            return make_err(500, std::string("internal error: ") + e.what());
+        }
+    };
 }
 
 static std::string extract_error_message(const std::string & body, const std::string & fallback) {
@@ -111,7 +172,7 @@ static server_http_req make_forwarded_req(const server_http_req & src,
 }
 
 static std::string collect_response_body(server_http_res & res) {
-    if (!res.is_stream()) {
+    if (!res.is_stream() || !res.next) {
         return res.data;
     }
     std::string full;
@@ -237,9 +298,9 @@ static common_json ollama_messages_to_oai(const common_json & msgs) {
     for (const auto & m : msgs) {
         if (!m.is_object()) continue;
         common_json om = common_json::object();
-        const std::string role = m.value("role", std::string("user"));
+        const std::string role = safe_str(m, "role", "user");
         om["role"] = role;
-        const std::string text = m.value("content", std::string());
+        const std::string text = safe_str(m, "content");
         if (m.contains("images") && m.at("images").is_array() && !m.at("images").empty()) {
             common_json parts = common_json::array();
             if (!text.empty()) {
@@ -275,6 +336,7 @@ static common_json oai_tool_calls_to_ollama(const common_json & tool_calls) {
     for (const auto & tc : tool_calls) {
         if (!tc.is_object() || !tc.contains("function")) continue;
         const auto & fn = tc.at("function");
+        if (!fn.is_object()) continue;
         common_json args = common_json::object();
         if (fn.contains("arguments")) {
             if (fn.at("arguments").is_object()) {
@@ -284,7 +346,7 @@ static common_json oai_tool_calls_to_ollama(const common_json & tool_calls) {
             }
         }
         out.push_back({{"function", {
-            {"name", fn.value("name", std::string())},
+            {"name", safe_str(fn, "name")},
             {"arguments", std::move(args)},
         }}});
     }
@@ -297,7 +359,7 @@ static common_json oai_models_to_ollama_tags(const common_json & oai) {
     if (oai.is_object() && oai.contains("data") && oai.at("data").is_array()) {
         for (const auto & m : oai.at("data")) {
             if (!m.is_object()) continue;
-            const std::string id = m.value("id", std::string());
+            const std::string id = safe_str(m, "id");
             if (id.empty()) continue;
             models.push_back({
                 {"name", id},
@@ -338,7 +400,7 @@ static common_json gemini_contents_to_oai(const common_json & body) {
     if (body.contains("contents") && body.at("contents").is_array()) {
         for (const auto & item : body.at("contents")) {
             if (!item.is_object()) continue;
-            std::string role = item.value("role", std::string("user"));
+            std::string role = safe_str(item, "role", "user");
             if (role == "model") role = "assistant";
             common_json parts = common_json::array();
             common_json tool_calls = common_json::array();
@@ -354,27 +416,29 @@ static common_json gemini_contents_to_oai(const common_json & body) {
                     } else if (p.contains("inlineData") && p.at("inlineData").is_object()) {
                         has_non_text = true;
                         const auto & idata = p.at("inlineData");
-                        const std::string mime = idata.value("mimeType", std::string("image/png"));
-                        const std::string b64  = idata.value("data", std::string());
+                        const std::string mime = safe_str(idata, "mimeType", "image/png");
+                        const std::string b64  = safe_str(idata, "data");
                         if (!b64.empty()) {
                             parts.push_back({{"type", "image_url"}, {"image_url", {{"url", "data:" + mime + ";base64," + b64}}}});
                         }
                     } else if (p.contains("functionCall") && p.at("functionCall").is_object()) {
                         const auto & fc = p.at("functionCall");
+                        const std::string fc_name = safe_str(fc, "name");
                         tool_calls.push_back({
-                            {"id", "call_" + fc.value("name", std::string("fn"))},
+                            {"id", "call_" + (fc_name.empty() ? std::string("fn") : fc_name)},
                             {"type", "function"},
                             {"function", {
-                                {"name", fc.value("name", std::string())},
+                                {"name", fc_name},
                                 {"arguments", fc.contains("args") ? fc.at("args").dump() : std::string("{}")},
                             }},
                         });
                     } else if (p.contains("functionResponse") && p.at("functionResponse").is_object()) {
                         const auto & fr = p.at("functionResponse");
+                        const std::string fr_name = safe_str(fr, "name");
                         msgs.push_back({
                             {"role", "tool"},
-                            {"name", fr.value("name", std::string())},
-                            {"tool_call_id", "call_" + fr.value("name", std::string("fn"))},
+                            {"name", fr_name},
+                            {"tool_call_id", "call_" + (fr_name.empty() ? std::string("fn") : fr_name)},
                             {"content", fr.contains("response") ? fr.at("response").dump() : std::string("{}")},
                         });
                     }
@@ -401,8 +465,8 @@ static common_json gemini_tools_to_oai(const common_json & tools) {
         for (const auto & fn : t.at("functionDeclarations")) {
             if (!fn.is_object()) continue;
             common_json def = {
-                {"name", fn.value("name", std::string())},
-                {"description", fn.value("description", std::string())},
+                {"name", safe_str(fn, "name")},
+                {"description", safe_str(fn, "description")},
             };
             if (fn.contains("parameters")) {
                 def["parameters"] = fn.at("parameters");
@@ -429,13 +493,14 @@ static common_json oai_response_to_gemini(const common_json & oai, bool is_strea
                 for (const auto & tc : msg.at("tool_calls")) {
                     if (!tc.is_object() || !tc.contains("function")) continue;
                     const auto & fn = tc.at("function");
+                    if (!fn.is_object()) continue;
                     common_json args = common_json::object();
                     if (fn.contains("arguments") && fn.at("arguments").is_string()) {
                         try { args = common_json::parse(fn.at("arguments").get<std::string>()); } catch (...) {}
                     } else if (fn.contains("arguments") && fn.at("arguments").is_object()) {
                         args = fn.at("arguments");
                     }
-                    parts.push_back({{"functionCall", {{"name", fn.value("name", std::string())}, {"args", std::move(args)}}}});
+                    parts.push_back({{"functionCall", {{"name", safe_str(fn, "name")}, {"args", std::move(args)}}}});
                 }
             }
         }
@@ -454,9 +519,9 @@ static common_json oai_response_to_gemini(const common_json & oai, bool is_strea
     if (oai.is_object() && oai.contains("usage") && oai.at("usage").is_object()) {
         const auto & u = oai.at("usage");
         res["usageMetadata"] = {
-            {"promptTokenCount",     u.value("prompt_tokens", 0)},
-            {"candidatesTokenCount", u.value("completion_tokens", 0)},
-            {"totalTokenCount",      u.value("total_tokens", 0)},
+            {"promptTokenCount",     safe_int(u, "prompt_tokens")},
+            {"candidatesTokenCount", safe_int(u, "completion_tokens")},
+            {"totalTokenCount",      safe_int(u, "total_tokens")},
         };
     }
     return res;
@@ -483,8 +548,20 @@ struct compat_dispatch {
     server_http_context::handler_t post_runtime_endpoint;
 };
 
+static server_http_res_ptr make_oai_compat_error(int status, const std::string & msg) {
+    const char * type = status == 400 || status == 499 ? "invalid_request_error" : "server_error";
+    return json_res(status, {{"error", {{"message", msg}, {"type", type}}}});
+}
+
+static server_http_res_ptr make_mcp_error_res(int status, const std::string & msg) {
+    return json_res(status, {{"jsonrpc", "2.0"}, {"id", nullptr}, {"error", {{"code", status == 400 ? -32600 : -32603}, {"message", msg}}}});
+}
+
 static server_http_res_ptr handle_ollama_chat_or_generate(
         const server_http_req & req, const compat_dispatch & d, bool is_generate) {
+    if (!d.post_chat_completions) {
+        return make_ollama_error(503, "completion handler unavailable");
+    }
     common_json body;
     try {
         body = common_json::parse(req.body);
@@ -495,8 +572,8 @@ static server_http_res_ptr handle_ollama_chat_or_generate(
         return make_ollama_error(400, "request body must be a JSON object");
     }
 
-    const std::string model = body.value("model", std::string());
-    const bool stream = body.value("stream", true);
+    const std::string model = safe_str(body, "model");
+    const bool stream = safe_bool(body, "stream", true);
 
     common_json oai = common_json::object();
     if (!model.empty()) oai["model"] = model;
@@ -507,9 +584,9 @@ static server_http_res_ptr handle_ollama_chat_or_generate(
 
     if (is_generate) {
         common_json msgs = common_json::array();
-        const std::string sys = body.value("system", std::string());
+        const std::string sys = safe_str(body, "system");
         if (!sys.empty()) msgs.push_back({{"role", "system"}, {"content", sys}});
-        const std::string prompt = body.value("prompt", std::string());
+        const std::string prompt = safe_str(body, "prompt");
         if (body.contains("images") && body.at("images").is_array() && !body.at("images").empty()) {
             common_json parts = common_json::array();
             if (!prompt.empty()) parts.push_back({{"type", "text"}, {"text", prompt}});
@@ -574,8 +651,8 @@ static server_http_res_ptr handle_ollama_chat_or_generate(
             if (is_generate) end["response"] = "";
             else end["message"] = {{"role", "assistant"}, {"content", ""}};
             if (last_usage->is_object() && !last_usage->empty()) {
-                end["prompt_eval_count"] = last_usage->value("prompt_tokens", 0);
-                end["eval_count"]        = last_usage->value("completion_tokens", 0);
+                end["prompt_eval_count"] = safe_int(*last_usage, "prompt_tokens");
+                end["eval_count"]        = safe_int(*last_usage, "completion_tokens");
             }
             return safe_json_to_str(end) + "\n";
         };
@@ -674,7 +751,7 @@ static server_http_res_ptr handle_ollama_chat_or_generate(
         }
     }
     common_json out = {
-        {"model", j.value("model", model)},
+        {"model", safe_str(j, "model", model)},
         {"created_at", iso8601_utc_now()},
         {"done", true},
         {"done_reason", finish_reason},
@@ -689,48 +766,58 @@ static server_http_res_ptr handle_ollama_chat_or_generate(
         out["message"] = std::move(msg);
     }
     if (j.contains("usage") && j.at("usage").is_object()) {
-        out["prompt_eval_count"] = j.at("usage").value("prompt_tokens", 0);
-        out["eval_count"]        = j.at("usage").value("completion_tokens", 0);
+        out["prompt_eval_count"] = safe_int(j.at("usage"), "prompt_tokens");
+        out["eval_count"]        = safe_int(j.at("usage"), "completion_tokens");
     }
     return json_res(200, out);
 }
 
 static server_http_res_ptr handle_openai_images(
         const server_http_req & req, const compat_dispatch & d) {
+    if (!d.post_runtime_endpoint) {
+        return make_oai_compat_error(503, "media runtime unavailable");
+    }
     common_json body;
     try {
         body = common_json::parse(req.body);
     } catch (const std::exception & e) {
-        return json_res(400, {{"error", {{"message", std::string("invalid JSON: ") + e.what()}, {"type", "invalid_request_error"}}}});
+        return make_oai_compat_error(400, std::string("invalid JSON: ") + e.what());
     }
     if (!body.is_object()) {
-        return json_res(400, {{"error", {{"message", "request body must be a JSON object"}, {"type", "invalid_request_error"}}}});
+        return make_oai_compat_error(400, "request body must be a JSON object");
     }
-    const std::string prompt = body.value("prompt", std::string());
+    const std::string prompt = safe_str(body, "prompt");
     if (prompt.empty()) {
-        return json_res(400, {{"error", {{"message", "prompt is required"}, {"type", "invalid_request_error"}}}});
+        return make_oai_compat_error(400, "prompt is required");
     }
-    if (body.contains("n") && body.at("n").is_number_integer() && body.at("n").get<int64_t>() != 1) {
-        return json_res(400, {{"error", {{"message", "only n=1 is supported per request"}, {"type", "invalid_request_error"}}}});
+    if (body.contains("n")) {
+        if (!body.at("n").is_number_integer()) {
+            return make_oai_compat_error(400, "n must be an integer");
+        }
+        if (body.at("n").get<int64_t>() != 1) {
+            return make_oai_compat_error(400, "only n=1 is supported per request");
+        }
     }
-    const std::string fmt = body.value("response_format", std::string("b64_json"));
+    const std::string fmt = body.contains("response_format") ? safe_str(body, "response_format") : std::string("b64_json");
     if (fmt != "b64_json") {
-        return json_res(400, {{"error", {{"message", "only response_format=b64_json is supported"}, {"type", "invalid_request_error"}}}});
+        return make_oai_compat_error(400, "only response_format=b64_json is supported");
     }
 
     common_json mparams = {{"prompt", prompt}};
     if (body.contains("model") && body.at("model").is_string() && !body.at("model").get<std::string>().empty()) {
         mparams["profile_id"] = body.at("model").get<std::string>();
     }
-    if (body.contains("size") && body.at("size").is_string()) {
-        const std::string sz = body.at("size").get<std::string>();
-        const size_t x = sz.find('x');
-        if (x != std::string::npos) {
-            try {
-                mparams["width"]  = std::stoi(sz.substr(0, x));
-                mparams["height"] = std::stoi(sz.substr(x + 1));
-            } catch (...) {}
+    if (body.contains("size")) {
+        if (!body.at("size").is_string()) {
+            return make_oai_compat_error(400, "size must be a string in WxH format");
         }
+        int width = 0;
+        int height = 0;
+        if (!parse_strict_image_size(body.at("size").get<std::string>(), width, height)) {
+            return make_oai_compat_error(400, "size must be positive integer digits in WxH format (1-16384)");
+        }
+        mparams["width"]  = width;
+        mparams["height"] = height;
     }
     for (const char * k : {"width", "height", "steps", "seed", "guidance", "negative_prompt"}) {
         if (body.contains(k)) mparams[k] = body.at(k);
@@ -740,55 +827,65 @@ static server_http_res_ptr handle_openai_images(
     auto sub_req = make_forwarded_req(req, "/v1/runtime", submit_body.dump());
     auto sub_res = d.post_runtime_endpoint(sub_req);
     if (!sub_res) {
-        return json_res(500, {{"error", {{"message", "media runtime unavailable"}, {"type", "server_error"}}}});
+        return make_oai_compat_error(500, "media runtime unavailable");
     }
     const std::string sub_raw = collect_response_body(*sub_res);
     common_json sub_j;
     try { sub_j = common_json::parse(sub_raw); } catch (...) {
-        return json_res(500, {{"error", {{"message", "invalid media submit response"}, {"type", "server_error"}}}});
+        return make_oai_compat_error(500, "invalid media submit response");
     }
-    if (sub_res->status != 200 || !sub_j.value("ok", false)) {
+    if (sub_res->status != 200 || !safe_bool(sub_j, "ok", false)) {
         const int st = sub_res->status >= 400 ? sub_res->status : 400;
-        return json_res(st, {{"error", {{"message", extract_error_message(sub_raw, "image generation request rejected")}, {"type", "invalid_request_error"}}}});
+        return make_oai_compat_error(st, extract_error_message(sub_raw, "image generation request rejected"));
     }
-    const std::string job_id = sub_j.value("job_id", std::string());
+    const std::string job_id = safe_str(sub_j, "job_id");
     if (job_id.empty()) {
-        return json_res(500, {{"error", {{"message", "media runtime returned no job_id"}, {"type", "server_error"}}}});
+        return make_oai_compat_error(500, "media runtime returned no job_id");
     }
 
-    // Poll until completed/failed/cancelled or client disconnect.
+    // Poll until completed/failed/cancelled, deadline exceeded, or client disconnect.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(600);
     while (true) {
         if (req.should_stop && req.should_stop()) {
             const common_json cancel_body = {{"op", "runtime.media.cancel"}, {"params", {{"job_id", job_id}}}};
             auto creq = make_forwarded_req(req, "/v1/runtime", cancel_body.dump());
             (void)d.post_runtime_endpoint(creq);
-            return json_res(499, {{"error", {{"message", "client closed request"}, {"type", "invalid_request_error"}}}});
+            return make_oai_compat_error(499, "client closed request");
+        }
+        if (std::chrono::steady_clock::now() >= deadline) {
+            const common_json cancel_body = {{"op", "runtime.media.cancel"}, {"params", {{"job_id", job_id}}}};
+            auto creq = make_forwarded_req(req, "/v1/runtime", cancel_body.dump());
+            (void)d.post_runtime_endpoint(creq);
+            return make_oai_compat_error(504, "media job timed out");
         }
         const common_json status_body = {{"op", "runtime.media.status"}, {"params", {{"job_id", job_id}}}};
         auto sreq = make_forwarded_req(req, "/v1/runtime", status_body.dump());
         auto sres = d.post_runtime_endpoint(sreq);
         if (!sres) {
-            return json_res(500, {{"error", {{"message", "media status failed"}, {"type", "server_error"}}}});
+            return make_oai_compat_error(500, "media status failed");
         }
         const std::string sraw = collect_response_body(*sres);
         common_json sj;
         try { sj = common_json::parse(sraw); } catch (...) {
-            return json_res(500, {{"error", {{"message", "invalid media status response"}, {"type", "server_error"}}}});
+            return make_oai_compat_error(500, "invalid media status response");
+        }
+        if (sres->status != 200 || (sj.is_object() && sj.contains("ok") && sj.at("ok").is_boolean() && !sj.at("ok").get<bool>())) {
+            return make_oai_compat_error(500, extract_error_message(sraw, "media status error"));
         }
         std::string state;
         std::string err_msg;
-        if (sj.contains("job") && sj.at("job").is_object()) {
-            state   = safe_json_str(sj.at("job"), "state");
-            err_msg = safe_json_str(sj.at("job"), "error");
+        if (sj.is_object() && sj.contains("job") && sj.at("job").is_object()) {
+            state   = safe_str(sj.at("job"), "state");
+            err_msg = safe_str(sj.at("job"), "error");
         } else {
-            state   = safe_json_str(sj, "state");
-            err_msg = safe_json_str(sj, "error");
+            state   = safe_str(sj, "state");
+            err_msg = safe_str(sj, "error");
         }
         if (state == "completed") {
             break;
         }
         if (state == "failed" || state == "cancelled") {
-            return json_res(500, {{"error", {{"message", err_msg.empty() ? ("media job " + state) : err_msg}, {"type", "server_error"}}}});
+            return make_oai_compat_error(500, err_msg.empty() ? ("media job " + state) : err_msg);
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
@@ -797,15 +894,15 @@ static server_http_res_ptr handle_openai_images(
     auto areq = make_forwarded_req(req, "/v1/runtime", art_body.dump());
     auto ares = d.post_runtime_endpoint(areq);
     if (!ares) {
-        return json_res(500, {{"error", {{"message", "failed to fetch generated image artifact"}, {"type", "server_error"}}}});
+        return make_oai_compat_error(500, "failed to fetch generated image artifact");
     }
     const std::string araw = collect_response_body(*ares);
     common_json aj;
     try { aj = common_json::parse(araw); } catch (...) {
-        return json_res(500, {{"error", {{"message", "invalid artifact response"}, {"type", "server_error"}}}});
+        return make_oai_compat_error(500, "invalid artifact response");
     }
-    if (ares->status != 200 || !aj.value("ok", false) || !aj.contains("data_base64")) {
-        return json_res(500, {{"error", {{"message", extract_error_message(araw, "artifact unavailable")}, {"type", "server_error"}}}});
+    if (ares->status != 200 || !safe_bool(aj, "ok", false) || !aj.is_object() || !aj.contains("data_base64")) {
+        return make_oai_compat_error(500, extract_error_message(araw, "artifact unavailable"));
     }
     return json_res(200, {
         {"created", unix_now_sec()},
@@ -826,7 +923,7 @@ static common_json mcp_handle_one(const common_json & rpc, const server_http_req
         return {{"jsonrpc", "2.0"}, {"id", id}, {"error", {{"code", code}, {"message", msg}}}};
     };
 
-    if (!rpc.is_object() || rpc.value("jsonrpc", std::string()) != "2.0" || !rpc.contains("method") || !rpc.at("method").is_string()) {
+    if (!rpc.is_object() || safe_str(rpc, "jsonrpc") != "2.0" || !rpc.contains("method") || !rpc.at("method").is_string()) {
         return make_err(-32600, "Invalid Request");
     }
     const std::string method = rpc.at("method").get<std::string>();
@@ -834,10 +931,13 @@ static common_json mcp_handle_one(const common_json & rpc, const server_http_req
         is_notification = true;
         return common_json();
     }
+    if (rpc.contains("params") && !rpc.at("params").is_object()) {
+        return make_err(-32602, "params must be a JSON object");
+    }
 
     if (method == "initialize") {
-        const common_json req_params = rpc.contains("params") && rpc.at("params").is_object() ? rpc.at("params") : common_json::object();
-        const std::string proto = req_params.value("protocolVersion", std::string("2025-03-26"));
+        const common_json req_params = rpc.contains("params") ? rpc.at("params") : common_json::object();
+        const std::string proto = safe_str(req_params, "protocolVersion", "2025-03-26");
         return {{"jsonrpc", "2.0"}, {"id", id}, {"result", {
             {"protocolVersion", proto},
             {"capabilities", {{"tools", {{"listChanged", false}}}}},
@@ -846,6 +946,9 @@ static common_json mcp_handle_one(const common_json & rpc, const server_http_req
     }
     if (method == "ping") {
         return {{"jsonrpc", "2.0"}, {"id", id}, {"result", common_json::object()}};
+    }
+    if (method != "tools/list" && method != "tools/call") {
+        return make_err(-32601, "Method not found: " + method);
     }
     if (params.server_tools.empty()) {
         return make_err(-32000, "server tools are disabled (start without --tools none / --no-agent)");
@@ -871,8 +974,8 @@ static common_json mcp_handle_one(const common_json & rpc, const server_http_req
                     ? fn.at("parameters")
                     : common_json{{"type", "object"}, {"properties", common_json::object()}};
                 mcp_tools.push_back({
-                    {"name", fn.value("name", entry.value("tool", std::string()))},
-                    {"description", fn.value("description", std::string())},
+                    {"name", safe_str(fn, "name", safe_str(entry, "tool"))},
+                    {"description", safe_str(fn, "description")},
                     {"inputSchema", std::move(schema)},
                 });
             }
@@ -920,12 +1023,15 @@ static common_json mcp_handle_one(const common_json & rpc, const server_http_req
         return {{"jsonrpc", "2.0"}, {"id", id}, {"result", {{"tools", std::move(mcp_tools)}}}};
     }
     if (method == "tools/call") {
-        const common_json rparams = rpc.contains("params") && rpc.at("params").is_object() ? rpc.at("params") : common_json::object();
-        const std::string tname = rparams.value("name", std::string());
+        const common_json rparams = rpc.contains("params") ? rpc.at("params") : common_json::object();
+        const std::string tname = safe_str(rparams, "name");
         if (tname.empty()) {
             return make_err(-32602, "tools/call requires params.name");
         }
-        const common_json args = rparams.contains("arguments") && rparams.at("arguments").is_object()
+        if (rparams.contains("arguments") && !rparams.at("arguments").is_object()) {
+            return make_err(-32602, "params.arguments must be a JSON object");
+        }
+        const common_json args = rparams.contains("arguments")
             ? rparams.at("arguments")
             : common_json::object();
         // Route curated runtime MCP tools through /v1/runtime with exact caller headers/scope.
@@ -944,17 +1050,25 @@ static common_json mcp_handle_one(const common_json & rpc, const server_http_req
             };
             const std::string h_prof = header_val("x-llama-profile-id");
             const std::string h_conv = header_val("x-llama-conversation-id");
-            if (!h_prof.empty() && args.contains("profile_id") && args.at("profile_id").is_string() &&
-                    args.at("profile_id").get<std::string>() != h_prof) {
+            const std::string h_branch = header_val("x-llama-branch-id");
+            if (!h_prof.empty() && args.contains("profile_id") &&
+                    (!args.at("profile_id").is_string() || args.at("profile_id").get<std::string>() != h_prof)) {
                 return {{"jsonrpc", "2.0"}, {"id", id}, {"result", {
                     {"content", common_json::array({{{"type", "text"}, {"text", R"({"ok":false,"error":"cross-profile scope rejected"})"}}})},
                     {"isError", true},
                 }}};
             }
-            if (!h_conv.empty() && args.contains("conversation_id") && args.at("conversation_id").is_string() &&
-                    args.at("conversation_id").get<std::string>() != h_conv) {
+            if (!h_conv.empty() && args.contains("conversation_id") &&
+                    (!args.at("conversation_id").is_string() || args.at("conversation_id").get<std::string>() != h_conv)) {
                 return {{"jsonrpc", "2.0"}, {"id", id}, {"result", {
                     {"content", common_json::array({{{"type", "text"}, {"text", R"({"ok":false,"error":"cross-conversation scope rejected"})"}}})},
+                    {"isError", true},
+                }}};
+            }
+            if (!h_branch.empty() && args.contains("branch_id") &&
+                    (!args.at("branch_id").is_string() || args.at("branch_id").get<std::string>() != h_branch)) {
+                return {{"jsonrpc", "2.0"}, {"id", id}, {"result", {
+                    {"content", common_json::array({{{"type", "text"}, {"text", R"({"ok":false,"error":"cross-branch scope rejected"})"}}})},
                     {"isError", true},
                 }}};
             }
@@ -963,19 +1077,16 @@ static common_json mcp_handle_one(const common_json & rpc, const server_http_req
             if (tname == "archive_search") {
                 rt_path = "/v1/runtime/archive/maintenance";
                 rt_body["action"] = "search";
-                if (!h_prof.empty()) rt_body["profile_id"] = h_prof;
-                if (!h_conv.empty()) rt_body["conversation_id"] = h_conv;
             } else if (tname == "definition_of_done_verify") {
                 rt_path = "/v1/runtime/definition-of-done";
                 if (!rt_body.contains("action")) rt_body["action"] = "status";
-                if (!h_prof.empty()) rt_body["profile_id"] = h_prof;
-                if (!h_conv.empty()) rt_body["conversation_id"] = h_conv;
             } else {
                 rt_path = "/v1/runtime/dream";
                 if (!rt_body.contains("action")) rt_body["action"] = "dream";
-                if (!h_prof.empty()) rt_body["profile_id"] = h_prof;
-                if (!h_conv.empty()) rt_body["conversation_id"] = h_conv;
             }
+            if (!h_prof.empty()) rt_body["profile_id"] = h_prof;
+            if (!h_conv.empty()) rt_body["conversation_id"] = h_conv;
+            if (!h_branch.empty()) rt_body["branch_id"] = h_branch;
             auto rreq = make_forwarded_req(req, rt_path, rt_body.dump());
             auto rres = dispatch.post_runtime_endpoint(rreq);
             if (!rres) return make_err(-32000, "runtime dispatch returned no response");
@@ -1005,7 +1116,7 @@ static common_json mcp_handle_one(const common_json & rpc, const server_http_req
         try {
             const auto parsed = common_json::parse(raw);
             if (parsed.is_object()) {
-                if (parsed.value("isError", false)) is_err = true;
+                if (safe_bool(parsed, "isError", false)) is_err = true;
                 if (parsed.contains("ok") && parsed.at("ok").is_boolean() && !parsed.at("ok").get<bool>()) is_err = true;
             }
         } catch (...) {}
@@ -1040,7 +1151,8 @@ void server_register_compat_apis(
         return json_res(200, {{"version", "0.6.0-rdna2"}});
     });
 
-    ctx_http.get("/api/tags", [get_models = routes.get_models](const server_http_req & req) {
+    ctx_http.get("/api/tags", guard_route([get_models = routes.get_models](const server_http_req & req) {
+        if (!get_models) return make_ollama_error(503, "model list unavailable");
         auto res = get_models(req);
         if (!res) return make_ollama_error(500, "model list unavailable");
         const std::string raw = collect_response_body(*res);
@@ -1052,14 +1164,18 @@ void server_register_compat_apis(
         } catch (...) {
             return make_ollama_error(500, "invalid model list");
         }
-    });
+    }, make_ollama_error));
 
-    ctx_http.post("/api/show", [get_models = routes.get_models](const server_http_req & req) {
+    ctx_http.post("/api/show", guard_route([get_models = routes.get_models](const server_http_req & req) {
+        if (!get_models) return make_ollama_error(503, "model list unavailable");
         common_json body;
         try { body = common_json::parse(req.body); } catch (const std::exception & e) {
             return make_ollama_error(400, std::string("invalid JSON: ") + e.what());
         }
-        const std::string wanted = body.value("model", body.value("name", std::string()));
+        if (!body.is_object()) {
+            return make_ollama_error(400, "request body must be a JSON object");
+        }
+        const std::string wanted = safe_str(body, "model", safe_str(body, "name"));
         if (wanted.empty()) {
             return make_ollama_error(400, "model is required");
         }
@@ -1073,9 +1189,9 @@ void server_register_compat_apis(
             return make_ollama_error(500, "invalid model list");
         }
         bool found = false;
-        if (oai.contains("data") && oai.at("data").is_array()) {
+        if (oai.is_object() && oai.contains("data") && oai.at("data").is_array()) {
             for (const auto & m : oai.at("data")) {
-                if (m.is_object() && m.value("id", std::string()) == wanted) {
+                if (m.is_object() && safe_str(m, "id") == wanted) {
                     found = true;
                     break;
                 }
@@ -1096,17 +1212,18 @@ void server_register_compat_apis(
             {"model_info", {{"general.name", wanted}}},
             {"capabilities", common_json::array({"completion", "tools"})},
         });
-    });
+    }, make_ollama_error));
 
-    ctx_http.post("/api/chat", [dispatch](const server_http_req & req) {
+    ctx_http.post("/api/chat", guard_route([dispatch](const server_http_req & req) {
         return handle_ollama_chat_or_generate(req, dispatch, false);
-    });
+    }, make_ollama_error));
 
-    ctx_http.post("/api/generate", [dispatch](const server_http_req & req) {
+    ctx_http.post("/api/generate", guard_route([dispatch](const server_http_req & req) {
         return handle_ollama_chat_or_generate(req, dispatch, true);
-    });
+    }, make_ollama_error));
 
     auto ollama_embed = [post_emb = routes.post_embeddings_oai](const server_http_req & req, bool legacy) {
+        if (!post_emb) return make_ollama_error(503, "embeddings unavailable");
         common_json body;
         try { body = common_json::parse(req.body); } catch (const std::exception & e) {
             return make_ollama_error(400, std::string("invalid JSON: ") + e.what());
@@ -1115,7 +1232,7 @@ void server_register_compat_apis(
             return make_ollama_error(400, "request body must be a JSON object");
         }
         common_json oai = common_json::object();
-        const std::string model = body.value("model", std::string());
+        const std::string model = safe_str(body, "model");
         if (!model.empty()) oai["model"] = model;
         if (legacy) {
             if (!body.contains("prompt")) return make_ollama_error(400, "prompt is required");
@@ -1136,7 +1253,7 @@ void server_register_compat_apis(
             return make_ollama_error(500, "invalid embeddings response");
         }
         common_json vectors = common_json::array();
-        if (j.contains("data") && j.at("data").is_array()) {
+        if (j.is_object() && j.contains("data") && j.at("data").is_array()) {
             for (const auto & item : j.at("data")) {
                 if (item.is_object() && item.contains("embedding")) {
                     vectors.push_back(item.at("embedding"));
@@ -1146,16 +1263,17 @@ void server_register_compat_apis(
         if (legacy) {
             return json_res(200, {{"embedding", vectors.empty() ? common_json::array() : vectors.at(0)}});
         }
-        return json_res(200, {{"model", j.value("model", model)}, {"embeddings", std::move(vectors)}});
+        return json_res(200, {{"model", safe_str(j, "model", model)}, {"embeddings", std::move(vectors)}});
     };
 
-    ctx_http.post("/api/embed",      [ollama_embed](const server_http_req & req) { return ollama_embed(req, false); });
-    ctx_http.post("/api/embeddings", [ollama_embed](const server_http_req & req) { return ollama_embed(req, true); });
+    ctx_http.post("/api/embed",      guard_route([ollama_embed](const server_http_req & req) { return ollama_embed(req, false); }, make_ollama_error));
+    ctx_http.post("/api/embeddings", guard_route([ollama_embed](const server_http_req & req) { return ollama_embed(req, true); }, make_ollama_error));
 
     // ------------------------------------------------------------------
     // Google Gemini REST compatibility API
     // ------------------------------------------------------------------
-    ctx_http.get("/v1beta/models", [get_models = routes.get_models](const server_http_req & req) {
+    ctx_http.get("/v1beta/models", guard_route([get_models = routes.get_models](const server_http_req & req) {
+        if (!get_models) return make_gemini_error(503, "model list unavailable");
         auto res = get_models(req);
         if (!res) return make_gemini_error(500, "model list unavailable");
         const std::string raw = collect_response_body(*res);
@@ -1165,10 +1283,10 @@ void server_register_compat_apis(
         common_json models = common_json::array();
         try {
             const auto oai = common_json::parse(raw);
-            if (oai.contains("data") && oai.at("data").is_array()) {
+            if (oai.is_object() && oai.contains("data") && oai.at("data").is_array()) {
                 for (const auto & m : oai.at("data")) {
                     if (!m.is_object()) continue;
-                    const std::string id = m.value("id", std::string());
+                    const std::string id = safe_str(m, "id");
                     if (id.empty()) continue;
                     models.push_back({
                         {"name", "models/" + id},
@@ -1181,10 +1299,13 @@ void server_register_compat_apis(
             return make_gemini_error(500, "invalid model list");
         }
         return json_res(200, {{"models", std::move(models)}});
-    });
+    }, make_gemini_error));
 
-    ctx_http.post("/v1beta/models/:model_action", [dispatch](const server_http_req & req) -> server_http_res_ptr {
-        const std::string ma = url_decode(req.get_param("model_action"));
+    ctx_http.post("/v1beta/models/:model_action", guard_route([dispatch](const server_http_req & req) -> server_http_res_ptr {
+        std::string ma;
+        if (!url_decode(req.get_param("model_action"), ma)) {
+            return make_gemini_error(400, "invalid percent-encoding or control character in model action");
+        }
         const size_t colon = ma.rfind(':');
         if (colon == std::string::npos || colon == 0 || colon + 1 >= ma.size()) {
             return make_gemini_error(400, "expected /v1beta/models/<model>:<action>");
@@ -1208,6 +1329,7 @@ void server_register_compat_apis(
         oai["messages"] = gemini_contents_to_oai(body);
 
         if (action == "countTokens") {
+            if (!dispatch.post_chat_completions_tok) return make_gemini_error(503, "token counting unavailable");
             auto fwd = make_forwarded_req(req, "/v1/chat/completions/input_tokens", oai.dump());
             auto up = dispatch.post_chat_completions_tok(fwd);
             if (!up) return make_gemini_error(500, "token counting unavailable");
@@ -1217,11 +1339,13 @@ void server_register_compat_apis(
             }
             try {
                 const auto j = common_json::parse(raw);
-                return json_res(200, {{"totalTokens", j.value("input_tokens", j.value("total_tokens", 0))}});
+                return json_res(200, {{"totalTokens", safe_int(j, "input_tokens", safe_int(j, "total_tokens"))}});
             } catch (...) {
                 return make_gemini_error(500, "invalid token count response");
             }
         }
+
+        if (!dispatch.post_chat_completions) return make_gemini_error(503, "completion handler unavailable");
 
         if (body.contains("tools")) {
             auto ot = gemini_tools_to_oai(body.at("tools"));
@@ -1290,19 +1414,19 @@ void server_register_compat_apis(
         } catch (...) {
             return make_gemini_error(500, "invalid JSON from completion handler");
         }
-    });
+    }, make_gemini_error));
 
     // ------------------------------------------------------------------
     // OpenAI Images API (delegates to /v1/runtime media.generate_image)
     // ------------------------------------------------------------------
-    ctx_http.post("/v1/images/generations", [dispatch](const server_http_req & req) {
+    ctx_http.post("/v1/images/generations", guard_route([dispatch](const server_http_req & req) {
         return handle_openai_images(req, dispatch);
-    });
+    }, make_oai_compat_error));
 
     // ------------------------------------------------------------------
     // MCP Streamable HTTP (delegates straight to existing /tools handler)
     // ------------------------------------------------------------------
-    ctx_http.post("/mcp", [&params, &tools, dispatch](const server_http_req & req) {
+    ctx_http.post("/mcp", guard_route([&params, &tools, dispatch](const server_http_req & req) {
         common_json parsed;
         try {
             parsed = common_json::parse(req.body);
@@ -1310,6 +1434,9 @@ void server_register_compat_apis(
             return json_res(400, {{"jsonrpc", "2.0"}, {"id", nullptr}, {"error", {{"code", -32700}, {"message", std::string("Parse error: ") + e.what()}}}});
         }
         if (parsed.is_array()) {
+            if (parsed.empty()) {
+                return json_res(400, {{"jsonrpc", "2.0"}, {"id", nullptr}, {"error", {{"code", -32600}, {"message", "Invalid Request"}}}});
+            }
             common_json replies = common_json::array();
             for (const auto & item : parsed) {
                 bool is_notif = false;
@@ -1330,10 +1457,10 @@ void server_register_compat_apis(
             res->status = 202;
             return res;
         }
-        const int http_status = (reply.contains("error") && reply.at("error").is_object() &&
-            reply.at("error").value("code", 0) == -32000 && params.server_tools.empty()) ? 403 : 200;
+        const int http_status = (reply.is_object() && reply.contains("error") && reply.at("error").is_object() &&
+            safe_int(reply.at("error"), "code") == -32000 && params.server_tools.empty()) ? 403 : 200;
         return json_res(http_status, reply);
-    });
+    }, make_mcp_error_res));
 
     ctx_http.get("/mcp", [](const server_http_req &) {
         auto res = json_res(405, {{"error", "GET /mcp SSE channel is not offered; use POST /mcp"}});

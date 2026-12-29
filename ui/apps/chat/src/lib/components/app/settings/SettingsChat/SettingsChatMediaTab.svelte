@@ -94,7 +94,7 @@
 	const statusQueueLength = $derived(Number(status.queue_length ?? 0));
 	const serviceBusy = $derived(Boolean(status.active_job_id) || statusQueueLength > 0);
 
-	const profiles = $derived(mediaDefaultsStore.profiles);
+	const profiles = $derived(mediaDefaultsStore.profiles.filter((p) => p.kind !== 'stt'));
 	const schemas = $derived(mediaDefaultsStore.schemas);
 	const actions = $derived(mediaDefaultsStore.actions);
 	const activeSchema = $derived<MediaFamilySchema | undefined>(
@@ -236,6 +236,7 @@
 	}
 
 	function openEditEditor(p: MediaProfile) {
+		if (p.kind === 'stt') return;
 		editingOriginalId = p.id;
 		editorId = p.id;
 		editorFamily =

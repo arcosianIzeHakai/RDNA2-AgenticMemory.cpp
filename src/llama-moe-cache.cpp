@@ -562,6 +562,7 @@ struct moe_cache_reader {
 
     moe_cache_reader(const llama_model & model, const std::vector<ggml_backend_t> & backends) {
 #if defined(__linux__) || defined(_WIN32) || (defined(__APPLE__) && TARGET_OS_IOS)
+        try {
         size_t align_max = 1;
         for (const auto & m : model.get_mappings()) {
 #if defined(__APPLE__) && TARGET_OS_IOS
@@ -584,11 +585,22 @@ struct moe_cache_reader {
                 LLAMA_LOG_WARN("%s: no direct I/O for %s, its experts are read through mmap\n", __func__, m.path.c_str());
                 continue;
             }
+            struct win_handle_guard {
+                HANDLE h;
+                ~win_handle_guard() {
+                    if (h != nullptr && h != INVALID_HANDLE_VALUE) {
+                        CloseHandle(h);
+                    }
+                }
+            } fd_guard{ fd };
 #else
             const int fd = f->file_id();
 #endif
             align_max = std::max(align_max, align);
             files.push_back({ (const uint8_t *) m.addr, m.size, align, std::move(f), fd });
+#ifdef _WIN32
+            fd_guard.h = INVALID_HANDLE_VALUE;
+#endif
         }
         if (files.empty()) {
             LLAMA_LOG_WARN("%s: the experts are not mmap'd from the model files, direct I/O is not used\n", __func__);
@@ -627,7 +639,15 @@ struct moe_cache_reader {
             st.buf = std::move(buf);
             st.workspace = std::move(workspace);
             for (int32_t i = 0; i < n_slots; ++i) {
-                st.slots.push_back({ base + i*slot_size, ggml_backend_event_new(dev), false });
+                ggml_backend_event_t ev = ggml_backend_event_new(dev);
+                try {
+                    st.slots.push_back({ base + i*slot_size, ev, false });
+                } catch (...) {
+                    if (ev) {
+                        ggml_backend_event_free(ev);
+                    }
+                    throw;
+                }
             }
         }
         for (int32_t i = 0; i < n_threads; ++i) {
@@ -655,6 +675,10 @@ struct moe_cache_reader {
         }
         LLAMA_LOG_INFO("%s: reading the uploaded experts with direct I/O, %d threads, %d pinned slots of %zu MiB per device (async L+1 prefetch: %s, %d x %zu MiB)\n",
                 __func__, n_threads, n_slots, slot_size/1024/1024, prefetch_enabled ? "on" : "off", n_prefetch_slots, slot_size/1024/1024);
+        } catch (...) {
+            shutdown();
+            throw;
+        }
 #else
         GGML_UNUSED(model);
         GGML_UNUSED(backends);
@@ -663,7 +687,7 @@ struct moe_cache_reader {
 #endif
     }
 
-    ~moe_cache_reader() {
+    void shutdown() {
         {
             std::lock_guard<std::mutex> lock(mutex);
             stop = true;
@@ -675,11 +699,17 @@ struct moe_cache_reader {
         cv_work.notify_all();
         cv_prefetch.notify_all();
         for (auto & t : workers) {
-            t.join();
+            if (t.joinable()) {
+                t.join();
+            }
         }
+        workers.clear();
         for (auto & t : prefetch_workers) {
-            t.join();
+            if (t.joinable()) {
+                t.join();
+            }
         }
+        prefetch_workers.clear();
         for (auto & ps : prefetch_ring) {
             if (ps.buf != nullptr) {
 #ifdef _WIN32
@@ -696,16 +726,25 @@ struct moe_cache_reader {
                 if (s.event) {
                     if (s.busy) {
                         ggml_backend_event_synchronize(s.event);
+                        s.busy = false;
                     }
                     ggml_backend_event_free(s.event);
+                    s.event = nullptr;
                 }
             }
         }
 #ifdef _WIN32
-        for (const file & f : files) {
-            CloseHandle(f.fd);
+        for (file & f : files) {
+            if (f.fd != nullptr && f.fd != INVALID_HANDLE_VALUE) {
+                CloseHandle(f.fd);
+                f.fd = INVALID_HANDLE_VALUE;
+            }
         }
 #endif
+    }
+
+    ~moe_cache_reader() {
+        shutdown();
     }
 
     const file * find(const uint8_t * p, size_t size) const {
@@ -821,13 +860,16 @@ struct moe_cache_reader {
         }
     }
 
-    void schedule_prefetch(const uint8_t * src, size_t size) {
-        if (!ok || !prefetch_enabled || prefetch_ring.empty() || size == 0) {
-            return;
+    bool schedule_prefetch(const uint8_t * src, size_t size) {
+        if (!ok || !prefetch_enabled || prefetch_ring.empty()) {
+            return false;
+        }
+        if (src == nullptr || size == 0) {
+            return true;
         }
         const file * f = find(src, size);
         if (f == nullptr) {
-            return;
+            return true;
         }
         std::lock_guard<std::mutex> lock(prefetch_mutex);
         for (size_t done = 0; done < size; ) {
@@ -868,7 +910,7 @@ struct moe_cache_reader {
                 }
             }
             if (victim < 0) {
-                break;
+                return false;
             }
             auto & ps = prefetch_ring[victim];
             ps.fd     = f->fd;
@@ -884,6 +926,7 @@ struct moe_cache_reader {
             prefetch_issued++;
             cv_prefetch.notify_one();
         }
+        return true;
     }
 
     void worker() {
@@ -2167,12 +2210,19 @@ struct llama_moe_cache::impl {
                     if (slots_next != nullptr && e >= 0 && e < g.lru.n_expert && slots_next[e] < g.n_slots) {
                         continue; // already resident
                     }
+                    bool keep_prefetching = true;
                     for (size_t ip = 0; ip < ln.experts.size(); ++ip) {
                         const ggml_tensor * wn = ln.experts[ip];
-                        if (!pins.has(wn)) {
+                        if (wn != nullptr && wn->data != nullptr && !pins.has(wn)) {
                             const size_t esz = wn->nb[2];
-                            reader->schedule_prefetch((const uint8_t *) wn->data + (size_t) e * esz, esz);
+                            if (!reader->schedule_prefetch((const uint8_t *) wn->data + (size_t) e * esz, esz)) {
+                                keep_prefetching = false;
+                                break;
+                            }
                         }
+                    }
+                    if (!keep_prefetching) {
+                        break;
                     }
                     queued++;
                 }

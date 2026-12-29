@@ -151,7 +151,7 @@ uint32_t common_moe_fit_apply(const common_moe_fit_plan & plan, common_params & 
         llama_model_params & mparams, llama_context_params & cparams);
 
 // The plan produced by the last common_moe_fit_run call, if any.
-const std::optional<common_moe_fit_plan> & common_moe_fit_last_plan();
+std::optional<common_moe_fit_plan> common_moe_fit_last_plan();
 
 // Records the RAM guard admission check for the last plan and rewrites the
 // persisted JSON (called by the server after the context exists).

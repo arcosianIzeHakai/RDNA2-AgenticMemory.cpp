@@ -55,27 +55,45 @@
 	let isRouter = $derived(serverStore.isRouterMode);
 
 	let showRawOutput = $state(false);
-	let isReadingAloud = $state(false);
-	let isSpeechPlaying = $state(false);
 	let sawStreaming = $state(false);
 
+	let isReadingAloud = $derived(
+		voiceChatStore.activeMessageId === message.id && voiceChatStore.isGenerating
+	);
+	let isSpeechPlaying = $derived(
+		voiceChatStore.activeMessageId === message.id && voiceChatStore.isSpeaking
+	);
+	let hasReadableText = $derived(
+		Boolean(
+			message.content?.trim() ||
+				(voiceChatStore.readThoughts &&
+					(message.thinking?.trim() || message.reasoningContent?.trim()))
+		)
+	);
+
 	$effect(() => {
-		if (isLastAssistantMessage && isActivelyProcessing) {
+		if (!isLastAssistantMessage || !voiceChatStore.autoReadReplies || isCompacting) {
+			sawStreaming = false;
+			return;
+		}
+		if (chatStore.errorDialogState) {
+			sawStreaming = false;
+			return;
+		}
+		if (isStreaming) {
 			sawStreaming = true;
 			return;
 		}
 		if (
 			sawStreaming &&
-			isLastAssistantMessage &&
 			!isActivelyProcessing &&
-			voiceChatStore.autoReadReplies &&
 			message.timestamp &&
 			!voiceChatStore.hasSpoken(message.id)
 		) {
 			sawStreaming = false;
 			const text = (message.content ?? '').trim();
 			const reasoning = (message.thinking || message.reasoningContent || '').trim();
-			if (text || reasoning) {
+			if (text || (voiceChatStore.readThoughts && reasoning)) {
 				void voiceChatStore.speakMessage(text, {
 					messageId: message.id,
 					reasoning: reasoning || undefined,
@@ -85,22 +103,14 @@
 		}
 	});
 
-	function stopSpeech() {
-		voiceChatStore.stopSpeaking();
-		isReadingAloud = false;
-		isSpeechPlaying = false;
-	}
-
 	async function handleReadAloud() {
 		if (isReadingAloud || isSpeechPlaying) {
-			stopSpeech();
-			voiceChatStore.stopSpeaking();
+			voiceChatStore.stopSpeaking(message.id);
 			return;
 		}
 		const text = (message.content ?? '').trim();
 		const reasoning = (message.thinking || message.reasoningContent || '').trim();
-		if (!text && !reasoning) return;
-		isReadingAloud = true;
+		if (!text && !(voiceChatStore.readThoughts && reasoning)) return;
 		try {
 			await voiceChatStore.speakMessage(text, {
 				messageId: message.id,
@@ -112,14 +122,11 @@
 			}
 		} catch (e) {
 			toast.error(e instanceof Error ? e.message : 'Speech synthesis failed');
-		} finally {
-			isReadingAloud = false;
-			isSpeechPlaying = false;
 		}
 	}
 
 	onDestroy(() => {
-		stopSpeech();
+		voiceChatStore.stopSpeaking(message.id);
 	});
 
 	// A reply that ran the agentic loop ( it called tools ) is an Agent Trace;
@@ -310,13 +317,13 @@
 		<div class={isLastAssistantMessage ? undefined : 'message-meta'}>
 			<ChatMessageActionIcons
 				actionsPosition="left"
-				isReadingAloud={isReadingAloud || (voiceChatStore.isGenerating && isLastAssistantMessage)}
-				isSpeechPlaying={isSpeechPlaying || (voiceChatStore.isSpeaking && isLastAssistantMessage)}
+				{isReadingAloud}
+				{isSpeechPlaying}
 				justify="start"
 				onContinue={currentConfig.enableContinueGeneration ? onContinue : undefined}
 				onMakeMission={() => missionsStore.seedFromMessage(message.content, 'assistant')}
 				onRawOutputToggle={(enabled) => (showRawOutput = enabled)}
-				onReadAloud={(message.content?.trim() || message.thinking?.trim() || message.reasoningContent?.trim()) ? () => void handleReadAloud() : undefined}
+				onReadAloud={hasReadableText ? () => void handleReadAloud() : undefined}
 				{onRegenerate}
 				rawOutputEnabled={showRawOutput}
 				showRawOutputSwitch={currentConfig.showRawOutputSwitch}

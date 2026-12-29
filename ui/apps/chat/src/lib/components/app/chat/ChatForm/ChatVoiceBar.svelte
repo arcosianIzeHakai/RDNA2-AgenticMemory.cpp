@@ -21,23 +21,31 @@
 		onMainTranscript?: (text: string) => void;
 	} = $props();
 
+	const MAX_RECORDING_MS = 300_000;
+
 	let audioCtx: AudioContext | null = null;
 	let mediaStream: MediaStream | null = null;
 	let sourceNode: MediaStreamAudioSourceNode | null = null;
 	let processorNode: ScriptProcessorNode | null = null;
+	let maxDurationTimer: ReturnType<typeof setTimeout> | null = null;
 	let pcmChunks: Float32Array[] = [];
 	let pcmRate = 16000;
+	let destroyed = false;
+	let pttStarting = false;
+	let pttGen = 0;
 
 	const voiceGroups = $derived(groupVoicesByLanguage(voiceChatStore.availableVoices));
-	const busy = $derived(
-		voiceChatStore.isGenerating || voiceChatStore.isSpeaking || voiceChatStore.isTranscribing
-	);
+	const speechActive = $derived(voiceChatStore.isGenerating || voiceChatStore.isSpeaking);
 
 	onMount(() => {
 		void voiceChatStore.syncVoicesFromServer();
 	});
 
 	function teardownRecorder() {
+		if (maxDurationTimer !== null) {
+			clearTimeout(maxDurationTimer);
+			maxDurationTimer = null;
+		}
 		try {
 			processorNode?.disconnect();
 			sourceNode?.disconnect();
@@ -54,14 +62,46 @@
 	}
 
 	async function startPtt() {
+		if (destroyed || pttStarting || voiceChatStore.isRecording || voiceChatStore.isTranscribing) {
+			return;
+		}
+		if (voiceChatStore.target === 'argus' && !voiceChatStore.activeMissionId.trim()) {
+			toast.error('Enter an active Argus mission ID before recording');
+			return;
+		}
+		pttStarting = true;
+		const gen = ++pttGen;
 		// Barge-in: speaking immediately cancels any queued/active TTS.
 		voiceChatStore.stopSpeaking();
+		let stream: MediaStream | null = null;
+		let ctx: AudioContext | null = null;
 		try {
 			if (!navigator.mediaDevices?.getUserMedia) {
 				throw new Error('Microphone API unavailable in this browser context');
 			}
-			const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-			const ctx = new AudioContext({ sampleRate: 16000 });
+			stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+			if (destroyed || gen !== pttGen) {
+				stream.getTracks().forEach((t) => t.stop());
+				return;
+			}
+			try {
+				ctx = new AudioContext({ sampleRate: 16000 });
+			} catch {
+				try {
+					ctx = new AudioContext();
+				} catch (ctxErr) {
+					stream.getTracks().forEach((t) => t.stop());
+					throw ctxErr;
+				}
+			}
+			if (ctx.state === 'suspended') {
+				await ctx.resume();
+			}
+			if (destroyed || gen !== pttGen) {
+				stream.getTracks().forEach((t) => t.stop());
+				void ctx.close().catch(() => {});
+				return;
+			}
 			pcmRate = ctx.sampleRate;
 			pcmChunks = [];
 			const src = ctx.createMediaStreamSource(stream);
@@ -77,9 +117,19 @@
 			sourceNode = src;
 			processorNode = proc;
 			voiceChatStore.isRecording = true;
+			maxDurationTimer = setTimeout(() => {
+				if (!destroyed && voiceChatStore.isRecording) {
+					toast.info('Maximum recording duration reached — stopping and sending');
+					void stopPttAndSend();
+				}
+			}, MAX_RECORDING_MS);
 		} catch (e) {
+			stream?.getTracks().forEach((t) => t.stop());
+			if (ctx && ctx !== audioCtx) void ctx.close().catch(() => {});
 			teardownRecorder();
 			toast.error(e instanceof Error ? e.message : 'Microphone access failed');
+		} finally {
+			pttStarting = false;
 		}
 	}
 
@@ -90,6 +140,10 @@
 		teardownRecorder();
 		const total = chunks.reduce((acc, c) => acc + c.length, 0);
 		if (total === 0) return;
+		if (voiceChatStore.target === 'argus' && !voiceChatStore.activeMissionId.trim()) {
+			toast.error('Enter an active Argus mission ID to steer');
+			return;
+		}
 		const merged = new Float32Array(total);
 		let off = 0;
 		for (const c of chunks) {
@@ -104,8 +158,10 @@
 				return;
 			}
 			if (voiceChatStore.target === 'main') {
-				onMainTranscript?.(text);
-				toast.success('Voice message transcribed');
+				if (onMainTranscript) {
+					onMainTranscript(text);
+					toast.success('Voice message transcribed');
+				}
 			} else {
 				const noteId = await voiceChatStore.steer(voiceChatStore.target, text, 'voice');
 				toast.success(`Steered ${voiceChatStore.target}: ${noteId}`);
@@ -131,6 +187,8 @@
 	}
 
 	onDestroy(() => {
+		destroyed = true;
+		pttGen++;
 		teardownRecorder();
 		voiceChatStore.stopSpeaking();
 	});
@@ -198,7 +256,7 @@
 				{/if}
 			</Button>
 
-			{#if busy}
+			{#if speechActive}
 				<Button
 					aria-label="Stop speech"
 					class="h-6 px-2 text-[11px]"
@@ -259,6 +317,7 @@
 
 			{#if voiceChatStore.target === 'argus'}
 				<input
+					aria-label="Argus mission ID"
 					bind:value={voiceChatStore.activeMissionId}
 					class="w-32 rounded border border-divider bg-background px-1.5 py-0.5 text-[11px]"
 					data-testid="voice-argus-mission-id"
@@ -295,6 +354,7 @@
 
 			{#if voiceChatStore.supportsBlending}
 				<input
+					aria-label="Custom voice blend"
 					class="w-40 rounded border border-divider bg-background px-1.5 py-0.5 font-mono text-[10px]"
 					data-testid="voice-blend-input"
 					oninput={(e) => voiceChatStore.setCustomBlend((e.currentTarget as HTMLInputElement).value)}
@@ -307,7 +367,10 @@
 			<Button
 				class="h-6 px-2 text-[11px]"
 				data-testid="voice-test-button"
-				disabled={!voiceChatStore.speechProfile || voiceChatStore.isGenerating}
+				disabled={!voiceChatStore.speechProfile ||
+					voiceChatStore.isGenerating ||
+					voiceChatStore.isSpeaking ||
+					voiceChatStore.isTranscribing}
 				onclick={() => void handleTestVoice()}
 				size="sm"
 				type="button"

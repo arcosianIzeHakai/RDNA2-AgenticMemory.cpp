@@ -47,6 +47,14 @@ constexpr uint64_t GiB = 1024ull*MiB;
 std::optional<common_moe_fit_plan> g_last_plan;
 std::mutex g_last_plan_mutex;
 
+std::filesystem::path utf8_path(const std::string & s) {
+#if defined(_WIN32)
+    return std::filesystem::u8path(s);
+#else
+    return std::filesystem::path(s);
+#endif
+}
+
 std::string sha256_hex(const void * data, size_t size) {
     sha256_t state;
     sha256_init(&state);
@@ -67,7 +75,7 @@ std::string sha256_hex(const std::string & text) {
 }
 
 std::string sha256_file(const std::string & path) {
-    std::ifstream f(path, std::ios::binary);
+    std::ifstream f(utf8_path(path), std::ios::binary);
     if (!f) {
         throw std::runtime_error("moe fit: cannot open model file: " + path);
     }
@@ -76,32 +84,45 @@ std::string sha256_file(const std::string & path) {
 #if defined(_WIN32)
     // Hardware-accelerated CNG SHA-256 (SHA-NI on modern x64): ~10x faster than
     // the fallback software loop on multi-tens-of-GiB MoE shards.
-    BCRYPT_ALG_HANDLE alg = nullptr;
-    BCRYPT_HASH_HANDLE hash = nullptr;
+    struct bcrypt_alg_guard {
+        BCRYPT_ALG_HANDLE h = nullptr;
+        ~bcrypt_alg_guard() {
+            if (h) {
+                BCryptCloseAlgorithmProvider(h, 0);
+            }
+        }
+    } alg_guard;
     DWORD obj_len = 0, got = 0;
-    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) >= 0 &&
-            BCryptGetProperty(alg, BCRYPT_OBJECT_LENGTH, (PUCHAR) &obj_len, sizeof(obj_len), &got, 0) >= 0 &&
+    if (BCryptOpenAlgorithmProvider(&alg_guard.h, BCRYPT_SHA256_ALGORITHM, nullptr, 0) >= 0 &&
+            BCryptGetProperty(alg_guard.h, BCRYPT_OBJECT_LENGTH, (PUCHAR) &obj_len, sizeof(obj_len), &got, 0) >= 0 &&
             obj_len > 0) {
         std::vector<UCHAR> obj(obj_len);
-        if (BCryptCreateHash(alg, &hash, obj.data(), obj_len, nullptr, 0, 0) >= 0) {
+        struct bcrypt_hash_guard {
+            BCRYPT_HASH_HANDLE h = nullptr;
+            ~bcrypt_hash_guard() {
+                if (h) {
+                    BCryptDestroyHash(h);
+                }
+            }
+        } hash_guard;
+        if (BCryptCreateHash(alg_guard.h, &hash_guard.h, obj.data(), obj_len, nullptr, 0, 0) >= 0) {
             std::vector<char> buf(8*MiB);
             bool ok = true;
             while (f) {
                 f.read(buf.data(), (std::streamsize) buf.size());
                 const std::streamsize n = f.gcount();
-                if (n > 0 && BCryptHashData(hash, (PUCHAR) buf.data(), (ULONG) n, 0) < 0) {
+                if (n > 0 && BCryptHashData(hash_guard.h, (PUCHAR) buf.data(), (ULONG) n, 0) < 0) {
                     ok = false;
                     break;
                 }
             }
-            if (ok && f.eof() && BCryptFinishHash(hash, digest, sizeof(digest), 0) >= 0) {
+            if (ok && !f.eof()) {
+                throw std::runtime_error("moe fit: I/O error reading model file: " + path);
+            }
+            if (ok && f.eof() && BCryptFinishHash(hash_guard.h, digest, sizeof(digest), 0) >= 0) {
                 hashed = true;
             }
-            BCryptDestroyHash(hash);
         }
-    }
-    if (alg) {
-        BCryptCloseAlgorithmProvider(alg, 0);
     }
     if (!hashed) {
         f.clear();
@@ -118,6 +139,9 @@ std::string sha256_file(const std::string & path) {
             if (n > 0) {
                 sha256_update(&state, (const unsigned char *) buf.data(), (size_t) n);
             }
+        }
+        if (!f.eof()) {
+            throw std::runtime_error("moe fit: I/O error reading model file: " + path);
         }
         sha256_final(&state, digest);
     }
@@ -141,7 +165,7 @@ struct model_probe_index {
 };
 
 std::string probe_index_path(const std::string & cache_dir) {
-    return (std::filesystem::path(cache_dir) / "model-probes.json").u8string();
+    return (utf8_path(cache_dir) / "model-probes.json").u8string();
 }
 
 model_probe_index load_probe_index(const std::string & cache_dir) {
@@ -149,7 +173,7 @@ model_probe_index load_probe_index(const std::string & cache_dir) {
     if (cache_dir.empty()) {
         return idx;
     }
-    std::ifstream f(probe_index_path(cache_dir));
+    std::ifstream f(utf8_path(probe_index_path(cache_dir)));
     if (!f) {
         return idx;
     }
@@ -174,7 +198,7 @@ void store_probe_index(const std::string & cache_dir, const model_probe_index & 
         return;
     }
     try {
-        std::filesystem::create_directories(cache_dir);
+        std::filesystem::create_directories(utf8_path(cache_dir));
         nlohmann::json j = nlohmann::json::object();
         for (const auto & [path, e] : idx.entries) {
             j[path] = {{"size", e.size}, {"mtime", e.mtime}, {"sha256", e.sha256}};
@@ -182,11 +206,11 @@ void store_probe_index(const std::string & cache_dir, const model_probe_index & 
         const std::string target = probe_index_path(cache_dir);
         const std::string tmp = target + ".tmp";
         {
-            std::ofstream f(tmp, std::ios::trunc);
+            std::ofstream f(utf8_path(tmp), std::ios::trunc);
             f << j.dump(2);
         }
         std::error_code ec;
-        std::filesystem::rename(tmp, target, ec);
+        std::filesystem::rename(utf8_path(tmp), utf8_path(target), ec);
     } catch (...) {
         // best effort
     }
@@ -194,8 +218,9 @@ void store_probe_index(const std::string & cache_dir, const model_probe_index & 
 
 std::string model_sha256_cached(const std::string & path, const std::string & cache_dir) {
     std::error_code ec;
-    const auto size  = (uint64_t) std::filesystem::file_size(path, ec);
-    const int64_t mtime = ec ? 0 : (int64_t) std::filesystem::last_write_time(path, ec).time_since_epoch().count();
+    const auto p = utf8_path(path);
+    const auto size  = (uint64_t) std::filesystem::file_size(p, ec);
+    const int64_t mtime = ec ? 0 : (int64_t) std::filesystem::last_write_time(p, ec).time_since_epoch().count();
 
     model_probe_index idx = load_probe_index(cache_dir);
     const auto it = idx.entries.find(path);
@@ -300,7 +325,7 @@ common_moe_fit_model_facts common_moe_fit_probe_model(const std::string & path, 
     f.path = path;
 
     std::error_code ec;
-    f.file_bytes = (uint64_t) std::filesystem::file_size(path, ec);
+    f.file_bytes = (uint64_t) std::filesystem::file_size(utf8_path(path), ec);
     if (ec) {
         throw std::runtime_error("moe fit: cannot stat model file: " + path);
     }
@@ -470,12 +495,12 @@ common_moe_fit_machine_facts common_moe_fit_probe_machine(const std::string & mo
     // disk: bounded sequential read of the model volume (the Part 2 profile is
     // private to the storage engine, so the class is measured here)
     std::error_code ec;
-    const auto path = std::filesystem::path(model_path);
+    const auto path = utf8_path(model_path);
     const std::string root = path.root_name().u8string();
     m.volumes.push_back({ root.empty() ? std::string(".") : root, "fixed", 0.0 });
     auto & vol = m.volumes.back();
-    if (!model_path.empty() && std::filesystem::exists(model_path, ec)) {
-        std::ifstream f(model_path, std::ios::binary);
+    if (!model_path.empty() && std::filesystem::exists(path, ec)) {
+        std::ifstream f(path, std::ios::binary);
         if (f) {
             std::vector<char> buf(4*MiB);
             uint64_t total = 0;
@@ -492,7 +517,7 @@ common_moe_fit_machine_facts common_moe_fit_probe_machine(const std::string & mo
     }
 #if defined(_WIN32)
     if (!root.empty()) {
-        const std::wstring wroot(root.begin(), root.end());
+        const std::wstring wroot = path.root_name().wstring();
         switch (GetDriveTypeW(wroot.c_str())) {
             case DRIVE_REMOVABLE: vol.drive_class = "removable"; break;
             case DRIVE_FIXED:     vol.drive_class = "fixed";     break;
@@ -605,7 +630,7 @@ common_moe_fit_plan common_moe_fit_make_plan(
         const uint64_t free_for_experts = (uint64_t) surplus;
         if (free_for_experts >= model.expert_bytes) {
             resident_experts = model.expert_bytes;
-        } else if (model.expert_bytes > free_for_experts + p.ram_budget_bytes) {
+        } else if (model.expert_bytes - free_for_experts > p.ram_budget_bytes) {
             // Streaming MoE (experts exceed VRAM + RAM): static GPU layers
             // copied through mmap fault multi-GiB into host WorkingSetSize,
             // starving the RAM floor and disabling moe_cache_reader's 64 MiB
@@ -779,16 +804,16 @@ bool common_moe_fit_store(const std::string & dir, const common_moe_fit_plan & p
         return false;
     }
     try {
-        std::filesystem::create_directories(dir);
-        const std::string target = (std::filesystem::path(dir) / (plan.plan_key + ".json")).u8string();
+        std::filesystem::create_directories(utf8_path(dir));
+        const std::string target = (utf8_path(dir) / (plan.plan_key + ".json")).u8string();
         const std::string tmp = target + ".tmp";
         {
-            std::ofstream f(tmp, std::ios::trunc);
+            std::ofstream f(utf8_path(tmp), std::ios::trunc);
             if (!f) throw std::runtime_error("cannot write " + tmp);
             f << plan_to_json(plan).dump(2);
         }
         std::error_code ec;
-        std::filesystem::rename(tmp, target, ec);
+        std::filesystem::rename(utf8_path(tmp), utf8_path(target), ec);
         if (ec) throw std::runtime_error("rename failed: " + ec.message());
         return true;
     } catch (const std::exception & e) {
@@ -804,8 +829,8 @@ bool common_moe_fit_load(const std::string & dir, const std::string & plan_key,
         return false;
     }
     try {
-        const std::string path = (std::filesystem::path(dir) / (plan_key + ".json")).u8string();
-        std::ifstream f(path);
+        const std::string path = (utf8_path(dir) / (plan_key + ".json")).u8string();
+        std::ifstream f(utf8_path(path));
         if (!f) {
             if (error) *error = "no stored plan";
             return false;
@@ -883,10 +908,14 @@ uint32_t common_moe_fit_apply(const common_moe_fit_plan & plan, common_params & 
         params.tensor_buft_overrides.resize(term + want + 1);
     }
     // keep the pattern strings alive for the lifetime of the process
+    static std::mutex patterns_mutex;
     static std::list<std::string> patterns;
-    for (uint32_t i = 0; i < want; ++i) {
-        patterns.push_back(llm_ffn_block_regex((int) i, LLM_FFN_EXPS_REGEX));
-        params.tensor_buft_overrides[term + i] = { patterns.back().c_str(), ggml_backend_cpu_buffer_type() };
+    {
+        std::lock_guard<std::mutex> lock(patterns_mutex);
+        for (uint32_t i = 0; i < want; ++i) {
+            patterns.push_back(llm_ffn_block_regex((int) i, LLM_FFN_EXPS_REGEX));
+            params.tensor_buft_overrides[term + i] = { patterns.back().c_str(), ggml_backend_cpu_buffer_type() };
+        }
     }
     params.tensor_buft_overrides[term + want] = { nullptr, nullptr };
     // the vector may have grown: re-point the model params at it
@@ -957,7 +986,8 @@ void common_moe_fit_run(common_params & params, llama_model_params & mparams, ll
     }
 }
 
-const std::optional<common_moe_fit_plan> & common_moe_fit_last_plan() {
+std::optional<common_moe_fit_plan> common_moe_fit_last_plan() {
+    std::lock_guard<std::mutex> lock(g_last_plan_mutex);
     return g_last_plan;
 }
 
@@ -971,15 +1001,16 @@ void common_moe_fit_record_guard(const std::string & dir, bool admitted, const s
     g_last_plan->guard_reason  = reason;
     const bool direct_io_streaming = g_last_plan->needs_streaming &&
             g_last_plan->n_layer > 0 &&
-            g_last_plan->recommended_n_cpu_moe == g_last_plan->n_layer &&
-            g_last_plan->recommended_moe_cache_mib > 0;
+            g_last_plan->recommended_n_cpu_moe == g_last_plan->n_layer;
     if (fallback_cpu_expert && !g_last_plan->fallback_cpu_expert && !direct_io_streaming) {
         g_last_plan->fallback_cpu_expert = true;
         g_last_plan->recommended_moe_cache_mib = 0;
         g_last_plan->reasons.push_back("the RAM guard refused the page-cache bound: falling back to the "
                 "CPU-expert path (no device cache)");
     } else if (fallback_cpu_expert && direct_io_streaming) {
-        g_last_plan->reasons.push_back("page-cache bound refused by RAM guard, keeping global ClassLRU direct-I/O streaming plan");
+        g_last_plan->reasons.push_back(g_last_plan->recommended_moe_cache_mib > 0
+                ? "page-cache bound refused by RAM guard, keeping global ClassLRU direct-I/O streaming plan"
+                : "page-cache bound refused by RAM guard, keeping streaming placement plan (0 MiB device cache)");
     }
     if (!dir.empty()) {
         std::string error;

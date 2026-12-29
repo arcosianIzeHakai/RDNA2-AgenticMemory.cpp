@@ -206,6 +206,7 @@ export function mediaReceiptFromText(text) {
 }
 
 export function mediaOptions(fields, kind) {
+	if (kind === 'stt') return {};
 	const result = {};
 	const isAudio = kind === 'audio' || kind === 'speech';
 	const keys = isAudio

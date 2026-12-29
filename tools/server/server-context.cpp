@@ -7839,6 +7839,7 @@ private:
         // The estimate reads GGUF metadata only and compares against free
         // device memory; it is disabled by --no-vram-preflight or
         // GGML_RDNA2_VRAM_PREFLIGHT=0.
+        bool vram_preflight_deferred = false;
         if (!common_vram_preflight(params_base)) {
             // When moe_fit is enabled, it runs inside common_init_from_params()
             // *after* this preflight and spills routed experts to host/NVMe
@@ -7846,24 +7847,35 @@ private:
             // so oversized MoE models are not falsely refused before moe_fit
             // can place them. Dense models stay strictly gated here.
             bool defer_to_moe_fit = false;
-            if (params_base.moe_fit_plan && params_base.moe_fit_apply && !params_base.model.path.empty()) {
-                struct gguf_init_params gp = { /*.no_alloc =*/ true, /*.ctx =*/ nullptr };
-                if (gguf_context * g = gguf_init_from_file(params_base.model.path.c_str(), gp)) {
-                    const int64_t arch_id = gguf_find_key(g, "general.architecture");
-                    if (arch_id >= 0 && gguf_get_kv_type(g, arch_id) == GGUF_TYPE_STRING) {
-                        const std::string ec_key = std::string(gguf_get_val_str(g, arch_id)) + ".expert_count";
-                        const int64_t ec_id = gguf_find_key(g, ec_key.c_str());
-                        if (ec_id >= 0) {
-                            uint32_t n_exp = 0;
-                            if (gguf_get_kv_type(g, ec_id) == GGUF_TYPE_UINT32) n_exp = gguf_get_val_u32(g, ec_id);
-                            else if (gguf_get_kv_type(g, ec_id) == GGUF_TYPE_INT32 && gguf_get_val_i32(g, ec_id) > 0) n_exp = (uint32_t) gguf_get_val_i32(g, ec_id);
-                            if (n_exp > 0) {
-                                defer_to_moe_fit = true;
-                                SRV_INF("vram preflight: deferring MoE placement (%u experts) to common_moe_fit_run\n", n_exp);
-                            }
+            if (params_base.moe_fit_plan && params_base.moe_fit_apply) {
+                std::string preflight_model_path = params_base.model.path;
+                if (preflight_model_path.empty()) {
+                    for (const auto & candidate : params_base.model.get_paths()) {
+                        if (!candidate.empty()) {
+                            preflight_model_path = candidate;
+                            break;
                         }
                     }
-                    gguf_free(g);
+                }
+                if (!preflight_model_path.empty()) {
+                    struct gguf_init_params gp = { /*.no_alloc =*/ true, /*.ctx =*/ nullptr };
+                    if (gguf_context * g = gguf_init_from_file(preflight_model_path.c_str(), gp)) {
+                        const int64_t arch_id = gguf_find_key(g, "general.architecture");
+                        if (arch_id >= 0 && gguf_get_kv_type(g, arch_id) == GGUF_TYPE_STRING) {
+                            const std::string ec_key = std::string(gguf_get_val_str(g, arch_id)) + ".expert_count";
+                            const int64_t ec_id = gguf_find_key(g, ec_key.c_str());
+                            if (ec_id >= 0) {
+                                uint32_t n_exp = 0;
+                                if (gguf_get_kv_type(g, ec_id) == GGUF_TYPE_UINT32) n_exp = gguf_get_val_u32(g, ec_id);
+                                else if (gguf_get_kv_type(g, ec_id) == GGUF_TYPE_INT32 && gguf_get_val_i32(g, ec_id) > 0) n_exp = (uint32_t) gguf_get_val_i32(g, ec_id);
+                                if (n_exp > 0) {
+                                    defer_to_moe_fit = true;
+                                    SRV_INF("vram preflight: deferring MoE placement (%u experts) to common_moe_fit_run\n", n_exp);
+                                }
+                            }
+                        }
+                        gguf_free(g);
+                    }
                 }
             }
             // 1233 - weights on the GPU, KV elsewhere. When the KV cache is
@@ -7872,7 +7884,7 @@ private:
             // (offload_kqv = false) instead of refusing the whole model.
             bool retry_with_host_kv = false;
             common_vram_estimate estimate;
-            if (!defer_to_moe_fit && !params_base.no_kv_offload && common_vram_estimate_fill(params_base, estimate) &&
+            if (!params_base.no_kv_offload && common_vram_estimate_fill(params_base, estimate) &&
                     estimate.kv > 0 && estimate.weights + estimate.compute + estimate.overhead <= estimate.gpu_free) {
                 const uint64_t gpu_for_weights = estimate.gpu_free - estimate.compute - estimate.overhead;
                 const auto choice = server_placement::choose_kv_location(estimate.weights, estimate.kv,
@@ -7885,9 +7897,11 @@ private:
                             (unsigned long long) (estimate.host_free >> 20));
                 }
             }
-            if (!defer_to_moe_fit && (!retry_with_host_kv || !common_vram_preflight(params_base))) {
+            const bool host_kv_passed = retry_with_host_kv && common_vram_preflight(params_base);
+            if (!defer_to_moe_fit && !host_kv_passed) {
                 return false;
             }
+            vram_preflight_deferred = defer_to_moe_fit && !host_kv_passed;
         }
 
         const char * tree_trial = std::getenv("LLAMA_EXPERIMENTAL_DRAFT_TREE");
@@ -7966,6 +7980,8 @@ private:
         if (!dflash_active) {
             params_base.embeddings_layer_inp_fraction = (float) server_runtime_hub::RuntimeHub::instance()
                     .features().config("prefill_embedding_index").value("layer_fraction", 0.6);
+        } else {
+            params_base.embeddings_layer_inp_fraction = -1.0f;
         }
         llama_init = common_init_from_params(params_base, false, reserve_tree ? 2 : 0);
 
@@ -7991,7 +8007,7 @@ private:
         // Phase 8 M2: check the persisted placement plan against the same RAM
         // guard admission the runtime uses, and record agreement in the plan.
         if (params_base.moe_fit_plan) {
-            const auto & plan = common_moe_fit_last_plan();
+            const auto plan = common_moe_fit_last_plan();
             if (plan) {
                 std::string guard_reason;
                 const bool admitted = server_runtime_hub::RuntimeHub::instance().admit_host_resident(
@@ -8003,6 +8019,9 @@ private:
                         (size_t) (plan->host_expert_bytes / 1024 / 1024),
                         (size_t) (plan->page_cache_bound_bytes / 1024 / 1024), guard_reason.c_str(),
                         admitted == plan->fits_vram_ram ? "agrees" : "disagrees");
+            } else if (vram_preflight_deferred) {
+                SRV_ERR("%s", "vram preflight was deferred to common_moe_fit_run, but no MoE placement plan was produced; failing closed\n");
+                return false;
             }
         }
 
@@ -11357,9 +11376,18 @@ private:
     }
     bool auto_ssd_dflash_mode() const {
         const auto & p = params_base.speculative;
-        return std::any_of(p.types.begin(), p.types.end(), [](auto t) {
-            return t == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH || t == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH2;
-        });
+        bool has_dflash = false;
+        for (const auto t : p.types) {
+            if (t == COMMON_SPECULATIVE_TYPE_NONE) {
+                continue;
+            }
+            if (t == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH || t == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH2) {
+                has_dflash = true;
+            } else {
+                return false;
+            }
+        }
+        return !p.has_synth() && has_dflash;
     }
     bool auto_ssd_spec_supported() const {
         const auto &p=params_base.speculative;
@@ -11600,9 +11628,15 @@ private:
             if(!auto_ssd_spec_supported()){
                 if (auto_ssd_dflash_mode()) {
                     // DFlash/DFlash2 do not yet implement transactional draft-state
-                    // serialization; skip SSD snapshots cleanly instead of refusing
-                    // every /v1/chat/completions request with HTTP 500. Full tools,
-                    // archive, compaction, and live in-memory KV cache stay active.
+                    // serialization; skip SSD snapshots cleanly for non-mandatory
+                    // requests instead of refusing every /v1/chat/completions
+                    // request with HTTP 500, while still failing closed when a
+                    // mandatory transactional cache identity was requested.
+                    if (mandatory_cache) {
+                        refuse_preflight("draft-dflash/draft-dflash2 does not implement mandatory transactional SSD draft snapshots");
+                        SRV_WRN("%s", "automatic SSD: draft-dflash/draft-dflash2 cannot satisfy mandatory transactional cache identity\n");
+                        return;
+                    }
                     static std::atomic<bool> logged{false};
                     if (!logged.exchange(true)) {
                         SRV_WRN("%s", "automatic SSD skipped for draft-dflash/draft-dflash2 (no draft snapshot contract yet); continuing with live in-memory KV cache\n");

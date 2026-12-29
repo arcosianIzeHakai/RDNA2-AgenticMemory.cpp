@@ -127,6 +127,7 @@
 
 	const menuMediaActions = $derived<MediaAction[]>(
 		mediaDefaultsStore.actions.filter((a) => {
+			if (a.capability === 'stt') return false;
 			if (a.capability === 'video_audio_conditioned' || a.capability === 'video_audio_joint') {
 				return a.available;
 			}

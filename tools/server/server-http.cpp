@@ -302,20 +302,37 @@ bool server_http_context::init_listener(const common_params & params) {
         SRV_ERR("got exception: %s\n", message.c_str());
     });
 
-    srv->set_error_handler([](const httplib::Request &, httplib::Response & res) {
-        if (res.status == 404 && res.body.empty()) {
-            res.set_content(
-                safe_json_to_str(json {
-                    {"error", {
-                        {"message", "File Not Found"},
-                        {"type", "not_found_error"},
-                        {"code", 404}
-                    }}
-                }),
-                "application/json; charset=utf-8"
-            );
+    srv->set_error_handler([](const httplib::Request & req, httplib::Response & res) {
+        if (req.method == "HEAD" || res.status < 400 || !res.body.empty()) {
+            return;
         }
-        // for other error codes, we skip processing here because it's already done by res->error()
+        const char * status_msg = httplib::status_message(res.status);
+        std::string message = (status_msg && *status_msg) ? status_msg : "HTTP Error";
+        std::string type = "server_error";
+        if (res.status == 404) {
+            message = "File Not Found";
+            type = "not_found_error";
+        } else if (res.status == 400) {
+            type = "invalid_request_error";
+        } else if (res.status == 401) {
+            type = "authentication_error";
+        } else if (res.status == 403) {
+            type = "permission_error";
+        } else if (res.status == 429) {
+            type = "rate_limit_error";
+        } else if (res.status < 500) {
+            type = "invalid_request_error";
+        }
+        res.set_content(
+            safe_json_to_str(json {
+                {"error", {
+                    {"message", message},
+                    {"type", type},
+                    {"code", res.status}
+                }}
+            }),
+            "application/json; charset=utf-8"
+        );
     });
 
     // set timeouts and change hostname and port

@@ -1,4 +1,4 @@
-export type MediaProfileKind = 'image' | 'video' | 'audio' | 'speech';
+export type MediaProfileKind = 'image' | 'video' | 'audio' | 'speech' | 'stt';
 export type MediaCapability =
 	| 'image'
 	| 'video'

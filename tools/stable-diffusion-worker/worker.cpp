@@ -851,6 +851,7 @@ static void generate(const std::string& id,const json& p,bool video) {
      Sleep(50);
     }
     if (!moved) {
+     DeleteFileW(tmp.c_str());
      throw std::system_error(int(last_err), std::system_category(), "rename " + utf8(tmp) + " -> " + utf8(final));
     }
    }

@@ -16,6 +16,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -96,7 +97,11 @@ void publish(const fs::path & path, const std::string & bytes) {
 #endif
 }
 bool beneath(const fs::path & path, const fs::path & root) {
-    auto p = fs::weakly_canonical(path), r = fs::weakly_canonical(root);
+    std::error_code ec;
+    auto p = fs::weakly_canonical(path, ec);
+    if (ec) return false;
+    auto r = fs::weakly_canonical(root, ec);
+    if (ec) return false;
     auto a = p.begin(), b = r.begin();
     for (; b != r.end(); ++a, ++b) if (a == p.end() || *a != *b) return false;
     return a != p.end();
@@ -148,16 +153,64 @@ bool looks_like_wav_bytes(const std::string & bytes) {
     for (size_t at = 12; at + 8 <= bytes.size();) {
         const uint32_t sz = u32(at + 4);
         const size_t body = at + 8;
-        if (body + sz > bytes.size()) break;
+        if (sz > bytes.size() - body) break;
         if (std::memcmp(bytes.data() + at, "fmt ", 4) == 0 && sz >= 16) {
             const uint16_t fmt = u16(body);
             const uint16_t ch = u16(body + 2);
             const uint32_t sr = u32(body + 4);
-            if ((fmt == 1 || fmt == 3) && ch >= 1 && ch <= 8 && sr >= 8000 && sr <= 192000) saw_fmt = true;
+            const uint16_t bps = u16(body + 14);
+            if (((fmt == 1 && bps == 16) || (fmt == 3 && bps == 32)) && ch >= 1 && ch <= 8 && sr >= 8000 && sr <= 192000) saw_fmt = true;
         } else if (std::memcmp(bytes.data() + at, "data", 4) == 0 && sz > 0) {
             saw_data = true;
         }
-        at = body + sz + (sz & 1u);
+        const size_t pad = sz & 1u;
+        if (pad > bytes.size() - body - sz) break;
+        at = body + sz + pad;
+    }
+    return saw_fmt && saw_data;
+}
+bool looks_like_wav_file(const fs::path & path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return false;
+    in.seekg(0, std::ios::end);
+    const std::streamoff file_end = in.tellg();
+    if (file_end < 44) return false;
+    in.seekg(0, std::ios::beg);
+    unsigned char hdr[12]{};
+    if (!in.read(reinterpret_cast<char *>(hdr), 12) ||
+        std::memcmp(hdr, "RIFF", 4) != 0 ||
+        std::memcmp(hdr + 8, "WAVE", 4) != 0) return false;
+    auto u32 = [](const unsigned char * p) -> uint32_t {
+        return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+    };
+    auto u16 = [](const unsigned char * p) -> uint16_t {
+        return uint16_t(p[0]) | (uint16_t(p[1]) << 8);
+    };
+    const uint32_t riff_sz = u32(hdr + 4);
+    if (riff_sz < 36 || uint64_t(riff_sz) + 8 > uint64_t(file_end) + 1) return false;
+    bool saw_fmt = false, saw_data = false;
+    std::streamoff pos = 12;
+    while (pos + 8 <= file_end && (!saw_fmt || !saw_data)) {
+        in.seekg(pos, std::ios::beg);
+        unsigned char chdr[8]{};
+        if (!in.read(reinterpret_cast<char *>(chdr), 8)) break;
+        const uint32_t sz = u32(chdr + 4);
+        const std::streamoff body = pos + 8;
+        if (uint64_t(sz) > uint64_t(file_end - body)) break;
+        if (std::memcmp(chdr, "fmt ", 4) == 0 && sz >= 16) {
+            unsigned char fmtb[16]{};
+            if (!in.read(reinterpret_cast<char *>(fmtb), 16)) break;
+            const uint16_t fmt = u16(fmtb);
+            const uint16_t ch = u16(fmtb + 2);
+            const uint32_t sr = u32(fmtb + 4);
+            const uint16_t bps = u16(fmtb + 14);
+            if (((fmt == 1 && bps == 16) || (fmt == 3 && bps == 32)) && ch >= 1 && ch <= 8 && sr >= 8000 && sr <= 192000) saw_fmt = true;
+        } else if (std::memcmp(chdr, "data", 4) == 0 && sz > 0) {
+            saw_data = true;
+        }
+        const uint64_t step = uint64_t(sz) + (sz & 1u);
+        if (step > uint64_t(file_end - body)) break;
+        pos = body + std::streamoff(step);
     }
     return saw_fmt && saw_data;
 }
@@ -292,21 +345,33 @@ std::vector<fs::path> approved_model_roots(const std::string & workspace, const 
     // Membership is unchanged: approved roots still gate every scan path.
     const auto has_model_files = [](const fs::path & root) {
         std::error_code ec;
-        if (!fs::is_directory(root, ec)) return false;
+        if (!fs::is_directory(root, ec) || ec) return false;
         // Shallow bounded probe: breadth-first to depth 2, capped scan.
         std::vector<std::pair<fs::path, int>> pending{{root, 0}};
         size_t scanned = 0;
         while (!pending.empty() && scanned < 512) {
             auto [dir, depth] = pending.back();
             pending.pop_back();
-            fs::directory_iterator it(dir, ec);
-            if (ec) continue;
-            for (const auto & entry : it) {
+            std::error_code dir_ec;
+            fs::directory_iterator it(dir, fs::directory_options::skip_permission_denied, dir_ec);
+            if (dir_ec) continue;
+            fs::directory_iterator end;
+            for (; it != end; it.increment(dir_ec)) {
+                if (dir_ec) { dir_ec.clear(); continue; }
                 if (++scanned > 512) break;
-                std::error_code entry_ec;
-                const std::string ext = entry_ec ? std::string() : to_lower(entry.path().extension().u8string());
-                if (entry.is_regular_file(entry_ec) && (ext == ".gguf" || ext == ".safetensors")) return true;
-                if (depth < 2 && entry.is_directory(entry_ec)) pending.emplace_back(entry.path(), depth + 1);
+                try {
+                    std::error_code entry_ec;
+                    const bool is_file = it->is_regular_file(entry_ec);
+                    if (!entry_ec && is_file) {
+                        const std::string ext = to_lower(it->path().extension().u8string());
+                        if (ext == ".gguf" || ext == ".safetensors") return true;
+                    } else if (depth < 2) {
+                        entry_ec.clear();
+                        if (it->is_directory(entry_ec) && !entry_ec) pending.emplace_back(it->path(), depth + 1);
+                    }
+                } catch (...) {
+                    continue;
+                }
             }
         }
         return false;
@@ -321,7 +386,8 @@ bool has_allowed_model_extension(const fs::path & p) {
 json config(const std::string & workspace) {
     const char * env = std::getenv("BEELLAMA_MEDIA_PROFILES_CONFIG");
     fs::path path = default_config_path(workspace);
-    if ((!env || !*env) && !fs::exists(path)) {
+    std::error_code ec;
+    if ((!env || !*env) && (!fs::exists(path, ec) || ec)) {
         return {
             {"version", 1},
             {"worker_path", "bin/rdna2-media-worker.exe"},
@@ -357,6 +423,10 @@ std::string capability_kind(const std::string & cap) {
 }
 bool has_nonempty_string(const json & obj, const char * key) {
     return obj.is_object() && obj.contains(key) && obj.at(key).is_string() && !obj.at(key).get<std::string>().empty();
+}
+std::string string_field(const json & obj, const char * key, const std::string & fallback = {}) {
+    if (!obj.is_object() || !obj.contains(key) || !obj.at(key).is_string()) return fallback;
+    return obj.at(key).get<std::string>();
 }
 json family_schemas() {
     return json::array({
@@ -457,33 +527,60 @@ static std::vector<std::string> read_kokoro_voices_gguf(const fs::path & path) {
     std::vector<std::string> voices;
     std::ifstream f(path, std::ios::binary);
     if (!f) return voices;
+    f.seekg(0, std::ios::end);
+    const std::streamoff file_end = f.tellg();
+    if (file_end < 24) return voices;
+    f.seekg(0, std::ios::beg);
     char magic[4]{};
     if (!f.read(magic, 4) || std::memcmp(magic, "GGUF", 4) != 0) return voices;
     uint32_t ver = 0; uint64_t nt = 0, nkv = 0;
     if (!f.read(reinterpret_cast<char *>(&ver), 4) ||
         !f.read(reinterpret_cast<char *>(&nt), 8) ||
-        !f.read(reinterpret_cast<char *>(&nkv), 8) || nkv > 4096) return voices;
+        !f.read(reinterpret_cast<char *>(&nkv), 8) ||
+        (ver != 2 && ver != 3) || nkv > 4096) return voices;
+    auto can_advance = [&](uint64_t bytes) -> bool {
+        if (bytes > uint64_t(std::numeric_limits<std::streamoff>::max())) return false;
+        const std::streamoff pos = f.tellg();
+        if (pos < 0 || pos > file_end) return false;
+        return bytes <= uint64_t(file_end - pos);
+    };
+    auto skip_bytes = [&](uint64_t bytes) -> bool {
+        if (!can_advance(bytes)) return false;
+        f.seekg(std::streamoff(bytes), std::ios::cur);
+        return bool(f);
+    };
     auto rstr = [&](std::string & out) -> bool {
         uint64_t n = 0;
-        if (!f.read(reinterpret_cast<char *>(&n), 8) || n > (1u << 24)) return false;
+        if (!f.read(reinterpret_cast<char *>(&n), 8) || n > (1u << 24) || !can_advance(n)) return false;
         out.resize(size_t(n));
         return n == 0 || bool(f.read(&out[0], std::streamsize(n)));
     };
-    auto skip_val = [&](auto && self, uint32_t vt) -> bool {
+    auto skip_val = [&](auto && self, uint32_t vt, int depth) -> bool {
+        if (depth > 8) return false;
         switch (vt) {
-            case 0: case 1: case 7: f.seekg(1, std::ios::cur); return bool(f);
-            case 2: case 3: f.seekg(2, std::ios::cur); return bool(f);
-            case 4: case 5: case 6: f.seekg(4, std::ios::cur); return bool(f);
-            case 10: case 11: case 12: f.seekg(8, std::ios::cur); return bool(f);
-            case 8: { uint64_t n = 0; if (!f.read(reinterpret_cast<char *>(&n), 8)) return false; f.seekg(std::streamoff(n), std::ios::cur); return bool(f); }
+            case 0: case 1: case 7: return skip_bytes(1);
+            case 2: case 3: return skip_bytes(2);
+            case 4: case 5: case 6: return skip_bytes(4);
+            case 10: case 11: case 12: return skip_bytes(8);
+            case 8: {
+                uint64_t n = 0;
+                if (!f.read(reinterpret_cast<char *>(&n), 8)) return false;
+                return skip_bytes(n);
+            }
             case 9: {
                 uint32_t et = 0; uint64_t cnt = 0;
                 if (!f.read(reinterpret_cast<char *>(&et), 4) || !f.read(reinterpret_cast<char *>(&cnt), 8) || cnt > (1ull << 29)) return false;
-                if (et == 0 || et == 1 || et == 7) { f.seekg(std::streamoff(cnt), std::ios::cur); return bool(f); }
-                if (et == 2 || et == 3) { f.seekg(std::streamoff(cnt * 2), std::ios::cur); return bool(f); }
-                if (et == 4 || et == 5 || et == 6) { f.seekg(std::streamoff(cnt * 4), std::ios::cur); return bool(f); }
-                if (et == 10 || et == 11 || et == 12) { f.seekg(std::streamoff(cnt * 8), std::ios::cur); return bool(f); }
-                for (uint64_t i = 0; i < cnt; ++i) if (!self(self, et)) return false;
+                uint64_t elem_sz = 0;
+                if (et == 0 || et == 1 || et == 7) elem_sz = 1;
+                else if (et == 2 || et == 3) elem_sz = 2;
+                else if (et == 4 || et == 5 || et == 6) elem_sz = 4;
+                else if (et == 10 || et == 11 || et == 12) elem_sz = 8;
+                if (elem_sz > 0) {
+                    if (cnt > uint64_t(std::numeric_limits<std::streamoff>::max()) / elem_sz) return false;
+                    return skip_bytes(cnt * elem_sz);
+                }
+                if (cnt > 65536) return false;
+                for (uint64_t i = 0; i < cnt; ++i) if (!self(self, et, depth + 1)) return false;
                 return true;
             }
             default: return false;
@@ -504,25 +601,28 @@ static std::vector<std::string> read_kokoro_voices_gguf(const fs::path & path) {
             std::sort(voices.begin(), voices.end());
             return voices;
         }
-        if (!skip_val(skip_val, vt)) break;
+        if (!skip_val(skip_val, vt, 0)) break;
     }
     return voices;
 }
 static json voice_metadata_for_profile(const json & profile) {
-    const std::string kind = profile.value("kind", std::string());
+    if (!profile.is_object()) return json::object();
+    const std::string kind = string_field(profile, "kind");
     if (kind != "speech") return json::object();
-    const std::string fam = to_lower(profile.value("family", std::string()));
-    const std::string mpath = profile.value("model_path", std::string());
+    const std::string fam = to_lower(string_field(profile, "family"));
+    const std::string mpath = string_field(profile, "model_path");
+    const json defs = (profile.contains("defaults") && profile.at("defaults").is_object())
+        ? profile.at("defaults") : json::object();
     std::string mlow = mpath;
     std::transform(mlow.begin(), mlow.end(), mlow.begin(), [](unsigned char c) { return char(std::tolower(c)); });
     if (fam == "kokoro_tts" || mlow.find("kokoro") != std::string::npos) {
         auto vs = read_kokoro_voices_gguf(fs::u8path(mpath));
-        return {{"voices", vs}, {"supports_blending", true}, {"default_voice", profile.value("defaults", json::object()).value("voice_id", std::string("af_heart"))}};
+        return {{"voices", vs}, {"supports_blending", true}, {"default_voice", string_field(defs, "voice_id", "af_heart")}};
     }
     if (fam == "qwen3_tts" || mlow.find("qwen3-tts") != std::string::npos || mlow.find("qwen3_tts") != std::string::npos) {
         if (mlow.find("customvoice") != std::string::npos || mlow.find("custom_voice") != std::string::npos) {
             return {{"voices", json::array({"aiden","dylan","eric","ono_anna","ryan","serena","sohee","uncle_fu","vivian"})},
-                    {"supports_blending", false}, {"default_voice", profile.value("defaults", json::object()).value("speaker", std::string("ryan"))}};
+                    {"supports_blending", false}, {"default_voice", string_field(defs, "speaker", "ryan")}};
         }
     }
     return json::object();
@@ -851,8 +951,12 @@ json build_actions_array(const json & validated_profiles, const json & resolved_
 json build_validated_profiles(const json & cfg) {
     json profiles = cfg.at("profiles");
     for (auto & profile : profiles) {
-        profile["capabilities"] = derive_capabilities(profile);
+        if (!profile.is_object()) {
+            profile = {{"valid", false}, {"error", "profile must be an object"}, {"capabilities", json::array()}};
+            continue;
+        }
         try {
+            profile["capabilities"] = derive_capabilities(profile);
             validate_profile(profile);
             profile["valid"] = true;
             profile["validation"] = "configuration_only";
@@ -877,8 +981,18 @@ void validate_profile(const json & p) {
     if (backend == "cpu") {
         if (kind != "audio" && kind != "speech" && kind != "stt")
             throw std::runtime_error("CPU backend is only supported for audio, speech, and stt profiles");
-        if (p.contains("threads") && (!p.at("threads").is_number_integer() || p.at("threads").get<int>() < 1 || p.at("threads").get<int>() > 16))
-            throw std::runtime_error("threads must be an integer in 1..16");
+        if (p.contains("threads")) {
+            const auto & tv = p.at("threads");
+            if (tv.is_number_unsigned()) {
+                const uint64_t u = tv.get<uint64_t>();
+                if (u < 1 || u > 16) throw std::runtime_error("threads must be an integer in 1..16");
+            } else if (tv.is_number_integer()) {
+                const int64_t t = tv.get<int64_t>();
+                if (t < 1 || t > 16) throw std::runtime_error("threads must be an integer in 1..16");
+            } else {
+                throw std::runtime_error("threads must be an integer in 1..16");
+            }
+        }
     } else if (backend != "hip" || p.value("architecture",std::string()) != "gfx1030" || p.value("device",-1) != 0) {
         throw std::runtime_error("profile must specify HIP gfx1030 device 0 (or CPU for audio/speech/stt)");
     }
@@ -894,7 +1008,8 @@ void validate_profile(const json & p) {
             throw std::runtime_error("unsupported profile family: " + fam);
         if (schema.value("kind", std::string()) != kind)
             throw std::runtime_error("profile family does not match kind: " + fam);
-        if (schema.contains("task") && p.contains("task") && p.at("task").get<std::string>() != schema.at("task").get<std::string>())
+        if (schema.contains("task") && p.contains("task") &&
+                (!p.at("task").is_string() || p.at("task").get<std::string>() != schema.at("task").get<std::string>()))
             throw std::runtime_error("profile task does not match family: " + fam);
         for (const auto & req_key : schema.at("required_fields")) {
             const std::string rk = req_key.get<std::string>();
@@ -958,6 +1073,8 @@ void validate_profile(const json & p) {
         if (pl.contains("params_backend") && !pl.at("params_backend").is_string())
             throw std::runtime_error("placement.params_backend must be a string");
         if (pl.contains("segmented_compute")) {
+            if (!pl.at("segmented_compute").is_string())
+                throw std::runtime_error("placement.segmented_compute must be auto, on, or off");
             const auto sc = pl.at("segmented_compute").get<std::string>();
             if (sc != "auto" && sc != "on" && sc != "off")
                 throw std::runtime_error("placement.segmented_compute must be auto, on, or off");
@@ -971,10 +1088,19 @@ void validate_profile(const json & p) {
     }
     if (p.contains("cache")) {
         const auto & cache = p.at("cache");
-        const auto mode = cache.value("mode",std::string("disabled"));
-        const auto capacity = cache.value("conditioning_cache_size",0);
+        if (!cache.is_object()) throw std::runtime_error("cache must be an object");
+        const auto mode = string_field(cache, "mode", "disabled");
+        if (cache.contains("mode") && !cache.at("mode").is_string())
+            throw std::runtime_error("cache.mode must be a string");
+        if (cache.contains("conditioning_cache_size") && !cache.at("conditioning_cache_size").is_number_integer())
+            throw std::runtime_error("cache.conditioning_cache_size must be an integer");
+        const auto capacity = cache.contains("conditioning_cache_size") ? cache.at("conditioning_cache_size").get<int64_t>() : int64_t(0);
         if (mode == "persistent") {
-            const auto dir = cache.value("cache_dir",cache.value("path",p.value("cache_dir",std::string())));
+            const auto dir = cache.contains("cache_dir") && cache.at("cache_dir").is_string()
+                ? cache.at("cache_dir").get<std::string>()
+                : (cache.contains("path") && cache.at("path").is_string()
+                    ? cache.at("path").get<std::string>()
+                    : string_field(p, "cache_dir"));
             if (dir.empty() || !fs::u8path(dir).is_absolute())
                 throw std::runtime_error("persistent cache requires an absolute cache_dir");
         }
@@ -1315,10 +1441,10 @@ json probe_worker(const std::string & executable, const json & trusted, const ca
     std::thread diagnostics([&] { char buf[4096]; while (fread(buf,1,sizeof(buf),proc.stderr_file())) {} });
     std::atomic<bool> done{false};
     std::atomic<int> forced{0};
+    std::atomic<int64_t> deadline{monotonic_ms() + protocol_timeout()};
     std::thread watchdog([&] {
-        const auto deadline = monotonic_ms() + protocol_timeout();
-        while (!done) {
-            if (cancelled() || monotonic_ms() >= deadline) {
+        while (!done.load()) {
+            if (cancelled() || monotonic_ms() >= deadline.load()) {
                 forced = cancelled() ? 2 : 1;
                 proc.terminate();
                 break;
@@ -1338,21 +1464,28 @@ json probe_worker(const std::string & executable, const json & trusted, const ca
             if (c != '\n') { frame.push_back(char(c)); if (frame.size() > (1u << 20)) throw std::runtime_error("oversized health frame"); continue; }
             auto value = json::parse(frame); frame.clear();
             if (value.value("protocol",0) != 1 || value.value("id",std::string()) != command ||
-                    value.value("event",std::string()) != "result" || !value.value("ok",false))
+                    value.value("event",std::string()) != "result" || !value.value("ok",false) ||
+                    !value.contains("metrics") || !value.at("metrics").is_object())
                 throw std::runtime_error("invalid media health response");
             return value.at("metrics");
         }
     };
     json health;
-    try { health = exchange("health"); exchange("shutdown"); }
-    catch (...) {
-        done = true; watchdog.join(); proc.terminate(); diagnostics.join(); proc.join();
+    try {
+        health = exchange("health");
+        exchange("shutdown");
+        deadline = monotonic_ms() + 5000;
+        proc.close_stdin(); diagnostics.join(); proc.join();
+        done = true; watchdog.join();
+    } catch (...) {
+        proc.terminate();
+        deadline = monotonic_ms() + 5000;
+        diagnostics.join(); proc.join();
+        done = true; watchdog.join();
         if (forced == 2) throw std::runtime_error("cancelled");
         if (forced == 1) throw std::runtime_error("media worker health timeout");
         throw;
     }
-    done = true; watchdog.join();
-    proc.close_stdin(); diagnostics.join(); proc.join();
     const std::string hb = health.value("backend", std::string());
     if (hb != "cpu" && (hb != "hip" || health.value("architecture",std::string()) != "gfx1030"))
         throw std::runtime_error("media worker backend mismatch");
@@ -1371,6 +1504,16 @@ json run_worker(const std::string & executable, const json & profile, const json
         owned_process proc;
         std::string key;
         std::thread stderr_reader;
+        bool started = false;
+        bool torn_down = false;
+        void teardown() {
+            if (torn_down) return;
+            torn_down = true;
+            if (started) proc.terminate();
+            if (stderr_reader.joinable()) stderr_reader.join();
+            if (started) proc.join();
+        }
+        ~worker_session() { teardown(); }
     };
     const bool is_cpu_session = profile.value("backend", std::string("hip")) == "cpu";
     static std::mutex gpu_session_mu, cpu_session_mu;
@@ -1380,9 +1523,7 @@ json run_worker(const std::string & executable, const json & profile, const json
     std::lock_guard<std::mutex> session_lock(session_mu);
     auto teardown_session = [&]() {
         if (!session) return;
-        session->proc.terminate();
-        if (session->stderr_reader.joinable()) session->stderr_reader.join();
-        session->proc.join();
+        session->teardown();
         session.reset();
     };
     const std::string session_key = executable + "|" + digest(profile.dump());
@@ -1402,6 +1543,7 @@ json run_worker(const std::string & executable, const json & profile, const json
             session.reset();
             throw std::runtime_error("cannot start media worker");
         }
+        session->started = true;
 #ifdef _WIN32
         _setmode(_fileno(session->proc.stdin_file()), _O_BINARY);
         _setmode(_fileno(session->proc.stdout_file()), _O_BINARY);
@@ -1463,7 +1605,7 @@ json run_worker(const std::string & executable, const json & profile, const json
             auto frame = json::parse(line); line.clear();
             if (frame.value("protocol",0) != 1) throw std::runtime_error("media protocol mismatch");
             if (frame.value("id",std::string()) == "status" && frame.value("event",std::string()) == "result") {
-                if (progress && frame.value("ok",false)) {
+                if (progress && frame.value("ok",false) && frame.contains("metrics") && frame.at("metrics").is_object()) {
                     const auto & metrics = frame.at("metrics");
                     progress({{"stage",metrics.value("stage",std::string("loading"))},{"worker_status",metrics}});
                 }
@@ -1488,12 +1630,20 @@ json run_worker(const std::string & executable, const json & profile, const json
             p.erase("cache");
         }
         send("health","health", json{{"trusted", profile.value("trusted_identities", json::object())}});
-        auto health = read_result("health").at("metrics");
+        auto health_res = read_result("health");
+        if (!health_res.value("ok", false) || !health_res.contains("metrics") || !health_res.at("metrics").is_object())
+            throw std::runtime_error("invalid media worker health response");
+        auto health = health_res.at("metrics");
         if (request.contains("__expected_fingerprint") &&
                 (!health.contains("fingerprint") || health.at("fingerprint") != request.at("__expected_fingerprint")))
             throw std::runtime_error("worker runtime fingerprint changed before loading");
         json pre_status = json::object();
-        try { send("pre-status","status",json::object()); pre_status = read_result("pre-status").value("metrics",json::object()); } catch (...) {}
+        try {
+            send("pre-status","status",json::object());
+            auto pre_res = read_result("pre-status");
+            if (pre_res.value("ok", false) && pre_res.contains("metrics") && pre_res.at("metrics").is_object())
+                pre_status = pre_res.at("metrics");
+        } catch (...) {}
         send("load","load_model",{{"profile",p}});
         auto loaded = read_result("load");
         if (!loaded.value("ok",false)) throw std::runtime_error(loaded["error"].dump());
@@ -1508,7 +1658,8 @@ json run_worker(const std::string & executable, const json & profile, const json
         try {
             send("final-status","status",json::object());
             auto final_status = read_result("final-status");
-            if (final_status.value("ok",false) && result.is_object() && result.contains("metrics")) {
+            if (final_status.value("ok",false) && final_status.contains("metrics") && final_status.at("metrics").is_object() &&
+                    result.is_object() && result.contains("metrics") && result.at("metrics").is_object()) {
                 result["metrics"]["cache"] = final_status.at("metrics").value("cache",json::object());
                 result["metrics"]["worker_status"] = final_status.at("metrics");
                 if (pre_status.contains("hip_memory")) result["metrics"]["hip_memory_before_load"] = pre_status.at("hip_memory");
@@ -1519,8 +1670,10 @@ json run_worker(const std::string & executable, const json & profile, const json
         if (!unloaded.value("ok",false)) throw std::runtime_error("worker failed to release model");
         try {
             send("post-status","status",json::object());
-            auto post_status = read_result("post-status").value("metrics",json::object());
-            if (result.is_object() && result.contains("metrics")) {
+            auto post_res = read_result("post-status");
+            if (post_res.value("ok", false) && post_res.contains("metrics") && post_res.at("metrics").is_object() &&
+                    result.is_object() && result.contains("metrics") && result.at("metrics").is_object()) {
+                auto post_status = post_res.at("metrics");
                 result["metrics"]["hip_memory_after_unload"] = post_status.value("hip_memory",json::object());
                 result["metrics"]["resident_after_unload"] = post_status.value("resident",json(true));
             }
@@ -1615,14 +1768,19 @@ fs::path job_record_path(const fs::path & root, const std::string & id) {
     return root / "jobs" / id / "job.json";
 }
 
+struct tracked_thread {
+    std::thread thread;
+    std::shared_ptr<std::atomic<bool>> done;
+};
 struct service::impl {
     worker_fn worker;
     bool injected;
     lifecycle hooks;
     std::mutex mu;
-    std::vector<std::thread> chain_threads;
-    std::vector<std::thread> cpu_threads;
+    std::vector<tracked_thread> chain_threads;
+    std::vector<tracked_thread> cpu_threads;
     std::map<std::string,json> jobs;
+    std::map<std::string,std::shared_ptr<std::atomic<bool>>> cancel_tokens;
     std::set<std::string> approved_discovered_files;
     std::string active;
     std::deque<std::string> queue;
@@ -1630,27 +1788,52 @@ struct service::impl {
     std::string last_workspace;
     std::map<std::string,int64_t> reconcile_at_ms;
     fs::path last_root;
+    size_t active_cpu_ops = 0;
     bool chain_running = false;
     bool recovery_required = false;
-    bool stopping = false;
+    std::atomic<bool> stopping{false};
     uint64_t next_finish_seq = 1;
-    std::atomic<bool> cancelled{false};
     explicit impl(worker_fn fn) : worker(fn ? fn : worker_fn(run_worker)), injected(bool(fn)) {}
-    ~impl() { cancelled = true; for (auto & t : chain_threads) if (t.joinable()) t.join(); for (auto & t : cpu_threads) if (t.joinable()) t.join(); }
+    std::vector<std::thread> take_finished_threads() {
+        std::vector<std::thread> finished;
+        auto reap = [&](std::vector<tracked_thread> & list) {
+            auto it = list.begin();
+            while (it != list.end()) {
+                if (!it->done || it->done->load()) {
+                    if (it->thread.joinable()) finished.push_back(std::move(it->thread));
+                    it = list.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        };
+        reap(chain_threads);
+        reap(cpu_threads);
+        return finished;
+    }
+    ~impl() {
+        stopping = true;
+        {
+            std::lock_guard<std::mutex> lock(mu);
+            for (auto & kv : cancel_tokens) if (kv.second) kv.second->store(true);
+        }
+        for (auto & t : chain_threads) if (t.thread.joinable()) t.thread.join();
+        for (auto & t : cpu_threads) if (t.thread.joinable()) t.thread.join();
+    }
 };
 service::service(worker_fn worker) : p(new impl(std::move(worker))) {}
 service::~service() { stop(); }
 void service::stop() {
-    std::vector<std::thread> workers;
+    std::vector<tracked_thread> workers;
     {
         std::lock_guard<std::mutex> lock(p->mu);
         p->stopping = true;
-        p->cancelled = true;
+        for (auto & kv : p->cancel_tokens) if (kv.second) kv.second->store(true);
         workers.swap(p->chain_threads);
         for (auto & ct : p->cpu_threads) workers.push_back(std::move(ct));
         p->cpu_threads.clear();
     }
-    for (auto & worker : workers) if (worker.joinable()) worker.join();
+    for (auto & worker : workers) if (worker.thread.joinable()) worker.thread.join();
 }
 void service::set_lifecycle(lifecycle hooks) {
     std::lock_guard<std::mutex> lock(p->mu); p->hooks = std::move(hooks);
@@ -1663,7 +1846,6 @@ void service::run_queued(std::string first_id) {
         {
             std::lock_guard<std::mutex> lock(p->mu);
             p->active = id;
-            p->cancelled = false;
             workspace = p->last_workspace;
             auto lit = p->launches.find(id);
             if (lit != p->launches.end()) {
@@ -1678,6 +1860,7 @@ void service::run_queued(std::string first_id) {
         std::vector<json> cancelled_jobs;
         {
             std::lock_guard<std::mutex> lock(p->mu);
+            p->cancel_tokens.erase(id);
             p->active.clear();
             while (!p->queue.empty()) {
                 const std::string candidate = p->queue.front();
@@ -1700,6 +1883,7 @@ void service::run_queued(std::string first_id) {
                     } catch (...) {}
                     cancelled_jobs.push_back(job);
                     p->launches.erase(candidate);
+                    p->cancel_tokens.erase(candidate);
                     continue;
                 }
                 next = candidate;
@@ -1798,9 +1982,10 @@ void service::reconcile(const std::string & workspace) {
         auto cfg = config(workspace);
         root = resolved_output_root_dir(workspace, cfg);
     } catch (...) { return; }
-    if (!root.is_absolute() || !fs::is_directory(root / "jobs")) return;
-    std::vector<std::pair<std::string,json>> loaded;
+    if (!root.is_absolute()) return;
     std::error_code ec;
+    if (!fs::is_directory(root / "jobs", ec) || ec) return;
+    std::vector<std::pair<std::string,json>> loaded;
     for (auto & entry : fs::directory_iterator(root / "jobs", ec)) {
         if (ec) break;
         if (!entry.is_directory(ec)) continue;
@@ -2169,7 +2354,7 @@ json service::add_profile(const std::string & workspace, const json & params) {
         json profile = sanitize_profile_payload(raw, err);
         if (!err.empty()) return failure(err);
         std::lock_guard<std::mutex> lock(p->mu);
-        if (!p->active.empty() || !p->queue.empty() || p->chain_running) return failure("cannot modify media profiles while a media job is active or queued");
+        if (!p->active.empty() || !p->queue.empty() || p->chain_running || p->active_cpu_ops > 0) return failure("cannot modify media profiles while a media job is active or queued");
         auto cfg = config(workspace);
         ensure_server_owned_config_fields(cfg, workspace);
         const auto roots = approved_model_roots(workspace, cfg);
@@ -2206,7 +2391,7 @@ json service::update_profile(const std::string & workspace, const json & params)
         json profile = sanitize_profile_payload(raw, err);
         if (!err.empty()) return failure(err);
         std::lock_guard<std::mutex> lock(p->mu);
-        if (!p->active.empty() || !p->queue.empty() || p->chain_running) return failure("cannot modify media profiles while a media job is active or queued");
+        if (!p->active.empty() || !p->queue.empty() || p->chain_running || p->active_cpu_ops > 0) return failure("cannot modify media profiles while a media job is active or queued");
         auto cfg = config(workspace);
         ensure_server_owned_config_fields(cfg, workspace);
         const auto roots = approved_model_roots(workspace, cfg);
@@ -2240,7 +2425,7 @@ json service::remove_profile(const std::string & workspace, const json & params)
         const std::string id = params.value("id", params.value("profile_id", std::string()));
         if (id.empty()) return failure("profile id is required");
         std::lock_guard<std::mutex> lock(p->mu);
-        if (!p->active.empty() || !p->queue.empty() || p->chain_running) return failure("cannot modify media profiles while a media job is active or queued");
+        if (!p->active.empty() || !p->queue.empty() || p->chain_running || p->active_cpu_ops > 0) return failure("cannot modify media profiles while a media job is active or queued");
         auto cfg = config(workspace);
         ensure_server_owned_config_fields(cfg, workspace);
         json kept = json::array();
@@ -2290,14 +2475,19 @@ json service::scan_models(const std::string & workspace, const json & params) {
             for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
                  it != fs::recursive_directory_iterator() && files.size() < max_files; it.increment(ec)) {
                 if (ec) { ec.clear(); continue; }
-                if (it.depth() > 5) { it.disable_recursion_pending(); continue; }
-                if (!it->is_regular_file(ec)) continue;
-                if (!has_allowed_model_extension(it->path())) continue;
-                const fs::path canon = fs::weakly_canonical(it->path(), ec);
-                if (ec) continue;
-                const std::string key = to_lower(canon.u8string());
-                if (seen_canon.insert(key).second) {
-                    files.emplace_back(canon, to_lower(canon.filename().u8string()));
+                try {
+                    if (it.depth() > 5) { it.disable_recursion_pending(); continue; }
+                    std::error_code entry_ec;
+                    if (!it->is_regular_file(entry_ec) || entry_ec) continue;
+                    if (!has_allowed_model_extension(it->path())) continue;
+                    const fs::path canon = fs::weakly_canonical(it->path(), entry_ec);
+                    if (entry_ec) continue;
+                    const std::string key = to_lower(canon.u8string());
+                    if (seen_canon.insert(key).second) {
+                        files.emplace_back(canon, to_lower(canon.filename().u8string()));
+                    }
+                } catch (...) {
+                    continue;
                 }
             }
         }
@@ -2312,7 +2502,9 @@ json service::scan_models(const std::string & workspace, const json & params) {
             for (const char * k : {"model_path", "diffusion_path", "encoder_path", "vae_path",
                                    "audio_encoder_path", "audio_vae_path", "embeddings_connectors_path"}) {
                 if (has_nonempty_string(prof, k)) {
-                    discovered_approve.insert(to_lower(fs::weakly_canonical(fs::u8path(prof.at(k).get<std::string>())).u8string()));
+                    std::error_code aec;
+                    const auto canon = fs::weakly_canonical(fs::u8path(prof.at(k).get<std::string>()), aec);
+                    if (!aec) discovered_approve.insert(to_lower(canon.u8string()));
                 }
             }
         };
@@ -2422,7 +2614,7 @@ json service::upload_reference(const std::string & workspace, const json & param
         const media_policy policy = read_media_policy(cfg);
         // Zero means unlimited; operators can opt in to limits.max_reference_upload_bytes.
         if (policy.max_reference_upload_bytes > 0) {
-            if (policy.max_reference_upload_bytes <= (UINT64_MAX - 16) / 4 * 3 &&
+            if (policy.max_reference_upload_bytes <= (UINT64_MAX - 16) / 4 &&
                     b64.size() > (policy.max_reference_upload_bytes * 4) / 3 + 16) {
                 return failure("reference file exceeds configured max_reference_upload_bytes limit");
             }
@@ -2506,7 +2698,7 @@ json service::attach_conversation(const std::string & workspace, const json & pa
             for (auto & kv : p->jobs) {
                 auto & job = kv.second;
                 const bool match_id = targets.count(kv.first) > 0;
-                const bool match_from = !from_conv.empty() && job.value("conversation_id", std::string()) == from_conv;
+                const bool match_from = !from_conv.empty() && string_field(job, "conversation_id") == from_conv;
                 if (!match_id && !match_from) continue;
                 job["conversation_id"] = conv_id;
                 if (has_nonempty_string(params, "branch_id")) job["branch_id"] = params.at("branch_id").get<std::string>();
@@ -2591,13 +2783,15 @@ json service::set_default(const std::string & workspace, const json & params) {
     } catch (const std::exception & e) { return failure(e.what()); }
 }
 json service::status(const json & params, const std::string & workspace) {
+    try {
+    if (!params.is_object()) return failure("status params must be an object");
     // Reconcile scans and parses every durable job record, so polling it on
     // every status call is O(retained jobs) per poll. Throttle it per
     // workspace: in-memory job state (the hot poll path) is authoritative
     // for known jobs, and an unknown job id always forces a reconcile so
     // disk-only records after a restart are still discovered immediately.
     {
-        const std::string queried = params.value("job_id", std::string());
+        const std::string queried = string_field(params, "job_id");
         bool must_reconcile = false;
         {
             std::lock_guard<std::mutex> lock(p->mu);
@@ -2624,7 +2818,7 @@ json service::status(const json & params, const std::string & workspace) {
         }
         return job;
     };
-    auto id = params.value("job_id",std::string());
+    const auto id = string_field(params, "job_id");
     if (!id.empty()) {
         auto it = p->jobs.find(id);
         if (it == p->jobs.end()) return failure("unknown media job");
@@ -2632,12 +2826,12 @@ json service::status(const json & params, const std::string & workspace) {
                 {"queue",queue_ids},{"queue_length",p->queue.size()},
                 {"recovery_required",p->recovery_required}};
     }
-    const std::string filter_conv = params.value("conversation_id", std::string());
-    const std::string filter_draft = params.value("draft_id", std::string());
+    const std::string filter_conv = string_field(params, "conversation_id");
+    const std::string filter_draft = string_field(params, "draft_id");
     json filtered = json::object();
     for (const auto & kv : p->jobs) {
         if (!filter_conv.empty() || !filter_draft.empty()) {
-            const std::string jc = kv.second.value("conversation_id", std::string());
+            const std::string jc = string_field(kv.second, "conversation_id");
             if (!((!filter_conv.empty() && jc == filter_conv) || (!filter_draft.empty() && jc == filter_draft)))
                 continue;
         }
@@ -2646,27 +2840,41 @@ json service::status(const json & params, const std::string & workspace) {
     return {{"ok",true},{"active_job_id",p->active},{"queue",queue_ids},
             {"queue_length",p->queue.size()},{"recovery_required",p->recovery_required},
             {"jobs",filtered}};
+    } catch (const std::exception & e) { return failure(e.what()); }
 }
 json service::cancel(const json & params) {
+    try {
+    if (!params.is_object()) return failure("job is not active or queued");
     json terminal_job;
     lifecycle hooks;
     bool notify = false;
     std::string active_id;
-    std::string root;
+    const auto id = string_field(params, "job_id");
+    if (id.empty()) return failure("job is not active or queued");
     {
         std::lock_guard<std::mutex> lock(p->mu);
-        auto id = params.value("job_id",std::string());
-        if (id.empty()) return failure("job is not active or queued");
         if (id == p->active) {
-            p->cancelled = true;
+            auto cit = p->cancel_tokens.find(id);
+            if (cit != p->cancel_tokens.end() && cit->second) cit->second->store(true);
             server_log_service::buffer().add(server_log_service::level::warn, "media",
                 "media job " + id + " cancel requested");
             return {{"ok",true},{"job_id",id},{"state","cancelling"}};
         }
         auto it = p->jobs.find(id);
-        if (it == p->jobs.end() || it->second.value("terminal", false) ||
-                it->second.value("state", std::string()) != "queued")
+        if (it == p->jobs.end() || it->second.value("terminal", false))
             return failure("job is not active or queued");
+        auto & q = p->queue;
+        auto qit = std::find(q.begin(), q.end(), id);
+        if (qit == q.end()) {
+            auto cit = p->cancel_tokens.find(id);
+            if (cit != p->cancel_tokens.end() && cit->second) {
+                cit->second->store(true);
+                server_log_service::buffer().add(server_log_service::level::warn, "media",
+                    "media job " + id + " cancel requested");
+                return {{"ok",true},{"job_id",id},{"state","cancelling"}};
+            }
+            return failure("job is not active or queued");
+        }
         auto & job = it->second;
         job["state"] = "cancelled";
         job["stage"] = "complete";
@@ -2676,21 +2884,21 @@ json service::cancel(const json & params) {
         job["finished_unix"] = wall_clock_seconds();
         job["finished_unix_us"] = wall_clock_microseconds();
         job["finished_seq"] = p->next_finish_seq++;
-        auto & q = p->queue;
-        q.erase(std::remove(q.begin(), q.end(), id), q.end());
+        q.erase(qit);
         p->launches.erase(id);
-        try { publish(job_record_path(p->last_root, id), job.dump()); } catch (...) {}
+        p->cancel_tokens.erase(id);
+        try { if (!p->last_root.empty()) publish(job_record_path(p->last_root, id), job.dump()); } catch (...) {}
         terminal_job = job;
         hooks = p->hooks;
         notify = static_cast<bool>(hooks.on_terminal);
         active_id = p->active;
-        root = p->last_root.u8string();
     }
     if (notify) {
         try { hooks.on_terminal(terminal_job); } catch (...) {}
     }
-    return {{"ok",true},{"job_id",params.value("job_id",std::string())},{"state","cancelled"},
+    return {{"ok",true},{"job_id",id},{"state","cancelled"},
             {"active_job_id",active_id}};
+    } catch (const std::exception & e) { return failure(e.what()); }
 }
 json service::submit(const std::string & workspace, const std::string & kind,
         const json & params, const json & scope) {
@@ -2949,6 +3157,12 @@ json service::submit(const std::string & workspace, const std::string & kind,
             if (!space_ec && policy.min_free_disk_bytes > 0 && space.available < policy.min_free_disk_bytes)
                 return failure("insufficient free disk space for media output");
         }
+        std::vector<std::thread> finished_threads;
+        {
+            std::lock_guard<std::mutex> lock(p->mu);
+            finished_threads = p->take_finished_threads();
+        }
+        for (auto & t : finished_threads) if (t.joinable()) t.join();
         std::lock_guard<std::mutex> lock(p->mu);
         if (p->stopping) return failure("media service is stopping");
         if (p->recovery_required) return failure("agent restore requires recovery before further media jobs");
@@ -2958,7 +3172,9 @@ json service::submit(const std::string & workspace, const std::string & kind,
             return failure("media job queue is full");
         const auto id = new_id();
         const auto hooks = p->hooks;
-        if (!is_cpu_job && start_now) { p->active = id; p->cancelled = false; }
+        auto cancel_token = std::make_shared<std::atomic<bool>>(false);
+        p->cancel_tokens[id] = cancel_token;
+        if (!is_cpu_job && start_now) { p->active = id; }
         p->last_workspace = workspace;
         p->last_root = root;
         auto job_root = root / "jobs" / id;
@@ -2984,7 +3200,9 @@ json service::submit(const std::string & workspace, const std::string & kind,
             fs::create_directories(job_root);
             publish(job_record_path(root,id), p->jobs[id].dump());
         } catch (const std::exception & e) {
-            p->jobs.erase(id); p->active.clear();
+            p->jobs.erase(id);
+            p->cancel_tokens.erase(id);
+            if (!is_cpu_job && start_now) p->active.clear();
             return failure(std::string("cannot persist media job record: ") + e.what());
         }
         if (!is_cpu_job && !start_now) p->queue.push_back(id);
@@ -2992,7 +3210,7 @@ json service::submit(const std::string & workspace, const std::string & kind,
         args["output_root"] = job_root.u8string();
         const std::string cmd_name = args.at("command").get<std::string>();
         auto request = json{{"job_id",id},{"command",cmd_name},{"params",args},{"scope",scope}};
-        auto work = std::make_shared<std::function<void()>>([this,id,kind,effective_cap,profile_id,req_action,prompt_text,req_conv_id,req_branch_id,is_audio,is_cpu_job,root,job_root,profile,exe,args,request,hooks,seeded,replay,wants_checkpoint,wants_resume,policy]() mutable {
+        auto work = std::make_shared<std::function<void()>>([this,id,kind,effective_cap,profile_id,req_action,prompt_text,req_conv_id,req_branch_id,is_audio,is_cpu_job,root,job_root,profile,exe,args,request,hooks,seeded,replay,wants_checkpoint,wants_resume,policy,cancel_token]() mutable {
                 auto update = [&](const char * state, const std::string & stage) {
                     bool changed = false;
                     {
@@ -3017,13 +3235,13 @@ json service::submit(const std::string & workspace, const std::string & kind,
                 json checkpoint, artifacts = json::array();
                 bool parked = false;
                 std::string error;
+                auto cancelled_now = [cancel_token, this] { return cancel_token->load() || p->stopping.load(); };
                 try {
                     update("preparing","hashing");
-                    auto cancelled_now = [&] { return p->cancelled.load(); };
                     json identities = {{"worker_sha256",hash_file_held(fs::u8path(exe),cancelled_now,held)}};
                     json libraries = json::object();
                     for (const auto & entry : fs::directory_iterator(fs::u8path(exe).parent_path())) {
-                        if (p->cancelled) throw std::runtime_error("cancelled");
+                        if (cancelled_now()) throw std::runtime_error("cancelled");
                         auto ext = entry.path().extension().u8string();
                         std::transform(ext.begin(),ext.end(),ext.begin(),[](unsigned char c) { return char(std::tolower(c)); });
                         if (ext == ".dll" && entry.is_regular_file())
@@ -3036,11 +3254,11 @@ json service::submit(const std::string & workspace, const std::string & kind,
                         probe_worker(exe,trusted_identity,cancelled_now);
                     identities["worker_health"] = health;
                     if (is_audio) {
-                        if (p->cancelled) throw std::runtime_error("cancelled");
+                        if (cancelled_now()) throw std::runtime_error("cancelled");
                         identities["model_path"] = hash_file_held(fs::u8path(profile.at("model_path").get<std::string>()),cancelled_now,held);
                     } else {
                         for (const char * k : {"diffusion_path","encoder_path","vae_path"}) {
-                            if (p->cancelled) throw std::runtime_error("cancelled");
+                            if (cancelled_now()) throw std::runtime_error("cancelled");
                             identities[k] = hash_file_held(fs::u8path(profile.at(k).get<std::string>()),cancelled_now,held);
                         }
                     }
@@ -3051,13 +3269,13 @@ json service::submit(const std::string & workspace, const std::string & kind,
                     for (const char * k : {"audio_encoder_path","audio_vae_path","embeddings_connectors_path"}) {
                         if (profile.contains(k) && profile.at(k).is_string() &&
                                 !profile.at(k).get<std::string>().empty()) {
-                            if (p->cancelled) throw std::runtime_error("cancelled");
+                            if (cancelled_now()) throw std::runtime_error("cancelled");
                             identities[k] = hash_file_held(fs::u8path(profile.at(k).get<std::string>()),cancelled_now,held);
                         }
                     }
                     if (args.contains("ref_audio") && args.at("ref_audio").is_string() &&
                             !args.at("ref_audio").get<std::string>().empty()) {
-                        if (p->cancelled) throw std::runtime_error("cancelled");
+                        if (cancelled_now()) throw std::runtime_error("cancelled");
                         identities["ref_audio"] = hash_file_held(fs::u8path(args.at("ref_audio").get<std::string>()),cancelled_now,held);
                     }
                     if (args.contains("reference_image"))
@@ -3096,10 +3314,10 @@ json service::submit(const std::string & workspace, const std::string & kind,
                             {
                                 std::lock_guard<std::mutex> lk(p->mu);
                                 auto & rec = p->jobs[id];
-                                rec["state"] = p->cancelled ? "cancelled" : "completed";
+                                rec["state"] = cancelled_now() ? "cancelled" : "completed";
                                 rec["stage"] = "complete";
                                 rec["terminal"] = true;
-                                rec["artifacts"] = p->cancelled ? json::array() : cached;
+                                rec["artifacts"] = cancelled_now() ? json::array() : cached;
                                 rec["error"] = nullptr;
                                 rec["replayed"] = true;
                                 rec["finished_at"] = monotonic_ms();
@@ -3118,13 +3336,13 @@ json service::submit(const std::string & workspace, const std::string & kind,
                         if (!hooks.park || !hooks.restore)
                             throw std::runtime_error("durable GPU handoff is unavailable in this server mode");
                         update("parking","checkpoint");
-                        if (p->cancelled) throw std::runtime_error("cancelled");
+                        if (cancelled_now()) throw std::runtime_error("cancelled");
                         if (!hooks.park(request,checkpoint,error))
                             throw std::runtime_error(error.empty() ? "durable park refused" : error);
                         parked = true;
                         error.clear();
                     }
-                    if (p->cancelled) throw std::runtime_error("cancelled");
+                    if (cancelled_now()) throw std::runtime_error("cancelled");
                     fs::create_directories(job_root);
                     update("generating","loading");
                     json worker_profile = profile;
@@ -3167,7 +3385,7 @@ json service::submit(const std::string & workspace, const std::string & kind,
                         }
                         std::lock_guard<std::mutex> lk(p->mu);
                         for (const char * field : {"current","total","worker_status"}) if (frame.contains(field)) p->jobs[id][field] = frame.at(field);
-                    },[&] { return p->cancelled.load(); });
+                    },cancelled_now);
                     if (!result.value("ok",false)) throw std::runtime_error(result["error"].dump());
                     if (result.contains("metrics") && result.at("metrics").contains("worker_status")) {
                         std::lock_guard<std::mutex> lk(p->mu);
@@ -3176,7 +3394,7 @@ json service::submit(const std::string & workspace, const std::string & kind,
                             result.at("metrics").contains("hip_memory_after_unload"))
                             p->jobs[id]["metrics"] = result.at("metrics");
                     }
-                    if (p->cancelled) throw std::runtime_error("cancelled");
+                    if (cancelled_now()) throw std::runtime_error("cancelled");
                     artifacts = result.at("artifacts");
                     if (!artifacts.is_array() || artifacts.empty()) throw std::runtime_error("worker returned no artifacts");
                     uint64_t output_bytes = 0;
@@ -3244,7 +3462,7 @@ json service::submit(const std::string & workspace, const std::string & kind,
                 {
                     std::lock_guard<std::mutex> lk(p->mu);
                     auto & job = p->jobs[id];
-                    job["state"] = !error.empty() ? (p->cancelled && error.find("restore failed") == std::string::npos ? "cancelled" : "failed") : "completed";
+                    job["state"] = !error.empty() ? (cancelled_now() && error.find("restore failed") == std::string::npos ? "cancelled" : "failed") : "completed";
                     if (job.contains("worker_status")) job["worker_status"]["resident"] = false;
                     job["stage"] = "complete"; job["error"] = error.empty() ? json(nullptr) : json(error);
                     job["artifacts"] = error.empty() ? artifacts : json::array();
@@ -3261,17 +3479,44 @@ json service::submit(const std::string & workspace, const std::string & kind,
         p->launches[id] = work;
         if (is_cpu_job) {
             // CPU speech/audio runs independently without blocking the GPU queue or parking the LLM.
-            p->cpu_threads.emplace_back([this, id, work]() {
-                try { (*work)(); } catch (...) {}
-                std::lock_guard<std::mutex> lk(p->mu);
+            auto done_flag = std::make_shared<std::atomic<bool>>(false);
+            ++p->active_cpu_ops;
+            try {
+                tracked_thread entry;
+                entry.done = done_flag;
+                entry.thread = std::thread([this, id, workspace, work, done_flag]() {
+                    try { (*work)(); } catch (...) {}
+                    {
+                        std::lock_guard<std::mutex> lk(p->mu);
+                        p->launches.erase(id);
+                        p->cancel_tokens.erase(id);
+                        if (p->active_cpu_ops > 0) --p->active_cpu_ops;
+                    }
+                    if (!workspace.empty()) prune_jobs(workspace);
+                    done_flag->store(true);
+                });
+                p->cpu_threads.push_back(std::move(entry));
+            } catch (...) {
+                if (p->active_cpu_ops > 0) --p->active_cpu_ops;
                 p->launches.erase(id);
-            });
+                p->cancel_tokens.erase(id);
+                p->jobs.erase(id);
+                throw;
+            }
         } else if (start_now) {
             p->chain_running = true;
+            auto done_flag = std::make_shared<std::atomic<bool>>(false);
             try {
-                p->chain_threads.emplace_back([this, id]() { run_queued(id); });
+                tracked_thread entry;
+                entry.done = done_flag;
+                entry.thread = std::thread([this, id, done_flag]() {
+                    try { run_queued(id); } catch (...) {}
+                    done_flag->store(true);
+                });
+                p->chain_threads.push_back(std::move(entry));
             } catch (...) {
                 p->launches.erase(id);
+                p->cancel_tokens.erase(id);
                 p->chain_running = false;
                 p->active.clear();
                 p->jobs.erase(id);
@@ -3288,22 +3533,39 @@ json service::submit(const std::string & workspace, const std::string & kind,
 json service::transcribe(const std::string & workspace, const json & params) {
     try {
         if (!params.is_object()) return failure("audio_base64 or audio_path is required");
+        {
+            std::lock_guard<std::mutex> lock(p->mu);
+            if (p->stopping) return failure("media service is stopping");
+            ++p->active_cpu_ops;
+        }
+        struct cpu_op_guard {
+            service::impl * impl;
+            ~cpu_op_guard() {
+                std::lock_guard<std::mutex> lock(impl->mu);
+                if (impl->active_cpu_ops > 0) --impl->active_cpu_ops;
+            }
+        } op_guard{p.get()};
+
         auto cfg = config(workspace);
+        const media_policy policy = read_media_policy(cfg);
         auto validated = build_validated_profiles(cfg);
         auto saved = load_saved_defaults(defaults_file_path(workspace, cfg));
         auto resolved = resolve_defaults_map(validated, saved);
-        std::string profile_id = params.value("profile_id", std::string());
+        std::string profile_id = string_field(params, "profile_id");
         if (profile_id.empty()) profile_id = resolved.value("stt", std::string());
         if (profile_id.empty()) return failure("no STT profile configured (add a Whisper/CrisperWhisper CPU profile in Settings -> CPU Models)");
         json profile;
         for (const auto & cand : cfg.at("profiles")) {
-            if (cand.value("id", std::string()) == profile_id) { profile = cand; break; }
+            if (cand.is_object() && cand.value("id", std::string()) == profile_id) { profile = cand; break; }
         }
         if (profile.is_null()) return failure("unknown STT profile: " + profile_id);
         validate_profile(profile);
         if (profile.value("kind", std::string()) != "stt") return failure("profile kind must be stt");
+        if (profile.value("backend", std::string("hip")) != "cpu")
+            return failure("STT transcription requires a CPU profile (backend must be 'cpu')");
         const std::string exe = resolved_audio_worker_exe(cfg);
-        if (exe.empty() || !fs::is_regular_file(fs::u8path(exe))) return failure("audio worker executable not found");
+        std::error_code exe_ec;
+        if (exe.empty() || !fs::is_regular_file(fs::u8path(exe), exe_ec) || exe_ec) return failure("audio worker executable not found");
 
         const auto root = resolved_output_root_dir(workspace, cfg);
         const fs::path stt_dir = root / "stt-tmp";
@@ -3311,28 +3573,70 @@ json service::transcribe(const std::string & workspace, const json & params) {
         fs::path wav_file;
         bool cleanup = false;
         if (has_nonempty_string(params, "audio_base64")) {
-            const std::string decoded = base64::decode(params.at("audio_base64").get<std::string>());
+            const std::string b64 = params.at("audio_base64").get<std::string>();
+            if (policy.max_reference_upload_bytes > 0 &&
+                    policy.max_reference_upload_bytes <= (UINT64_MAX - 16) / 4 &&
+                    b64.size() > (policy.max_reference_upload_bytes * 4) / 3 + 16) {
+                return failure("audio_base64 exceeds configured max_reference_upload_bytes limit");
+            }
+            const std::string decoded = base64::decode(b64);
             if (decoded.empty())
                 return failure("invalid audio_base64 payload");
+            if (policy.max_reference_upload_bytes > 0 && decoded.size() > policy.max_reference_upload_bytes)
+                return failure("audio_base64 exceeds configured max_reference_upload_bytes limit");
+            if (!looks_like_wav_bytes(decoded))
+                return failure("invalid WAV audio payload (PCM16 or IEEE float32 RIFF WAVE required)");
             wav_file = stt_dir / (new_id() + ".wav");
+            cleanup = true;
             std::ofstream out(wav_file, std::ios::binary | std::ios::trunc);
             if (!out) return failure("cannot stage temporary audio file");
             out.write(decoded.data(), std::streamsize(decoded.size()));
+            out.flush();
+            if (!out) {
+                out.close();
+                std::error_code rm_ec;
+                fs::remove(wav_file, rm_ec);
+                return failure("failed writing temporary audio file");
+            }
             out.close();
-            cleanup = true;
         } else if (has_nonempty_string(params, "audio_path")) {
-            wav_file = fs::u8path(params.at("audio_path").get<std::string>());
-            if (!wav_file.is_absolute() || !fs::is_regular_file(wav_file))
+            const fs::path raw_path = fs::u8path(params.at("audio_path").get<std::string>());
+            if (!raw_path.is_absolute())
                 return failure("audio_path must be an existing absolute WAV file");
+            std::error_code aec;
+            const fs::path canonical_audio = fs::weakly_canonical(raw_path, aec);
+            if (aec || !fs::is_regular_file(canonical_audio, aec) || aec)
+                return failure("audio_path must be an existing absolute WAV file");
+            std::vector<fs::path> allowed_roots;
+            if (!workspace.empty()) allowed_roots.push_back(fs::u8path(workspace));
+            allowed_roots.push_back(root);
+            allowed_roots.push_back(root / "references");
+            if (cfg.contains("reference_roots") && cfg.at("reference_roots").is_array()) {
+                for (const auto & item : cfg.at("reference_roots")) {
+                    if (item.is_string() && fs::u8path(item.get<std::string>()).is_absolute())
+                        allowed_roots.push_back(fs::u8path(item.get<std::string>()));
+                }
+            }
+            bool audio_allowed = false;
+            for (const auto & allowed_root : allowed_roots) {
+                if (beneath(canonical_audio, allowed_root)) { audio_allowed = true; break; }
+            }
+            if (!audio_allowed) return failure("audio_path must be inside an allowed root");
+            if (to_lower(canonical_audio.extension().u8string()) != ".wav")
+                return failure("audio_path must be a .wav file");
+            if (!looks_like_wav_file(canonical_audio))
+                return failure("audio_path is not a valid PCM16/float32 RIFF WAVE file");
+            wav_file = canonical_audio;
         } else {
             return failure("audio_base64 or audio_path is required");
         }
         struct tmp_guard { fs::path p; bool on; ~tmp_guard() { if (on) { std::error_code ec; fs::remove(p, ec); } } } tg{wav_file, cleanup};
         json req = {{"command", "transcribe"}, {"audio_path", wav_file.u8string()}};
         if (has_nonempty_string(params, "language")) req["language"] = params.at("language");
-        auto res = p->worker(exe, profile, req, [](const json &) {}, [] { return false; });
+        auto res = p->worker(exe, profile, req, [](const json &) {}, [this] { return p->stopping.load(); });
         if (!res.value("ok", false)) return failure(res.value("error", json::object()).dump());
         auto m = res.value("metrics", json::object());
+        if (!m.is_object()) m = json::object();
         m["ok"] = true;
         m["profile_id"] = profile_id;
         m["parked"] = false;
@@ -3341,16 +3645,35 @@ json service::transcribe(const std::string & workspace, const json & params) {
 }
 json service::artifact(const json & params) {
     try {
-        const auto id = params.value("job_id",std::string());
-        const auto index = params.value("index",size_t(0));
+        if (!params.is_object()) return failure("job_id is required");
+        const auto id = string_field(params, "job_id");
+        size_t index = 0;
+        if (params.contains("index")) {
+            const auto & iv = params.at("index");
+            if (iv.is_number_unsigned()) {
+                index = static_cast<size_t>(iv.get<uint64_t>());
+            } else if (iv.is_number_integer()) {
+                const int64_t sidx = iv.get<int64_t>();
+                if (sidx < 0) return failure("artifact index must be a nonnegative integer");
+                index = static_cast<size_t>(sidx);
+            } else {
+                return failure("artifact index must be a nonnegative integer");
+            }
+        }
         json a;
         {
             std::lock_guard<std::mutex> lock(p->mu);
             auto it = p->jobs.find(id);
-            if (it == p->jobs.end() || it->second.at("state") != "completed")
+            if (it == p->jobs.end() || it->second.value("state", std::string()) != "completed")
                 return failure("completed media job required");
-            a = it->second.at("artifacts").at(index);
+            if (!it->second.contains("artifacts") || !it->second.at("artifacts").is_array())
+                return failure("completed media job has no artifacts");
+            const auto & arts = it->second.at("artifacts");
+            if (index >= arts.size()) return failure("artifact index out of range");
+            a = arts.at(index);
         }
+        if (!a.is_object() || !has_nonempty_string(a, "path") || !has_nonempty_string(a, "sha256") || !has_nonempty_string(a, "mime"))
+            return failure("incomplete artifact metadata");
         auto path = fs::u8path(a.at("path").get<std::string>());
         // Bound each response while allowing arbitrarily large archived media.
         const uint64_t size = fs::file_size(path);
@@ -3368,7 +3691,9 @@ json service::artifact(const json & params) {
             const std::string expected_sha = a.at("sha256").get<std::string>();
             std::error_code stat_ec;
             const auto mtime = fs::last_write_time(path, stat_ec);
-            const auto key = fs::weakly_canonical(path).u8string();
+            std::error_code canon_ec;
+            const auto canon_path = fs::weakly_canonical(path, canon_ec);
+            const auto key = canon_ec ? path.u8string() : canon_path.u8string();
             struct verified_artifact { uint64_t size = 0; int64_t mtime = 0; std::string sha256; };
             static std::mutex verified_mu;
             static std::map<std::string, verified_artifact> verified;
@@ -3377,7 +3702,7 @@ json service::artifact(const json & params) {
             {
                 std::lock_guard<std::mutex> lock(verified_mu);
                 const auto it = verified.find(key);
-                cached = !stat_ec && it != verified.end() && it->second.size == size &&
+                cached = !stat_ec && !canon_ec && it != verified.end() && it->second.size == size &&
                     it->second.mtime == mtime_ticks && it->second.sha256 == expected_sha;
             }
             if (!cached) {
