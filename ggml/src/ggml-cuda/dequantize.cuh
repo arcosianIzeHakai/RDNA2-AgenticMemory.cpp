@@ -80,6 +80,32 @@ static __device__ __forceinline__ void dequantize_ptq1_0(const void * vx, const 
     v.y = ptq1_0_trit(&x[ib], iqs + 1) * d;
 }
 
+static __device__ __forceinline__ void dequantize_tq1_0(const void * vx, const int64_t ib, const int iqs, float2 & v){
+    const block_tq1_0 * x = (const block_tq1_0 *) vx;
+
+    const float d = x[ib].d;
+
+    v.x = tq1_0_trit(&x[ib], iqs + 0) * d;
+    v.y = tq1_0_trit(&x[ib], iqs + 1) * d;
+}
+
+static __device__ __forceinline__ void dequantize_tq2_0(const void * vx, const int64_t ib, const int iqs, float2 & v){
+    const block_tq2_0 * x = (const block_tq2_0 *) vx;
+
+    const float d = x[ib].d;
+
+    auto tq2_trit = [&](const int e) -> float {
+        const int j = (e >> 7) * 32;
+        const int l = (e >> 5) & 3;
+        const int m = e & 31;
+        const int q = (x[ib].qs[j + m] >> (l * 2)) & 3;
+        return float(q - 1) * d;
+    };
+
+    v.x = tq2_trit(iqs + 0);
+    v.y = tq2_trit(iqs + 1);
+}
+
 static __device__ __forceinline__ void dequantize_q4_0(const void * vx, const int64_t ib, const int iqs, float2 & v){
     const block_q4_0 * x = (const block_q4_0 *) vx;
 

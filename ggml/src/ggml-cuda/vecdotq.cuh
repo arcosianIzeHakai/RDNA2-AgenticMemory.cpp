@@ -140,6 +140,10 @@ static __device__ __forceinline__ uint32_t unpack_ksigns(const uint8_t v) {
 #define VDR_Q2_0_Q8_1_MMQ  2  // Q2_0 group 64: 128 bits (4 ints) per block, 2 32-element chunks
 #define VDR_PQ2_0_Q8_1_MMQ  2  // Q2_0 group 128: 4 32-element chunks per block
 #define VDR_PTQ1_0_Q8_1_MMQ  2  // expanded to signed bytes in the MMQ tile loader
+#define VDR_TQ1_0_Q8_1_MMVQ  8  // whole 256-weight block per call
+#define VDR_TQ1_0_Q8_1_MMQ   2  // expanded to signed bytes in the MMQ tile loader
+#define VDR_TQ2_0_Q8_1_MMVQ  1  // one 32-element chunk per call
+#define VDR_TQ2_0_Q8_1_MMQ   2  // expanded to signed bytes in the MMQ tile loader
 
 #define VDR_Q4_0_Q8_1_MMVQ 2
 #define VDR_Q4_0_Q8_1_MMQ  4
@@ -1256,6 +1260,85 @@ static __device__ __forceinline__ float vec_dot_ptq1_0_q8_1(const void * __restr
     vec_dot_ptq1_0_q8_1_multi<1>(vbq, bq8_1, kbx, iqs, 0, &result);
     return result;
 #endif
+}
+
+// Phase B2b: TQ1_0 x Q8_1 (base-3 packed ternary, QK_K=256, register-only decode)
+static __device__ __forceinline__ float vec_dot_tq1_0_q8_1(const void * __restrict__ vbq,
+                                                           const block_q8_1 * __restrict__ bq8_1,
+                                                           const int & kbx,
+                                                           const int & iqs) {
+    const block_tq1_0 * bq      = (const block_tq1_0 *) vbq + kbx;
+    int                 sumi[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+
+#pragma unroll
+    for (int m = 0; m < 32; ++m) {
+        uint32_t v = bq->qs[m];
+#pragma unroll
+        for (int t = 0; t < 5; ++t) {
+            const uint32_t w = v * 3;
+            const int      q = (int) (w >> 8) - 1;
+            v                = w & 0xFF;
+            const int e      = t * 32 + m;
+            sumi[e >> 5] += q * (int) bq8_1[iqs + (e >> 5)].qs[e & 31];
+        }
+    }
+
+#pragma unroll
+    for (int m = 0; m < 16; ++m) {
+        uint32_t v = bq->qs[32 + m];
+#pragma unroll
+        for (int t = 0; t < 5; ++t) {
+            const uint32_t w = v * 3;
+            const int      q = (int) (w >> 8) - 1;
+            v                = w & 0xFF;
+            const int e      = 160 + t * 16 + m;
+            sumi[e >> 5] += q * (int) bq8_1[iqs + (e >> 5)].qs[e & 31];
+        }
+    }
+
+#pragma unroll
+    for (int h = 0; h < 4; ++h) {
+        uint32_t v = bq->qh[h];
+#pragma unroll
+        for (int t = 0; t < 4; ++t) {
+            const uint32_t w = v * 3;
+            const int      q = (int) (w >> 8) - 1;
+            v                = w & 0xFF;
+            const int e      = 240 + t * 4 + h;
+            sumi[e >> 5] += q * (int) bq8_1[iqs + (e >> 5)].qs[e & 31];
+        }
+    }
+
+    float acc = 0.0f;
+#pragma unroll
+    for (int k = 0; k < 8; ++k) {
+        acc += __low2float(bq8_1[iqs + k].ds) * (float) sumi[k];
+    }
+    return (float) bq->d * acc;
+}
+
+// Phase B2b: TQ2_0 x Q8_1 (2-bit ternary, QK_K=256, 32-element chunk indexed by iqs)
+static __device__ __forceinline__ float vec_dot_tq2_0_q8_1(const void * __restrict__ vbq,
+                                                           const block_q8_1 * __restrict__ bq8_1,
+                                                           const int & kbx,
+                                                           const int & iqs) {
+    const block_tq2_0 * bq         = (const block_tq2_0 *) vbq + kbx;
+    const int           half_i     = iqs >> 2;
+    const int           shift      = (iqs & 3) * 2;
+    const uint8_t     * qs         = bq->qs + half_i * 32;
+    const block_q8_1  * bq8_1_chk  = bq8_1 + iqs;
+
+    int sumi = 0;
+#pragma unroll
+    for (int k = 0; k < 8; ++k) {
+        const int q32  = get_int_b2(qs, k);
+        const int q_u8 = (q32 >> shift) & 0x03030303;
+        const int q_i8 = __vsub4(q_u8, 0x01010101);
+        const int u    = get_int_b4(bq8_1_chk->qs, k);
+        sumi           = ggml_cuda_dp4a(u, q_i8, sumi);
+    }
+
+    return (float) bq->d * __low2float(bq8_1_chk->ds) * (float) sumi;
 }
 
 static __device__ __forceinline__ float vec_dot_pq2_0_q8_1(const void * __restrict__ vbq,

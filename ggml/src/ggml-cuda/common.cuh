@@ -1372,6 +1372,40 @@ struct ggml_cuda_type_traits<GGML_TYPE_PTQ1_0> {
     static constexpr int qi = QI_PTQ1_0;
 };
 
+static __device__ __forceinline__ int tq1_0_trit(const block_tq1_0 * x, const int e) {
+    static constexpr uint8_t pow3[5] = { 1, 3, 9, 27, 81 };
+    uint32_t v;
+    int t;
+    if (e < 160) {
+        t = e / 32;
+        v = x->qs[e % 32];
+    } else if (e < 240) {
+        t = (e - 160) / 16;
+        v = x->qs[32 + (e - 160) % 16];
+    } else {
+        t = (e - 240) / 4;
+        v = x->qh[(e - 240) % 4];
+    }
+    const uint8_t q = (uint8_t) (v * pow3[t]);
+    return (int) (((uint32_t) q * 3) >> 8) - 1;
+}
+
+template<>
+struct ggml_cuda_type_traits<GGML_TYPE_TQ1_0> {
+    static constexpr int qk = QK_K;
+    static constexpr int qr = 1;
+    static constexpr int qi = QK_K / 32;
+    static constexpr int bs = sizeof(block_tq1_0);
+};
+
+template<>
+struct ggml_cuda_type_traits<GGML_TYPE_TQ2_0> {
+    static constexpr int qk = QK_K;
+    static constexpr int qr = 1;
+    static constexpr int qi = QK_K / 32;
+    static constexpr int bs = sizeof(block_tq2_0);
+};
+
 template<>
 struct ggml_cuda_type_traits<GGML_TYPE_Q4_0> {
     static constexpr int qk = QK4_0;
