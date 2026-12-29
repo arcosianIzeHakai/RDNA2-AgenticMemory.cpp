@@ -3651,20 +3651,81 @@ json redact_ledger_secrets(const json & value) {
         // 1175 - a secret is redacted by VALUE shape too, not only when its
         // key happens to be named like one: a key pasted into a tool result or
         // a command line must not reach the ledger or the dashboard.
-        std::string text = value.get<std::string>();
-        static const std::vector<std::regex> patterns = {
-            std::regex(R"(sk-[A-Za-z0-9_-]{16,})"),
-            std::regex(R"(Bearer\s+[A-Za-z0-9._-]{16,})", std::regex::icase),
-            std::regex(R"(gh[pousr]_[A-Za-z0-9]{20,})"),
-            std::regex(R"(AKIA[0-9A-Z]{16})"),
-            std::regex(R"(hf_[A-Za-z0-9]{20,})"),
-            std::regex(R"(xox[baprs]-[A-Za-z0-9-]{10,})"),
-            std::regex(R"(eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})"),
+        // Linear O(N) non-recursive scanner (avoids MSVC/libstdc++ std::regex
+        // stack overflow 0xC00000FD on large pasted strings).
+        const std::string text = value.get<std::string>();
+        auto is_alnum = [](unsigned char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'); };
+        auto is_upper_alnum = [](unsigned char c) { return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'); };
+        auto is_tok = [](unsigned char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-'; };
+        auto is_b64 = [](unsigned char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.'; };
+        auto is_ws = [](unsigned char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f'; };
+        auto ci_eq = [](const std::string & s, size_t pos, const char * lit, size_t len) {
+            if (pos + len > s.size()) return false;
+            for (size_t k = 0; k < len; ++k) {
+                unsigned char a = (unsigned char) s[pos + k];
+                unsigned char b = (unsigned char) lit[k];
+                if (a >= 'A' && a <= 'Z') a = (unsigned char) (a - 'A' + 'a');
+                if (b >= 'A' && b <= 'Z') b = (unsigned char) (b - 'A' + 'a');
+                if (a != b) return false;
+            }
+            return true;
         };
-        for (const auto & pattern : patterns) {
-            text = std::regex_replace(text, pattern, "[REDACTED]");
+        auto scan_len = [&](size_t pos, auto pred) -> size_t {
+            size_t j = pos;
+            while (j < text.size() && pred((unsigned char) text[j])) ++j;
+            return j - pos;
+        };
+        std::string out;
+        out.reserve(text.size());
+        const size_t n = text.size();
+        for (size_t i = 0; i < n; ) {
+            size_t match_len = 0;
+            const char c = text[i];
+            if (c == 's' && i + 3 < n && text[i+1] == 'k' && text[i+2] == '-') {
+                size_t l = scan_len(i + 3, is_tok);
+                if (l >= 16) match_len = 3 + l;
+            } else if ((c == 'B' || c == 'b') && ci_eq(text, i, "bearer", 6)) {
+                size_t ws = scan_len(i + 6, is_ws);
+                if (ws >= 1) {
+                    size_t l = scan_len(i + 6 + ws, is_b64);
+                    if (l >= 16) match_len = 6 + ws + l;
+                }
+            } else if (c == 'g' && i + 4 < n && text[i+1] == 'h' && text[i+3] == '_' &&
+                       (text[i+2] == 'p' || text[i+2] == 'o' || text[i+2] == 'u' || text[i+2] == 's' || text[i+2] == 'r')) {
+                size_t l = scan_len(i + 4, is_alnum);
+                if (l >= 20) match_len = 4 + l;
+            } else if (c == 'A' && i + 4 < n && text[i+1] == 'K' && text[i+2] == 'I' && text[i+3] == 'A') {
+                size_t l = scan_len(i + 4, is_upper_alnum);
+                if (l >= 16) match_len = 4 + 16; // AKIA + 16 chars
+            } else if (c == 'h' && i + 3 < n && text[i+1] == 'f' && text[i+2] == '_') {
+                size_t l = scan_len(i + 3, is_alnum);
+                if (l >= 20) match_len = 3 + l;
+            } else if (c == 'x' && i + 5 < n && text[i+1] == 'o' && text[i+2] == 'x' && text[i+4] == '-' &&
+                       (text[i+3] == 'b' || text[i+3] == 'a' || text[i+3] == 'p' || text[i+3] == 'r' || text[i+3] == 's')) {
+                size_t l = scan_len(i + 5, [&](unsigned char ch) { return is_alnum(ch) || ch == '-'; });
+                if (l >= 10) match_len = 5 + l;
+            } else if (c == 'e' && i + 3 < n && text[i+1] == 'y' && text[i+2] == 'J') {
+                size_t l1 = scan_len(i + 3, is_tok);
+                if (l1 >= 8 && i + 3 + l1 + 4 <= n && text[i + 3 + l1] == '.' &&
+                    text[i + 3 + l1 + 1] == 'e' && text[i + 3 + l1 + 2] == 'y' && text[i + 3 + l1 + 3] == 'J') {
+                    size_t p2 = i + 3 + l1 + 4;
+                    size_t l2 = scan_len(p2, is_tok);
+                    if (l2 >= 8 && p2 + l2 < n && text[p2 + l2] == '.') {
+                        size_t p3 = p2 + l2 + 1;
+                        size_t l3 = scan_len(p3, is_tok);
+                        if (l3 >= 8) match_len = (p3 + l3) - i;
+                    }
+                }
+            }
+            if (match_len > 0) {
+                out.append("[REDACTED]");
+                i += match_len;
+            } else {
+                out.push_back(c);
+                ++i;
+            }
         }
-        return text;
+        return out;
     }
     return value;
 }

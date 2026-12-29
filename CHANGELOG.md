@@ -1,5 +1,15 @@
 # Changelog
 
+## RDNA2 Windows HIP runtime v1.1.0 - Native `gfx1030` quant formats (`IQ1_M` MMQ, `F8_E5M2`, `FITQ2`, `QTIP`, `AQLM`), `MUL_MAT_ID` `n=8` cliff fixes (`1.86×–2.93×`), 16 MiB Windows stack fix, and non-recursive secret redaction
+
+> **Status:** Released (`v1.1.0-RDNA2-Runtime`, `embedded_build_dirty=false`, `release_gate: owner_accepted`, `strict_storage_gate_passed: false`). Base: `v1.0.0-RDNA2-Runtime` (`3f765eebf`). Windows HIP x64 only (local `Ubuntu-24.04` WSL lacks ROCm/C++/CMake toolchain).
+
+- **Unrequested policy caps removed (`157f3f384`):** removed unrequested caps across workers, server, Argus, `moe-fit`, and WebUI (`0` = unlimited where applicable), keeping true format/hardware bounds and the device-local RAM ceiling/floor env guard.
+- **Native `gfx1030` quant formats (`a5d785c13`, `f7a2c8e6c`):** ported `PTQ1_0`/`PQ2_0`/`TQ1_0`/`TQ2_0` + `compensation.cuh` (`AB+S` & register-only `FWHT-128`), completed `IQ1_M` MMQ and `F8_E5M2` (direct FP32 FMA, slot `50`), and added standalone isolated TUs for `FITQ2`/`QTIP`/`AQLM` (slots `51..53`, `constexpr bool HasFWHT`, zero global-memory dequant buffers) plus `scripts/pack_fitq2_gguf.py`.
+- **`MUL_MAT_ID` `n=8` cliff fix (`ggml-cuda.cu`, `min_tpe_x2 = 4`):** `q4_0` `106.50 → 37.03 us` (**`2.88×`**), `iq4_xs` `132.97 → 45.33 us` (**`2.93×`**), `q8_0` `120.18 → 64.64 us` (**`1.86×`**).
+- **16 MiB Windows EXE stack fix & audit hardening (`CMakeLists.txt`, `server-agent-safety.cpp`, `server-compat-apis.cpp`):** switched `/STACK:16777216` to `if (WIN32)` with `-Xlinker /STACK:16777216` for Clang/lld-link (fixed `0xC00000FD` across all 5 arms on `process_long` 24K–64K turns); replaced `std::regex_replace` in `redact_ledger_secrets()` with an `O(N)` non-recursive scanner (exact case-sensitive `eyJ` JWT match); bumped MCP `serverInfo.version` to `"1.1.0"`.
+- **Verification (dual invariants separate):** Invariant 1 parity **`1,269/1,269 PASS`** (`iq1_m`/`f8_e5m2`/`fitq2`/`qtip`/`aqlm`) + **`806/806 PASS`** regression + `B2a 439/439` + `B2b 562/562`, VGPR/LDS bloat audit `all_ok: true` (`scratch=0`), `llama-bench` zero-regression; Track A entropy closed as `no_go_entropy_gate` (`6.92%` max < `15%`). Invariant 2: `SELF-Q6_K` PPL `+0.34%`, `SELF-IQ4_XS` PPL `+2.74%` vs local `Q8_0` (`24.85`); 5-arm live capability suite **`25/25 PASS`** (incl. `recall-24k` & `recall-64k`); targeted `ctest` **`17/17 PASS`**. See [`docs/releases/v1.1.0-windows-hip.md`](docs/releases/v1.1.0-windows-hip.md).
+
 ## RDNA2 Windows HIP runtime v1.0.0 - Q8_0 FlashAttention (+38% @ 64K), DFlash2 Q8_0, streaming MoE, concurrent offline CPU Kokoro 54-voice TTS + Whisper Q8_0 STT, Voice Chat bar, Argus/Round Table steering, and 26-file reliability audit
 
 > **Status:** Released (`v1.0.0-RDNA2-Runtime`, build commit `3f765eebf`, build `14510`, `embedded_build_dirty=false`, ZIP `28e84a14eedd4a2834bc491beef97b407a34a3b41589649edaf9812e5e1e0a8e`, `623` files, `release_gate: owner_accepted`, `strict_storage_gate_passed: false`). Base: `v0.2.7.1-RDNA2-Runtime` (`6803482c3`).

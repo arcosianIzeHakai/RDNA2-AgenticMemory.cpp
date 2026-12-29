@@ -52,10 +52,17 @@ if (NOT CMAKE_LIBRARY_OUTPUT_DIRECTORY)
     set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 endif()
 
-# MSVC's 1 MiB default thread stack is insufficient for the recursive Meta
-# graph projection used by large tensor-parallel speculative KVarN graphs.
-if (MSVC)
-    add_link_options("$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:/STACK:16777216>")
+# Windows defaults to a 1 MiB thread stack, which overflows under recursive
+# Meta graph projection, auto_ssd/storage captures, and std::regex scanning on
+# 24K-64K pasted prompts. Handle both MSVC/clang-cl and Clang/lld-link drivers.
+if (WIN32)
+    if (MSVC AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        add_link_options("$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:/STACK:16777216>")
+    elseif (CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+        add_link_options("$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:/STACK:16777216>")
+    else()
+        add_link_options("$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:-Xlinker>" "$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:/STACK:16777216>")
+    endif()
 endif()
 
 if (CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)

@@ -4,14 +4,14 @@
 
 **Local AI runtime for Windows & 16 GB AMD RDNA 2 GPUs (`gfx1030`)**
 
-[![Release](https://img.shields.io/badge/release-v1.0.0-e8501a)](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest)
+[![Release](https://img.shields.io/badge/release-v1.1.0-e8501a)](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest)
 [![Platform](https://img.shields.io/badge/Windows-ROCm%2010.2%20%7C%20gfx1030-0078D6)](docs/hardware-facts.md)
 [![Runtime API](https://img.shields.io/badge/%2Fv1%2Fruntime-105%20ops-3a82f6)](docs/rdna2/features-explained.md)
 [![Presets](https://img.shields.io/badge/presets-36%20models-2e7d32)](docs/presets.md)
 [![Tests](https://img.shields.io/badge/ctest-421%2F424%20(%23188%20skipped)-brightgreen)](docs/releases/v0.2.8-windows-hip.md)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[**Download v1.0.0**](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/download/v1.0.0-RDNA2-Runtime/RDNA2-16GB-Windows-HIP-gfx1030-v1.0.0.zip) ·
+[**Download v1.1.0**](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/download/v1.1.0-RDNA2-Runtime/RDNA2-16GB-Windows-HIP-gfx1030-v1.1.0.zip) ·
 [**Quick Start**](#quick-start) ·
 [**Features**](#features) ·
 [**Performance**](#measured-performance) ·
@@ -27,7 +27,7 @@ A **Windows-native** HIP fork of [`llama.cpp`](https://github.com/ggml-org/llama
 
 ## Quick Start
 
-1. Extract **`RDNA2-16GB-Windows-HIP-gfx1030-v1.0.0.zip`** from [Releases](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest).
+1. Extract **`RDNA2-16GB-Windows-HIP-gfx1030-v1.1.0.zip`** from [Releases](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest).
 2. Run **`Start-RDNA2.cmd`** and pick a preset. For the **`RDNA2 Runtime`** GUI shortcut, first run **`Create-Shortcuts.ps1`**.
 3. Point it at your local GGUF file(s) — models, projectors, and PLE tables are kept locally and not bundled.
 
@@ -86,7 +86,7 @@ Benchmark host: **RX 6800 XT · Ryzen 7 7800X3D · 16 GB DDR5-5200 · Windows ·
 | **Argus HUD** | Windows PowerShell 5.1, live `/props` trigger | **127.71 MB** private / **141.93 MB** WS · **96.5 ms** trigger |
 | **RAM pressure guard** | `-cram auto`, 6 GiB external pressure | **448 → 200.6 MiB** (no thrash, regrew on release) |
 | **Model presets** | 36 profiles (`q8_0` K/V, temp `0.4`, 32K max out) | `131K × 3` · `262K × 29` · `500K × 4` (22 vision) |
-| **Test suite** | Full 423-test `ctest` (`v0.2.6.1` run) + `v0.2.8` targeted, launcher & live GPU suites | **422/423** (`v0.2.6.1`, `#188` skipped) · `v0.2.8` live GPU Ollama/Gemini/Images/Vision/Argus/MoE suites pass (see [v0.2.8 notes](docs/releases/v0.2.8-windows-hip.md)) |
+| **Test suite** | Full 423-test `ctest` (`v0.2.6.1` run) + `v1.1.0` targeted, parity & live suites | **422/423** (`v0.2.6.1`, `#188` skipped) · `v1.1.0` `17/17` targeted, `1,269/1,269` R1/R2 + `806/806` regression parity (see [v1.1.0 notes](docs/releases/v1.1.0-windows-hip.md)) |
 
 <details>
 <summary><b>Charts</b> — all-model sweep, ROCm 7 vs 10, Qwen4, SSD pipeline</summary>
@@ -128,7 +128,8 @@ Benchmark host: **RX 6800 XT · Ryzen 7 7800X3D · 16 GB DDR5-5200 · Windows ·
 | [Build from Source](docs/build-windows-hip.md) | Windows HIP / ROCm 10.2 build and patch provenance |
 | [Measured Metrics](docs/rdna2/metrics-2026-12-21.md) | Full benchmark table and SVG charts |
 | [SSD Streaming](docs/ssd-streaming.md) · [Cache Limits](docs/auto-ssd-limitations.md) | Storage pipeline and checkpoint-quantized prefix reuse |
-| [v1.0.0 Release Notes](docs/releases/v1.0.0-windows-hip.md) | Latest release: full `v0.2.7.1 → v1.0.0` notes — Q8_0 FA fix (+38% @ 64K), DFlash2 Q8_0, streaming MoE, concurrent CPU Kokoro 54-voice TTS + Whisper Q8_0 STT, Voice Chat bar, Argus/Round Table steering, 26-file reliability audit hardening |
+| [v1.1.0 Release Notes](docs/releases/v1.1.0-windows-hip.md) | Latest release: native `gfx1030` quant formats (`IQ1_M` MMQ, `F8_E5M2`, `FITQ2`, `QTIP`, `AQLM`, `PTQ1_0`/`PQ2_0`/`TQ1_0`/`TQ2_0`), `MUL_MAT_ID` `n=8` cliff fixes (`1.86×–2.93×`), 16 MiB Windows stack fix, and non-recursive secret redaction |
+| [v1.0.0 Release Notes](docs/releases/v1.0.0-windows-hip.md) | Previous release: full `v0.2.7.1 → v1.0.0` notes — Q8_0 FA fix (+38% @ 64K), DFlash2 Q8_0, streaming MoE, concurrent CPU Kokoro 54-voice TTS + Whisper Q8_0 STT, Voice Chat bar, Argus/Round Table steering, 26-file reliability audit hardening |
 | [v0.2.9 Release Notes](docs/releases/v0.2.9-windows-hip.md) | Pre-1.0 milestone: concurrent offline CPU voice loop, steering op, Voice Chat bar, and audit hardening |
 | [v0.2.8 Release Notes](docs/releases/v0.2.8-windows-hip.md) | Pre-1.0 milestone: Q8_0 FA fix, DFlash2 Q8_0, 9.9× lower 64-tool latency, zero-flag 60 GB streaming MoE, Group A defaults, compat/vision/FLUX.2 fixes |
 | [v0.2.7.1 Release Notes](docs/releases/v0.2.7.1-windows-hip.md) | Previous release: Ollama, Gemini REST, OpenAI Images, and MCP Streamable HTTP compat APIs on the single server (no Assistants), plus README Anthropic/Responses sync |
