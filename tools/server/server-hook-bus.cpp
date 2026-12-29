@@ -30,6 +30,15 @@ namespace fs = std::filesystem;
 
 namespace {
 
+// One argv element never goes through a shell, so there is nothing to
+// interpolate; this only rejects NUL bytes which cannot be represented.
+bool argv_is_representable(const std::vector<std::string> & argv) {
+    for (const auto & a : argv) {
+        if (a.find('\0') != std::string::npos) return false;
+    }
+    return !argv.empty();
+}
+
 int64_t now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
@@ -135,15 +144,6 @@ std::wstring quote_win32_arg(const std::wstring & arg) {
     }
     out.push_back(L'"');
     return out;
-}
-
-// One argv element never goes through a shell, so there is nothing to
-// interpolate; this only rejects NUL bytes which cannot be represented.
-bool argv_is_representable(const std::vector<std::string> & argv) {
-    for (const auto & a : argv) {
-        if (a.find('\0') != std::string::npos) return false;
-    }
-    return !argv.empty();
 }
 
 exec_result run_windows(const std::vector<std::string> & argv,

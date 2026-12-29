@@ -965,8 +965,13 @@ std::vector<ConPtySessionSummary> ConPtySessionManager::list_sessions() const {
 
 namespace {
 struct IpcControlBlock {
+#if defined(_WIN32)
     volatile long req_seq;
     volatile long ack_seq;
+#else
+    volatile int32_t req_seq;
+    volatile int32_t ack_seq;
+#endif
     uint32_t      resp_opcode;
     uint32_t      resp_len;
 };

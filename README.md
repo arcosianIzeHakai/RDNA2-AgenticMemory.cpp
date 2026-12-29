@@ -11,7 +11,8 @@
 [![Tests](https://img.shields.io/badge/ctest-421%2F424%20(%23188%20skipped)-brightgreen)](docs/releases/v0.2.8-windows-hip.md)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[**Download v1.1.0**](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/download/v1.1.0-RDNA2-Runtime/RDNA2-16GB-Windows-HIP-gfx1030-v1.1.0.zip) ·
+[**Download v1.1.0 (Windows)**](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/download/v1.1.0-RDNA2-Runtime/RDNA2-16GB-Windows-HIP-gfx1030-v1.1.0.zip) ·
+[**Linux Tarball**](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/download/v1.1.0-RDNA2-Runtime/RDNA2-16GB-Linux-HIP-gfx1030-v1.1.0.tar.gz) ·
 [**Quick Start**](#quick-start) ·
 [**Features**](#features) ·
 [**Performance**](#measured-performance) ·

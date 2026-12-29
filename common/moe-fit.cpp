@@ -34,7 +34,11 @@
 #endif
 
 #if defined(_M_X64) || defined(__x86_64__) || defined(_M_IX86) || defined(__i386__)
+#if defined(_WIN32)
 #include <intrin.h>
+#else
+#include <cpuid.h>
+#endif
 #define MOE_FIT_X86 1
 #else
 #define MOE_FIT_X86 0
@@ -279,7 +283,13 @@ std::string cpu_brand_string() {
     char brand[49] = {0};
     for (int i = 0; i < 3; ++i) {
         int regs[4] = {0};
+#if defined(_WIN32)
         __cpuid(regs, 0x80000002 + i);
+#else
+        unsigned int u[4] = {0, 0, 0, 0};
+        __get_cpuid(0x80000002u + (unsigned int) i, &u[0], &u[1], &u[2], &u[3]);
+        std::memcpy(regs, u, sizeof(regs));
+#endif
         std::memcpy(brand + 16*i, regs, 16);
     }
     std::string s(brand);

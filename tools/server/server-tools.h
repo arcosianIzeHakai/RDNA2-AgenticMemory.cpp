@@ -107,10 +107,10 @@ std::string trusted_value(const J & params, const char * trusted, const char * l
                           const char * fallback) {
     if (params.is_object()) {
         if (params.contains(trusted) && params.at(trusted).is_string() &&
-                !params.at(trusted).get<std::string>().empty())
-            return params.at(trusted).get<std::string>();
+                !params.at(trusted).template get<std::string>().empty())
+            return params.at(trusted).template get<std::string>();
         if (params.contains(legacy) && params.at(legacy).is_string())
-            return params.at(legacy).get<std::string>();
+            return params.at(legacy).template get<std::string>();
     }
     return fallback;
 }
