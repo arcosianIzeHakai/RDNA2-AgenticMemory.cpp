@@ -128,6 +128,7 @@ Benchmark host: **RX 6800 XT · Ryzen 7 7800X3D · 16 GB DDR5-5200 · Windows ·
 | [Build from Source](docs/build-windows-hip.md) | Windows HIP / ROCm 10.2 build and patch provenance |
 | [Measured Metrics](docs/rdna2/metrics-2026-12-21.md) | Full benchmark table and SVG charts |
 | [SSD Streaming](docs/ssd-streaming.md) · [Cache Limits](docs/auto-ssd-limitations.md) | Storage pipeline and checkpoint-quantized prefix reuse |
+| [Quant Kernels vs Baseline](docs/rdna2/quant-kernels-vs-baseline.md) | Exact per-fix benefits, measured tok/s / µs / VRAM / PPL deltas, zero-bloat VGPR proof, and rejected `no_go` experiments vs baseline `llama.cpp` RDNA2 |
 | [v1.1.0 Release Notes](docs/releases/v1.1.0-windows-hip.md) | Latest release: native `gfx1030` quant formats (`IQ1_M` MMQ, `F8_E5M2`, `FITQ2`, `QTIP`, `AQLM`, `PTQ1_0`/`PQ2_0`/`TQ1_0`/`TQ2_0`), `MUL_MAT_ID` `n=8` cliff fixes (`1.86×–2.93×`), 16 MiB Windows stack fix, and non-recursive secret redaction |
 | [v1.0.0 Release Notes](docs/releases/v1.0.0-windows-hip.md) | Previous release: full `v0.2.7.1 → v1.0.0` notes — Q8_0 FA fix (+38% @ 64K), DFlash2 Q8_0, streaming MoE, concurrent CPU Kokoro 54-voice TTS + Whisper Q8_0 STT, Voice Chat bar, Argus/Round Table steering, 26-file reliability audit hardening |
 | [v0.2.9 Release Notes](docs/releases/v0.2.9-windows-hip.md) | Pre-1.0 milestone: concurrent offline CPU voice loop, steering op, Voice Chat bar, and audit hardening |
