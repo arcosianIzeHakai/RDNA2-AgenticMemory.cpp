@@ -99,6 +99,22 @@ void quantize_row_f8_e4m3(const float * GGML_RESTRICT x, void * GGML_RESTRICT y,
     quantize_row_f8_e4m3_ref(x, y, k);
 }
 
+void quantize_row_f8_e5m2(const float * GGML_RESTRICT x, void * GGML_RESTRICT y, int64_t k) {
+    quantize_row_f8_e5m2_ref(x, y, k);
+}
+
+void quantize_row_fitq2(const float * GGML_RESTRICT x, void * GGML_RESTRICT y, int64_t k) {
+    quantize_row_fitq2_ref(x, y, k);
+}
+
+void quantize_row_qtip(const float * GGML_RESTRICT x, void * GGML_RESTRICT y, int64_t k) {
+    quantize_row_qtip_ref(x, y, k);
+}
+
+void quantize_row_aqlm(const float * GGML_RESTRICT x, void * GGML_RESTRICT y, int64_t k) {
+    quantize_row_aqlm_ref(x, y, k);
+}
+
 //
 // 2-6 bit quantization in super-blocks
 //
@@ -545,6 +561,87 @@ void ggml_vec_dot_f8_e4m3_f32_generic(int n, float * GGML_RESTRICT s, size_t bs,
 #endif
     for (; pos < n; ++pos) {
         sumf += ggml_table_f32_f8_e4m3[x[pos].bits] * y[pos];
+    }
+    *s = sumf;
+}
+
+void ggml_vec_dot_f8_e5m2_f32_generic(int n, float * GGML_RESTRICT s, size_t bs, const void * GGML_RESTRICT vx, size_t bx, const void * GGML_RESTRICT vy, size_t by, int nrc) {
+    assert(nrc == 1);
+    UNUSED(nrc); UNUSED(bx); UNUSED(by); UNUSED(bs);
+    const ggml_fp8_e5m2_t * GGML_RESTRICT x = vx;
+    const float * GGML_RESTRICT y = vy;
+    float sumf = 0.0f;
+    for (int pos = 0; pos < n; ++pos) {
+        sumf += ggml_f8_e5m2_to_fp32(x[pos].bits) * y[pos];
+    }
+    *s = sumf;
+}
+
+void ggml_vec_dot_f8_e5m2_f32(int n, float * GGML_RESTRICT s, size_t bs, const void * GGML_RESTRICT vx, size_t bx, const void * GGML_RESTRICT vy, size_t by, int nrc) {
+    ggml_vec_dot_f8_e5m2_f32_generic(n, s, bs, vx, bx, vy, by, nrc);
+}
+
+void ggml_vec_dot_fitq2_q8_0(int n, float * GGML_RESTRICT s, size_t bs, const void * GGML_RESTRICT vx, size_t bx, const void * GGML_RESTRICT vy, size_t by, int nrc) {
+    assert(nrc == 1);
+    UNUSED(nrc); UNUSED(bx); UNUSED(by); UNUSED(bs);
+    const int nb = n / QK_FITQ2;
+    const block_fitq2 * GGML_RESTRICT x = vx;
+    const block_q8_0  * GGML_RESTRICT y = vy;
+    float sumf = 0.0f;
+    for (int i = 0; i < nb; ++i) {
+        int sumi = 0;
+        for (int j = 0; j < QK_FITQ2 / 2; ++j) {
+            const uint8_t q = x[i].qs[j];
+            sumi += (int) ggml_fitq2_lut[q & 0x0F] * (int) y[i].qs[2*j + 0];
+            sumi += (int) ggml_fitq2_lut[q >> 4]   * (int) y[i].qs[2*j + 1];
+        }
+        sumf += (float) sumi * (GGML_CPU_FP16_TO_FP32(x[i].d) * GGML_CPU_FP16_TO_FP32(y[i].d));
+    }
+    *s = sumf;
+}
+
+void ggml_vec_dot_qtip_q8_0(int n, float * GGML_RESTRICT s, size_t bs, const void * GGML_RESTRICT vx, size_t bx, const void * GGML_RESTRICT vy, size_t by, int nrc) {
+    assert(nrc == 1);
+    UNUSED(nrc); UNUSED(bx); UNUSED(by); UNUSED(bs);
+    const int nb = n / QK_QTIP;
+    const block_qtip * GGML_RESTRICT x = vx;
+    const block_q8_0 * GGML_RESTRICT y = vy;
+    float sumf = 0.0f;
+    for (int i = 0; i < nb; ++i) {
+        int sumi = 0;
+        int st = (x[i].qs[QK_QTIP/2 - 1] >> 4) & 0x0F;
+        for (int j = 0; j < QK_QTIP / 2; ++j) {
+            const uint8_t b = x[i].qs[j];
+            const int e0 = b & 0x0F;
+            const int e1 = b >> 4;
+            sumi += (int) ggml_qtip_lut_val(st, e0) * (int) y[i].qs[2*j + 0];
+            st = ((st << 1) ^ e0) & 0x0F;
+            sumi += (int) ggml_qtip_lut_val(st, e1) * (int) y[i].qs[2*j + 1];
+            st = ((st << 1) ^ e1) & 0x0F;
+        }
+        sumf += (float) sumi * (GGML_CPU_FP16_TO_FP32(x[i].d) * GGML_CPU_FP16_TO_FP32(y[i].d));
+    }
+    *s = sumf;
+}
+
+void ggml_vec_dot_aqlm_q8_0(int n, float * GGML_RESTRICT s, size_t bs, const void * GGML_RESTRICT vx, size_t bx, const void * GGML_RESTRICT vy, size_t by, int nrc) {
+    assert(nrc == 1);
+    UNUSED(nrc); UNUSED(bx); UNUSED(by); UNUSED(bs);
+    const int nb = n / QK_AQLM;
+    const block_aqlm * GGML_RESTRICT x = vx;
+    const block_q8_0 * GGML_RESTRICT y = vy;
+    float sumf = 0.0f;
+    for (int i = 0; i < nb; ++i) {
+        int sumi = 0;
+        for (int g = 0; g < QK_AQLM / 4; ++g) {
+            const int c0 = x[i].cb0[g];
+            const int c1 = x[i].cb1[g];
+            for (int l = 0; l < 4; ++l) {
+                const int w = (int) ggml_aqlm_cb0_val(c0, l) + (int) ggml_aqlm_cb1_val(c1, l);
+                sumi += w * (int) y[i].qs[4*g + l];
+            }
+        }
+        sumf += (float) sumi * (GGML_CPU_FP16_TO_FP32(x[i].d) * GGML_CPU_FP16_TO_FP32(y[i].d));
     }
     *s = sumf;
 }

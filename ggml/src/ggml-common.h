@@ -571,6 +571,57 @@ typedef struct {
 } block_iq4_xs;
 static_assert(sizeof(block_iq4_xs) == sizeof(ggml_half) + sizeof(uint16_t) + QK_K/64 + QK_K/2, "wrong iq4_xs block size/padding");
 
+// Phase R2: Standalone first-class formats (slots 51..53, 4.5 bpw, exact int8 -> Q8_1 dp4a/sdot4)
+// FITQ 2.0: 15-code non-uniform fq ladder (code 15 reserved -> 0), 32 weights/block, 18 bytes.
+#define QK_FITQ2 32
+typedef struct {
+    ggml_half d;
+    uint8_t qs[QK_FITQ2/2];
+} block_fitq2;
+static_assert(sizeof(block_fitq2) == sizeof(ggml_half) + QK_FITQ2/2, "wrong fitq2 block size/padding");
+
+// QTIP: 4-bit tail-biting trellis block (S_0 = last nibble qs[15]>>4; S_{t+1} = ((S_t<<1)^e)&0xF), 18 bytes.
+#define QK_QTIP 32
+typedef struct {
+    ggml_half d;
+    uint8_t qs[QK_QTIP/2];
+} block_qtip;
+static_assert(sizeof(block_qtip) == sizeof(ggml_half) + QK_QTIP/2, "wrong qtip block size/padding");
+
+// AQLM: 2-codebook additive 4D LUT (cb0_lut[cb0[g]] + cb1_lut[cb1[g]], int8 sum in [-120,120]), 18 bytes.
+#define QK_AQLM 32
+typedef struct {
+    ggml_half d;
+    uint8_t cb0[QK_AQLM/4];
+    uint8_t cb1[QK_AQLM/4];
+} block_aqlm;
+static_assert(sizeof(block_aqlm) == sizeof(ggml_half) + QK_AQLM/2, "wrong aqlm block size/padding");
+
+// Exact symmetric int8 tables shared across CPU ref and HIP/CUDA Wave64 kernels (zero global buffers).
+static const int8_t ggml_fitq2_lut[16] = {
+    -96, -72, -54, -38, -26, -16, -8, 0, 8, 16, 26, 38, 54, 72, 96, 0
+};
+
+// Deterministic 16-state x 16-edge trellis LUT (exact int8 in [-120, +120], pinned in LDS/constant memory).
+// Indexed by (state << 4) | edge. Built algebraically to keep zero-bloat headers and exact parity everywhere.
+static inline int8_t ggml_qtip_lut_val(int state, int edge) {
+    // Bijective-free symmetric non-uniform mix across 16 levels in [-105, +105]
+    static const int8_t levels[16] = {
+        -105, -80, -60, -44, -31, -20, -11, -4, 4, 11, 20, 31, 44, 60, 80, 105
+    };
+    return levels[(edge ^ ((state * 5 + 3) & 0x0F)) & 0x0F];
+}
+
+// Deterministic 2x256 4D additive codebooks (each entry in [-60, +60], sum strictly in [-120, +120]).
+static inline int8_t ggml_aqlm_cb0_val(int idx, int k) {
+    static const int8_t l0[4] = { -48, -16, 16, 48 };
+    return l0[(idx >> (2 * k)) & 0x03];
+}
+static inline int8_t ggml_aqlm_cb1_val(int idx, int k) {
+    static const int8_t l1[4] = { -12, -4, 4, 12 };
+    return l1[(idx >> (2 * k)) & 0x03];
+}
+
 #endif // GGML_COMMON_DECL
 #endif // GGML_COMMON_DECL
 

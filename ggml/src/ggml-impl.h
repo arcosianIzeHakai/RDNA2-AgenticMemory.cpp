@@ -678,6 +678,51 @@ static inline uint8_t ggml_fp32_to_f8_e4m3(float x) {
     return sign | (uint8_t) (encoded_exp << 3) | (uint8_t) encoded_man;
 }
 
+// OCP FP8 E5M2: 1 sign, 5 exp (bias 15), 2 mantissa; range 2^-14 (subnormal 2^-16) to 57344.
+static inline float ggml_f8_e5m2_to_fp32(uint8_t x) {
+    const uint32_t sign = (uint32_t) (x & 0x80) << 24;
+    const uint32_t exp  = (x >> 2) & 0x1F;
+    const uint32_t man  = x & 0x03;
+    if (exp == 0x1F) {
+        return fp32_from_bits(sign | 0x7F800000u | (man << 21)); // inf if man==0, NaN otherwise
+    }
+    if (exp == 0) {
+        const float val = (float) man * (1.0f / 65536.0f); // man * 2^-16
+        return fp32_from_bits(fp32_to_bits(val) | sign);
+    }
+    return fp32_from_bits(sign | ((exp + 112) << 23) | (man << 21));
+}
+
+// Supports saturating conversion; infinities and overflow clamp to +/-57344.
+static inline uint8_t ggml_fp32_to_f8_e5m2(float x) {
+    const uint8_t sign = signbit(x) ? 0x80 : 0;
+    x = fabsf(x);
+    if (isnan(x)) {
+        return 0x7F;
+    }
+    if (x == 0.0f) {
+        return sign;
+    }
+    if (isinf(x) || x >= 57344.0f) {
+        return sign | 0x7B; // max finite E5M2 (57344)
+    }
+    if (x < 0.00006103515625f) { // 2^-14
+        return sign | (uint8_t) ggml_round_to_nearest_even(x * 65536.0f);
+    }
+    int exp;
+    const float mantissa = frexpf(x, &exp) * 2.0f;
+    int encoded_exp = exp + 14;
+    int encoded_man = ggml_round_to_nearest_even((mantissa - 1.0f) * 4.0f);
+    if (encoded_man == 4) {
+        encoded_man = 0;
+        encoded_exp++;
+    }
+    if (encoded_exp >= 31) {
+        return sign | 0x7B;
+    }
+    return sign | (uint8_t) (encoded_exp << 2) | (uint8_t) encoded_man;
+}
+
 /**
  * Converts brain16 to float32.
  *

@@ -1202,6 +1202,57 @@ static __host__ __device__ __forceinline__ uint8_t ggml_cuda_fp32_to_f8_e4m3(flo
 #endif // defined(FP8_AVAILABLE) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
 }
 
+static __host__ __device__ __forceinline__ float ggml_cuda_f8_e5m2_to_fp32(uint8_t x) {
+#if !defined(__CUDA_ARCH__) && !defined(__HIP_DEVICE_COMPILE__) && !defined(__MUSA_ARCH__)
+    return ggml_f8_e5m2_to_fp32(x);
+#else
+    const uint32_t exp = (x >> 2) & 0x1F;
+    const uint32_t man = x & 0x03;
+    float value;
+    if (exp == 0x1F) {
+        value = man == 0 ? INFINITY : NAN;
+    } else if (exp == 0) {
+        value = ldexpf((float) man, -16);
+    } else {
+        value = ldexpf(1.0f + (float) man * 0.25f, (int) exp - 15);
+    }
+    return (x & 0x80) ? -value : value;
+#endif
+}
+
+static __host__ __device__ __forceinline__ uint8_t ggml_cuda_fp32_to_f8_e5m2(float x) {
+#if !defined(__CUDA_ARCH__) && !defined(__HIP_DEVICE_COMPILE__) && !defined(__MUSA_ARCH__)
+    return ggml_fp32_to_f8_e5m2(x);
+#else
+    const uint8_t sign = signbit(x) ? 0x80 : 0;
+    x = fabsf(x);
+    if (isnan(x)) {
+        return 0x7F;
+    }
+    if (x == 0.0f) {
+        return sign;
+    }
+    if (isinf(x) || x >= 57344.0f) {
+        return sign | 0x7B;
+    }
+    if (x < 0.00006103515625f) {
+        return sign | (uint8_t) __float2int_rn(x * 65536.0f);
+    }
+    int exp;
+    const float mantissa = frexpf(x, &exp) * 2.0f;
+    int encoded_exp = exp + 14;
+    int encoded_man = __float2int_rn((mantissa - 1.0f) * 4.0f);
+    if (encoded_man == 4) {
+        encoded_man = 0;
+        encoded_exp++;
+    }
+    if (encoded_exp >= 31) {
+        return sign | 0x7B;
+    }
+    return sign | (uint8_t) (encoded_exp << 2) | (uint8_t) encoded_man;
+#endif
+}
+
 static __device__ __forceinline__ uint8_t ggml_cuda_fp32_to_ue4m3(float x) {
 #if defined(BLACKWELL_MMA_AVAILABLE) // This is used for NVFP4 subblock scale quantizations only
     if (!(x > 0.0f)) {

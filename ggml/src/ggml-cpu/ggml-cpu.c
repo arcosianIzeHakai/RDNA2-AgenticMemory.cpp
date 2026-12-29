@@ -353,6 +353,30 @@ static const struct ggml_type_traits_cpu type_traits_cpu[GGML_TYPE_COUNT] = {
         .vec_dot_type             = GGML_TYPE_F32,
         .nrows                    = 1,
     },
+    [GGML_TYPE_F8_E5M2] = {
+        .from_float               = quantize_row_f8_e5m2,
+        .vec_dot                  = ggml_vec_dot_f8_e5m2_f32,
+        .vec_dot_type             = GGML_TYPE_F32,
+        .nrows                    = 1,
+    },
+    [GGML_TYPE_FITQ2] = {
+        .from_float               = quantize_row_fitq2,
+        .vec_dot                  = ggml_vec_dot_fitq2_q8_0,
+        .vec_dot_type             = GGML_TYPE_Q8_0,
+        .nrows                    = 1,
+    },
+    [GGML_TYPE_QTIP] = {
+        .from_float               = quantize_row_qtip,
+        .vec_dot                  = ggml_vec_dot_qtip_q8_0,
+        .vec_dot_type             = GGML_TYPE_Q8_0,
+        .nrows                    = 1,
+    },
+    [GGML_TYPE_AQLM] = {
+        .from_float               = quantize_row_aqlm,
+        .vec_dot                  = ggml_vec_dot_aqlm_q8_0,
+        .vec_dot_type             = GGML_TYPE_Q8_0,
+        .nrows                    = 1,
+    },
     [GGML_TYPE_Q2_K] = {
         .from_float               = quantize_row_q2_K,
         .vec_dot                  = ggml_vec_dot_q2_K_q8_K,

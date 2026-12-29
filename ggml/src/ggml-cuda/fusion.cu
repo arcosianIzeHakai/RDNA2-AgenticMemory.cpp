@@ -43,6 +43,12 @@ static bool ggml_cuda_should_fuse_mul_mat(const ggml_tensor * ffn_up,
         return false;
     }
 
+    // Phase R2: FITQ2 / QTIP / AQLM compile into isolated standalone TUs (not mmvq.cu).
+    const ggml_type up_type = ffn_up->src[0]->type;
+    if (up_type == GGML_TYPE_FITQ2 || up_type == GGML_TYPE_QTIP || up_type == GGML_TYPE_AQLM) {
+        return false;
+    }
+
     const bool is_mul_mat     = ffn_up->op == GGML_OP_MUL_MAT     && ffn_gate->op == GGML_OP_MUL_MAT     && glu->op == GGML_OP_GLU;
     const bool is_mul_mat_id  = ffn_up->op == GGML_OP_MUL_MAT_ID  && ffn_gate->op == GGML_OP_MUL_MAT_ID  && glu->op == GGML_OP_GLU;
 
@@ -158,6 +164,11 @@ bool ggml_cuda_should_fuse_mul_mat_vec_q(const ggml_tensor * tensor, const ggml_
     ggml_tensor *       src0 = tensor->src[0];
     ggml_tensor *       src1 = tensor->src[1];
     const ggml_tensor * dst  = tensor;
+
+    // Phase R2: standalone isolated TUs are not handled by mmvq.cu.
+    if (src0->type == GGML_TYPE_FITQ2 || src0->type == GGML_TYPE_QTIP || src0->type == GGML_TYPE_AQLM) {
+        return false;
+    }
 
     const auto bad_padding_clear = [](const ggml_tensor * w) {
         return ggml_backend_buffer_get_usage(w->buffer) == GGML_BACKEND_BUFFER_USAGE_COMPUTE &&

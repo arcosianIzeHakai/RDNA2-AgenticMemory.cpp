@@ -209,6 +209,7 @@ extern "C" {
     GGML_API void        ggml_fp32_to_bf16_row(const float *, ggml_bf16_t *, int64_t);
 
     typedef struct { uint8_t bits; } ggml_fp8_e4m3_t;
+    typedef struct { uint8_t bits; } ggml_fp8_e5m2_t;
 
     struct ggml_object;
     struct ggml_context;
@@ -272,6 +273,10 @@ extern "C" {
         GGML_TYPE_PQ2_0   = 142, // ternary, group 128 (upstream Q2_0 is group 64)
         GGML_TYPE_PTQ1_0  = 143, // ternary, group 128, trits packed base-3, five per byte
         GGML_TYPE_F8_E4M3 = 49, // upstream GGUF id 43 is mapped at the file boundary
+        GGML_TYPE_F8_E5M2 = 50, // OCP FP8 E5M2 (1/5/2, direct FP32 FMA)
+        GGML_TYPE_FITQ2   = 51, // FITQ 2.0 15-code non-uniform fq ladder (4.5 bpw, int8 dp4a)
+        GGML_TYPE_QTIP    = 52, // QTIP 4-bit tail-biting trellis (4.5 bpw, int8 dp4a)
+        GGML_TYPE_AQLM    = 53, // AQLM 2-codebook additive 4D LUT (4.5 bpw, int8 dp4a)
         GGML_TYPE_COUNT   = 144,
     };
 
@@ -351,6 +356,10 @@ extern "C" {
         GGML_FTYPE_MOSTLY_PQ2_0   = 128, // except 1d tensors (Prism-private group-128 Q2_0)
         GGML_FTYPE_MOSTLY_PTQ1_0  = 129, // except 1d tensors (Prism-private group-128 ternary)
         GGML_FTYPE_MOSTLY_F8_E4M3 = 29, // except 1d tensors
+        GGML_FTYPE_MOSTLY_F8_E5M2 = 30, // except 1d tensors
+        GGML_FTYPE_MOSTLY_FITQ2   = 31, // except 1d tensors
+        GGML_FTYPE_MOSTLY_QTIP    = 32, // except 1d tensors
+        GGML_FTYPE_MOSTLY_AQLM    = 33, // except 1d tensors
     };
 
     // available tensor operations:

@@ -43,6 +43,7 @@
 #include "ggml-cuda/mmvf.cuh"
 #include "ggml-cuda/mmvq.cuh"
 #include "ggml-cuda/mmvdq.cuh"
+#include "ggml-cuda/r2-standalone-formats.cuh"
 #include "ggml-cuda/rdna2-autotune.cuh"
 #include "ggml-cuda/norm.cuh"
 #include "ggml-cuda/opt-step-adamw.cuh"
@@ -2314,6 +2315,21 @@ static bool ggml_cuda_mul_mat(ggml_backend_cuda_context & ctx, const ggml_tensor
         return false;
     }
 
+    // Phase R2/R3: Isolated standalone translation units for FITQ 2.0, QTIP, AQLM.
+    // Zero impact on Q8_0 / IQ4_XS kernels.
+    if (src0->type == GGML_TYPE_FITQ2 && src1->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32) {
+        ggml_cuda_fitq2_mul_mat(ctx, src0, src1, nullptr, dst, false, nullptr);
+        return false;
+    }
+    if (src0->type == GGML_TYPE_QTIP && src1->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32) {
+        ggml_cuda_qtip_mul_mat(ctx, src0, src1, nullptr, dst, false, nullptr);
+        return false;
+    }
+    if (src0->type == GGML_TYPE_AQLM && src1->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32) {
+        ggml_cuda_aqlm_mul_mat(ctx, src0, src1, nullptr, dst, false, nullptr);
+        return false;
+    }
+
     // mmvq and mmq can fold the weight scale (src[2]) into their epilogue for NVFP4 per-tensor scales, few-row mmq for F8_E4M3
     const bool scale_fold = ggml_get_src_scale(dst, 0) != NULL &&
         (src0->type == GGML_TYPE_NVFP4 || src0->type == GGML_TYPE_F8_E4M3) && ggml_nelements(ggml_get_src_scale(dst, 0)) == 1;
@@ -2453,6 +2469,9 @@ static bool ggml_cuda_mul_mat_id_needs_sync(const ggml_tensor * dst, const int c
     if ((src1->type != GGML_TYPE_F32 && src1->type != GGML_TYPE_BF16) || dst->type != GGML_TYPE_F32) {
         return true;
     }
+    if ((src0->type == GGML_TYPE_FITQ2 || src0->type == GGML_TYPE_QTIP || src0->type == GGML_TYPE_AQLM) && src1->type == GGML_TYPE_F32) {
+        return false;
+    }
 
     if (dst->ne[2] <= MMVQ_MAX_BATCH_SIZE) {
         if (ggml_is_quantized(src0->type)) {
@@ -2488,6 +2507,19 @@ static bool ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor * 
     GGML_ASSERT(src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_BF16);
     GGML_ASSERT(dst->type  == GGML_TYPE_F32);
 
+    if (src0->type == GGML_TYPE_FITQ2 && src1->type == GGML_TYPE_F32) {
+        ggml_cuda_fitq2_mul_mat(ctx, src0, src1, ids, dst, false, nullptr);
+        return false;
+    }
+    if (src0->type == GGML_TYPE_QTIP && src1->type == GGML_TYPE_F32) {
+        ggml_cuda_qtip_mul_mat(ctx, src0, src1, ids, dst, false, nullptr);
+        return false;
+    }
+    if (src0->type == GGML_TYPE_AQLM && src1->type == GGML_TYPE_F32) {
+        ggml_cuda_aqlm_mul_mat(ctx, src0, src1, ids, dst, false, nullptr);
+        return false;
+    }
+
     GGML_TENSOR_BINARY_OP_LOCALS
 
     const int cc        = ggml_cuda_info().devices[ggml_cuda_get_device()].cc;
@@ -2512,13 +2544,21 @@ static bool ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor * 
         if (!use_mmq_few && ne2 <= MMVQ_MAX_BATCH_SIZE) {
             if (ggml_is_quantized(src0->type)) {
                 int mmvq_mmid_max = get_mmvq_mmid_max_batch(src0->type, cc);
-                if (GGML_CUDA_CC_IS_RDNA2(cc) && src0->type == GGML_TYPE_Q8_0 &&
-                        ne2 > 1 && ne02 > 0 && ne2 * ids->ne[0] >= ne02 &&
+                if (GGML_CUDA_CC_IS_RDNA2(cc) &&
+                        ne2 > 1 && ne02 > 0 &&
                         ggml_cuda_should_use_mmq(src0->type, cc, ne12, /*n_experts=*/ne02)) {
-                    // Measured on RX 6800 XT across generic Q8_0 MoE shapes (Phase 3):
-                    // when average tokens/expert >= 1.0 (ne2 * k >= n_experts), MMQ beats MMVQ
-                    // by +8.8% (1.0), +41.9% (1.5), and +88.6% (2.0); below 1.0 MMVQ wins.
-                    mmvq_mmid_max = 0;
+                    // Phase R1: measured on RX 6800 XT (gfx1030):
+                    // At n=8 (avg_tpe=1.0), MMQ regresses 1.84x-3.26x vs MMVQ for all three types:
+                    //   q4_0:   33.01 us (n=7) -> 106.50 us (n=8) [3.23x cliff]
+                    //   iq4_xs: 40.77 us (n=7) -> 132.97 us (n=8) [3.26x cliff]
+                    //   q8_0:   56.06 us (n=7) -> 120.18 us (n=8 pre-fix) / 65.14 us (n=8 post-fix)
+                    // Keep all three on MMVQ until avg_tpe >= 2.0 (min_tpe_x2 = 4).
+                    constexpr int64_t min_tpe_x2 = 4; // 2.0 tokens/expert
+                    if (src0->type == GGML_TYPE_Q8_0 || src0->type == GGML_TYPE_Q4_0 || src0->type == GGML_TYPE_IQ4_XS) {
+                        if (2 * ne2 * ids->ne[0] >= ne02 * min_tpe_x2) {
+                            mmvq_mmid_max = 0;
+                        }
+                    }
                 }
                 if (ne2 <= mmvq_mmid_max) {
                     const bool fold = scale_fold && ggml_cuda_should_fuse_mul_mat_vec_q(dst);
@@ -4795,6 +4835,13 @@ static bool ggml_backend_cuda_device_supports_op(ggml_backend_dev_t dev, const g
                     case GGML_TYPE_MXFP4:
                     case GGML_TYPE_NVFP4:
                     case GGML_TYPE_F8_E4M3:
+                    case GGML_TYPE_F8_E5M2:
+                        return true;
+                    case GGML_TYPE_FITQ2:
+                    case GGML_TYPE_QTIP:
+                    case GGML_TYPE_AQLM:
+                        return b->type == GGML_TYPE_F32 && op->type == GGML_TYPE_F32 &&
+                               op->src[0]->ne[0] % 32 == 0;
                     case GGML_TYPE_Q2_K:
                     case GGML_TYPE_Q3_K:
                     case GGML_TYPE_Q4_K:
@@ -4863,6 +4910,7 @@ static bool ggml_backend_cuda_device_supports_op(ggml_backend_dev_t dev, const g
                     case GGML_TYPE_Q2_1:
                     case GGML_TYPE_Q8_0:
                     case GGML_TYPE_F8_E4M3:
+                    case GGML_TYPE_F8_E5M2:
                     case GGML_TYPE_Q2_K:
                     case GGML_TYPE_Q3_K:
                     case GGML_TYPE_Q4_K:
@@ -4917,7 +4965,7 @@ static bool ggml_backend_cuda_device_supports_op(ggml_backend_dev_t dev, const g
                 }
                 return (
                            (
-                               (op->type == GGML_TYPE_F32 || op->type == GGML_TYPE_F16 || op->type == GGML_TYPE_BF16 || op->type == GGML_TYPE_F8_E4M3 ||
+                               (op->type == GGML_TYPE_F32 || op->type == GGML_TYPE_F16 || op->type == GGML_TYPE_BF16 || op->type == GGML_TYPE_F8_E4M3 || op->type == GGML_TYPE_F8_E5M2 ||
                                op->type == GGML_TYPE_Q4_0 || op->type == GGML_TYPE_Q4_1 || op->type == GGML_TYPE_Q5_0 ||
                                op->type == GGML_TYPE_Q5_1 || op->type == GGML_TYPE_Q6_0 || op->type == GGML_TYPE_Q6_1 ||
                                op->type == GGML_TYPE_Q3_0 || op->type == GGML_TYPE_Q3_1 || op->type == GGML_TYPE_Q2_0S ||
@@ -4948,6 +4996,16 @@ static bool ggml_backend_cuda_device_supports_op(ggml_backend_dev_t dev, const g
                     return true;
                 }
                 if (src0_type == GGML_TYPE_F8_E4M3 && src1_type == GGML_TYPE_F32) {
+                    return true;
+                }
+                if (src0_type == GGML_TYPE_F8_E5M2 && src1_type == GGML_TYPE_F8_E5M2) {
+                    return true;
+                }
+                if ((src0_type == GGML_TYPE_F32 || src0_type == GGML_TYPE_F16 || src0_type == GGML_TYPE_BF16) &&
+                    src1_type == GGML_TYPE_F8_E5M2) {
+                    return true;
+                }
+                if (src0_type == GGML_TYPE_F8_E5M2 && src1_type == GGML_TYPE_F32) {
                     return true;
                 }
                 if ((src0_type == GGML_TYPE_F32 || src0_type == GGML_TYPE_BF16 || src0_type == GGML_TYPE_F16) &&
