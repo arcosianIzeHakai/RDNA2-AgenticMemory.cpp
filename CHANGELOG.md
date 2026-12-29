@@ -1,8 +1,8 @@
 # Changelog
 
-## RDNA2 Windows HIP runtime v0.2.8 (Local Draft — Unpublished) - RDNA2 Q8_0 FlashAttention fix (+38% @ 64K), DFlash2 Q8_0 speculative decode, 64-tool chat latency cut, Group A defaults, MCP/voice/watcher fixes, and compat/vision/media/Argus fixes
+## RDNA2 Windows HIP runtime v0.2.8 (Packaged Locally — Unpublished) - RDNA2 Q8_0 FlashAttention fix (+38% @ 64K), DFlash2 Q8_0 speculative decode, 64-tool chat latency cut, Group A defaults, MCP/voice/watcher fixes, PQ2_0 HIP guard, and compat/vision/media/Argus fixes
 
-> **Status:** Working-tree candidate only (`UNPUBLISHED`, no commit/push/tag/package). Base: `v0.2.7.1-RDNA2-Runtime` (`6803482c3`).
+> **Status:** Packaged & strictly validated locally (`release\v0.2.8`, build commit `1e5fb3ad6`, build `14499`, `embedded_build_dirty=false`, packaging commit `cecc8b108`, ZIP `1f882eefd37fefffbc76d7439cc496d9214dc03324d1091c735bf406a46478bd`, `623` files, `release_gate: owner_accepted`, `strict_storage_gate_passed: false`). **NOT pushed, tagged, or published.** Base: `v0.2.7.1-RDNA2-Runtime` (`6803482c3`).
 
 - **Kernel Work & Runtime Extensions (`evidence/v028-kernel-work/summary.json`, Phases 0–9):**
   - **Phase 1 (`GGML_CUDA_FA_QUANTS` fix):** `build/runtime-prod-hip/CMakeCache.txt` omitted `q8_0-q8_0`, `q8_0-q4_0`, `q8_0-q4_1`, `q4_0-q4_0`, `q4_0-q4_1`. Enabling them (`4,951/4,951` `FLASH_ATTN_EXT` PASS) lifted `Qwen3.5-9B.Q8_0` `d64k` decode `29.51 →` **`40.77 tok/s`** (**`+38.2%`**), `d24k` decode `40.22 →` **`45.30 tok/s`** (**`+12.6%`**), and `Moon-Beam-2` `pp512` **`+6.5%`**. Reverted `VEC_MAX_COLS=16` (`−3.9%` on `dflash2 d24k`) and `fattn-rdna2-tile.cuh` (`−17.3%/−29.1%` prefill; deleted).
