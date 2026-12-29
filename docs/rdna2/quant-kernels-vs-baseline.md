@@ -2,7 +2,39 @@
 
 Exact, evidence-backed breakdown of every quantization and kernel fix in **RDNA2-AgenticMemory.cpp (`v1.1.0-RDNA2-Runtime`)** compared against **baseline `llama.cpp` on AMD RDNA 2 (`gfx1030`, RX 6800 XT 16 GB, ROCm 10.2.0)**.
 
-Each item is explicitly labeled by what it actually delivers — **throughput gain**, **VRAM/context gain**, **correctness/crash fix**, **new format enablement**, or **rejected / no-go** — so format-enablement work is never misread as a free speedup, and **Invariant 1** (runtime translation parity) is kept strictly separate from **Invariant 2** (model intellect / capability).
+---
+
+## Plain-English Guide: Do I Have to Change Any Settings?
+
+**Short answer: No.** All major speedups and crash fixes in `v1.1.0` are **100% automatic**. You do not need to edit presets, type command-line flags, or be a power user. Open the launcher, pick a model, and chat.
+
+### What do `n=7`, `n=8`, `n=32`, and `n=128` mean?
+`n` is simply **how many word-pieces (tokens) the GPU processes at the same time in one step**:
+- **`n=1`:** Normal reply speed — generating 1 word-piece at a time.
+- **`n=7` / `n=8`:** Checking a small batch at once (for example, short prompts, tool calls, or verifying a draft batch).
+- **`n=32` / `n=128`:** Reading a bigger chunk of your prompt.
+
+Some modern AI models (**MoE / Mixture-of-Experts**) are split into many smaller "experts" and only wake up a few per word (for example, 4 out of 32). Before `v1.1.0`, hitting `n=8` accidentally switched the GPU from the fast **small-batch** math mode (`MMVQ`) to the slower **big-batch** math mode (`MMQ`) too early — making that step **2× to 3× slower**. **`v1.1.0` fixes that automatically.**
+
+### What happens automatically vs. what is optional?
+
+| Feature / Speedup | Do I have to do anything? | What it means in plain English |
+| --- | :---: | --- |
+| **Faster long-chat speed (`+38%` @ 64K, `+13%` @ 24K)** | **No — Automatic** | All 36 built-in presets already turn on FlashAttention and `q8_0` memory cache. The fix is baked into the GPU library. |
+| **MoE small-batch fix (`1.86×–2.93×` faster @ `n=8`)** | **No — Automatic** | Built into the GPU dispatcher. Works automatically for `Q8_0`, `Q4_0`, and `IQ4_XS` MoE models. |
+| **MoE bigger-batch speedup (`+9%` to `+89%`)** | **No — Automatic** | Built into the GPU dispatcher; kicks in automatically as batches get larger. |
+| **Long pasted-document crash fix (24K–64K)** | **No — Automatic** | Raised the Windows app stack from 1 MiB to 16 MiB so pasting huge docs no longer crashes. |
+| **Faster 64-tool chat startup (`9.9×` faster)** | **No — Automatic** | Built into the server — stops re-rendering the same tool template repeatedly. |
+| **New model format support (`PTQ1_0`, `PQ2_0`, `TQ1_0`, `TQ2_0`, `IQ1_M`, `F8_E5M2`, `FITQ2`, `QTIP`, `AQLM`)** | **No — Automatic** | If you ever download a model saved in one of those formats, your GPU can run it directly instead of crashing. They do **not** slow down or alter normal `Q8_0` models. |
+| **Smaller model files (`Q6_K` or `IQ4_XS` instead of `Q8_0`)** | *Optional — just download that file* | Same presets work as-is. On `Qwen3.5-9B`: `Q6_K` saves ~22% VRAM and runs ~24% faster (`+0.3%` perplexity loss); `IQ4_XS` saves ~46–50% VRAM and runs ~68% faster (`+2.7%` perplexity loss vs same `Q8_0` checkpoint). |
+| **4-bit conversation memory (`-ctk q4_0 -ctv q4_1`)** | *Optional setting* | Cuts conversation-history VRAM by **44%** and speeds up long chats by **+4.5% to +6.6%** with essentially the same accuracy. `q8_0/q8_0` stays the default so quality always comes first. |
+| **DFlash2 turbo decoding (`--spec-type draft-dflash2`)** | *Optional — needs matching drafter file* | **2×–4× faster** replies on normal (dense) models that fit in VRAM when paired with that model's exact small drafter `.gguf`. Keep it off for huge MoE models that spill into system RAM. |
+
+---
+
+## Technical Reference (Detailed Receipts & Measurements)
+
+Each item below is explicitly labeled by what it actually delivers — **throughput gain**, **VRAM/context gain**, **correctness/crash fix**, **new format enablement**, or **rejected / no-go** — so format-enablement work is never misread as a free speedup, and **Invariant 1** (runtime translation parity) is kept strictly separate from **Invariant 2** (model intellect / capability).
 
 ---
 
