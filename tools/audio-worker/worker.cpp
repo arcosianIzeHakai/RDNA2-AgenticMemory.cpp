@@ -845,14 +845,6 @@ static void run_generate(const std::string & id, const std::string & cmd, const 
 }
 
 static void run_transcribe(const std::string & id, const json & params) {
-    struct busy_guard {
-        ~busy_guard() {
-            g_busy = false;
-            std::lock_guard<std::mutex> l(state_mu);
-            g_stage = "idle";
-            g_job_id.clear();
-        }
-    } guard;
     try {
         audiocpp_model * model = nullptr;
         std::string task, family, backend_use;
@@ -893,46 +885,64 @@ static void run_transcribe(const std::string & id, const json & params) {
             std::lock_guard<std::mutex> sl(session_mu);
             g_active_session = session;
         }
-        struct session_guard {
-            ~session_guard() {
-                std::lock_guard<std::mutex> sl(session_mu);
-                if (g_active_session) { audiocpp_session_free(g_active_session); g_active_session = nullptr; }
+        std::string text;
+        std::string lang_out = language;
+        std::string resolved_backend_str = backend_use;
+        int resolved_device = -1;
+        bool cancelled = false;
+        double gen_s = 0.0;
+        {
+            struct session_guard {
+                ~session_guard() {
+                    std::lock_guard<std::mutex> sl(session_mu);
+                    if (g_active_session) { audiocpp_session_free(g_active_session); g_active_session = nullptr; }
+                }
+            } sg;
+            const char * resolved_backend = nullptr;
+            audiocpp_session_backend(session, &resolved_backend, &resolved_device, nullptr, nullptr);
+            if (resolved_backend) resolved_backend_str = resolved_backend;
+
+            audiocpp_request * req = audiocpp_request_create();
+            if (!req) throw std::runtime_error("audiocpp_request_create failed");
+            struct req_guard { audiocpp_request * r; ~req_guard() { audiocpp_request_free(r); } } rg{req};
+            st = audiocpp_request_set_audio(req, samples.data(), frames, sr, ch);
+            if (st != AUDIOCPP_OK) throw std::runtime_error(std::string("set_audio failed: ") + audiocpp_last_error());
+            if (!language.empty()) audiocpp_request_set_option(req, "language", language.c_str());
+
+            emit_progress(id, "transcribing", 0, 1);
+            audiocpp_result * res = nullptr;
+            st = audiocpp_session_run(session, req, &res);
+            if (st == AUDIOCPP_ERR_CANCELLED || g_cancelled.load()) {
+                if (res) audiocpp_result_free(res);
+                cancelled = true;
+            } else {
+                if (st != AUDIOCPP_OK || !res)
+                    throw std::runtime_error(std::string("audiocpp_session_run (asr) failed: ") + audiocpp_last_error());
+                struct res_guard { audiocpp_result * r; ~res_guard() { audiocpp_result_free(r); } } resg{res};
+                const char * out_text = nullptr; const char * out_lang = nullptr;
+                st = audiocpp_result_text(res, &out_text, &out_lang);
+                if (st == AUDIOCPP_OK && out_text) text = out_text;
+                if (st == AUDIOCPP_OK && out_lang) lang_out = out_lang;
+                gen_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
             }
-        } sg;
-        const char * resolved_backend = nullptr; int resolved_device = -1;
-        audiocpp_session_backend(session, &resolved_backend, &resolved_device, nullptr, nullptr);
-
-        audiocpp_request * req = audiocpp_request_create();
-        if (!req) throw std::runtime_error("audiocpp_request_create failed");
-        struct req_guard { audiocpp_request * r; ~req_guard() { audiocpp_request_free(r); } } rg{req};
-        st = audiocpp_request_set_audio(req, samples.data(), frames, sr, ch);
-        if (st != AUDIOCPP_OK) throw std::runtime_error(std::string("set_audio failed: ") + audiocpp_last_error());
-        if (!language.empty()) audiocpp_request_set_option(req, "language", language.c_str());
-
-        emit_progress(id, "transcribing", 0, 1);
-        audiocpp_result * res = nullptr;
-        st = audiocpp_session_run(session, req, &res);
-        if (st == AUDIOCPP_ERR_CANCELLED || g_cancelled.load()) {
-            if (res) audiocpp_result_free(res);
+        }
+        const json io_after = process_io_and_mem_sample();
+        {
+            std::lock_guard<std::mutex> l(state_mu);
+            g_stage = "idle";
+            g_job_id.clear();
+        }
+        g_busy = false;
+        if (cancelled) {
             emit_fail(id, "cancelled", "cancelled");
             return;
         }
-        if (st != AUDIOCPP_OK || !res)
-            throw std::runtime_error(std::string("audiocpp_session_run (asr) failed: ") + audiocpp_last_error());
-        struct res_guard { audiocpp_result * r; ~res_guard() { audiocpp_result_free(r); } } resg{res};
-
-        const char * out_text = nullptr; const char * out_lang = nullptr;
-        st = audiocpp_result_text(res, &out_text, &out_lang);
-        const std::string text = (st == AUDIOCPP_OK && out_text) ? std::string(out_text) : std::string();
-        const std::string lang_out = (st == AUDIOCPP_OK && out_lang) ? std::string(out_lang) : language;
-        const double gen_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-        const json io_after = process_io_and_mem_sample();
         emit_result(id, true, json::array(), {
             {"text", text},
             {"language", lang_out},
             {"audio_duration_seconds", audio_dur_s},
             {"generate_seconds", gen_s},
-            {"backend_resolved", resolved_backend ? std::string(resolved_backend) : backend_use},
+            {"backend_resolved", resolved_backend_str},
             {"device_resolved", resolved_device},
             {"threads", threads_use},
             {"family", family},
@@ -941,7 +951,14 @@ static void run_transcribe(const std::string & id, const json & params) {
             {"process_io_after_generate", io_after}
         });
     } catch (const std::exception & e) {
-        emit_fail(id, "runtime_error", e.what());
+        const std::string msg = e.what();
+        {
+            std::lock_guard<std::mutex> l(state_mu);
+            g_stage = "idle";
+            g_job_id.clear();
+        }
+        g_busy = false;
+        emit_fail(id, msg == "cancelled" ? "cancelled" : "runtime_error", msg);
     }
 }
 
@@ -996,6 +1013,7 @@ int main() {
             handle_load_model(id, params);
         } else if (cmd == "unload_model") {
             if (g_busy.load()) { emit_fail(id, "busy", "cannot unload while generating"); continue; }
+            if (g_task_thread.joinable()) g_task_thread.join();
             std::lock_guard<std::mutex> lk(state_mu);
             unload_locked();
             emit_result(id, true, json::array(), {{"hip_memory", hip_memory_sample()}, {"resident", false}});
