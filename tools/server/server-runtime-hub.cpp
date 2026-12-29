@@ -11718,7 +11718,7 @@ static const std::vector<runtime_op_route> & runtime_op_routes() {
                 "/v1/runtime/media/upload_reference", "/v1/runtime/media/list_references",
                 "/v1/runtime/media/attach_conversation",
                 "/v1/runtime/media/generate_image", "/v1/runtime/media/generate_video",
-                "/v1/runtime/media/generate_audio", "/v1/runtime/media/generate_speech",
+                "/v1/runtime/media/generate_audio", "/v1/runtime/media/generate_speech", "/v1/runtime/media/transcribe",
                 "/v1/runtime/media/cancel", "/v1/runtime/media/artifact",
                 "/v1/runtime/media/lease_park", "/v1/runtime/media/lease_restore",
                 "/v1/runtime/media/local_park", "/v1/runtime/media/local_restore"}) methods_by_path[p].insert("POST");
@@ -12520,6 +12520,7 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
         else if (path == "/v1/runtime/media/generate_video") result = media_gen_.submit(workspace,"video",body);
         else if (path == "/v1/runtime/media/generate_audio") result = media_gen_.submit(workspace,"audio",body);
         else if (path == "/v1/runtime/media/generate_speech") result = media_gen_.submit(workspace,"speech",body);
+        else if (path == "/v1/runtime/media/transcribe") result = media_gen_.transcribe(workspace,body);
         else result = {{"ok",false},{"error","unknown media operation"}};
         reply.status = result.value("ok",false) ? 200 : 400;
         reply.body = result.dump();
@@ -17019,6 +17020,22 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
                 role_prompt = "You are the synthesizer. Give the final answer.\nRequest: " +
                         prompt + "\nPrior:\n" + prior;
             }
+            {
+                std::lock_guard<std::mutex> sl(round_table_steer_mu_);
+                if (!round_table_steer_queue_.empty()) {
+                    const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::system_clock::now().time_since_epoch()).count();
+                    role_prompt += "\nUser steering notes (apply at this turn without resetting):";
+                    for (auto & sn : round_table_steer_queue_) {
+                        sn.applied = true;
+                        sn.applied_unix_ms = now_ms;
+                        sn.applied_at_step = static_cast<int>(answers.size());
+                        role_prompt += "\n- [" + sn.source + " " + sn.note_id + "] " + sn.text;
+                        round_table_steer_applied_.push_back(sn);
+                    }
+                    round_table_steer_queue_.clear();
+                }
+            }
             const auto step = rlm_.llm_query(role_prompt, prompt);
             answers.push_back({
                 {"role", role},
@@ -17169,6 +17186,55 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
                 body.value("conversation_id", std::string()),
                 body.value("branch_id", std::string("main")),
                 tool, body.value("args", nlohmann::json::object()), actor).dump();
+            return reply;
+        }
+        if (op == "steer") {
+            const std::string target = body.value("target", std::string("argus"));
+            const std::string text = body.value("text", std::string());
+            const std::string source = body.value("source", std::string("voice"));
+            if (text.find_first_not_of(" \t\r\n") == std::string::npos) {
+                reply.status = 400;
+                reply.body = nlohmann::json{{"ok", false}, {"error", "text is required"}}.dump();
+                return reply;
+            }
+            if (target == "round_table") {
+                std::lock_guard<std::mutex> sl(round_table_steer_mu_);
+                server_argus::steer_note n;
+                n.note_id = "rt-steer-" + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::system_clock::now().time_since_epoch()).count()) + "-" +
+                    std::to_string(round_table_steer_queue_.size() + round_table_steer_applied_.size() + 1);
+                n.target = "round_table";
+                n.text = text;
+                n.source = (source == "text") ? "text" : "voice";
+                n.queued_unix_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::system_clock::now().time_since_epoch()).count();
+                round_table_steer_queue_.push_back(n);
+                reply.body = nlohmann::json{{"ok", true}, {"note_id", n.note_id}, {"target", "round_table"},
+                    {"state", "queued"}, {"source", n.source}, {"queue_depth", round_table_steer_queue_.size()}}.dump();
+                return reply;
+            }
+            const std::string mid = body.value("mission_id", std::string());
+            auto res = argus_.steer_mission(mid, text, source);
+            reply.status = res.value("ok", false) ? 200 : 400;
+            reply.body = res.dump();
+            return reply;
+        }
+        if (op == "steer_status") {
+            const std::string target = body.value("target", std::string("argus"));
+            if (target == "round_table") {
+                std::lock_guard<std::mutex> sl(round_table_steer_mu_);
+                nlohmann::json q = nlohmann::json::array(), a = nlohmann::json::array();
+                for (const auto & n : round_table_steer_queue_)
+                    q.push_back({{"note_id", n.note_id}, {"text", n.text}, {"source", n.source}, {"queued_unix_ms", n.queued_unix_ms}, {"state", "queued"}});
+                for (const auto & n : round_table_steer_applied_)
+                    a.push_back({{"note_id", n.note_id}, {"text", n.text}, {"source", n.source}, {"queued_unix_ms", n.queued_unix_ms},
+                                 {"applied_unix_ms", n.applied_unix_ms}, {"applied_at_step", n.applied_at_step}, {"state", "applied"}});
+                reply.body = nlohmann::json{{"ok", true}, {"target", "round_table"}, {"queued", std::move(q)}, {"applied", std::move(a)}}.dump();
+                return reply;
+            }
+            auto res = argus_.steer_status(body.value("mission_id", std::string()));
+            reply.status = res.value("ok", false) ? 200 : 400;
+            reply.body = res.dump();
             return reply;
         }
         server_argus::role actor;

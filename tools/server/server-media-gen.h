@@ -53,6 +53,7 @@ public:
             const json & params, const json & scope = json::object());
     json cancel(const json & params);
     json artifact(const json & params);
+    json transcribe(const std::string & workspace, const json & params);
     // Reconciles durable job records left by an earlier process. Never
     // terminates a process by PID; the runtime's Job Objects already reap
     // children when their owner dies.

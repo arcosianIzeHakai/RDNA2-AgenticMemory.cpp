@@ -42,6 +42,8 @@ static json g_profile = nullptr;
 static json g_model_identity = nullptr;
 static std::string g_family;
 static std::string g_task;
+static std::string g_backend = "hip";
+static int g_threads = 4;
 static std::string g_job_id;
 static std::string g_stage = "idle";
 static std::atomic<bool> g_busy{false};
@@ -194,6 +196,158 @@ static std::set<std::string> model_load_options(const audiocpp_model * model) {
     return names;
 }
 
+static std::string kokoro_language_from_voice(const std::string & voice_expr) {
+    if (voice_expr.empty()) return {};
+    // Take first voice before any '+' blend or '(' weight.
+    size_t cut = voice_expr.find_first_of("+(");
+    std::string v = cut == std::string::npos ? voice_expr : voice_expr.substr(0, cut);
+    // Trim whitespace.
+    size_t a = v.find_first_not_of(" \t\r\n");
+    if (a == std::string::npos) return {};
+    size_t b = v.find_last_not_of(" \t\r\n");
+    v = v.substr(a, b - a + 1);
+    if (v.size() < 2) return {};
+    const char c0 = char(std::tolower(static_cast<unsigned char>(v[0])));
+    const char c1 = char(std::tolower(static_cast<unsigned char>(v[1])));
+    if ((c0 == 'a') && (c1 == 'f' || c1 == 'm')) return "en-us";
+    if ((c0 == 'b') && (c1 == 'f' || c1 == 'm')) return "en-gb";
+    if ((c0 == 'e') && (c1 == 'f' || c1 == 'm')) return "es";
+    if ((c0 == 'f') && (c1 == 'f' || c1 == 'm')) return "fr";
+    if ((c0 == 'h') && (c1 == 'f' || c1 == 'm')) return "hi";
+    if ((c0 == 'i') && (c1 == 'f' || c1 == 'm')) return "it";
+    if ((c0 == 'j') && (c1 == 'f' || c1 == 'm')) return "ja";
+    if ((c0 == 'p') && (c1 == 'f' || c1 == 'm')) return "pt-br";
+    if ((c0 == 'z') && (c1 == 'f' || c1 == 'm')) return "zh";
+    return {};
+}
+
+static std::vector<std::string> read_kokoro_voices_from_gguf(const fs::path & path) {
+    std::vector<std::string> voices;
+    std::ifstream f(path, std::ios::binary);
+    if (!f) return voices;
+    char magic[4]{};
+    if (!f.read(magic, 4) || std::memcmp(magic, "GGUF", 4) != 0) return voices;
+    uint32_t ver = 0; uint64_t nt = 0, nkv = 0;
+    if (!f.read(reinterpret_cast<char *>(&ver), 4) ||
+        !f.read(reinterpret_cast<char *>(&nt), 8) ||
+        !f.read(reinterpret_cast<char *>(&nkv), 8) || nkv > 4096) return voices;
+    auto rstr = [&](std::string & out) -> bool {
+        uint64_t n = 0;
+        if (!f.read(reinterpret_cast<char *>(&n), 8) || n > (1u << 24)) return false;
+        out.resize(size_t(n));
+        return n == 0 || bool(f.read(&out[0], std::streamsize(n)));
+    };
+    auto skip_val = [&](auto && self, uint32_t t) -> bool {
+        switch (t) {
+            case 0: case 1: case 7: f.seekg(1, std::ios::cur); return bool(f);
+            case 2: case 3: f.seekg(2, std::ios::cur); return bool(f);
+            case 4: case 5: case 6: f.seekg(4, std::ios::cur); return bool(f);
+            case 10: case 11: case 12: f.seekg(8, std::ios::cur); return bool(f);
+            case 8: { uint64_t n = 0; if (!f.read(reinterpret_cast<char *>(&n), 8)) return false; f.seekg(std::streamoff(n), std::ios::cur); return bool(f); }
+            case 9: {
+                uint32_t et = 0; uint64_t cnt = 0;
+                if (!f.read(reinterpret_cast<char *>(&et), 4) || !f.read(reinterpret_cast<char *>(&cnt), 8) || cnt > (1ull << 29)) return false;
+                if (et == 0 || et == 1 || et == 7) { f.seekg(std::streamoff(cnt), std::ios::cur); return bool(f); }
+                if (et == 2 || et == 3) { f.seekg(std::streamoff(cnt * 2), std::ios::cur); return bool(f); }
+                if (et == 4 || et == 5 || et == 6) { f.seekg(std::streamoff(cnt * 4), std::ios::cur); return bool(f); }
+                if (et == 10 || et == 11 || et == 12) { f.seekg(std::streamoff(cnt * 8), std::ios::cur); return bool(f); }
+                for (uint64_t i = 0; i < cnt; ++i) if (!self(self, et)) return false;
+                return true;
+            }
+            default: return false;
+        }
+    };
+    for (uint64_t i = 0; i < nkv; ++i) {
+        std::string key; uint32_t t = 0;
+        if (!rstr(key) || !f.read(reinterpret_cast<char *>(&t), 4)) break;
+        if (key == "audiocpp.embedded_files.names" && t == 9) {
+            uint32_t et = 0; uint64_t cnt = 0;
+            if (!f.read(reinterpret_cast<char *>(&et), 4) || !f.read(reinterpret_cast<char *>(&cnt), 8) || et != 8 || cnt > 1024) break;
+            for (uint64_t j = 0; j < cnt; ++j) {
+                std::string name;
+                if (!rstr(name)) return voices;
+                if (name.rfind("voices/", 0) == 0 && name.size() > 11 && name.compare(name.size() - 4, 4, ".bin") == 0) {
+                    voices.push_back(name.substr(7, name.size() - 11));
+                }
+            }
+            std::sort(voices.begin(), voices.end());
+            return voices;
+        }
+        if (!skip_val(skip_val, t)) break;
+    }
+    return voices;
+}
+
+static json known_voices_for_model(const std::string & family, const std::string & model_path) {
+    if (family == "kokoro_tts") {
+        auto vs = read_kokoro_voices_from_gguf(fs::u8path(model_path));
+        return json(vs);
+    }
+    if (family == "qwen3_tts") {
+        std::string lower = model_path;
+        std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        if (lower.find("customvoice") != std::string::npos || lower.find("custom_voice") != std::string::npos) {
+            return json::array({"aiden", "dylan", "eric", "ono_anna", "ryan", "serena", "sohee", "uncle_fu", "vivian"});
+        }
+    }
+    return json::array();
+}
+
+static void read_wav_pcm_float(const fs::path & in_path, std::vector<float> & samples,
+                               size_t & frames, int & sample_rate, int & channels) {
+    std::ifstream f(in_path, std::ios::binary);
+    if (!f) throw std::runtime_error("cannot open input wav: " + in_path.u8string());
+    char riff[4]{}; uint32_t riff_sz = 0; char wave[4]{};
+    if (!f.read(riff, 4) || std::memcmp(riff, "RIFF", 4) != 0 ||
+        !f.read(reinterpret_cast<char *>(&riff_sz), 4) ||
+        !f.read(wave, 4) || std::memcmp(wave, "WAVE", 4) != 0) {
+        throw std::runtime_error("input file is not a valid RIFF/WAVE file");
+    }
+    uint16_t audio_fmt = 0, ch = 0, bps = 0;
+    uint32_t sr = 0;
+    std::vector<uint8_t> data;
+    while (f) {
+        char cid[4]{}; uint32_t csz = 0;
+        if (!f.read(cid, 4) || !f.read(reinterpret_cast<char *>(&csz), 4)) break;
+        if (std::memcmp(cid, "fmt ", 4) == 0 && csz >= 16) {
+            uint32_t byte_rate = 0; uint16_t align = 0;
+            f.read(reinterpret_cast<char *>(&audio_fmt), 2);
+            f.read(reinterpret_cast<char *>(&ch), 2);
+            f.read(reinterpret_cast<char *>(&sr), 4);
+            f.read(reinterpret_cast<char *>(&byte_rate), 4);
+            f.read(reinterpret_cast<char *>(&align), 2);
+            f.read(reinterpret_cast<char *>(&bps), 2);
+            if (csz > 16) f.seekg(std::streamoff(csz - 16), std::ios::cur);
+        } else if (std::memcmp(cid, "data", 4) == 0) {
+            if (csz > (512u << 20)) throw std::runtime_error("input wav exceeds 512 MiB limit");
+            data.resize(csz);
+            if (csz > 0 && !f.read(reinterpret_cast<char *>(data.data()), csz))
+                throw std::runtime_error("truncated input wav data chunk");
+        } else {
+            f.seekg(std::streamoff(csz), std::ios::cur);
+        }
+        if (csz & 1) f.seekg(1, std::ios::cur);
+    }
+    if (ch == 0 || sr == 0 || data.empty())
+        throw std::runtime_error("input wav missing fmt/data chunks");
+    channels = int(ch);
+    sample_rate = int(sr);
+    if (audio_fmt == 1 && bps == 16) {
+        const size_t n = data.size() / 2;
+        frames = n / size_t(ch);
+        samples.resize(frames * size_t(ch));
+        const int16_t * p = reinterpret_cast<const int16_t *>(data.data());
+        for (size_t i = 0; i < samples.size(); ++i) samples[i] = float(p[i]) / 32768.0f;
+    } else if (audio_fmt == 3 && bps == 32) {
+        const size_t n = data.size() / 4;
+        frames = n / size_t(ch);
+        samples.resize(frames * size_t(ch));
+        std::memcpy(samples.data(), data.data(), samples.size() * 4);
+    } else {
+        throw std::runtime_error("unsupported input wav format (expected PCM16 or IEEE float32)");
+    }
+}
+
 static void write_wav_pcm16(const fs::path & out_path, const float * samples,
                             size_t frames, int sample_rate, int channels,
                             double & out_rms, float & out_peak, uint64_t & out_clipped) {
@@ -260,9 +414,22 @@ static void write_wav_pcm16(const fs::path & out_path, const float * samples,
         FlushFileBuffers(h);
         CloseHandle(h);
     }
-    if (!MoveFileExW(tmp.c_str(), out_path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    bool moved = false;
+    DWORD last_err = 0;
+    for (int attempt = 0; attempt < 20; ++attempt) {
+        if (MoveFileExW(tmp.c_str(), out_path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            moved = true;
+            break;
+        }
+        last_err = GetLastError();
+        if (last_err != ERROR_SHARING_VIOLATION && last_err != ERROR_ACCESS_DENIED && last_err != ERROR_LOCK_VIOLATION) {
+            break;
+        }
+        Sleep(50);
+    }
+    if (!moved) {
         DeleteFileW(tmp.c_str());
-        throw std::runtime_error("cannot publish wav output");
+        throw std::runtime_error("cannot publish wav output (win32=" + std::to_string(last_err) + ")");
     }
 }
 
@@ -320,23 +487,29 @@ static void handle_load_model(const std::string & id, const json & params) {
     }
     const json p = params.at("profile");
     const std::string kind = p.value("kind", std::string());
-    if (kind != "audio" && kind != "speech") {
-        emit_fail(id, "invalid_argument", "audio worker requires kind audio or speech");
+    if (kind != "audio" && kind != "speech" && kind != "stt") {
+        emit_fail(id, "invalid_argument", "audio worker requires kind audio, speech, or stt");
         return;
     }
-    if (p.value("backend", std::string()) != "hip" ||
-        p.value("architecture", std::string()) != "gfx1030" ||
-        p.value("device", -1) != 0) {
-        emit_fail(id, "backend_mismatch", "profile must specify HIP gfx1030 device 0");
+    const std::string req_backend = p.value("backend", std::string("hip"));
+    if (req_backend != "cpu" && req_backend != "hip") {
+        emit_fail(id, "backend_mismatch", "backend must be cpu or hip");
         return;
     }
+    if (req_backend == "hip" &&
+        (p.value("architecture", std::string()) != "gfx1030" || p.value("device", -1) != 0)) {
+        emit_fail(id, "backend_mismatch", "HIP profile must specify gfx1030 device 0");
+        return;
+    }
+    const int req_threads = std::clamp(p.value("threads", req_backend == "cpu" ? 4 : 4), 1, 16);
     const std::string model_path = p.value("model_path", std::string());
     if (model_path.empty() || !fs::u8path(model_path).is_absolute() || !fs::is_regular_file(fs::u8path(model_path))) {
         emit_fail(id, "invalid_path", "model_path must be an existing absolute file");
         return;
     }
     const std::string family = p.value("family", std::string());
-    const std::string task = p.value("task", kind == "speech" ? std::string("tts") : std::string("gen"));
+    const std::string default_task = (kind == "stt") ? std::string("asr") : (kind == "speech" ? std::string("tts") : std::string("gen"));
+    const std::string task = p.value("task", default_task);
 
     std::lock_guard<std::mutex> lk(state_mu);
     unload_locked();
@@ -348,7 +521,7 @@ static void handle_load_model(const std::string & id, const json & params) {
         }
     }
     const json io_before = process_io_and_mem_sample();
-    const json mem_before = hip_memory_sample();
+    const json mem_before = (req_backend == "hip") ? hip_memory_sample() : json{{"ok", false}, {"backend", "cpu"}};
     emit_progress_unlocked(id, "loading", 0, 1);
 
     audiocpp_model_config cfg{};
@@ -364,20 +537,31 @@ static void handle_load_model(const std::string & id, const json & params) {
     const char * resolved_family = audiocpp_model_family(g_model);
     g_family = resolved_family ? std::string(resolved_family) : family;
     g_task = task;
+    g_backend = req_backend;
+    g_threads = req_threads;
+    const json voices = known_voices_for_model(g_family, model_path);
     g_model_identity = {
         {"model_path", model_path},
         {"model_sha256", sha256_file(fs::u8path(model_path))},
         {"family", g_family},
         {"task", g_task},
-        {"supports_offline", audiocpp_model_supports(g_model, g_task.c_str(), "offline") != 0}
+        {"backend", g_backend},
+        {"threads", g_threads},
+        {"supports_offline", audiocpp_model_supports(g_model, g_task.c_str(), "offline") != 0},
+        {"voices", voices},
+        {"supports_blending", g_family == "kokoro_tts"}
     };
     g_stage = "idle";
     const json io_after = process_io_and_mem_sample();
-    const json mem_after = hip_memory_sample();
+    const json mem_after = (req_backend == "hip") ? hip_memory_sample() : json{{"ok", false}, {"backend", "cpu"}};
     emit_result(id, true, json::array(), {
         {"profile_id", p.value("id", std::string())},
         {"family", g_family},
         {"task", g_task},
+        {"backend", g_backend},
+        {"threads", g_threads},
+        {"voices", voices},
+        {"supports_blending", g_family == "kokoro_tts"},
         {"hip_memory_before_load", mem_before},
         {"hip_memory_after_load", mem_after},
         {"process_io_before_load", io_before},
@@ -471,13 +655,21 @@ static void run_generate(const std::string & id, const std::string & cmd, const 
             seed = int64_t((uint64_t(rd()) << 31) ^ uint64_t(rd())) & std::numeric_limits<int64_t>::max();
         }
         const std::string negative_prompt = params.value("negative_prompt", std::string());
-        const std::string speaker = params.contains("speaker") && params.at("speaker").is_string()
-                ? params.at("speaker").get<std::string>()
-                : params.value("voice", std::string());
-        const std::string language = params.value("language", std::string());
+        std::string speaker = params.contains("voice_id") && params.at("voice_id").is_string()
+                ? params.at("voice_id").get<std::string>()
+                : (params.contains("speaker") && params.at("speaker").is_string()
+                    ? params.at("speaker").get<std::string>()
+                    : params.value("voice", std::string()));
+        std::string language = params.value("language", std::string());
+        if (family == "kokoro_tts" && !speaker.empty()) {
+            const std::string derived = kokoro_language_from_voice(speaker);
+            if (!derived.empty() && language.empty()) language = derived;
+        }
         const std::string instruct = params.value("instruct", std::string());
 
-        const json mem_before = hip_memory_sample();
+        const std::string backend_use = g_backend;
+        const int threads_use = g_threads;
+        const json mem_before = (backend_use == "hip") ? hip_memory_sample() : json{{"ok", false}, {"backend", "cpu"}};
         const json io_before = process_io_and_mem_sample();
         const auto t0 = std::chrono::steady_clock::now();
 
@@ -485,9 +677,9 @@ static void run_generate(const std::string & id, const std::string & cmd, const 
         if (g_cancelled.load()) throw std::runtime_error("cancelled");
 
         audiocpp_backend_config bcfg{};
-        bcfg.backend = "hip";
+        bcfg.backend = backend_use.c_str();
         bcfg.device = 0;
-        bcfg.threads = 4;
+        bcfg.threads = threads_use;
 
         audiocpp_session * session = nullptr;
         audiocpp_status st = audiocpp_session_create(model, task.c_str(), "offline", &bcfg, nullptr, &session);
@@ -539,8 +731,13 @@ static void run_generate(const std::string & id, const std::string & cmd, const 
         }
         if (declared.count("seed"))
             audiocpp_request_set_option(req, "seed", std::to_string(seed).c_str());
-        if (!speaker.empty())
-            audiocpp_request_set_option(req, "speaker", speaker.c_str());
+        if (!speaker.empty()) {
+            audiocpp_request_set_voice_id(req, speaker.c_str());
+            if (declared.count("voice_id"))
+                audiocpp_request_set_option(req, "voice_id", speaker.c_str());
+            if (declared.count("speaker"))
+                audiocpp_request_set_option(req, "speaker", speaker.c_str());
+        }
         if (!instruct.empty())
             audiocpp_request_set_option(req, "instruct", instruct.c_str());
 
@@ -607,8 +804,10 @@ static void run_generate(const std::string & id, const std::string & cmd, const 
                 {"duration_seconds", duration_s > 0.0 ? duration_s : audio_dur_s},
                 {"guidance", has_guidance ? guidance : -1.0},
                 {"speaker", speaker},
+                {"voice_id", speaker},
                 {"language", language},
-                {"seed", seed}
+                {"seed", seed},
+                {"threads", threads_use}
             }}
         };
         json metrics = {
@@ -618,8 +817,11 @@ static void run_generate(const std::string & id, const std::string & cmd, const 
             {"hip_memory_after_generate", mem_after},
             {"process_io_before_generate", io_before},
             {"process_io_after_generate", io_after},
-            {"backend_resolved", resolved_backend ? std::string(resolved_backend) : std::string("hip")},
+            {"backend_resolved", resolved_backend ? std::string(resolved_backend) : backend_use},
             {"device_resolved", resolved_device},
+            {"threads", threads_use},
+            {"voice_id", speaker},
+            {"language", language},
             {"family", family},
             {"task", task}
         };
@@ -639,6 +841,107 @@ static void run_generate(const std::string & id, const std::string & cmd, const 
         }
         g_busy = false;
         emit_fail(id, msg == "cancelled" ? "cancelled" : "runtime_error", msg);
+    }
+}
+
+static void run_transcribe(const std::string & id, const json & params) {
+    struct busy_guard {
+        ~busy_guard() {
+            g_busy = false;
+            std::lock_guard<std::mutex> l(state_mu);
+            g_stage = "idle";
+            g_job_id.clear();
+        }
+    } guard;
+    try {
+        audiocpp_model * model = nullptr;
+        std::string task, family, backend_use;
+        int threads_use = 4;
+        {
+            std::lock_guard<std::mutex> lk(state_mu);
+            if (!g_model) throw std::runtime_error("no audio model loaded");
+            model = g_model;
+            task = "asr";
+            family = g_family;
+            backend_use = g_backend;
+            threads_use = g_threads;
+        }
+        const std::string wav_path = params.value("audio_path", std::string());
+        if (wav_path.empty() || !fs::u8path(wav_path).is_absolute() || !fs::is_regular_file(fs::u8path(wav_path)))
+            throw std::runtime_error("audio_path must be an existing absolute WAV file");
+        std::string language = params.value("language", std::string());
+        if (language.empty() && family == "crisperwhisper") language = "en";
+
+        const json io_before = process_io_and_mem_sample();
+        const auto t0 = std::chrono::steady_clock::now();
+        std::vector<float> samples;
+        size_t frames = 0; int sr = 0, ch = 0;
+        read_wav_pcm_float(fs::u8path(wav_path), samples, frames, sr, ch);
+        if (frames == 0 || sr <= 0) throw std::runtime_error("empty input wav");
+        const double audio_dur_s = double(frames) / double(sr);
+
+        emit_progress(id, "loading", 0, 1);
+        audiocpp_backend_config bcfg{};
+        bcfg.backend = backend_use.c_str();
+        bcfg.device = 0;
+        bcfg.threads = threads_use;
+        audiocpp_session * session = nullptr;
+        audiocpp_status st = audiocpp_session_create(model, task.c_str(), "offline", &bcfg, nullptr, &session);
+        if (st != AUDIOCPP_OK || !session)
+            throw std::runtime_error(std::string("audiocpp_session_create (asr) failed: ") + audiocpp_last_error());
+        {
+            std::lock_guard<std::mutex> sl(session_mu);
+            g_active_session = session;
+        }
+        struct session_guard {
+            ~session_guard() {
+                std::lock_guard<std::mutex> sl(session_mu);
+                if (g_active_session) { audiocpp_session_free(g_active_session); g_active_session = nullptr; }
+            }
+        } sg;
+        const char * resolved_backend = nullptr; int resolved_device = -1;
+        audiocpp_session_backend(session, &resolved_backend, &resolved_device, nullptr, nullptr);
+
+        audiocpp_request * req = audiocpp_request_create();
+        if (!req) throw std::runtime_error("audiocpp_request_create failed");
+        struct req_guard { audiocpp_request * r; ~req_guard() { audiocpp_request_free(r); } } rg{req};
+        st = audiocpp_request_set_audio(req, samples.data(), frames, sr, ch);
+        if (st != AUDIOCPP_OK) throw std::runtime_error(std::string("set_audio failed: ") + audiocpp_last_error());
+        if (!language.empty()) audiocpp_request_set_option(req, "language", language.c_str());
+
+        emit_progress(id, "transcribing", 0, 1);
+        audiocpp_result * res = nullptr;
+        st = audiocpp_session_run(session, req, &res);
+        if (st == AUDIOCPP_ERR_CANCELLED || g_cancelled.load()) {
+            if (res) audiocpp_result_free(res);
+            emit_fail(id, "cancelled", "cancelled");
+            return;
+        }
+        if (st != AUDIOCPP_OK || !res)
+            throw std::runtime_error(std::string("audiocpp_session_run (asr) failed: ") + audiocpp_last_error());
+        struct res_guard { audiocpp_result * r; ~res_guard() { audiocpp_result_free(r); } } resg{res};
+
+        const char * out_text = nullptr; const char * out_lang = nullptr;
+        st = audiocpp_result_text(res, &out_text, &out_lang);
+        const std::string text = (st == AUDIOCPP_OK && out_text) ? std::string(out_text) : std::string();
+        const std::string lang_out = (st == AUDIOCPP_OK && out_lang) ? std::string(out_lang) : language;
+        const double gen_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        const json io_after = process_io_and_mem_sample();
+        emit_result(id, true, json::array(), {
+            {"text", text},
+            {"language", lang_out},
+            {"audio_duration_seconds", audio_dur_s},
+            {"generate_seconds", gen_s},
+            {"backend_resolved", resolved_backend ? std::string(resolved_backend) : backend_use},
+            {"device_resolved", resolved_device},
+            {"threads", threads_use},
+            {"family", family},
+            {"task", task},
+            {"process_io_before_generate", io_before},
+            {"process_io_after_generate", io_after}
+        });
+    } catch (const std::exception & e) {
+        emit_fail(id, "runtime_error", e.what());
     }
 }
 
@@ -706,6 +1009,16 @@ int main() {
                 g_stage = "loading";
             }
             g_task_thread = std::thread([id, cmd, params] { run_generate(id, cmd, params); });
+        } else if (cmd == "transcribe") {
+            if (g_busy.exchange(true)) { emit_fail(id, "busy", "another audio job is active"); continue; }
+            if (g_task_thread.joinable()) g_task_thread.join();
+            g_cancelled = false;
+            {
+                std::lock_guard<std::mutex> lk(state_mu);
+                g_job_id = id;
+                g_stage = "loading";
+            }
+            g_task_thread = std::thread([id, params] { run_transcribe(id, params); });
         } else if (cmd == "cancel") {
             g_cancelled = true;
             {

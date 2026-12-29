@@ -14,7 +14,7 @@
 	import { getChatMessageEditContext } from '#lib/contexts/index.ts';
 	import { MessageRole } from '#lib/enums/index.ts';
 	import { useProcessingState } from '#lib/hooks/use-processing-state.svelte.ts';
-	import { VoiceService } from '#lib/services/voice.service.ts';
+	import { voiceChatStore } from '#lib/stores/voice-chat.svelte.ts';
 	import {
 		chatStore,
 		missionsStore,
@@ -57,24 +57,36 @@
 	let showRawOutput = $state(false);
 	let isReadingAloud = $state(false);
 	let isSpeechPlaying = $state(false);
-	let speechAbort: AbortController | null = null;
-	let speechAudio: HTMLAudioElement | null = null;
-	let speechUrl: string | null = null;
+	let sawStreaming = $state(false);
+
+	$effect(() => {
+		if (isLastAssistantMessage && isActivelyProcessing) {
+			sawStreaming = true;
+			return;
+		}
+		if (
+			sawStreaming &&
+			isLastAssistantMessage &&
+			!isActivelyProcessing &&
+			voiceChatStore.autoReadReplies &&
+			message.timestamp &&
+			!voiceChatStore.hasSpoken(message.id)
+		) {
+			sawStreaming = false;
+			const text = (message.content ?? '').trim();
+			const reasoning = (message.thinking || message.reasoningContent || '').trim();
+			if (text || reasoning) {
+				void voiceChatStore.speakMessage(text, {
+					messageId: message.id,
+					reasoning: reasoning || undefined,
+					role: 'main'
+				});
+			}
+		}
+	});
 
 	function stopSpeech() {
-		if (speechAbort) {
-			speechAbort.abort();
-			speechAbort = null;
-		}
-		if (speechAudio) {
-			speechAudio.pause();
-			speechAudio.src = '';
-			speechAudio = null;
-		}
-		if (speechUrl) {
-			URL.revokeObjectURL(speechUrl);
-			speechUrl = null;
-		}
+		voiceChatStore.stopSpeaking();
 		isReadingAloud = false;
 		isSpeechPlaying = false;
 	}
@@ -82,40 +94,33 @@
 	async function handleReadAloud() {
 		if (isReadingAloud || isSpeechPlaying) {
 			stopSpeech();
+			voiceChatStore.stopSpeaking();
 			return;
 		}
 		const text = (message.content ?? '').trim();
-		if (!text) return;
-		const ctrl = new AbortController();
-		speechAbort = ctrl;
+		const reasoning = (message.thinking || message.reasoningContent || '').trim();
+		if (!text && !reasoning) return;
 		isReadingAloud = true;
 		try {
-			const result = await VoiceService.synthesizeSpeech(text, {
-				autoplay: true,
-				signal: ctrl.signal
+			await voiceChatStore.speakMessage(text, {
+				messageId: message.id,
+				reasoning: reasoning || undefined,
+				role: 'main'
 			});
-			if (ctrl.signal.aborted) {
-				URL.revokeObjectURL(result.url);
-				return;
-			}
-			speechUrl = result.url;
-			isReadingAloud = false;
-			if (result.audio) {
-				speechAudio = result.audio;
-				isSpeechPlaying = true;
-				result.audio.addEventListener('ended', stopSpeech, { once: true });
-				result.audio.addEventListener('error', stopSpeech, { once: true });
-			} else {
-				stopSpeech();
+			if (voiceChatStore.lastError) {
+				toast.error(voiceChatStore.lastError);
 			}
 		} catch (e) {
-			if (ctrl.signal.aborted) return;
-			stopSpeech();
 			toast.error(e instanceof Error ? e.message : 'Speech synthesis failed');
+		} finally {
+			isReadingAloud = false;
+			isSpeechPlaying = false;
 		}
 	}
 
-	onDestroy(stopSpeech);
+	onDestroy(() => {
+		stopSpeech();
+	});
 
 	// A reply that ran the agentic loop ( it called tools ) is an Agent Trace;
 	// a basic chat reply is just its reasoning and its answer. A live reply
@@ -305,13 +310,13 @@
 		<div class={isLastAssistantMessage ? undefined : 'message-meta'}>
 			<ChatMessageActionIcons
 				actionsPosition="left"
-				{isReadingAloud}
-				{isSpeechPlaying}
+				isReadingAloud={isReadingAloud || (voiceChatStore.isGenerating && isLastAssistantMessage)}
+				isSpeechPlaying={isSpeechPlaying || (voiceChatStore.isSpeaking && isLastAssistantMessage)}
 				justify="start"
 				onContinue={currentConfig.enableContinueGeneration ? onContinue : undefined}
 				onMakeMission={() => missionsStore.seedFromMessage(message.content, 'assistant')}
 				onRawOutputToggle={(enabled) => (showRawOutput = enabled)}
-				onReadAloud={message.content?.trim() ? () => void handleReadAloud() : undefined}
+				onReadAloud={(message.content?.trim() || message.thinking?.trim() || message.reasoningContent?.trim()) ? () => void handleReadAloud() : undefined}
 				{onRegenerate}
 				rawOutputEnabled={showRawOutput}
 				showRawOutputSwitch={currentConfig.showRawOutputSwitch}

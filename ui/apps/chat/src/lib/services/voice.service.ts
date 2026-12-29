@@ -224,7 +224,10 @@ export class VoiceService {
 		} else {
 			const params: Record<string, unknown> = { prompt: trimmed };
 			if (options.profileId) params.profile_id = options.profileId;
-			if (options.voice) params.speaker = options.voice;
+			if (options.voice) {
+				params.voice_id = options.voice;
+				params.speaker = options.voice;
+			}
 			const submit = mediaRecord(await RuntimeService.postOp('media.generate_speech', params));
 			const id = mediaReceipt(submit);
 			if (submit.ok !== true || !id) {

@@ -215,9 +215,10 @@
     },
     {
       "family": "kokoro_tts",
-      "label": "Kokoro speech model (uses bundled static eSpeak-ng 1.52.0)",
+      "label": "Kokoro speech model (CPU by default, never parks GPU; uses bundled static eSpeak-ng 1.52.0)",
       "kind": "speech",
       "task": "tts",
+      "backend": "cpu",
       "weight_format": "q8",
       "components": [
         {
@@ -227,7 +228,24 @@
           "prefer_tokens": ["q8_0"]
         }
       ],
-      "defaults": {"language": "en-us"}
+      "defaults": {"language": "en-us", "voice_id": "af_heart", "threads": 4}
+    },
+    {
+      "family": "crisperwhisper",
+      "label": "Whisper / CrisperWhisper STT (CPU by default, never parks GPU)",
+      "kind": "stt",
+      "task": "asr",
+      "backend": "cpu",
+      "weight_format": "q8",
+      "components": [
+        {
+          "field": "model_path",
+          "extensions": [".gguf"],
+          "any_tokens": ["whisper", "crisperwhisper"],
+          "prefer_tokens": ["q8_0", "turbo", "small"]
+        }
+      ],
+      "defaults": {"language": "en", "threads": 4}
     }
   ]
 }

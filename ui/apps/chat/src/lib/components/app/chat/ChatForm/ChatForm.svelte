@@ -1,6 +1,8 @@
 <script lang="ts">
 	import ContextGaugeDrawer from './ChatFormContextGauge/ContextGaugeDrawer.svelte';
 	import ChatFormMediaBar from './ChatFormMediaBar.svelte';
+	import ChatVoiceBar from './ChatVoiceBar.svelte';
+	import { voiceChatStore } from '#lib/stores/voice-chat.svelte.ts';
 	import { microphoneUnavailableReason, warmUpVoiceCapture } from '@ggml-org/llama-voice';
 	import { VoiceRecorder } from '@ggml-org/llama-voice/svelte';
 	import { Maximize, Minimize } from '@lucide/svelte';
@@ -771,10 +773,12 @@
 		if (!file || isTranscribingAudioFile) return;
 		isTranscribingAudioFile = true;
 		try {
-			const text = await VoiceService.transcribeFile(file, {
-				filename: file.name,
-				model: serverStore.isRouterMode ? (modelsStore.selectedModelName ?? undefined) : undefined
-			});
+			const text = voiceChatStore.sttProfile
+				? await voiceChatStore.transcribeWavBlob(file)
+				: await VoiceService.transcribeFile(file, {
+					filename: file.name,
+					model: serverStore.isRouterMode ? (modelsStore.selectedModelName ?? undefined) : undefined
+				});
 			if (text) {
 				value = value.trim() ? `${value.trim()} ${text}` : text;
 				toast.success('Audio transcribed');
@@ -1191,6 +1195,7 @@
 					isExpanded && 'max-md:rounded-none max-md:shadow-none max-md:focus-within:shadow-none'
 				]}
 			>
+				<ChatVoiceBar onMainTranscript={(txt) => { value = value.trim() ? `${value.trim()} ${txt}` : txt; }} />
 				{#if activeMediaAction}
 					<ChatFormMediaBar
 						action={activeMediaAction}

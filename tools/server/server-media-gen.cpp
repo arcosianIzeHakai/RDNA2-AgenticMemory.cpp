@@ -337,7 +337,7 @@ json config(const std::string & workspace) {
 }
 const std::vector<std::string> & canonical_capabilities() {
     static const std::vector<std::string> caps = {
-        "image", "video", "video_audio_conditioned", "video_audio_joint", "audio", "speech"
+        "image", "video", "video_audio_conditioned", "video_audio_joint", "audio", "speech", "stt"
     };
     return caps;
 }
@@ -348,6 +348,7 @@ std::string action_capability(const std::string & id_or_cap) {
     if (id_or_cap == "video_audio_joint" || id_or_cap == "create_video_with_audio") return "video_audio_joint";
     if (id_or_cap == "audio" || id_or_cap == "create_audio") return "audio";
     if (id_or_cap == "speech" || id_or_cap == "generate_speech") return "speech";
+    if (id_or_cap == "stt" || id_or_cap == "asr" || id_or_cap == "transcribe") return "stt";
     return {};
 }
 std::string capability_kind(const std::string & cap) {
@@ -419,14 +420,112 @@ json family_schemas() {
             {"defaults", {{"speaker", "Ryan"}, {"language", "english"}}},
         },
         {
-            {"family", "kokoro_tts"}, {"label", "Kokoro (Speech)"}, {"kind", "speech"},
+            {"family", "kokoro_tts"}, {"label", "Kokoro (Speech, CPU)"}, {"kind", "speech"},
             {"task", "tts"},
             {"capabilities", json::array({"speech"})},
             {"required_fields", json::array({"model_path"})},
             {"optional_fields", json::array()},
-            {"defaults", {{"language", "en-us"}}},
+            {"defaults", {{"language", "en-us"}, {"voice_id", "af_heart"}, {"threads", 4}}},
+        },
+        {
+            {"family", "crisperwhisper"}, {"label", "Whisper / CrisperWhisper (STT, CPU)"}, {"kind", "stt"},
+            {"task", "asr"},
+            {"capabilities", json::array({"stt"})},
+            {"required_fields", json::array({"model_path"})},
+            {"optional_fields", json::array()},
+            {"defaults", {{"language", "en"}, {"threads", 4}}},
+        },
+        {
+            {"family", "canary_asr"}, {"label", "Canary ASR (STT, CPU)"}, {"kind", "stt"},
+            {"task", "asr"},
+            {"capabilities", json::array({"stt"})},
+            {"required_fields", json::array({"model_path"})},
+            {"optional_fields", json::array()},
+            {"defaults", {{"language", "en"}, {"threads", 4}}},
+        },
+        {
+            {"family", "kroko_asr"}, {"label", "Kroko ASR (STT, CPU)"}, {"kind", "stt"},
+            {"task", "asr"},
+            {"capabilities", json::array({"stt"})},
+            {"required_fields", json::array({"model_path"})},
+            {"optional_fields", json::array()},
+            {"defaults", {{"language", "en"}, {"threads", 4}}},
         },
     });
+}
+static std::vector<std::string> read_kokoro_voices_gguf(const fs::path & path) {
+    std::vector<std::string> voices;
+    std::ifstream f(path, std::ios::binary);
+    if (!f) return voices;
+    char magic[4]{};
+    if (!f.read(magic, 4) || std::memcmp(magic, "GGUF", 4) != 0) return voices;
+    uint32_t ver = 0; uint64_t nt = 0, nkv = 0;
+    if (!f.read(reinterpret_cast<char *>(&ver), 4) ||
+        !f.read(reinterpret_cast<char *>(&nt), 8) ||
+        !f.read(reinterpret_cast<char *>(&nkv), 8) || nkv > 4096) return voices;
+    auto rstr = [&](std::string & out) -> bool {
+        uint64_t n = 0;
+        if (!f.read(reinterpret_cast<char *>(&n), 8) || n > (1u << 24)) return false;
+        out.resize(size_t(n));
+        return n == 0 || bool(f.read(&out[0], std::streamsize(n)));
+    };
+    auto skip_val = [&](auto && self, uint32_t vt) -> bool {
+        switch (vt) {
+            case 0: case 1: case 7: f.seekg(1, std::ios::cur); return bool(f);
+            case 2: case 3: f.seekg(2, std::ios::cur); return bool(f);
+            case 4: case 5: case 6: f.seekg(4, std::ios::cur); return bool(f);
+            case 10: case 11: case 12: f.seekg(8, std::ios::cur); return bool(f);
+            case 8: { uint64_t n = 0; if (!f.read(reinterpret_cast<char *>(&n), 8)) return false; f.seekg(std::streamoff(n), std::ios::cur); return bool(f); }
+            case 9: {
+                uint32_t et = 0; uint64_t cnt = 0;
+                if (!f.read(reinterpret_cast<char *>(&et), 4) || !f.read(reinterpret_cast<char *>(&cnt), 8) || cnt > (1ull << 29)) return false;
+                if (et == 0 || et == 1 || et == 7) { f.seekg(std::streamoff(cnt), std::ios::cur); return bool(f); }
+                if (et == 2 || et == 3) { f.seekg(std::streamoff(cnt * 2), std::ios::cur); return bool(f); }
+                if (et == 4 || et == 5 || et == 6) { f.seekg(std::streamoff(cnt * 4), std::ios::cur); return bool(f); }
+                if (et == 10 || et == 11 || et == 12) { f.seekg(std::streamoff(cnt * 8), std::ios::cur); return bool(f); }
+                for (uint64_t i = 0; i < cnt; ++i) if (!self(self, et)) return false;
+                return true;
+            }
+            default: return false;
+        }
+    };
+    for (uint64_t i = 0; i < nkv; ++i) {
+        std::string key; uint32_t vt = 0;
+        if (!rstr(key) || !f.read(reinterpret_cast<char *>(&vt), 4)) break;
+        if (key == "audiocpp.embedded_files.names" && vt == 9) {
+            uint32_t et = 0; uint64_t cnt = 0;
+            if (!f.read(reinterpret_cast<char *>(&et), 4) || !f.read(reinterpret_cast<char *>(&cnt), 8) || et != 8 || cnt > 1024) break;
+            for (uint64_t j = 0; j < cnt; ++j) {
+                std::string name;
+                if (!rstr(name)) return voices;
+                if (name.rfind("voices/", 0) == 0 && name.size() > 11 && name.compare(name.size() - 4, 4, ".bin") == 0)
+                    voices.push_back(name.substr(7, name.size() - 11));
+            }
+            std::sort(voices.begin(), voices.end());
+            return voices;
+        }
+        if (!skip_val(skip_val, vt)) break;
+    }
+    return voices;
+}
+static json voice_metadata_for_profile(const json & profile) {
+    const std::string kind = profile.value("kind", std::string());
+    if (kind != "speech") return json::object();
+    const std::string fam = to_lower(profile.value("family", std::string()));
+    const std::string mpath = profile.value("model_path", std::string());
+    std::string mlow = mpath;
+    std::transform(mlow.begin(), mlow.end(), mlow.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    if (fam == "kokoro_tts" || mlow.find("kokoro") != std::string::npos) {
+        auto vs = read_kokoro_voices_gguf(fs::u8path(mpath));
+        return {{"voices", vs}, {"supports_blending", true}, {"default_voice", profile.value("defaults", json::object()).value("voice_id", std::string("af_heart"))}};
+    }
+    if (fam == "qwen3_tts" || mlow.find("qwen3-tts") != std::string::npos || mlow.find("qwen3_tts") != std::string::npos) {
+        if (mlow.find("customvoice") != std::string::npos || mlow.find("custom_voice") != std::string::npos) {
+            return {{"voices", json::array({"aiden","dylan","eric","ono_anna","ryan","serena","sohee","uncle_fu","vivian"})},
+                    {"supports_blending", false}, {"default_voice", profile.value("defaults", json::object()).value("speaker", std::string("ryan"))}};
+        }
+    }
+    return json::object();
 }
 json find_family_schema(const std::string & family) {
     for (const auto & s : family_schemas()) {
@@ -753,19 +852,36 @@ json build_validated_profiles(const json & cfg) {
     json profiles = cfg.at("profiles");
     for (auto & profile : profiles) {
         profile["capabilities"] = derive_capabilities(profile);
-        try { validate_profile(profile); profile["valid"] = true; profile["validation"] = "configuration_only"; }
+        try {
+            validate_profile(profile);
+            profile["valid"] = true;
+            profile["validation"] = "configuration_only";
+            const auto vm = voice_metadata_for_profile(profile);
+            if (vm.is_object() && !vm.empty()) {
+                profile["voices"] = vm.at("voices");
+                profile["supports_blending"] = vm.at("supports_blending");
+                profile["default_voice"] = vm.at("default_voice");
+            }
+        }
         catch (const std::exception & e) { profile["valid"] = false; profile["error"] = e.what(); }
     }
     return profiles;
 }
 void validate_profile(const json & p) {
-    if (!p.is_object() || p.value("id",std::string()).empty() ||
-        p.value("backend",std::string()) != "hip" || p.value("architecture",std::string()) != "gfx1030" ||
-        p.value("device",-1) != 0)
-        throw std::runtime_error("profile must specify HIP gfx1030 device 0");
+    if (!p.is_object() || p.value("id",std::string()).empty())
+        throw std::runtime_error("profile must specify id");
     const std::string kind = p.value("kind",std::string());
-    if (kind != "image" && kind != "video" && kind != "audio" && kind != "speech")
-        throw std::runtime_error("profile kind must be image, video, audio, or speech");
+    if (kind != "image" && kind != "video" && kind != "audio" && kind != "speech" && kind != "stt")
+        throw std::runtime_error("profile kind must be image, video, audio, speech, or stt");
+    const std::string backend = p.value("backend", std::string());
+    if (backend == "cpu") {
+        if (kind != "audio" && kind != "speech" && kind != "stt")
+            throw std::runtime_error("CPU backend is only supported for audio, speech, and stt profiles");
+        if (p.contains("threads") && (!p.at("threads").is_number_integer() || p.at("threads").get<int>() < 1 || p.at("threads").get<int>() > 16))
+            throw std::runtime_error("threads must be an integer in 1..16");
+    } else if (backend != "hip" || p.value("architecture",std::string()) != "gfx1030" || p.value("device",-1) != 0) {
+        throw std::runtime_error("profile must specify HIP gfx1030 device 0 (or CPU for audio/speech/stt)");
+    }
     const std::string wfmt = p.value("weight_format",std::string("q8"));
     if (wfmt != "q8" && wfmt != "auto" && wfmt != "safetensors" && wfmt != "mixed")
         throw std::runtime_error("unsupported weight_format");
@@ -1237,7 +1353,8 @@ json probe_worker(const std::string & executable, const json & trusted, const ca
     }
     done = true; watchdog.join();
     proc.close_stdin(); diagnostics.join(); proc.join();
-    if (health.value("backend",std::string()) != "hip" || health.value("architecture",std::string()) != "gfx1030")
+    const std::string hb = health.value("backend", std::string());
+    if (hb != "cpu" && (hb != "hip" || health.value("architecture",std::string()) != "gfx1030"))
         throw std::runtime_error("media worker backend mismatch");
     return health;
 }
@@ -1255,8 +1372,11 @@ json run_worker(const std::string & executable, const json & profile, const json
         std::string key;
         std::thread stderr_reader;
     };
-    static std::mutex session_mu;
-    static std::unique_ptr<worker_session> session;
+    const bool is_cpu_session = profile.value("backend", std::string("hip")) == "cpu";
+    static std::mutex gpu_session_mu, cpu_session_mu;
+    static std::unique_ptr<worker_session> gpu_session, cpu_session;
+    std::mutex & session_mu = is_cpu_session ? cpu_session_mu : gpu_session_mu;
+    std::unique_ptr<worker_session> & session = is_cpu_session ? cpu_session : gpu_session;
     std::lock_guard<std::mutex> session_lock(session_mu);
     auto teardown_session = [&]() {
         if (!session) return;
@@ -1501,6 +1621,7 @@ struct service::impl {
     lifecycle hooks;
     std::mutex mu;
     std::vector<std::thread> chain_threads;
+    std::vector<std::thread> cpu_threads;
     std::map<std::string,json> jobs;
     std::set<std::string> approved_discovered_files;
     std::string active;
@@ -1515,7 +1636,7 @@ struct service::impl {
     uint64_t next_finish_seq = 1;
     std::atomic<bool> cancelled{false};
     explicit impl(worker_fn fn) : worker(fn ? fn : worker_fn(run_worker)), injected(bool(fn)) {}
-    ~impl() { cancelled = true; for (auto & t : chain_threads) if (t.joinable()) t.join(); }
+    ~impl() { cancelled = true; for (auto & t : chain_threads) if (t.joinable()) t.join(); for (auto & t : cpu_threads) if (t.joinable()) t.join(); }
 };
 service::service(worker_fn worker) : p(new impl(std::move(worker))) {}
 service::~service() { stop(); }
@@ -1526,6 +1647,8 @@ void service::stop() {
         p->stopping = true;
         p->cancelled = true;
         workers.swap(p->chain_threads);
+        for (auto & ct : p->cpu_threads) workers.push_back(std::move(ct));
+        p->cpu_threads.clear();
     }
     for (auto & worker : workers) if (worker.joinable()) worker.join();
 }
@@ -1901,6 +2024,7 @@ json service::models(const std::string & workspace) {
             {"profiles", profiles},
             {"actions", actions},
             {"defaults", resolved},
+            {"voice_roles", (saved.is_object() && saved.contains("voice_roles") && saved.at("voice_roles").is_object()) ? saved.at("voice_roles") : json::object()},
             {"schemas", family_schemas()},
             {"model_catalog", catalog},
             {"model_roots", model_roots},
@@ -1948,8 +2072,12 @@ json sanitize_profile_payload(const json & raw, std::string & err) {
     }
     json p = raw;
     p["id"] = id;
-    if (!p.contains("backend")) p["backend"] = "hip";
-    if (!p.contains("architecture")) p["architecture"] = "gfx1030";
+    if (!p.contains("backend")) {
+        const std::string pf = to_lower(p.value("family", std::string()));
+        const std::string pk = to_lower(p.value("kind", std::string()));
+        p["backend"] = (pf == "kokoro_tts" || pk == "stt") ? "cpu" : "hip";
+    }
+    if (!p.contains("architecture")) p["architecture"] = (p.value("backend", std::string()) == "cpu") ? "cpu" : "gfx1030";
     if (!p.contains("device")) p["device"] = 0;
     if (!p.contains("weight_format")) p["weight_format"] = "q8";
     if (has_nonempty_string(p, "family")) {
@@ -2402,12 +2530,29 @@ json service::defaults(const std::string & workspace) {
         auto profiles = build_validated_profiles(cfg);
         auto saved = load_saved_defaults(defaults_file_path(workspace, cfg));
         auto resolved = resolve_defaults_map(profiles, saved);
-        return {{"ok",true},{"defaults",resolved},{"configured",saved}};
+        json voice_roles = (saved.is_object() && saved.contains("voice_roles") && saved.at("voice_roles").is_object()) ? saved.at("voice_roles") : json::object();
+        return {{"ok",true},{"defaults",resolved},{"configured",saved},{"voice_roles",voice_roles}};
     } catch (const std::exception & e) { return failure(e.what()); }
 }
 json service::set_default(const std::string & workspace, const json & params) {
     try {
         if (!params.is_object()) return failure("capability and profile_id are required");
+        if (params.contains("voice_role") && params.at("voice_role").is_string()) {
+            const std::string role = params.at("voice_role").get<std::string>();
+            if (role != "main" && role != "argus" && role != "round_table")
+                return failure("voice_role must be main, argus, or round_table");
+            const std::string vid = params.value("voice_id", std::string());
+            auto cfg = config(workspace);
+            const auto dpath = defaults_file_path(workspace, cfg);
+            std::lock_guard<std::mutex> lock(p->mu);
+            auto saved = load_saved_defaults(dpath);
+            if (!saved.is_object()) saved = json::object();
+            if (!saved.contains("voice_roles") || !saved.at("voice_roles").is_object()) saved["voice_roles"] = json::object();
+            if (vid.empty()) saved["voice_roles"].erase(role);
+            else saved["voice_roles"][role] = vid;
+            if (!dpath.empty()) publish(dpath, json{{"version",1},{"defaults",saved}}.dump(2));
+            return {{"ok",true},{"voice_role",role},{"voice_id",vid},{"voice_roles",saved["voice_roles"]}};
+        }
         std::string raw_cap = params.value("capability", std::string());
         if (raw_cap.empty()) raw_cap = params.value("action", std::string());
         const std::string cap = action_capability(raw_cap);
@@ -2617,7 +2762,7 @@ json service::submit(const std::string & workspace, const std::string & kind,
         args.erase("output_root"); args.erase("command");
         if (!seeded) args.erase("seed");
         const std::set<std::string> allowed = is_audio
-            ? std::set<std::string>{"prompt","text","negative_prompt","seed","duration","duration_seconds","steps","guidance","speaker","voice","language","instruct","format"}
+            ? std::set<std::string>{"prompt","text","negative_prompt","seed","duration","duration_seconds","steps","guidance","speaker","voice","voice_id","language","instruct","format"}
             : std::set<std::string>{"prompt","negative_prompt","seed","width","height","steps",
                 "sampler","scheduler","guidance","video_frames","fps","reference_image","ref_audio","cache","checkpoint","resume",
                 "latent_interp_2x","latent_interp_alpha","latent_interp_mode","interp_flow_scale","interp_rife_weights"};
@@ -2807,12 +2952,13 @@ json service::submit(const std::string & workspace, const std::string & kind,
         std::lock_guard<std::mutex> lock(p->mu);
         if (p->stopping) return failure("media service is stopping");
         if (p->recovery_required) return failure("agent restore requires recovery before further media jobs");
-        const bool start_now = p->active.empty() && !p->chain_running;
-        if (!start_now && policy.max_queue_jobs > 0 && p->queue.size() >= policy.max_queue_jobs)
+        const bool is_cpu_job = is_audio && profile.value("backend", std::string("hip")) == "cpu";
+        const bool start_now = is_cpu_job ? true : (p->active.empty() && !p->chain_running);
+        if (!is_cpu_job && !start_now && policy.max_queue_jobs > 0 && p->queue.size() >= policy.max_queue_jobs)
             return failure("media job queue is full");
         const auto id = new_id();
         const auto hooks = p->hooks;
-        if (start_now) { p->active = id; p->cancelled = false; }
+        if (!is_cpu_job && start_now) { p->active = id; p->cancelled = false; }
         p->last_workspace = workspace;
         p->last_root = root;
         auto job_root = root / "jobs" / id;
@@ -2841,11 +2987,12 @@ json service::submit(const std::string & workspace, const std::string & kind,
             p->jobs.erase(id); p->active.clear();
             return failure(std::string("cannot persist media job record: ") + e.what());
         }
-        if (!start_now) p->queue.push_back(id);
+        if (!is_cpu_job && !start_now) p->queue.push_back(id);
+        if (is_cpu_job) { p->jobs[id]["backend"] = "cpu"; p->jobs[id]["parked"] = false; }
         args["output_root"] = job_root.u8string();
         const std::string cmd_name = args.at("command").get<std::string>();
         auto request = json{{"job_id",id},{"command",cmd_name},{"params",args},{"scope",scope}};
-        auto work = std::make_shared<std::function<void()>>([this,id,kind,effective_cap,profile_id,req_action,prompt_text,req_conv_id,req_branch_id,is_audio,root,job_root,profile,exe,args,request,hooks,seeded,replay,wants_checkpoint,wants_resume,policy]() mutable {
+        auto work = std::make_shared<std::function<void()>>([this,id,kind,effective_cap,profile_id,req_action,prompt_text,req_conv_id,req_branch_id,is_audio,is_cpu_job,root,job_root,profile,exe,args,request,hooks,seeded,replay,wants_checkpoint,wants_resume,policy]() mutable {
                 auto update = [&](const char * state, const std::string & stage) {
                     bool changed = false;
                     {
@@ -2966,15 +3113,17 @@ json service::submit(const std::string & workspace, const std::string & kind,
                             return;
                         }
                     }
-                    if (!hooks.park || !hooks.restore)
-                        throw std::runtime_error("durable GPU handoff is unavailable in this server mode");
                     if (health.contains("fingerprint")) args["__expected_fingerprint"] = health.at("fingerprint");
-                    update("parking","checkpoint");
-                    if (p->cancelled) throw std::runtime_error("cancelled");
-                    if (!hooks.park(request,checkpoint,error))
-                        throw std::runtime_error(error.empty() ? "durable park refused" : error);
-                    parked = true;
-                    error.clear();
+                    if (!is_cpu_job) {
+                        if (!hooks.park || !hooks.restore)
+                            throw std::runtime_error("durable GPU handoff is unavailable in this server mode");
+                        update("parking","checkpoint");
+                        if (p->cancelled) throw std::runtime_error("cancelled");
+                        if (!hooks.park(request,checkpoint,error))
+                            throw std::runtime_error(error.empty() ? "durable park refused" : error);
+                        parked = true;
+                        error.clear();
+                    }
                     if (p->cancelled) throw std::runtime_error("cancelled");
                     fs::create_directories(job_root);
                     update("generating","loading");
@@ -3110,7 +3259,14 @@ json service::submit(const std::string & workspace, const std::string & kind,
                 notify_terminal(terminal_job);
         });
         p->launches[id] = work;
-        if (start_now) {
+        if (is_cpu_job) {
+            // CPU speech/audio runs independently without blocking the GPU queue or parking the LLM.
+            p->cpu_threads.emplace_back([this, id, work]() {
+                try { (*work)(); } catch (...) {}
+                std::lock_guard<std::mutex> lk(p->mu);
+                p->launches.erase(id);
+            });
+        } else if (start_now) {
             p->chain_running = true;
             try {
                 p->chain_threads.emplace_back([this, id]() { run_queued(id); });
@@ -3127,6 +3283,60 @@ json service::submit(const std::string & workspace, const std::string & kind,
             " profile=" + profile_id + " queue_position=" + std::to_string(start_now ? 0 : static_cast<int64_t>(p->queue.size())));
         return {{"ok",true},{"job_id",id},{"state","queued"},
                 {"queue_position", start_now ? 0 : static_cast<int64_t>(p->queue.size())}};
+    } catch (const std::exception & e) { return failure(e.what()); }
+}
+json service::transcribe(const std::string & workspace, const json & params) {
+    try {
+        if (!params.is_object()) return failure("audio_base64 or audio_path is required");
+        auto cfg = config(workspace);
+        auto validated = build_validated_profiles(cfg);
+        auto saved = load_saved_defaults(defaults_file_path(workspace, cfg));
+        auto resolved = resolve_defaults_map(validated, saved);
+        std::string profile_id = params.value("profile_id", std::string());
+        if (profile_id.empty()) profile_id = resolved.value("stt", std::string());
+        if (profile_id.empty()) return failure("no STT profile configured (add a Whisper/CrisperWhisper CPU profile in Settings -> CPU Models)");
+        json profile;
+        for (const auto & cand : cfg.at("profiles")) {
+            if (cand.value("id", std::string()) == profile_id) { profile = cand; break; }
+        }
+        if (profile.is_null()) return failure("unknown STT profile: " + profile_id);
+        validate_profile(profile);
+        if (profile.value("kind", std::string()) != "stt") return failure("profile kind must be stt");
+        const std::string exe = resolved_audio_worker_exe(cfg);
+        if (exe.empty() || !fs::is_regular_file(fs::u8path(exe))) return failure("audio worker executable not found");
+
+        const auto root = resolved_output_root_dir(workspace, cfg);
+        const fs::path stt_dir = root / "stt-tmp";
+        fs::create_directories(stt_dir);
+        fs::path wav_file;
+        bool cleanup = false;
+        if (has_nonempty_string(params, "audio_base64")) {
+            const std::string decoded = base64::decode(params.at("audio_base64").get<std::string>());
+            if (decoded.empty())
+                return failure("invalid audio_base64 payload");
+            wav_file = stt_dir / (new_id() + ".wav");
+            std::ofstream out(wav_file, std::ios::binary | std::ios::trunc);
+            if (!out) return failure("cannot stage temporary audio file");
+            out.write(decoded.data(), std::streamsize(decoded.size()));
+            out.close();
+            cleanup = true;
+        } else if (has_nonempty_string(params, "audio_path")) {
+            wav_file = fs::u8path(params.at("audio_path").get<std::string>());
+            if (!wav_file.is_absolute() || !fs::is_regular_file(wav_file))
+                return failure("audio_path must be an existing absolute WAV file");
+        } else {
+            return failure("audio_base64 or audio_path is required");
+        }
+        struct tmp_guard { fs::path p; bool on; ~tmp_guard() { if (on) { std::error_code ec; fs::remove(p, ec); } } } tg{wav_file, cleanup};
+        json req = {{"command", "transcribe"}, {"audio_path", wav_file.u8string()}};
+        if (has_nonempty_string(params, "language")) req["language"] = params.at("language");
+        auto res = p->worker(exe, profile, req, [](const json &) {}, [] { return false; });
+        if (!res.value("ok", false)) return failure(res.value("error", json::object()).dump());
+        auto m = res.value("metrics", json::object());
+        m["ok"] = true;
+        m["profile_id"] = profile_id;
+        m["parked"] = false;
+        return m;
     } catch (const std::exception & e) { return failure(e.what()); }
 }
 json service::artifact(const json & params) {

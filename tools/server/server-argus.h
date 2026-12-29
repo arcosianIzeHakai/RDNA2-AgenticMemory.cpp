@@ -216,6 +216,18 @@ struct artifact {
     int64_t        admitted_unix_ms = 0;
 };
 
+struct steer_note {
+    std::string note_id;
+    std::string mission_id;
+    std::string target;
+    std::string text;
+    std::string source; // "voice" | "text"
+    int64_t     queued_unix_ms = 0;
+    int64_t     applied_unix_ms = 0;
+    int         applied_at_step = -1;
+    bool        applied = false;
+};
+
 struct mission {
     std::string  id;
     std::string  goal;
@@ -245,6 +257,8 @@ struct mission {
     std::string  promotion_summary;
     int64_t      returned_unix_ms = 0;
     int64_t      promoted_unix_ms = 0;
+    std::vector<steer_note> steering_queue;
+    std::vector<steer_note> steering_applied;
 };
 
 struct action_result {
@@ -669,6 +683,10 @@ public:
     // Engineer executes one bounded step.
     action_result step(role actor, const std::string & mission_id, const std::string & tool,
             const nlohmann::json & args = nlohmann::json::object());
+    // Non-destructive mid-run steering queue (injected at next step boundary).
+    nlohmann::json steer_mission(const std::string & mission_id, const std::string & text,
+            const std::string & source = "voice");
+    nlohmann::json steer_status(const std::string & mission_id) const;
     // Planner stages an admission candidate; it is not usable yet.
     action_result propose(role actor, const std::string & mission_id, proposal_kind kind,
             const std::string & name, const nlohmann::json & content,
