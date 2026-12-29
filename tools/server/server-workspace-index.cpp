@@ -2893,8 +2893,9 @@ IndexStats WorkspaceIndexer::index_workspace(const std::function<bool()> & shoul
             if (path_has_ignored_segment(rel) || is_transient_staging_ext(p)) {
                 continue;
             }
-            int64_t sz = static_cast<int64_t>(fs::file_size(p, ec));
-            if (ec) sz = 0;
+            std::error_code fec;
+            int64_t sz = static_cast<int64_t>(fs::file_size(p, fec));
+            if (fec) continue;
             int64_t mt = get_file_mtime_ns(p);
             live_set.insert(rel);
             discovered.push_back({rel, p.string(), mt, sz});

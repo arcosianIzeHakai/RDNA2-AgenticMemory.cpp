@@ -871,7 +871,8 @@ json resolve_defaults_map(const json & validated_profiles, const json & saved) {
         if (saved.is_object() && saved.contains(cap) && saved.at(cap).is_string()) {
             const auto candidate_id = saved.at(cap).get<std::string>();
             for (const auto & p : validated_profiles) {
-                if (p.value("id", std::string()) == candidate_id && p.value("valid", false) && profile_has_capability(p, cap)) {
+                if (!p.is_object()) continue;
+                if (string_field(p, "id") == candidate_id && p.value("valid", false) && profile_has_capability(p, cap)) {
                     chosen = candidate_id;
                     break;
                 }
@@ -879,8 +880,8 @@ json resolve_defaults_map(const json & validated_profiles, const json & saved) {
         }
         if (chosen.empty()) {
             for (const auto & p : validated_profiles) {
-                if (p.value("valid", false) && profile_has_capability(p, cap)) {
-                    chosen = p.value("id", std::string());
+                if (p.is_object() && p.value("valid", false) && profile_has_capability(p, cap)) {
+                    chosen = string_field(p, "id");
                     break;
                 }
             }
@@ -2362,7 +2363,8 @@ json service::add_profile(const std::string & workspace, const json & params) {
         validate_profile(profile);
         const std::string id = profile.at("id").get<std::string>();
         for (const auto & existing : cfg.at("profiles")) {
-            if (existing.value("id", std::string()) == id)
+            if (!existing.is_object()) continue;
+            if (string_field(existing, "id") == id)
                 return failure("a media profile with this id already exists: " + id);
         }
         cfg["profiles"].push_back(profile);
@@ -2400,7 +2402,8 @@ json service::update_profile(const std::string & workspace, const json & params)
         const std::string new_id = profile.at("id").get<std::string>();
         int idx = -1;
         for (size_t i = 0; i < cfg.at("profiles").size(); ++i) {
-            const std::string eid = cfg.at("profiles")[i].value("id", std::string());
+            if (!cfg.at("profiles")[i].is_object()) continue;
+            const std::string eid = string_field(cfg.at("profiles")[i], "id");
             if (eid == target_id) idx = static_cast<int>(i);
             else if (eid == new_id) return failure("another media profile already uses id: " + new_id);
         }
@@ -2431,7 +2434,7 @@ json service::remove_profile(const std::string & workspace, const json & params)
         json kept = json::array();
         bool removed = false;
         for (const auto & item : cfg.at("profiles")) {
-            if (item.value("id", std::string()) == id) { removed = true; continue; }
+            if (item.is_object() && string_field(item, "id") == id) { removed = true; continue; }
             kept.push_back(item);
         }
         if (!removed) return failure("unknown media profile: " + id);
@@ -2495,7 +2498,11 @@ json service::scan_models(const std::string & workspace, const json & params) {
         const fs::path catalog_source = model_catalog_path(workspace, cfg);
         const auto & bundles = catalog.at("bundles");
         std::set<std::string> existing_ids;
-        for (const auto & ep : cfg.at("profiles")) existing_ids.insert(ep.value("id", std::string()));
+        for (const auto & ep : cfg.at("profiles")) {
+            if (!ep.is_object()) continue;
+            const std::string eid = string_field(ep, "id");
+            if (!eid.empty()) existing_ids.insert(eid);
+        }
         std::set<std::string> used_ids = existing_ids;
         std::set<std::string> discovered_approve;
         auto approve_paths = [&](const json & prof) {
@@ -2757,7 +2764,8 @@ json service::set_default(const std::string & workspace, const json & params) {
         if (!profile_id.empty()) {
             json matched;
             for (const auto & p : profiles) {
-                if (p.value("id", std::string()) == profile_id) {
+                if (!p.is_object()) continue;
+                if (string_field(p, "id") == profile_id) {
                     if (!matched.is_null()) return failure("duplicate profile ID");
                     matched = p;
                 }
@@ -2931,7 +2939,8 @@ json service::submit(const std::string & workspace, const std::string & kind,
         }
         json profile;
         for (const auto & candidate : cfg.at("profiles")) {
-            if (candidate.value("id",std::string()) == profile_id) {
+            if (!candidate.is_object()) continue;
+            if (string_field(candidate, "id") == profile_id) {
                 if (!profile.is_null()) return failure("duplicate profile ID");
                 profile = candidate;
             }
@@ -3556,7 +3565,7 @@ json service::transcribe(const std::string & workspace, const json & params) {
         if (profile_id.empty()) return failure("no STT profile configured (add a Whisper/CrisperWhisper CPU profile in Settings -> CPU Models)");
         json profile;
         for (const auto & cand : cfg.at("profiles")) {
-            if (cand.is_object() && cand.value("id", std::string()) == profile_id) { profile = cand; break; }
+            if (cand.is_object() && string_field(cand, "id") == profile_id) { profile = cand; break; }
         }
         if (profile.is_null()) return failure("unknown STT profile: " + profile_id);
         validate_profile(profile);
