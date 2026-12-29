@@ -18,9 +18,6 @@ namespace server_argus {
 
 namespace {
 
-constexpr size_t kMaxSteerTextBytes = 16384;
-constexpr size_t kMaxSteerQueueDepth = 64;
-constexpr size_t kMaxSteerAppliedHistory = 128;
 std::atomic<uint64_t> g_argus_steer_serial{0};
 
 int64_t now_unix_ms() {
@@ -191,7 +188,6 @@ mission mission_from_json(const nlohmann::json & value) {
     if (value.contains("steering_queue") && value.at("steering_queue").is_array()) {
         for (const auto & entry : value.at("steering_queue")) {
             if (!entry.is_object()) continue;
-            if (out.steering_queue.size() >= kMaxSteerQueueDepth) break;
             out.steering_queue.push_back(steer_note_from_json(entry, out.id, false));
         }
     }
@@ -199,10 +195,6 @@ mission mission_from_json(const nlohmann::json & value) {
         for (const auto & entry : value.at("steering_applied")) {
             if (!entry.is_object()) continue;
             out.steering_applied.push_back(steer_note_from_json(entry, out.id, true));
-        }
-        if (out.steering_applied.size() > kMaxSteerAppliedHistory) {
-            out.steering_applied.erase(out.steering_applied.begin(),
-                out.steering_applied.begin() + static_cast<std::ptrdiff_t>(out.steering_applied.size() - kMaxSteerAppliedHistory));
         }
     }
     // A root always names itself; an old snapshot without the field is a root.
@@ -467,7 +459,7 @@ bool budgets_from_json(const nlohmann::json & value, budgets & out, std::string 
         for (const auto & entry : value.at("allowed_tools")) {
             if (!entry.is_string()) { error = "allowed_tools entries must be strings"; return false; }
             const std::string tool = entry.get<std::string>();
-            if (tool.empty() || tool.size() > 128) { error = "allowed_tools entries are bounded to 128 bytes"; return false; }
+            if (tool.empty()) { error = "allowed_tools entries must be non-empty"; return false; }
             parsed.allowed_tools.push_back(tool);
         }
     }
@@ -526,11 +518,11 @@ bool tree_budgets_from_json(const nlohmann::json & value, tree_budgets & out, st
         if (!value.at("max_total_wall_ms").is_number_integer()) { error = "max_total_wall_ms must be an integer"; return false; }
         parsed.max_total_wall_ms = value.at("max_total_wall_ms").get<int64_t>();
     }
-    if (parsed.max_depth < 1) { error = "max_depth must be positive"; return false; }
-    // The depth ceiling is a safety invariant, not a taste limit: a value
-    // above it is clamped so recursion can never be unbounded.
-    parsed.max_depth = std::min(parsed.max_depth, max_supported_mission_depth);
-    if (parsed.max_missions < 1) { error = "max_missions must be positive"; return false; }
+    if (parsed.max_depth < 0) { error = "max_depth must be nonnegative (0 = unlimited)"; return false; }
+    // The depth ceiling is a safety invariant against corrupt cycles: a
+    // finite value above it is clamped so replay can never walk unbounded.
+    if (parsed.max_depth > 0) parsed.max_depth = std::min(parsed.max_depth, max_supported_mission_depth);
+    if (parsed.max_missions < 0) { error = "max_missions must be nonnegative (0 = unlimited)"; return false; }
     if (parsed.max_total_steps < 0) { error = "max_total_steps must be nonnegative (0 = unlimited)"; return false; }
     if (parsed.max_total_tokens < 0) { error = "max_total_tokens must be nonnegative (0 = unlimited)"; return false; }
     if (parsed.max_total_wall_ms < 0) { error = "max_total_wall_ms must be nonnegative (0 = unlimited)"; return false; }
@@ -811,8 +803,8 @@ bool government_from_json(const nlohmann::json & value, government & out, std::s
 }
 
 bool validate_government(const government & value, std::string & error) {
-    if (value.id.empty() || value.id.size() > 128) {
-        error = "government id is required and bounded to 128 bytes";
+    if (value.id.empty()) {
+        error = "government id is required";
         return false;
     }
     for (const char c : value.id) {
@@ -821,8 +813,8 @@ bool validate_government(const government & value, std::string & error) {
             return false;
         }
     }
-    if (trim_ascii(value.name).empty() || value.name.size() > 128) {
-        error = "government name is required and bounded to 128 bytes";
+    if (trim_ascii(value.name).empty()) {
+        error = "government name is required";
         return false;
     }
     if (value.slots.empty() || value.slots.size() > 4) {
@@ -847,9 +839,9 @@ bool validate_government(const government & value, std::string & error) {
         return false;
     }
     for (const auto & entry : value.roster) {
-        if (entry.second.model.empty() || entry.second.model.size() > 256) {
+        if (entry.second.model.empty()) {
             error = std::string("roster entry for ") + role_name(entry.first) +
-                    " must reference a non-empty model id (bounded to 256 bytes)";
+                    " must reference a non-empty model id";
             return false;
         }
     }
@@ -873,10 +865,6 @@ bool validate_government(const government & value, std::string & error) {
             error = "vision_model must reference a model in the roster: " + value.vision_model;
             return false;
         }
-        if (value.vision_model.size() > 256) {
-            error = "vision_model is bounded to 256 bytes";
-            return false;
-        }
     }
     if (!value.agendas.is_object()) {
         error = "agendas must be an object of role -> instruction";
@@ -885,8 +873,8 @@ bool validate_government(const government & value, std::string & error) {
     for (auto it = value.agendas.begin(); it != value.agendas.end(); ++it) {
         role actor;
         if (!parse_role(it.key(), actor)) { error = "agenda key is not a role: " + it.key(); return false; }
-        if (!it.value().is_string() || it.value().get<std::string>().size() > 1024) {
-            error = "agenda text must be a string bounded to 1024 bytes";
+        if (!it.value().is_string()) {
+            error = "agenda text must be a string";
             return false;
         }
     }
@@ -1763,8 +1751,8 @@ void runtime::apply_record(const journal_record & record) {
         if (p.contains("tree") && p.at("tree").is_object() && !p.at("tree").empty()) {
             tree_budgets recorded;
             if (tree_budgets_from_json(p.at("tree"), recorded, budgets_error)) {
-                created.tree.max_depth         = std::min(created.tree.max_depth, recorded.max_depth);
-                created.tree.max_missions      = std::min(created.tree.max_missions, recorded.max_missions);
+                created.tree.max_depth         = narrower_cap_int(created.tree.max_depth, recorded.max_depth);
+                created.tree.max_missions      = narrower_cap_int(created.tree.max_missions, recorded.max_missions);
                 created.tree.max_total_steps   = narrower_cap(created.tree.max_total_steps, recorded.max_total_steps);
                 created.tree.max_total_tokens  = narrower_cap(created.tree.max_total_tokens, recorded.max_total_tokens);
                 created.tree.max_total_wall_ms = narrower_cap(created.tree.max_total_wall_ms, recorded.max_total_wall_ms);
@@ -1853,10 +1841,6 @@ void runtime::apply_record(const journal_record & record) {
         n.applied_at_step = p.value("applied_at_step", -1);
         n.applied = true;
         target.steering_applied.push_back(std::move(n));
-        if (target.steering_applied.size() > kMaxSteerAppliedHistory) {
-            target.steering_applied.erase(target.steering_applied.begin(),
-                target.steering_applied.begin() + static_cast<std::ptrdiff_t>(target.steering_applied.size() - kMaxSteerAppliedHistory));
-        }
         return;
     }
     if (type == "trigger_worker_finished") {
@@ -1978,7 +1962,7 @@ void runtime::apply_record(const journal_record & record) {
         }
         const auto options = p.value("options", nlohmann::json::object());
         created.options.continue_on_error = options.value("continue_on_error", false);
-        created.options.max_governments   = options.value("max_governments", 4);
+        created.options.max_governments   = options.value("max_governments", 0);
         if (p.contains("models") && p.at("models").is_array()) {
             for (const auto & model : p.at("models")) {
                 if (model.is_string()) created.models.push_back(model.get<std::string>());
@@ -2094,7 +2078,7 @@ void runtime::append_receipt(const journal_record & record) {
             "parent_id", "root_id", "depth"}) {
         if (!record.payload.contains(key)) continue;
         const auto & value = record.payload.at(key);
-        if (value.is_string()) payload[key] = clip(value.get<std::string>(), 512);
+        if (value.is_string()) payload[key] = value.get<std::string>();
         else if (value.is_number() || value.is_boolean()) payload[key] = value;
     }
     try {
@@ -2440,11 +2424,6 @@ action_result runtime::spawn_mission_locked(role actor, const std::string & pare
         return result;
     }
     const std::string id = trim_ascii(requested_id);
-    if (id.size() > 128) {
-        result.refused = true;
-        result.reason = "mission id is bounded to 128 bytes";
-        return result;
-    }
     std::vector<std::string> ancestors;
     if (!ancestor_chain_locked(parent_id, ancestors)) {
         result.refused = true;
@@ -2467,12 +2446,17 @@ action_result runtime::spawn_mission_locked(role actor, const std::string & pare
         std::string error;
         append_and_apply("mission_spawn_refused", parent_id, actor,
                 {{"parent_id", parent_id}, {"requested_id", id},
-                 {"goal", clip(trimmed_goal, 512)}, {"bound", bound},
-                 {"reason", clip(reason, 512)},
+                 {"goal", trimmed_goal}, {"bound", bound},
+                 {"reason", reason},
                  {"at_unix_ms", clock_ ? clock_() : now_unix_ms()}}, error);
         return result;
     };
-    if (depth > tree.max_depth) {
+    if (depth > max_supported_mission_depth) {
+        return refuse("max_supported_mission_depth", "max_supported_mission_depth reached (" +
+                std::to_string(max_supported_mission_depth) + "): mission " + parent_id +
+                " cannot spawn a deeper sub-mission");
+    }
+    if (tree.max_depth > 0 && depth > tree.max_depth) {
         return refuse("max_depth", "max_depth reached (" + std::to_string(tree.max_depth) +
                 "): mission " + parent_id + " cannot spawn a deeper sub-mission");
     }
@@ -2506,19 +2490,19 @@ action_result runtime::spawn_mission_locked(role actor, const std::string & pare
     // budget governs the new mission itself and everything below it.
     tree_budgets effective = tree;
     if (narrow) {
-        effective.max_depth         = std::min(effective.max_depth, narrow->max_depth);
-        effective.max_missions      = std::min(effective.max_missions, narrow->max_missions);
+        effective.max_depth         = narrower_cap_int(effective.max_depth, narrow->max_depth);
+        effective.max_missions      = narrower_cap_int(effective.max_missions, narrow->max_missions);
         effective.max_total_steps   = narrower_cap(effective.max_total_steps, narrow->max_total_steps);
         effective.max_total_tokens  = narrower_cap(effective.max_total_tokens, narrow->max_total_tokens);
         effective.max_total_wall_ms = narrower_cap(effective.max_total_wall_ms, narrow->max_total_wall_ms);
     }
-    if (depth > effective.max_depth) {
+    if (effective.max_depth > 0 && depth > effective.max_depth) {
         return refuse("max_depth", "max_depth reached (" + std::to_string(effective.max_depth) +
                 "): the requested tree budget does not admit depth " + std::to_string(depth));
     }
     const tree_usage usage = tree_usage_locked(result.root_id);
     const int64_t now = clock_ ? clock_() : now_unix_ms();
-    if (usage.missions + 1 > tree.max_missions) {
+    if (tree.max_missions > 0 && usage.missions + 1 > tree.max_missions) {
         return refuse("max_missions", "tree max_missions exhausted (" +
                 std::to_string(usage.missions) + "/" + std::to_string(tree.max_missions) + ")");
     }
@@ -2594,7 +2578,7 @@ action_result runtime::promote_mission(role actor, const std::string & mission_i
         result.reason = "mission result is already promoted";
         return result;
     }
-    const std::string bounded_summary = clip(trim_ascii(summary), 1024);
+    const std::string bounded_summary = trim_ascii(summary);
     std::string error;
     if (!append_and_apply("mission_promoted", mission_id, actor,
             {{"mission_id", mission_id}, {"parent_id", target.parent_id},
@@ -2625,7 +2609,7 @@ action_result runtime::abort_mission(role actor, const std::string & mission_id,
         result.reason = std::string("mission is already finished (") + mission_state_name(it->second.state) + ")";
         return result;
     }
-    const std::string bounded_reason = clip(trim_ascii(reason), 512);
+    const std::string bounded_reason = trim_ascii(reason);
     if (bounded_reason.empty()) { result.refused = true; result.reason = "abort reason is required"; return result; }
     const int64_t now = clock_ ? clock_() : now_unix_ms();
     std::string error;
@@ -2687,11 +2671,11 @@ action_result runtime::finish_trigger_mission(const std::string & mission_id, co
     step.output = receipt_source;
     step.tokens = tokens;
     step.ok = state == "completed";
-    step.error = step.ok ? std::string() : clip(detail, 512);
+    step.error = step.ok ? std::string() : detail;
     step.at_unix_ms = clock_ ? clock_() : now_unix_ms();
     std::string error;
     if (!append_and_apply("trigger_worker_finished", mission_id, role::manager,
-            {{"mission_id", mission_id}, {"state", state}, {"reason", clip(detail, 512)},
+            {{"mission_id", mission_id}, {"state", state}, {"reason", detail},
              {"step", step_to_json(step)}, {"tokens_used", tokens}, {"finished_unix_ms", step.at_unix_ms}}, error)) {
         result.refused = true;
         result.reason = error;
@@ -2919,12 +2903,6 @@ nlohmann::json runtime::steer_mission(const std::string & mission_id, const std:
     if (trim_ascii(text).empty()) {
         return {{"ok", false}, {"error", "steering text is required"}};
     }
-    if (text.size() > kMaxSteerTextBytes) {
-        return {{"ok", false}, {"error", "steering text exceeds 16384 byte limit"}};
-    }
-    if (it->second.steering_queue.size() >= kMaxSteerQueueDepth) {
-        return {{"ok", false}, {"error", "steering queue is full (max 64 notes)"}};
-    }
     steer_note note;
     const int64_t now = clock_ ? clock_() : now_unix_ms();
     const uint64_t serial = ++g_argus_steer_serial;
@@ -2969,7 +2947,6 @@ std::string check_schema(const proposal & candidate, size_t max_artifact_bytes) 
     const auto & content = candidate.content;
     if (!content.is_object()) return "content must be an object";
     if (candidate.name.empty()) return "name is required";
-    if (candidate.name.size() > 128) return "name is bounded to 128 bytes";
     if (candidate.name.size() >= 5 &&
             lower_ascii(candidate.name.substr(candidate.name.size() - 5)) == ".gguf") {
         return "model weights are outside Argus scope (state and policy only)";
@@ -2977,30 +2954,28 @@ std::string check_schema(const proposal & candidate, size_t max_artifact_bytes) 
     for (const char * key : {"weights", "model_weights", "tensor_data", "lora_weights", "gguf_data"}) {
         if (content.contains(key)) return std::string("model weights are outside Argus scope: ") + key;
     }
-    if (content.dump().size() > max_artifact_bytes) return "content exceeds the artifact byte bound";
+    if (max_artifact_bytes > 0 && content.dump().size() > max_artifact_bytes) return "content exceeds the artifact byte bound";
     switch (candidate.kind) {
         case proposal_kind::memory: {
             if (!content.contains("key") || !content.at("key").is_string()) return "memory content requires a string key";
             const std::string key = content.at("key").get<std::string>();
-            if (key.empty() || key.size() > 128) return "memory key is bounded to 128 bytes";
+            if (key.empty()) return "memory key must be non-empty";
             if (!content.contains("value")) return "memory content requires a value";
-            if (content.at("value").dump().size() > 16 * 1024) return "memory value is bounded to 16 KiB";
             break;
         }
         case proposal_kind::skill:
         case proposal_kind::procedure: {
             if (!content.contains("steps") || !content.at("steps").is_array()) return "content requires a steps array";
             const auto & steps = content.at("steps");
-            if (steps.empty() || steps.size() > 32) return "steps is bounded to 1..32 entries";
+            if (steps.empty()) return "steps must be non-empty";
             for (const auto & entry : steps) {
                 if (!entry.is_string()) return "steps entries must be strings";
-                if (entry.get<std::string>().empty() || entry.get<std::string>().size() > 512) {
-                    return "steps entries are bounded to 512 bytes";
+                if (entry.get<std::string>().empty()) {
+                    return "steps entries must be non-empty";
                 }
             }
             if (content.contains("description")) {
                 if (!content.at("description").is_string()) return "description must be a string";
-                if (content.at("description").get<std::string>().size() > 1024) return "description is bounded to 1024 bytes";
             }
             break;
         }
@@ -3018,7 +2993,7 @@ bool runtime::check_schema_locked(const proposal & candidate, std::string & erro
 bool runtime::check_provenance_locked(const proposal & candidate, std::string & error) const {
     if (!candidate.evidence.is_object()) { error = "evidence must be an object"; return false; }
     const std::string source = candidate.evidence.value("source", std::string());
-    if (source.empty() || source.size() > 1024) { error = "evidence.source is required and bounded to 1024 bytes"; return false; }
+    if (source.empty()) { error = "evidence.source is required"; return false; }
     if (candidate.evidence.contains("sha256")) {
         if (!candidate.evidence.at("sha256").is_string() ||
                 candidate.evidence.at("sha256").get<std::string>() != candidate.content_sha256) {
@@ -3054,12 +3029,8 @@ bool runtime::check_duplicate_locked(const proposal & candidate, std::string & e
 }
 
 bool runtime::check_bounds_locked(const proposal & candidate, std::string & error) const {
-    if (candidate.content.dump().size() > max_artifact_bytes_) {
+    if (max_artifact_bytes_ > 0 && candidate.content.dump().size() > max_artifact_bytes_) {
         error = "content exceeds the artifact byte bound";
-        return false;
-    }
-    if (candidate.evidence.dump().size() > 16 * 1024) {
-        error = "evidence is bounded to 16 KiB";
         return false;
     }
     return true;
@@ -3363,7 +3334,7 @@ action_result runtime::reject(role actor, const std::string & proposal_id, const
         result.reason = std::string("proposal is already decided (") + proposal_state_name(it->second.state) + ")";
         return result;
     }
-    const std::string bounded_reason = clip(trim_ascii(reason), 512);
+    const std::string bounded_reason = trim_ascii(reason);
     if (bounded_reason.empty()) { result.refused = true; result.reason = "rejection reason is required"; return result; }
     const std::string mission_id = it->second.mission_id;
     const int64_t now = clock_ ? clock_() : now_unix_ms();
@@ -3483,13 +3454,14 @@ void runtime::finish_submission_locked(const std::string & mission_id) {
     append_and_apply("mission_returned", mission_id, role::manager,
             {{"mission_id", mission_id}, {"parent_id", parent_id}, {"root_id", root_id},
              {"state", mission_state_name(state)}, {"steps", steps}, {"tokens_used", tokens},
-             {"reason", clip(reason, 512)}, {"returned_unix_ms", now}}, error);
+             {"reason", reason}, {"returned_unix_ms", now}}, error);
 }
 
 void runtime::reconcile_submissions_locked() {
-    // A mission can only become terminal once, so a bounded number of passes
-    // always reaches a fixpoint; nothing here recurses.
-    for (int pass = 0; pass < 4; ++pass) {
+    // A mission can only become terminal once, so a fixed-point loop bounded
+    // by missions_.size() + 1 always terminates; nothing here recurses.
+    const size_t max_passes = missions_.size() + 1;
+    for (size_t pass = 0; pass < max_passes; ++pass) {
         bool changed = false;
         std::vector<std::string> ids;
         ids.reserve(missions_.size());
@@ -3502,12 +3474,13 @@ void runtime::reconcile_submissions_locked() {
             if (!ancestor_chain_locked(id, ancestors)) {
                 if (!mission_state_terminal(target.state)) {
                     std::string error;
-                    append_and_apply("mission_bounded", id, role::manager,
+                    if (append_and_apply("mission_bounded", id, role::manager,
                             {{"mission_id", id}, {"bound", "submission chain"},
                              {"reason", "submission chain is broken or cyclic"},
                              {"state", "bounded"},
-                             {"finished_unix_ms", clock_ ? clock_() : now_unix_ms()}}, error);
-                    changed = true;
+                             {"finished_unix_ms", clock_ ? clock_() : now_unix_ms()}}, error)) {
+                        changed = true;
+                    }
                 }
                 finish_submission_locked(id);
                 continue;
@@ -3522,12 +3495,13 @@ void runtime::reconcile_submissions_locked() {
             }
             if (parent_finished && !mission_state_terminal(target.state)) {
                 std::string error;
-                append_and_apply("mission_bounded", id, role::manager,
+                if (append_and_apply("mission_bounded", id, role::manager,
                         {{"mission_id", id}, {"bound", "parent mission"},
                          {"reason", "parent mission is no longer running"},
                          {"state", "bounded"},
-                         {"finished_unix_ms", clock_ ? clock_() : now_unix_ms()}}, error);
-                changed = true;
+                         {"finished_unix_ms", clock_ ? clock_() : now_unix_ms()}}, error)) {
+                    changed = true;
+                }
             }
             finish_submission_locked(id);
         }
@@ -3794,10 +3768,17 @@ action_result runtime::run_start(role actor, const std::string & prompt,
             return result;
         }
         if (!image.empty()) {
-            if (image.bytes == 0 || image.bytes > max_sweep_image_bytes) {
+            if (image.bytes == 0) {
                 result.refused = true;
-                result.reason = "image is bounded to 1.." + std::to_string(max_sweep_image_bytes) + " bytes";
+                result.reason = "image must be non-empty";
                 return result;
+            }
+            if constexpr (max_sweep_image_bytes > 0) {
+                if (image.bytes > max_sweep_image_bytes) {
+                    result.refused = true;
+                    result.reason = "image is bounded to 1.." + std::to_string(max_sweep_image_bytes) + " bytes";
+                    return result;
+                }
             }
             if (image.sha256.size() != 64) {
                 result.refused = true;
@@ -3824,13 +3805,14 @@ action_result runtime::run_start(role actor, const std::string & prompt,
             return result;
         }
         backend = sweep_backend_;
-        effective.max_governments = std::clamp(effective.max_governments, 1, max_governments_per_run_);
+        effective.max_governments = narrower_cap_int(effective.max_governments, max_governments_per_run_);
         if (government_ids.empty()) {
             result.refused = true;
             result.reason = "at least one government id is required";
             return result;
         }
-        if (government_ids.size() > static_cast<size_t>(effective.max_governments)) {
+        if (effective.max_governments > 0 &&
+                government_ids.size() > static_cast<size_t>(effective.max_governments)) {
             result.refused = true;
             result.reason = "at most " + std::to_string(effective.max_governments) + " governments per run";
             return result;
@@ -4339,7 +4321,7 @@ action_result runtime::run_abort(role actor, const std::string & run_id, const s
         result.reason = std::string("run is already finished (") + run_state_name(it->second.state) + ")";
         return result;
     }
-    const std::string bounded = clip(trim_ascii(reason), 512);
+    const std::string bounded = trim_ascii(reason);
     abort_requests_.insert(run_id);
     it->second.stop_reason = bounded.empty() ? "abort requested" : "abort requested: " + bounded;
     result.ok = true;
@@ -4410,7 +4392,7 @@ nlohmann::json runtime::visibility_locked(size_t max_governments, size_t max_rol
         }
         if (executed.empty()) continue;
         ++total_sections;
-        if (shown >= max_governments) { truncated = true; continue; }
+        if (max_governments > 0 && shown >= max_governments) { truncated = true; continue; }
         const step_record & first = *executed.front();
         nlohmann::json section = {
             {"run_id", record.run_id},
@@ -4418,17 +4400,17 @@ nlohmann::json runtime::visibility_locked(size_t max_governments, size_t max_rol
             {"government_id", first.government_id},
             {"government_name", first.government_name},
             {"state", mission_state_name(record.state)},
-            {"prompt", clip(record.goal, max_chars)},
+            {"prompt", max_chars > 0 ? clip(record.goal, max_chars) : record.goal},
             {"roles", nlohmann::json::array()},
         };
         size_t roles_shown = 0;
         for (const step_record * step : executed) {
-            if (roles_shown >= max_roles) { section["truncated"] = true; truncated = true; break; }
+            if (max_roles > 0 && roles_shown >= max_roles) { section["truncated"] = true; truncated = true; break; }
             section["roles"].push_back({
                 {"role", role_name(step->actor)},
                 {"model", step->model},
-                {"prompt", clip(step->input, max_chars)},
-                {"response", clip(step->output, max_chars)},
+                {"prompt", max_chars > 0 ? clip(step->input, max_chars) : step->input},
+                {"response", max_chars > 0 ? clip(step->output, max_chars) : step->output},
                 {"ok", step->ok},
                 {"error", step->error},
                 {"vision_capable", step->vision_capable},
@@ -4538,10 +4520,8 @@ nlohmann::json runtime::status_json() const {
     for (const auto & entry : runs_) {
         if (!run_state_terminal(entry.second.state)) ++active_runs;
     }
-    // Bounded government registry view for the dashboard roster panel.
     nlohmann::json government_list = nlohmann::json::array();
     for (const auto & entry : governments_) {
-        if (government_list.size() >= 8) break;
         government_list.push_back(government_to_json(entry.second));
     }
     return {
@@ -4565,7 +4545,7 @@ nlohmann::json runtime::status_json() const {
             {"runs", runs_.size()},
             {"active_runs", active_runs},
         }},
-        {"roundtable", visibility_locked(6, 8, 2048)},
+        {"roundtable", visibility_locked(0, 0, 0)},
         {"journal_records", journal_seq_},
         {"receipts", receipts_.events().size()},
         {"last_error", last_error_},
@@ -4688,7 +4668,7 @@ void runtime::set_clock(clock_fn fn) {
 
 void runtime::set_max_artifact_bytes(size_t bytes) {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (bytes >= 1024 && bytes <= (1 << 20)) max_artifact_bytes_ = bytes;
+    max_artifact_bytes_ = bytes;
 }
 
 void runtime::set_sweep_backend(sweep_backend * backend) {
@@ -4703,7 +4683,7 @@ void runtime::set_sweep_budgets(const budgets & bounds) {
 
 void runtime::set_sweep_limits(int max_governments_per_run) {
     std::lock_guard<std::mutex> lock(mutex_);
-    max_governments_per_run_ = std::clamp(max_governments_per_run, 1, 8);
+    max_governments_per_run_ = std::max(0, max_governments_per_run);
 }
 
 void runtime::set_tree_budgets(const tree_budgets & bounds) {

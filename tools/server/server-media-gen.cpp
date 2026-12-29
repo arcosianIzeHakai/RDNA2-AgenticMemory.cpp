@@ -159,7 +159,7 @@ bool looks_like_wav_bytes(const std::string & bytes) {
             const uint16_t ch = u16(body + 2);
             const uint32_t sr = u32(body + 4);
             const uint16_t bps = u16(body + 14);
-            if (((fmt == 1 && bps == 16) || (fmt == 3 && bps == 32)) && ch >= 1 && ch <= 8 && sr >= 8000 && sr <= 192000) saw_fmt = true;
+            if (((fmt == 1 && bps == 16) || (fmt == 3 && bps == 32)) && ch >= 1 && ch <= 32767 && sr >= 1) saw_fmt = true;
         } else if (std::memcmp(bytes.data() + at, "data", 4) == 0 && sz > 0) {
             saw_data = true;
         }
@@ -204,7 +204,7 @@ bool looks_like_wav_file(const fs::path & path) {
             const uint16_t ch = u16(fmtb + 2);
             const uint32_t sr = u32(fmtb + 4);
             const uint16_t bps = u16(fmtb + 14);
-            if (((fmt == 1 && bps == 16) || (fmt == 3 && bps == 32)) && ch >= 1 && ch <= 8 && sr >= 8000 && sr <= 192000) saw_fmt = true;
+            if (((fmt == 1 && bps == 16) || (fmt == 3 && bps == 32)) && ch >= 1 && ch <= 32767 && sr >= 1) saw_fmt = true;
         } else if (std::memcmp(chdr, "data", 4) == 0 && sz > 0) {
             saw_data = true;
         }
@@ -220,7 +220,6 @@ std::string safe_filename_stem(const std::string & raw) {
     for (unsigned char c : base) {
         if (std::isalnum(c) || c == '-' || c == '_') out.push_back(char(c));
         else if (c == ' ' || c == '.') out.push_back('-');
-        if (out.size() >= 48) break;
     }
     return out.empty() ? "reference" : out;
 }
@@ -537,7 +536,7 @@ static std::vector<std::string> read_kokoro_voices_gguf(const fs::path & path) {
     if (!f.read(reinterpret_cast<char *>(&ver), 4) ||
         !f.read(reinterpret_cast<char *>(&nt), 8) ||
         !f.read(reinterpret_cast<char *>(&nkv), 8) ||
-        (ver != 2 && ver != 3) || nkv > 4096) return voices;
+        (ver != 2 && ver != 3)) return voices;
     auto can_advance = [&](uint64_t bytes) -> bool {
         if (bytes > uint64_t(std::numeric_limits<std::streamoff>::max())) return false;
         const std::streamoff pos = f.tellg();
@@ -579,7 +578,6 @@ static std::vector<std::string> read_kokoro_voices_gguf(const fs::path & path) {
                     if (cnt > uint64_t(std::numeric_limits<std::streamoff>::max()) / elem_sz) return false;
                     return skip_bytes(cnt * elem_sz);
                 }
-                if (cnt > 65536) return false;
                 for (uint64_t i = 0; i < cnt; ++i) if (!self(self, et, depth + 1)) return false;
                 return true;
             }
@@ -591,7 +589,7 @@ static std::vector<std::string> read_kokoro_voices_gguf(const fs::path & path) {
         if (!rstr(key) || !f.read(reinterpret_cast<char *>(&vt), 4)) break;
         if (key == "audiocpp.embedded_files.names" && vt == 9) {
             uint32_t et = 0; uint64_t cnt = 0;
-            if (!f.read(reinterpret_cast<char *>(&et), 4) || !f.read(reinterpret_cast<char *>(&cnt), 8) || et != 8 || cnt > 1024) break;
+            if (!f.read(reinterpret_cast<char *>(&et), 4) || !f.read(reinterpret_cast<char *>(&cnt), 8) || et != 8) break;
             for (uint64_t j = 0; j < cnt; ++j) {
                 std::string name;
                 if (!rstr(name)) return voices;
@@ -986,12 +984,12 @@ void validate_profile(const json & p) {
             const auto & tv = p.at("threads");
             if (tv.is_number_unsigned()) {
                 const uint64_t u = tv.get<uint64_t>();
-                if (u < 1 || u > 16) throw std::runtime_error("threads must be an integer in 1..16");
+                if (u < 1) throw std::runtime_error("threads must be a positive integer");
             } else if (tv.is_number_integer()) {
                 const int64_t t = tv.get<int64_t>();
-                if (t < 1 || t > 16) throw std::runtime_error("threads must be an integer in 1..16");
+                if (t < 1) throw std::runtime_error("threads must be a positive integer");
             } else {
-                throw std::runtime_error("threads must be an integer in 1..16");
+                throw std::runtime_error("threads must be a positive integer");
             }
         }
     } else if (backend != "hip" || p.value("architecture",std::string()) != "gfx1030" || p.value("device",-1) != 0) {
@@ -1114,19 +1112,19 @@ int64_t monotonic_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now().time_since_epoch()).count();
 }
-int64_t timeout_setting(const char * key, int64_t fallback, int64_t maximum) {
+int64_t timeout_setting(const char * key, int64_t fallback) {
     const char * value = std::getenv(key);
     if (!value || !*value) return fallback;
     try {
         size_t used = 0;
         const auto n = std::stoll(value,&used);
-        if (used == std::strlen(value) && n >= 100 && n <= maximum) return n;
+        if (used == std::strlen(value) && (n == 0 || n >= 100)) return n;
     } catch (...) {}
     return fallback;
 }
-int64_t protocol_timeout() { return timeout_setting("BEELLAMA_MEDIA_PROTOCOL_TIMEOUT_MS",600000,3600000); }
-int64_t generation_timeout() { return timeout_setting("BEELLAMA_MEDIA_GENERATION_TIMEOUT_MS",7200000,86400000); }
-int64_t cancel_grace() { return timeout_setting("BEELLAMA_MEDIA_CANCEL_GRACE_MS",10000,60000); }
+int64_t protocol_timeout() { return timeout_setting("BEELLAMA_MEDIA_PROTOCOL_TIMEOUT_MS",0); }
+int64_t generation_timeout() { return timeout_setting("BEELLAMA_MEDIA_GENERATION_TIMEOUT_MS",0); }
+int64_t cancel_grace() { return timeout_setting("BEELLAMA_MEDIA_CANCEL_GRACE_MS",10000); }
 // RAM ceiling env is passed through only when explicitly configured in
 // this process's environment (launcher/profile); otherwise it stays unset
 // so the worker's own settings resolution (env, then settings.json limits)
@@ -1442,10 +1440,12 @@ json probe_worker(const std::string & executable, const json & trusted, const ca
     std::thread diagnostics([&] { char buf[4096]; while (fread(buf,1,sizeof(buf),proc.stderr_file())) {} });
     std::atomic<bool> done{false};
     std::atomic<int> forced{0};
-    std::atomic<int64_t> deadline{monotonic_ms() + protocol_timeout()};
+    const int64_t probe_to = protocol_timeout();
+    std::atomic<int64_t> deadline{probe_to > 0 ? monotonic_ms() + probe_to : 0};
     std::thread watchdog([&] {
         while (!done.load()) {
-            if (cancelled() || monotonic_ms() >= deadline.load()) {
+            const int64_t dl = deadline.load();
+            if (cancelled() || (dl > 0 && monotonic_ms() >= dl)) {
                 forced = cancelled() ? 2 : 1;
                 proc.terminate();
                 break;
@@ -1572,24 +1572,25 @@ json run_worker(const std::string & executable, const json & profile, const json
     };
     std::atomic<bool> done{false};
     std::atomic<int> forced{0};
-    std::atomic<int64_t> deadline{monotonic_ms() + protocol_timeout()};
+    const int64_t init_to = protocol_timeout();
+    std::atomic<int64_t> deadline{init_to > 0 ? monotonic_ms() + init_to : 0};
     std::atomic<bool> generating{false};
     std::thread cancel_reader([&] {
         int64_t cancel_at = 0, next_status = monotonic_ms() + 2000;
-        int status_count = 0;
         while (!done.load()) {
             const auto now = monotonic_ms();
             if (cancelled() && !cancel_at) {
                 cancel_at = now;
                 try { send("cancel","cancel",{{"target_id","generate"}}); } catch (...) {}
             }
-            if ((cancel_at && now - cancel_at >= cancel_grace()) || now >= deadline.load()) {
+            const int64_t dl = deadline.load();
+            const int64_t cg = cancel_grace();
+            if ((cancel_at && cg > 0 && now - cancel_at >= cg) || (dl > 0 && now >= dl)) {
                 forced = cancel_at ? 2 : 1;
                 proc.terminate();
                 break;
             }
-            if (!cancel_at && generating && status_count < 8 && now >= next_status) {
-                ++status_count;
+            if (!cancel_at && generating && now >= next_status) {
                 next_status = now + 2000;
                 try { send("status","status",json::object()); } catch (...) {}
             }
@@ -1598,7 +1599,8 @@ json run_worker(const std::string & executable, const json & profile, const json
     });
     auto read_result = [&](const std::string & id) -> json {
         generating = id == "generate";
-        deadline = monotonic_ms() + (id == "generate" ? generation_timeout() : protocol_timeout());
+        const int64_t cmd_to = (id == "generate" ? generation_timeout() : protocol_timeout());
+        deadline = cmd_to > 0 ? monotonic_ms() + cmd_to : 0;
         std::string line;
         for (;;) {
             int c = fgetc(proc.stdout_file());
@@ -2258,7 +2260,7 @@ json sanitize_profile_payload(const json & raw, std::string & err) {
         return {};
     }
     const std::string id = raw.value("id", std::string());
-    if (id.empty() || id.size() > 96) { err = "profile id must be 1..96 characters"; return {}; }
+    if (id.empty()) { err = "profile id must not be empty"; return {}; }
     for (unsigned char c : id) {
         if (!(std::isalnum(c) || c == '-' || c == '_' || c == '.')) {
             err = "profile id may only contain letters, digits, '-', '_', '.'";
@@ -2481,14 +2483,12 @@ json service::scan_models(const std::string & workspace, const json & params) {
         }
         std::vector<std::pair<fs::path, std::string>> files;
         std::set<std::string> seen_canon;
-        const size_t max_files = 4096;
         for (const auto & root : scan_dirs) {
             std::error_code ec;
             for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
-                 it != fs::recursive_directory_iterator() && files.size() < max_files; it.increment(ec)) {
+                 it != fs::recursive_directory_iterator(); it.increment(ec)) {
                 if (ec) { ec.clear(); continue; }
                 try {
-                    if (it.depth() > 5) { it.disable_recursion_pending(); continue; }
                     std::error_code entry_ec;
                     if (!it->is_regular_file(entry_ec) || entry_ec) continue;
                     if (!has_allowed_model_extension(it->path())) continue;
@@ -3701,8 +3701,7 @@ json service::artifact(const json & params) {
         const bool chunked = params.contains("offset") || params.contains("length");
         const uint64_t offset = params.value("offset",uint64_t(0));
         const uint64_t length = chunked ? params.value("length",uint64_t(8 << 20)) : size;
-        if (offset > size || (chunked && (length == 0 || length > (8ull << 20))) ||
-                (!chunked && size > (64ull << 20))) return failure("invalid artifact range; use chunks up to 8 MiB");
+        if (offset > size || (chunked && length == 0)) return failure("invalid artifact range");
         // Verifying the whole artifact on every <=8 MiB chunk makes retrieval
         // quadratic in artifact size. Cache the verified digest keyed by the
         // recorded hash plus file size and modification time (the same

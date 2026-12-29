@@ -41,7 +41,7 @@ inline FloatAudio read_wav_f32(const std::string& path) {
     std::ifstream in(path, std::ios::binary | std::ios::ate);
     if (!in) throw std::runtime_error("Cannot open WAV file: " + path);
     const auto sz = in.tellg();
-    if (sz < 44 || sz > (512ll << 20)) throw std::runtime_error("Invalid WAV file size");
+    if (sz < 44 || uint64_t(sz) > UINT32_MAX) throw std::runtime_error("Invalid WAV file size");
     std::vector<uint8_t> buf(static_cast<size_t>(sz));
     in.seekg(0);
     if (!in.read(reinterpret_cast<char*>(buf.data()), sz)) throw std::runtime_error("Cannot read WAV file");
@@ -73,7 +73,7 @@ inline FloatAudio read_wav_f32(const std::string& path) {
         }
         off += chunk_sz + (chunk_sz & 1u);
     }
-    if (!have_fmt || !have_data || ch < 1 || ch > 8 || sr < 1000 || sr > 192000)
+    if (!have_fmt || !have_data || ch < 1 || ch > 32767 || sr < 1)
         throw std::runtime_error("Unsupported or incomplete WAV format");
 
     FloatAudio out;
@@ -105,7 +105,7 @@ inline FloatAudio read_wav_f32(const std::string& path) {
 }
 
 inline void write_wav_pcm16(const std::string& path, const rdna2_writer::Pcm16Audio& pcm) {
-    if (pcm.sample_rate <= 0 || pcm.channels < 1 || pcm.channels > 8)
+    if (pcm.sample_rate <= 0 || pcm.channels < 1 || pcm.channels > 32767)
         throw std::runtime_error("Invalid PCM16 WAV parameters");
     if (pcm.samples.size() % static_cast<size_t>(pcm.channels) != 0)
         throw std::runtime_error("Unaligned PCM16 sample count");
@@ -114,7 +114,10 @@ inline void write_wav_pcm16(const std::string& path, const rdna2_writer::Pcm16Au
         throw std::runtime_error("WAV exceeds 4 GiB RIFF limit");
     const uint32_t data_bytes = static_cast<uint32_t>(data_bytes_u64);
     const uint16_t block_align = static_cast<uint16_t>(pcm.channels * 2);
-    const uint32_t byte_rate = static_cast<uint32_t>(pcm.sample_rate) * block_align;
+    const uint64_t byte_rate_u64 = uint64_t(pcm.sample_rate) * uint64_t(block_align);
+    if (byte_rate_u64 > UINT32_MAX)
+        throw std::runtime_error("WAV byte_rate exceeds 4 GiB RIFF limit");
+    const uint32_t byte_rate = static_cast<uint32_t>(byte_rate_u64);
     std::ofstream o(path, std::ios::binary | std::ios::trunc);
     if (!o) throw std::runtime_error("Cannot open WAV for write: " + path);
     rdna2_writer::tag(o, "RIFF");

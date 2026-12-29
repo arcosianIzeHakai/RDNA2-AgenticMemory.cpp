@@ -212,11 +212,11 @@ public:
     nlohmann::json maintenance(const std::string & action = "stats",
                                const nlohmann::json & opts = nlohmann::json::object());
 
-    // Default safe row caps enforced by maintenance("prune").
-    static constexpr int64_t DEFAULT_MAX_TRIGRAM_ROWS    = 2000000;
-    static constexpr int64_t DEFAULT_MAX_EDGE_ROWS       = 100000;
-    static constexpr int64_t DEFAULT_MAX_COVERAGE_ROWS   = 5000;
-    static constexpr int64_t DEFAULT_MAX_DIAGNOSTIC_ROWS = 5000;
+    // Default row caps for maintenance("prune"); 0 = unlimited / no-prune unless caller specifies one.
+    static constexpr int64_t DEFAULT_MAX_TRIGRAM_ROWS    = 0;
+    static constexpr int64_t DEFAULT_MAX_EDGE_ROWS       = 0;
+    static constexpr int64_t DEFAULT_MAX_COVERAGE_ROWS   = 0;
+    static constexpr int64_t DEFAULT_MAX_DIAGNOSTIC_ROWS = 0;
 
     const std::string & root_dir() const { return root_dir_; }
 
@@ -399,10 +399,10 @@ private:
 };
 
 struct RlmLimits {
-    size_t   max_steps           = 32;
-    size_t   max_subcalls        = 8;
-    int64_t  max_wall_ms         = 30000;
-    size_t   max_output_bytes    = 8192;
+    size_t   max_steps           = 0; // 0 = unlimited
+    size_t   max_subcalls        = 0; // 0 = unlimited
+    int64_t  max_wall_ms         = 0; // 0 = unlimited
+    size_t   max_output_bytes    = 0; // 0 = unlimited
     size_t   max_identical_steps = 2;
 };
 

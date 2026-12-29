@@ -45,7 +45,6 @@ import {
 	flattenMissionForest,
 	isMissionTaskTerminal,
 	isMissionTerminal,
-	missionSeedExcerpt,
 	readAnyBoardReview,
 	readArgusAction,
 	readConsultResult,
@@ -354,7 +353,7 @@ class MissionsStore {
 	 * shown for confirmation; none of them starts a mission.
 	 */
 	async findMissions(tail: string): Promise<void> {
-		const excerpt = missionSeedExcerpt(tail, 4000);
+		const excerpt = tail.replace(/\r\n/g, '\n').trim();
 
 		if (!excerpt.trim()) {
 			this.error = 'There is nothing in the chat to find missions in yet.';
@@ -685,26 +684,23 @@ class MissionsStore {
 
 	/** "Make this a mission" on a message. */
 	seedFromMessage(text: string, role: string): void {
-		const excerpt = missionSeedExcerpt(text, 4000);
+		const excerpt = text.replace(/\r\n/g, '\n').trim();
 		const goal = firstSentence(excerpt);
 
 		this.beginDraft({
 			criteria: draftCriteriaFromText(excerpt),
-			goal:
-				goal.length < excerpt.length
-					? `${goal}\n\nContext:\n${missionSeedExcerpt(excerpt, 600)}`
-					: goal,
+			goal: goal.length < excerpt.length ? `${goal}\n\nContext:\n${excerpt}` : goal,
 			source: `From a ${role} message`
 		});
 	}
 
 	/** "Make this a mission" on a tool result. */
 	seedFromTool(toolName: string, resultText: string): void {
-		const excerpt = missionSeedExcerpt(resultText, 4000);
+		const excerpt = resultText.replace(/\r\n/g, '\n').trim();
 
 		this.beginDraft({
 			criteria: draftCriteriaFromText(excerpt),
-			goal: `Follow up on ${toolName || 'the tool'} output\n\nContext:\n${missionSeedExcerpt(excerpt, 600)}`,
+			goal: `Follow up on ${toolName || 'the tool'} output\n\nContext:\n${excerpt}`,
 			source: 'From a tool result'
 		});
 	}

@@ -263,11 +263,7 @@ export class VoiceService {
 			options.signal?.addEventListener('abort', abortHandler, { once: true });
 			try {
 				let terminalJob: ReturnType<typeof mediaJob> = null;
-				let consecutiveNulls = 0;
-				for (let attempt = 0; attempt < 240; attempt++) {
-					if (options.signal?.aborted) {
-						throw new DOMException('Speech synthesis aborted', 'AbortError');
-					}
+				while (!options.signal?.aborted) {
 					const statusAnswer = await RuntimeService.postOp('media.status', { job_id: id });
 					const statusRec = mediaRecord(statusAnswer);
 					if (statusRec.ok === false) {
@@ -277,17 +273,9 @@ export class VoiceService {
 						);
 					}
 					const next = mediaJob(statusAnswer);
-					if (!next) {
-						consecutiveNulls++;
-						if (consecutiveNulls >= 3) {
-							throw new VoiceTranscriptionError('Speech job status unavailable', 502);
-						}
-					} else {
-						consecutiveNulls = 0;
-						if (mediaTerminal(next.state)) {
-							terminalJob = next;
-							break;
-						}
+					if (next && mediaTerminal(next.state)) {
+						terminalJob = next;
+						break;
 					}
 					await new Promise<void>((resolve, reject) => {
 						if (options.signal?.aborted) {
@@ -306,7 +294,7 @@ export class VoiceService {
 					});
 				}
 				if (!terminalJob) {
-					throw new VoiceTranscriptionError('Speech synthesis timed out', 504);
+					throw new DOMException('Speech synthesis aborted', 'AbortError');
 				}
 				if (terminalJob.state !== 'completed' && terminalJob.state !== 'succeeded') {
 					throw new VoiceTranscriptionError(

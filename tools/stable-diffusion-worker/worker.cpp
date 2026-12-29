@@ -130,8 +130,7 @@ static void progress_cb(const sd_generation_progress_t* p,void* data) {
    const uint64_t delta=rb>prev?rb-prev:0;
    if(prev>0 && delta>0) ++generation_step_read_deltas;
    std::lock_guard<std::mutex> l(step_io_mu);
-   if(step_io_samples.size()<128)
-    step_io_samples.push_back({{"step",p->completed},{"total",p->total},{"read_bytes",rb},{"read_ops",uint64_t(io.ReadOperationCount)},{"delta_read_bytes",delta},{"private_bytes",uint64_t(proc.PrivateUsage)},{"working_set_bytes",uint64_t(proc.WorkingSetSize)}});
+   step_io_samples.push_back({{"step",p->completed},{"total",p->total},{"read_bytes",rb},{"read_ops",uint64_t(io.ReadOperationCount)},{"delta_read_bytes",delta},{"private_bytes",uint64_t(proc.PrivateUsage)},{"working_set_bytes",uint64_t(proc.WorkingSetSize)}});
   }
  }
  progress(*static_cast<std::string*>(data),s,p->completed,p->total);
@@ -430,13 +429,12 @@ static json device_and_budgets(const json& p,sd_ctx_opt_t* opt) {
  constexpr uint64_t GiB=1ull<<30;
  auto limits=resolve_ram_limits();
  if(!limits.ceiling)throw std::runtime_error("Refusing uncapped run: LLAMA_RAM_CEILING_BYTES is unset and no settings.json with limits.MaxSystemRamBytes was found (set the env var or RDNA2_SETTINGS_JSON)");
- uint64_t ram_floor=std::max(2*GiB,limits.floor_bytes);
- uint64_t commit_floor=std::max(2*GiB,env_bytes("LLAMA_COMMIT_FLOOR_BYTES"));
+ uint64_t ram_floor=limits.floor_bytes;
+ uint64_t commit_floor=env_bytes("LLAMA_COMMIT_FLOOR_BYTES");
  uint64_t ceiling=limits.ceiling;
  auto head=[](uint64_t avail,uint64_t floor){return avail>floor?avail-floor:0;};
  uint64_t ram=std::min(head(m.ullAvailPhys,ram_floor),head(m.ullAvailPageFile,commit_floor));
  ram=std::min(ram,head(ceiling,proc.WorkingSetSize));
- ram=head(ram,GiB); // Reserve non-residency allocations and staging.
  uint64_t vram=head(free_vram,std::max<uint64_t>(2*GiB,free_vram/8));
  // Optional profile placement object configures disk residency, prefetch, mmap,
  // segmented execution, auto-fit, and stricter memory budgets.
@@ -799,7 +797,7 @@ static void generate(const std::string& id,const json& p,bool video) {
     if(!audio->data||audio->sample_rate<=0)throw std::runtime_error("Invalid audio result");
     if(sd_tensor_type(audio->data)!=SD_TENSOR_F32||sd_tensor_rank(audio->data)!=2)throw std::runtime_error("Unexpected audio tensor format");
     const int channels=(int)sd_tensor_dim(audio->data,0);const int64_t samples=sd_tensor_dim(audio->data,1);
-    if(channels<1||channels>8||samples<=0)throw std::runtime_error("Invalid audio tensor dimensions");
+    if(channels<1||channels>32767||samples<=0)throw std::runtime_error("Invalid audio tensor dimensions");
     pcm=rdna2_writer::pcm16_from_f32((const float*)sd_tensor_data(audio->data),(size_t)samples,channels,(int)audio->sample_rate);
     has_audio=true;audio_samples=(uint64_t)samples;audio_source="model";
    } else if(video && have_fallback_driving_pcm) {

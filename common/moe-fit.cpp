@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -310,12 +311,34 @@ std::string cpu_isa_string() {
     return s.empty() ? "baseline" : s;
 }
 
+uint64_t read_ram_env_u64(const char * name, uint64_t fallback) noexcept {
+    const char * raw = std::getenv(name);
+    if (!raw || !*raw) {
+        return fallback;
+    }
+    uint64_t val = 0;
+    for (const unsigned char * p = reinterpret_cast<const unsigned char *>(raw); *p; ++p) {
+        if (*p < '0' || *p > '9') {
+            return fallback;
+        }
+        const uint64_t digit = (uint64_t) (*p - '0');
+        if (val > (UINT64_MAX - digit) / 10ull) {
+            return fallback;
+        }
+        val = val * 10ull + digit;
+    }
+    return val;
+}
+
 } // namespace
 
 uint64_t common_moe_fit_ram_budget(uint64_t ram_available_bytes) {
-    const uint64_t headroom = ram_available_bytes > COMMON_MOE_FIT_RAM_FLOOR_BYTES
-            ? ram_available_bytes - COMMON_MOE_FIT_RAM_FLOOR_BYTES : 0;
-    const uint64_t allowance = (std::min)(COMMON_MOE_FIT_RAM_CEILING_BYTES, headroom);
+    const uint64_t floor_bytes   = read_ram_env_u64("LLAMA_RAM_FLOOR_BYTES", COMMON_MOE_FIT_RAM_FLOOR_BYTES);
+    const uint64_t ceiling_bytes = read_ram_env_u64("LLAMA_RAM_CEILING_BYTES", COMMON_MOE_FIT_RAM_CEILING_BYTES);
+    const uint64_t headroom = ram_available_bytes > floor_bytes
+            ? ram_available_bytes - floor_bytes : 0;
+    const uint64_t allowance = ceiling_bytes > 0
+            ? (std::min)(ceiling_bytes, headroom) : headroom;
     return allowance > COMMON_MOE_FIT_RAM_HEADROOM_BYTES
             ? allowance - COMMON_MOE_FIT_RAM_HEADROOM_BYTES : 0;
 }
@@ -603,9 +626,12 @@ common_moe_fit_plan common_moe_fit_make_plan(
 
     p.reasons.push_back("GPU " + machine.gpu_name + ": " + human_mib(machine.gpu_free_bytes) +
             " free of " + human_mib(machine.gpu_total_bytes));
+    const uint64_t eff_floor   = read_ram_env_u64("LLAMA_RAM_FLOOR_BYTES", COMMON_MOE_FIT_RAM_FLOOR_BYTES);
+    const uint64_t eff_ceiling = read_ram_env_u64("LLAMA_RAM_CEILING_BYTES", COMMON_MOE_FIT_RAM_CEILING_BYTES);
     p.reasons.push_back("RAM: " + human_mib(machine.ram_available_bytes) + " available of " +
             human_mib(machine.ram_total_bytes) + "; planner budget " + human_mib(p.ram_budget_bytes) +
-            " (14 GiB guard ceiling, 2 GiB floor, 2 GiB headroom)");
+            " (" + (eff_ceiling > 0 ? human_mib(eff_ceiling) + " ceiling" : std::string("uncapped ceiling")) +
+            ", " + human_mib(eff_floor) + " floor, " + human_mib(COMMON_MOE_FIT_RAM_HEADROOM_BYTES) + " headroom)");
 
     p.kv_vram_bytes      = estimate_kv_bytes(model, context);
     p.weights_vram_bytes = p.non_expert_bytes;
@@ -642,9 +668,9 @@ common_moe_fit_plan common_moe_fit_make_plan(
         } else {
             // hosts experts stay fully in RAM even when cached, so a cache is
             // only useful when not all experts can be resident; reserve a
-            // quarter of the surplus for it (bounded to 2 GiB) and give the
-            // rest to whole resident expert layers
-            cache_bytes = std::min<uint64_t>(2048*MiB, free_for_experts / 4);
+            // quarter of the surplus for it and give the rest to whole
+            // resident expert layers
+            cache_bytes = free_for_experts / 4;
             resident_experts = free_for_experts - cache_bytes;
         }
     }
@@ -881,8 +907,8 @@ uint32_t common_moe_fit_apply(const common_moe_fit_plan & plan, common_params & 
     if (host_placement && cache_mib == 0 && user_forced_host && plan.vram_surplus_bytes > 0) {
         // The plan saw the experts as resident because the user's overrides were
         // not part of its surplus: size the cache from the free surplus instead,
-        // bounded like the planner's own reservation.
-        cache_mib = (uint32_t) ((std::min<uint64_t>(2048*MiB, (uint64_t) plan.vram_surplus_bytes / 4) / MiB) / 64 * 64);
+        // matching the planner's own reservation.
+        cache_mib = (uint32_t) (((uint64_t) plan.vram_surplus_bytes / 4 / MiB) / 64 * 64);
     }
     if (params.moe_cache_size == 0) {
         params.moe_cache_size  = (size_t) cache_mib * MiB;

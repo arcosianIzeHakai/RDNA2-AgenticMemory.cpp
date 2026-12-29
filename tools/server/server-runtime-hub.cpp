@@ -509,12 +509,12 @@ std::string validate_argus_config(const nlohmann::json & config) {
             return "max_governments_per_run must be an integer";
         }
         const int64_t value = config.at("max_governments_per_run").get<int64_t>();
-        if (value < 1) return "max_governments_per_run must be positive";
+        if (value < 0) return "max_governments_per_run must be nonnegative (0 = unlimited)";
     }
     if (config.contains("max_artifact_bytes")) {
         if (!config.at("max_artifact_bytes").is_number_integer()) return "max_artifact_bytes must be an integer";
         const int64_t value = config.at("max_artifact_bytes").get<int64_t>();
-        if (value < 1) return "max_artifact_bytes must be positive";
+        if (value < 0) return "max_artifact_bytes must be nonnegative (0 = unlimited)";
     }
     return {};
 }
@@ -599,8 +599,8 @@ struct argus_extension_policy {
     server_argus::tree_budgets tree;
     bool model_verdict = false;
     bool continue_on_error = false;
-    size_t max_artifact_bytes = 65536;
-    int max_governments_per_run = 4;
+    size_t max_artifact_bytes = 0;
+    int max_governments_per_run = 0;
 
     nlohmann::json to_json() const {
         const auto extension = [this](const nlohmann::json & value) {
@@ -638,8 +638,8 @@ argus_extension_policy effective_argus_policy(const server_feature_registry::reg
     policy.tree = argus_tree_budgets_from_config(config);
     policy.model_verdict = config.value("model_verdict", false);
     policy.continue_on_error = config.value("continue_on_error", false);
-    policy.max_artifact_bytes = static_cast<size_t>(config.value("max_artifact_bytes", 65536));
-    policy.max_governments_per_run = config.value("max_governments_per_run", 4);
+    policy.max_artifact_bytes = static_cast<size_t>(std::max<int64_t>(0, config.value("max_artifact_bytes", int64_t(0))));
+    policy.max_governments_per_run = std::max(0, config.value("max_governments_per_run", 0));
     return policy;
 }
 
@@ -909,8 +909,8 @@ void register_runtime_features(server_feature_registry::registry & features) {
         {"max_tokens", 0},
         {"allowed_tools", nlohmann::json::array()},
         {"model_verdict", false},
-        {"max_artifact_bytes", 65536},
-        {"max_governments_per_run", 4},
+        {"max_artifact_bytes", 0},
+        {"max_governments_per_run", 0},
         {"continue_on_error", false},
         {"sweep_max_steps", 0},
         {"sweep_max_wall_ms", 0},
@@ -1220,9 +1220,8 @@ void register_runtime_features(server_feature_registry::registry & features) {
             if (!allowed.count(it.key())) return "unknown config field: " + it.key();
         }
         if (config.contains("max_tokens") &&
-                (!config.at("max_tokens").is_number_integer() || config.at("max_tokens").get<int64_t>() <= 0 ||
-                 config.at("max_tokens").get<int64_t>() > 4096)) {
-            return "max_tokens must be an integer in [1, 4096]";
+                (!config.at("max_tokens").is_number_integer() || config.at("max_tokens").get<int64_t>() <= 0)) {
+            return "max_tokens must be a positive integer";
         }
         return {};
     };
@@ -1713,18 +1712,18 @@ void register_runtime_features(server_feature_registry::registry & features) {
             if (!config.contains(key)) return {};
             if (!config.at(key).is_number_integer()) return std::string(key) + " must be an integer";
             const int64_t value = config.at(key).get<int64_t>();
-            if (value < low || value > high) return std::string(key) + " is out of range";
+            if (value < low || (high > 0 && value > high)) return std::string(key) + " is out of range";
             return {};
         };
         for (const auto & r : {
-                std::pair<const char *, std::pair<int64_t, int64_t>>{"signature_repeat_warn", {1, 64}},
-                {"signature_repeat_stop", {2, 128}},
-                {"no_progress_warn", {1, 1024}},
-                {"no_progress_stop", {2, 4096}},
-                {"max_steps", {1, 1000000}},
-                {"max_wall_ms", {1, 7LL * 24 * 3600 * 1000}},
-                {"turn_max_steps", {1, 4096}},
-                {"turn_max_wall_ms", {1, 7LL * 24 * 3600 * 1000}}}) {
+                std::pair<const char *, std::pair<int64_t, int64_t>>{"signature_repeat_warn", {1, 0}},
+                {"signature_repeat_stop", {2, 0}},
+                {"no_progress_warn", {1, 0}},
+                {"no_progress_stop", {2, 0}},
+                {"max_steps", {0, 0}},
+                {"max_wall_ms", {0, 0}},
+                {"turn_max_steps", {1, std::numeric_limits<int>::max()}},
+                {"turn_max_wall_ms", {0, 0}}}) {
             if (const auto error = range(r.first, r.second.first, r.second.second); !error.empty()) return error;
         }
         if (config.contains("near_duplicate") && !config.at("near_duplicate").is_boolean()) {
@@ -12682,7 +12681,7 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
                                 [](unsigned char c) { return c >= '0' && c <= '9'; })) {
                             throw std::invalid_argument("non-digit in limit");
                         }
-                        f.limit = size_t(std::clamp<int64_t>(std::stoll(lim_s), 1, 2000));
+                        f.limit = size_t(std::max<int64_t>(std::stoll(lim_s), 1));
                     }
                 } catch (...) {
                     reply.status = 400;
@@ -15058,8 +15057,8 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
         }
         const std::string prompt = body.value("prompt", std::string());
         const auto skills_config = features_.config("skills_runtime");
-        const size_t max_k = std::clamp<size_t>(body.value("max_k",
-                static_cast<unsigned>(std::max<int64_t>(1, skills_config.value("max_k", int64_t(3))))), 1, 8);
+        const size_t max_k = static_cast<size_t>(std::max<int64_t>(1, body.value("max_k",
+                std::max<int64_t>(1, skills_config.value("max_k", int64_t(3))))));
         const double min_cosine = body.value("min_cosine", skills_config.value("min_cosine", 0.05));
         // 1252 - the router runs on the real embedding model against the
         // actual catalog; a failing embedder is an error, not a silent
@@ -15355,8 +15354,8 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
                 }
                 schemas[name] = definition.at("function").at("parameters");
             }
-            const auto maximum = static_cast<size_t>(std::clamp<int64_t>(
-                    features_.config("skills_runtime").value("max_macro_bytes", int64_t(65536)), 256, 4 * 1024 * 1024));
+            const auto maximum = static_cast<size_t>(std::max<int64_t>(
+                    features_.config("skills_runtime").value("max_macro_bytes", int64_t(65536)), 256));
             server_memory_archive::json result;
             const bool ok = server_skill_macro_discovery::approve_catalog_candidate(archive, profile, source, expected,
                     skills_, body.value("name", std::string()), reviewer.identity(), body.value("note", std::string()),
@@ -15778,7 +15777,7 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
             if (!server_output_origin_scope::resolve(archive, headers, body, scope, error)) return fail(400, error);
             if (action == "search") {
                 const std::string query = body.value("query", std::string());
-                const int64_t lim = std::clamp<int64_t>(body.value("limit", int64_t(8)), 1, 50);
+                const int64_t lim = std::max<int64_t>(body.value("limit", int64_t(8)), 1);
                 if (query.empty()) return fail(400, "query is required");
                 const auto hits = archive.search(scope, scope.branch_id, query, {}, static_cast<size_t>(lim), error);
                 if (!error.empty()) return fail(400, error);
@@ -16777,21 +16776,14 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
         const auto schema = body.value("schema", nlohmann::json::object());
         const auto count = body.value("n", int64_t(3));
         const auto max_tokens = body.value("max_tokens", int64_t(256));
-        if (prompt.empty() || !schema.is_object() || schema.empty() || count <= 0 || max_tokens <= 0 || max_tokens > 512 ||
-                count > 32768 / max_tokens) {
+        if (prompt.empty() || !schema.is_object() || schema.empty() || count <= 0 || max_tokens <= 0) {
             reply.status = 400;
-            reply.body = nlohmann::json{{"ok", false}, {"error", "best-of-N requires a prompt, JSON schema, CPU helper output of 1–512 tokens per candidate and at most 32768 total candidate tokens"}}.dump();
+            reply.body = nlohmann::json{{"ok", false}, {"error", "best-of-N requires a prompt, JSON schema, positive candidate count and positive max_tokens"}}.dump();
             return reply;
         }
         const bool exact = body.contains("expected");
         const auto expected = body.value("expected", nlohmann::json());
         std::string evidence = body.value("source", std::string());
-        constexpr size_t evidence_budget = 48 * 1024;
-        if (evidence.size() > evidence_budget) {
-            reply.status = 400;
-            reply.body = nlohmann::json{{"ok", false}, {"error", "Select the relevant archive fields for the CPU helper's source budget"}}.dump();
-            return reply;
-        }
         server_memory_archive::archive archive;
         auto id = server_memory_archive::archive::identity_from_request(headers, from_nlohmann(body));
         const auto sources = body.value("source_ids", nlohmann::json::array());
@@ -16804,18 +16796,13 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
         for (const auto & source : sources) {
             server_memory_archive::json original;
             if (!source.is_string() || !archive.get_json_bounded(id, id.branch_id, source.get<std::string>(),
-                    48 * 1024, original, evidence_error)) {
+                    std::numeric_limits<size_t>::max(), original, evidence_error)) {
                 reply.status = 400;
                 reply.body = nlohmann::json{{"ok", false}, {"error", "best-of-N could not verify its source: " + evidence_error}}.dump();
                 return reply;
             }
             const auto part = "\n[Archive source " + source.get<std::string>() + "]\n" +
-                    server_memory_archive::extract_text(original, evidence_budget);
-            if (part.size() > evidence_budget - evidence.size()) {
-                reply.status = 400;
-                reply.body = nlohmann::json{{"ok", false}, {"error", "Select the relevant archive fields for the delegated turn's source budget"}}.dump();
-                return reply;
-            }
+                    server_memory_archive::extract_text(original, std::numeric_limits<size_t>::max());
             evidence += part;
         }
         if (!id) id = {body.value("profile_id", std::string("default")),
@@ -16969,7 +16956,6 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
             }
         }
         const std::string steer_scope_key = rt_prof + "\n" + rt_conv;
-        constexpr size_t kMaxSteerAppliedHistory = 128;
         auto drain_rt_steer = [&](int step_index, std::string & role_prompt) -> std::vector<server_argus::steer_note> {
             std::vector<server_argus::steer_note> drained;
             std::lock_guard<std::mutex> sl(round_table_steer_mu_);
@@ -16994,10 +16980,6 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
                 for (auto & sn : drained) {
                     sn.applied = true;
                     applied.push_back(std::move(sn));
-                }
-                if (applied.size() > kMaxSteerAppliedHistory) {
-                    applied.erase(applied.begin(),
-                        applied.begin() + static_cast<std::ptrdiff_t>(applied.size() - kMaxSteerAppliedHistory));
                 }
             } else {
                 auto & queue = round_table_steer_queues_[steer_scope_key];
@@ -17405,8 +17387,6 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
             return reply;
         }
         if (op == "steer" || op == "steer_status") {
-            constexpr size_t kMaxSteerTextBytes = 16384;
-            constexpr size_t kMaxSteerQueueDepth = 64;
             if (body.contains("role")) {
                 if (!body.at("role").is_string()) {
                     reply.status = 400;
@@ -17503,11 +17483,6 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
                     reply.body = nlohmann::json{{"ok", false}, {"error", "text is required"}}.dump();
                     return reply;
                 }
-                if (text.size() > kMaxSteerTextBytes) {
-                    reply.status = 400;
-                    reply.body = nlohmann::json{{"ok", false}, {"error", "text exceeds 16384 byte limit"}}.dump();
-                    return reply;
-                }
                 if (body.contains("source") && !body.at("source").is_string()) {
                     reply.status = 400;
                     reply.body = nlohmann::json{{"ok", false}, {"error", "source must be a string"}}.dump();
@@ -17522,11 +17497,6 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
                 if (target == "round_table") {
                     std::lock_guard<std::mutex> sl(round_table_steer_mu_);
                     auto & queue = round_table_steer_queues_[scope_key];
-                    if (queue.size() >= kMaxSteerQueueDepth) {
-                        reply.status = 400;
-                        reply.body = nlohmann::json{{"ok", false}, {"error", "steering queue is full (max 64 notes)"}}.dump();
-                        return reply;
-                    }
                     const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                         std::chrono::system_clock::now().time_since_epoch()).count();
                     server_argus::steer_note n;
@@ -17650,11 +17620,10 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
                     for (const auto & item : body.at("criteria")) {
                         if (!item.is_string()) { bad("invalid criterion"); return reply; }
                         auto c = item.get<std::string>();
-                        if (c.find_first_not_of(" \t\r\n") == std::string::npos || c.size() > 2048 ||
+                        if (c.find_first_not_of(" \t\r\n") == std::string::npos ||
                             c == body.value("goal", std::string()) || !seen.insert(c).second) { bad("invalid or duplicate criterion"); return reply; }
                         criteria.push_back(c);
                     }
-                    if (criteria.size() > 64) { bad("too many criteria"); return reply; }
                 }
                 if (body.contains("tools") && !body.at("tools").is_array()) { bad("tools must be an array"); return reply; }
                 table = {{"schema", 1}, {"models", models}, {"criteria", criteria},
@@ -17719,7 +17688,7 @@ RuntimeHub::HttpReply RuntimeHub::handle_http(
             // progress without an external stepper. Each step is one
             // scheduler-bounded ubatch; the mission's own budgets still stop it.
             const std::string mission_id = body.value("mission_id", std::string());
-            const size_t max_steps = std::clamp<size_t>(body.value("max_steps", size_t(4)), 1, 16);
+            const size_t max_steps = static_cast<size_t>(std::max<int64_t>(1, body.value("max_steps", int64_t(4))));
             nlohmann::json steps = nlohmann::json::array();
             std::string stop_reason;
             for (size_t i = 0; i < max_steps; ++i) {

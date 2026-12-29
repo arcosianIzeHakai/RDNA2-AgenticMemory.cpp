@@ -34,10 +34,11 @@ export function sanitizeTextForSpeech(input: string): string {
 	return s;
 }
 
-export function chunkTextForSpeech(input: string, maxChars = 240): string[] {
+export function chunkTextForSpeech(input: string, maxChars = 0): string[] {
 	const cleaned = sanitizeTextForSpeech(input);
 	if (!cleaned) return [];
-	const limit = Math.max(1, Math.floor(Number.isFinite(maxChars) ? maxChars : 240));
+	if (!Number.isFinite(maxChars) || maxChars <= 0) return [cleaned];
+	const limit = Math.max(1, Math.floor(maxChars));
 	if (cleaned.length <= limit) return [cleaned];
 
 	const pushLong = (text: string, target: string[]) => {

@@ -219,6 +219,12 @@ bool read_file_bytes(const fs::path & p, std::string & out, std::string * err = 
     if (sz < 0) {
         sz = 0;
     }
+    if (static_cast<uint64_t>(sz) > out.max_size()) {
+        if (err) {
+            *err = "file too large to read: " + p.u8string();
+        }
+        return false;
+    }
     ifs.seekg(0, std::ios::beg);
     out.resize(static_cast<size_t>(sz));
     if (sz > 0) {
@@ -1969,8 +1975,10 @@ nlohmann::json WorkspaceIndexer::maintenance(const std::string & action, const n
 
         nlohmann::json suggested = nlohmann::json::array();
         if (wal_bytes > 16ull * 1024 * 1024) suggested.push_back("checkpoint");
-        if (trigrams > DEFAULT_MAX_TRIGRAM_ROWS || edges > DEFAULT_MAX_EDGE_ROWS ||
-                coverage > DEFAULT_MAX_COVERAGE_ROWS || diagnostics > DEFAULT_MAX_DIAGNOSTIC_ROWS || dup_idx > 0) {
+        if ((DEFAULT_MAX_TRIGRAM_ROWS > 0 && trigrams > DEFAULT_MAX_TRIGRAM_ROWS) ||
+                (DEFAULT_MAX_EDGE_ROWS > 0 && edges > DEFAULT_MAX_EDGE_ROWS) ||
+                (DEFAULT_MAX_COVERAGE_ROWS > 0 && coverage > DEFAULT_MAX_COVERAGE_ROWS) ||
+                (DEFAULT_MAX_DIAGNOSTIC_ROWS > 0 && diagnostics > DEFAULT_MAX_DIAGNOSTIC_ROWS) || dup_idx > 0) {
             suggested.push_back("prune");
         }
         if (free_bytes > 16ll * 1024 * 1024 || (page_count > 0 && freelist_count * 10 > page_count)) {
@@ -2060,7 +2068,7 @@ nlohmann::json WorkspaceIndexer::maintenance(const std::string & action, const n
         deleted["dropped_duplicate_trigram_index"] = had_dup;
 
         auto prune_table = [&](const char * name, const char * sql, int64_t cap) {
-            if (cap < 0 || txn_failed) return;
+            if (cap <= 0 || txn_failed) return;
             sqlite3_stmt * pst = nullptr;
             if (sqlite3_prepare_v2(db_, sql, -1, &pst, nullptr) != SQLITE_OK) {
                 txn_failed = true;
@@ -2090,7 +2098,7 @@ nlohmann::json WorkspaceIndexer::maintenance(const std::string & action, const n
                 "SELECT e.id FROM edges e LEFT JOIN files f ON f.id=e.from_file_id "
                 "ORDER BY COALESCE(f.indexed_at,0) DESC, e.id DESC LIMIT ?1);",
                 max_edges);
-        if (!txn_failed && max_trigrams >= 0 && query_i64(db_, "SELECT COUNT(*) FROM chunk_trigrams;") > max_trigrams) {
+        if (!txn_failed && max_trigrams > 0 && query_i64(db_, "SELECT COUNT(*) FROM chunk_trigrams;") > max_trigrams) {
             sqlite3_stmt * tst = nullptr;
             if (sqlite3_prepare_v2(db_,
                     "DELETE FROM chunk_trigrams WHERE rowid NOT IN ("
@@ -2245,7 +2253,6 @@ bool WorkspaceIndexer::upsert_file_locked(
     if (reindexed_out) *reindexed_out = false;
     if (!db_) return false;
 
-    constexpr int64_t kMaxFileBytes = 2 * 1024 * 1024;
     auto record_cov = [&](const char * status, const char * reason) {
         sqlite3_stmt * st = nullptr;
         if (sqlite3_prepare_v2(
@@ -2261,11 +2268,6 @@ bool WorkspaceIndexer::upsert_file_locked(
             sqlite3_finalize(st);
         }
     };
-
-    if (size_bytes > kMaxFileBytes) {
-        record_cov("skipped", "exceeds_max_file_bytes");
-        return true;
-    }
 
     // Check existing record
     int64_t existing_id = 0;
@@ -2530,7 +2532,7 @@ bool WorkspaceIndexer::upsert_file_locked(
                     if (sqlite3_prepare_v2(db_, "INSERT OR IGNORE INTO chunk_trigrams(trigram, chunk_id) VALUES(?,?);", -1, &st_tri, nullptr) == SQLITE_OK) {
                         const std::string lowered = to_lower(rel_path + "\n" + c.content);
                         std::unordered_set<std::string> unique_tris;
-                        for (size_t ti = 0; ti + 3 <= lowered.size() && unique_tris.size() < 256; ++ti) {
+                        for (size_t ti = 0; ti + 3 <= lowered.size(); ++ti) {
                             const char a = lowered[ti], b = lowered[ti + 1], cc = lowered[ti + 2];
                             if (std::isspace(static_cast<unsigned char>(a)) && std::isspace(static_cast<unsigned char>(b))) continue;
                             unique_tris.emplace(lowered.substr(ti, 3));
@@ -3259,10 +3261,6 @@ bool WorkspaceIndexer::get_range(
         if (err_out) *err_out = "range must be non-empty";
         return false;
     }
-    if (byte_end - byte_start > 64u * 1024u * 1024u) {
-        if (err_out) *err_out = "range exceeds 64 MiB";
-        return false;
-    }
     const std::string rel = normalize_rel_path(path);
     int64_t file_id = 0;
     {
@@ -3614,7 +3612,7 @@ std::vector<SearchHit> WorkspaceIndexer::search_trigram_bm25(const std::string &
     std::vector<std::string> q_tris;
     {
         std::unordered_set<std::string> seen;
-        for (size_t i = 0; i + 3 <= low_q.size() && q_tris.size() < 24; ++i) {
+        for (size_t i = 0; i + 3 <= low_q.size(); ++i) {
             const std::string t = low_q.substr(i, 3);
             if (seen.insert(t).second) q_tris.push_back(t);
         }
@@ -3634,7 +3632,7 @@ std::vector<SearchHit> WorkspaceIndexer::search_trigram_bm25(const std::string &
     if (!q_tris.empty()) {
         std::unordered_map<int64_t, size_t> tri_counts;
         sqlite3_stmt * st = nullptr;
-        if (sqlite3_prepare_v2(db_, "SELECT chunk_id FROM chunk_trigrams WHERE trigram = ? LIMIT 256;", -1, &st, nullptr) == SQLITE_OK) {
+        if (sqlite3_prepare_v2(db_, "SELECT chunk_id FROM chunk_trigrams WHERE trigram = ?;", -1, &st, nullptr) == SQLITE_OK) {
             for (const auto & t : q_tris) {
                 sqlite3_reset(st);
                 sqlite3_bind_text(st, 1, t.c_str(), 3, SQLITE_TRANSIENT);
@@ -4109,7 +4107,7 @@ HallucinationCheckResult WorkspaceIndexer::check_hallucination(
             }
             sqlite3_finalize(st);
         }
-        if (sqlite3_prepare_v2(db_, "SELECT DISTINCT name FROM symbols LIMIT 4096;", -1, &st, nullptr) == SQLITE_OK) {
+        if (sqlite3_prepare_v2(db_, "SELECT DISTINCT name FROM symbols;", -1, &st, nullptr) == SQLITE_OK) {
             while (sqlite3_step(st) == SQLITE_ROW) {
                 const char * s = reinterpret_cast<const char *>(sqlite3_column_text(st, 0));
                 if (s) indexed_symbols.emplace_back(s);
@@ -4997,7 +4995,7 @@ nlohmann::json RlmCoverage::to_json() const {
 }
 
 std::string RlmSandbox::truncate_output(const std::string & s) const {
-    if (s.size() <= limits_.max_output_bytes) {
+    if (limits_.max_output_bytes == 0 || s.size() <= limits_.max_output_bytes) {
         return s;
     }
     static const char kTrunc[] = "\n...[TRUNCATED]";
@@ -5019,13 +5017,13 @@ RlmStepResult RlmSandbox::begin_step_guard(const std::string & fingerprint) {
 
     auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - start_time_).count();
-    if (elapsed_ms > limits_.max_wall_ms) {
+    if (limits_.max_wall_ms > 0 && elapsed_ms > limits_.max_wall_ms) {
         res.budget_hit = true;
         res.error = "wall-clock budget exceeded";
         return res;
     }
 
-    if (steps_used_ >= limits_.max_steps) {
+    if (limits_.max_steps > 0 && steps_used_ >= limits_.max_steps) {
         res.budget_hit = true;
         res.error = "step cap exceeded";
         return res;
@@ -5093,13 +5091,13 @@ RlmStepResult RlmSandbox::grep(const std::string & pattern, const std::string & 
             if (line.find(pattern) != std::string::npos) {
                 oss << rel << ":" << lno << ": " << line << "\n";
                 ++matches;
-                if (static_cast<size_t>(oss.tellp()) >= limits_.max_output_bytes) {
+                if (limits_.max_output_bytes > 0 && static_cast<size_t>(oss.tellp()) >= limits_.max_output_bytes) {
                     break;
                 }
             }
             ++lno;
         }
-        if (static_cast<size_t>(oss.tellp()) >= limits_.max_output_bytes) {
+        if (limits_.max_output_bytes > 0 && static_cast<size_t>(oss.tellp()) >= limits_.max_output_bytes) {
             break;
         }
     }
@@ -5197,7 +5195,7 @@ RlmStepResult RlmSandbox::llm_query(const std::string & prompt, const std::strin
     std::string fp = "llm_query:" + prompt + ":" + std::to_string(context_slice.size());
     RlmStepResult g = begin_step_guard(fp);
     if (!g.ok) return g;
-    if (subcalls_used_ >= limits_.max_subcalls) {
+    if (limits_.max_subcalls > 0 && subcalls_used_ >= limits_.max_subcalls) {
         g.ok = false;
         g.budget_hit = true;
         g.error = "subcall budget exceeded";
@@ -5236,7 +5234,7 @@ RlmStepResult RlmSandbox::llm_map(const std::string & prompt_template, const std
     }
     std::ostringstream oss;
     for (size_t i = 0; i < slices.size(); ++i) {
-        if (subcalls_used_ >= limits_.max_subcalls) {
+        if (limits_.max_subcalls > 0 && subcalls_used_ >= limits_.max_subcalls) {
             g.ok = false;
             g.budget_hit = true;
             g.error = "subcall budget exceeded during llm_map";
@@ -5600,10 +5598,6 @@ bool SkillRegistry::register_skill_dir(const std::string & skill_dir, std::strin
         }
     }
 
-    if (entry.summary.size() > 400) {
-        entry.summary.resize(400);
-    }
-
     std::lock_guard<std::mutex> lock(mu_);
     skills_[entry.name] = std::move(entry);
     return true;
@@ -5633,7 +5627,6 @@ std::string SkillRegistry::build_prefix_summaries(size_t max_tokens) const {
     oss << "[SKILLS_INDEX]\n";
     for (const auto & kv : skills_) {
         std::string sum = kv.second.summary;
-        if (sum.size() > 380) sum.resize(380); // ~95 tokens
         std::string line = "- " + kv.first + ": " + sum + "\n";
         if (static_cast<size_t>(oss.tellp()) + line.size() > char_budget) break;
         oss << line;

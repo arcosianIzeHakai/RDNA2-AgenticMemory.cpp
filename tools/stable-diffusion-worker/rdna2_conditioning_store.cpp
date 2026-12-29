@@ -180,15 +180,8 @@ std::wstring hex(const Digest& d) {
 fs::path path_for(const Digest& k){return config.dir/(hex(k)+L".cond");}
 uint64_t allocation_budget() {
     MEMORYSTATUSEX m{};m.dwLength=sizeof(m);require(GlobalMemoryStatusEx(&m));
-    // config.budget was computed at worker load with a full 2 GiB reserve and
-    // 1 GiB workspace margin. Re-applying that reserve after the model has
-    // loaded can collapse the allowance to zero under normal resident memory
-    // pressure and misclassify valid cache entries as corrupt. Keep only a
-    // small live guard here and cap by the configured load-time budget.
-    constexpr uint64_t live_reserve=256ull<<20;
     const uint64_t live=std::min(m.ullAvailPhys,m.ullAvailPageFile);
-    const uint64_t head=live>live_reserve?live-live_reserve:0;
-    return std::min(config.budget,head);
+    return std::min(config.budget,live);
 }
 void publish(const fs::path& dest,const Digest& k,const SDCondition& condition) {
     fs::create_directories(dest.parent_path());

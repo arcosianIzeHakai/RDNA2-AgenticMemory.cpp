@@ -18,7 +18,6 @@
 	import { isMissionTerminal } from '#lib/utils/missions.ts';
 	import { onMount, untrack } from 'svelte';
 
-	const MAX_TAIL = 6000;
 	let expanded = $state(false);
 
 	// HUD deep link (?argus_mission=…&argus_member=…): open that member's
@@ -44,8 +43,6 @@
 	function subtree(root: MissionNode): Array<{ mission: MissionNode; depth: number }> {
 		const out: Array<{ mission: MissionNode; depth: number }> = [];
 		const walk = (nodes: MissionNode[], depth: number): void => {
-			if (depth > 12) return;
-
 			for (const node of nodes) {
 				out.push({ depth, mission: node });
 				walk(node.children, depth + 1);
@@ -78,10 +75,8 @@
 	/** The conversation tail the helper classifies (or a mission is seeded from). */
 	function conversationTail(): string {
 		return conversationsStore.activeMessages
-			.slice(-14)
-			.map((message) => `${message.role}: ${(message.content ?? '').slice(0, 800)}`)
-			.join('\n')
-			.slice(-MAX_TAIL);
+			.map((message) => `${message.role}: ${message.content ?? ''}`)
+			.join('\n');
 	}
 
 	function seedFromChat(): void {

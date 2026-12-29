@@ -3,6 +3,7 @@
 
 #include "moe-fit.h"
 
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
@@ -49,15 +50,36 @@ common_moe_fit_model_facts model(uint64_t expert_bytes) {
     return f;
 }
 
+void set_env(const char * key, const char * val) {
+#ifdef _WIN32
+    _putenv_s(key, val ? val : "");
+#else
+    if (val && *val) setenv(key, val, 1);
+    else unsetenv(key);
+#endif
+}
+
 } // namespace
 
 int main() {
     try {
-        // RAM budget: min(14 GiB ceiling, Available - 2 GiB floor) - 2 GiB headroom
-        require(common_moe_fit_ram_budget(20*GiB) == 12*GiB, "20 GiB available must plan 12 GiB");
-        require(common_moe_fit_ram_budget(16*GiB) == 12*GiB, "16 GiB available must plan 12 GiB");
-        require(common_moe_fit_ram_budget(4*GiB)  == 0,      "4 GiB available must plan 0");
-        require(common_moe_fit_ram_budget(1*GiB)  == 0,      "1 GiB available must plan 0");
+        // Uncapped default (no hardcoded 14 GiB ceiling / 2 GiB floor; headroom=2 GiB)
+        set_env("LLAMA_RAM_CEILING_BYTES", "");
+        set_env("LLAMA_RAM_FLOOR_BYTES", "");
+        require(common_moe_fit_ram_budget(20*GiB) == 18*GiB, "20 GiB uncapped must plan 18 GiB");
+        require(common_moe_fit_ram_budget(16*GiB) == 14*GiB, "16 GiB uncapped must plan 14 GiB");
+        require(common_moe_fit_ram_budget(4*GiB)  == 2*GiB,  "4 GiB uncapped must plan 2 GiB");
+        require(common_moe_fit_ram_budget(1*GiB)  == 0,      "1 GiB uncapped must plan 0");
+
+        // Explicit RAM guard via env: min(14 GiB ceiling, Available - 2 GiB floor) - 2 GiB headroom
+        set_env("LLAMA_RAM_CEILING_BYTES", "15032385536");
+        set_env("LLAMA_RAM_FLOOR_BYTES", "2147483648");
+        require(common_moe_fit_ram_budget(20*GiB) == 12*GiB, "20 GiB guarded must plan 12 GiB");
+        require(common_moe_fit_ram_budget(16*GiB) == 12*GiB, "16 GiB guarded must plan 12 GiB");
+        require(common_moe_fit_ram_budget(4*GiB)  == 0,      "4 GiB guarded must plan 0");
+        require(common_moe_fit_ram_budget(1*GiB)  == 0,      "1 GiB guarded must plan 0");
+        set_env("LLAMA_RAM_CEILING_BYTES", "");
+        set_env("LLAMA_RAM_FLOOR_BYTES", "");
 
         // all experts fit in VRAM: no host set and no cache
         {

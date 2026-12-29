@@ -21,13 +21,10 @@
 		onMainTranscript?: (text: string) => void;
 	} = $props();
 
-	const MAX_RECORDING_MS = 300_000;
-
 	let audioCtx: AudioContext | null = null;
 	let mediaStream: MediaStream | null = null;
 	let sourceNode: MediaStreamAudioSourceNode | null = null;
 	let processorNode: ScriptProcessorNode | null = null;
-	let maxDurationTimer: ReturnType<typeof setTimeout> | null = null;
 	let pcmChunks: Float32Array[] = [];
 	let pcmRate = 16000;
 	let destroyed = false;
@@ -42,10 +39,6 @@
 	});
 
 	function teardownRecorder() {
-		if (maxDurationTimer !== null) {
-			clearTimeout(maxDurationTimer);
-			maxDurationTimer = null;
-		}
 		try {
 			processorNode?.disconnect();
 			sourceNode?.disconnect();
@@ -117,12 +110,6 @@
 			sourceNode = src;
 			processorNode = proc;
 			voiceChatStore.isRecording = true;
-			maxDurationTimer = setTimeout(() => {
-				if (!destroyed && voiceChatStore.isRecording) {
-					toast.info('Maximum recording duration reached — stopping and sending');
-					void stopPttAndSend();
-				}
-			}, MAX_RECORDING_MS);
 		} catch (e) {
 			stream?.getTracks().forEach((t) => t.stop());
 			if (ctx && ctx !== audioCtx) void ctx.close().catch(() => {});

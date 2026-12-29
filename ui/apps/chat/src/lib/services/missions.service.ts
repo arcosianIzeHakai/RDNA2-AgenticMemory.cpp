@@ -271,9 +271,9 @@ export class MissionsService {
 	 * The CPU helper's read of a conversation tail: one roundtable role over
 	 * the `cpu_helper` model. The helper only suggests; nothing starts.
 	 */
-	static async suggest(prompt: string): Promise<unknown> {
+	static async suggest(prompt: string, options?: { maxRoles?: number }): Promise<unknown> {
 		return RuntimeService.postOp('roundtable', {
-			max_roles: 1,
+			...(options?.maxRoles !== undefined ? { max_roles: options.maxRoles } : {}),
 			models: ['cpu_helper'],
 			prompt,
 			roles: ['classifier']

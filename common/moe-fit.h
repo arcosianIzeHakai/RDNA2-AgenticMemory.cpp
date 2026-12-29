@@ -16,9 +16,10 @@
 #include <string>
 #include <vector>
 
-// policy constants mirrored from the Phase 3 RAM guard and the --fit margin
-constexpr uint64_t COMMON_MOE_FIT_RAM_CEILING_BYTES  = 14ull*1024*1024*1024;
-constexpr uint64_t COMMON_MOE_FIT_RAM_FLOOR_BYTES    = 2ull*1024*1024*1024;
+// Default RAM guard bounds (0 = uncapped/disabled; override via
+// LLAMA_RAM_CEILING_BYTES / LLAMA_RAM_FLOOR_BYTES env vars) and safety margins.
+constexpr uint64_t COMMON_MOE_FIT_RAM_CEILING_BYTES  = 0ull;
+constexpr uint64_t COMMON_MOE_FIT_RAM_FLOOR_BYTES    = 0ull;
 constexpr uint64_t COMMON_MOE_FIT_RAM_HEADROOM_BYTES = 2ull*1024*1024*1024;
 constexpr uint64_t COMMON_MOE_FIT_VRAM_MARGIN_BYTES  = 1ull*1024*1024*1024;
 

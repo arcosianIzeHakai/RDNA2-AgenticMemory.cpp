@@ -132,11 +132,11 @@ std::string build_member_prompt(const member_prompt_parts & parts);
 // ---------------------------------------------------------------------------
 
 struct tree_budgets {
-    // Depth of the root is 0; a child has parent depth + 1. max_depth is the
-    // deepest allowed mission, so 3 means root plus three nested levels.
-    int     max_depth         = 3;
-    // Total missions in the tree, the root included.
-    int     max_missions      = 16;
+    // Depth of the root is 0; a child has parent depth + 1. 0 = unlimited
+    // (still bounded by max_supported_mission_depth against corrupt cycles).
+    int     max_depth         = 0;
+    // Total missions in the tree, the root included. 0 = unlimited.
+    int     max_missions      = 0;
     // Total steps and tokens across every mission of the tree, finished
     // missions included: a spawn/complete/spawn loop still terminates.
     // Opt-in only: 0 means unlimited (no arbitrary cap).
@@ -435,7 +435,7 @@ struct sweep_image {
     std::string sha256;
     bool empty() const { return path.empty(); }
 };
-inline constexpr uint64_t max_sweep_image_bytes = 8ull * 1024 * 1024;
+inline constexpr uint64_t max_sweep_image_bytes = 0;
 
 class sweep_backend {
 public:
@@ -579,7 +579,7 @@ struct sweep_government_record {
 
 struct sweep_options {
     bool continue_on_error = false;
-    int  max_governments  = 4;
+    int  max_governments  = 0;
 };
 
 struct sweep_run {
@@ -722,8 +722,8 @@ public:
     nlohmann::json runs_json() const;
     // Bounded per-government/per-role visibility for the dashboard: only roles
     // that actually executed appear, never a staged roster reference.
-    nlohmann::json visibility_json(size_t max_governments = 6, size_t max_roles = 8,
-            size_t max_chars = 2048) const;
+    nlohmann::json visibility_json(size_t max_governments = 0, size_t max_roles = 0,
+            size_t max_chars = 0) const;
 
     // Read-only views.
     bool get_mission(const std::string & id, mission & out) const;
@@ -838,9 +838,9 @@ private:
     sweep_backend * sweep_backend_ = nullptr;
     budgets sweep_budgets_;
     tree_budgets tree_budgets_;
-    int max_governments_per_run_ = 4;
+    int max_governments_per_run_ = 0;
     bool model_verdict_ = false;
-    size_t max_artifact_bytes_ = 64 * 1024;
+    size_t max_artifact_bytes_ = 0;
     std::string last_error_;
 };
 

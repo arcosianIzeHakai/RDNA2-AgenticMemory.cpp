@@ -875,9 +875,7 @@
 						</label>
 
 						<label class="block space-y-0.5">
-							<span
-								>Max system RAM (GiB, blank = worker default; 0 = Unlimited (0) — 0 = no cap)</span
-							>
+							<span>Max system RAM (GiB, blank = worker default; 0 = unlimited)</span>
 
 							<input
 								bind:value={editorPlacement.max_ram_gib}

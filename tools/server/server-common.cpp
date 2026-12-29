@@ -2154,7 +2154,7 @@ static json msty_autossd_pre_prompt_metadata(
           }
           if (cache_dirty) {
               std::lock_guard<std::mutex> lk(cache_mu);
-              constexpr size_t max_cache_entries = 16;
+              constexpr size_t max_cache_entries = 256;
               auto it = cache.find(cache_key);
               if (it == cache.end() && cache.size() >= max_cache_entries) {
                   auto oldest = cache.begin();
@@ -2256,12 +2256,14 @@ int server_reasoning_budget_cap(const json & body, int default_budget) {
         const std::string effort = json_value(body, "effort",
                                    json_value(body, "thinking_effort", std::string()));
         if (!effort.empty()) {
-            const int cap = json_value(body, "max_tokens", 8192);
+            const bool has_max_tokens = body.contains("max_tokens") && body.at("max_tokens").is_number_integer();
+            const int cap = has_max_tokens ? body.at("max_tokens").get<int>() : -1;
+            const int bounded_cap = has_max_tokens ? std::max(0, cap) : 8192;
             if (effort == "none" || effort == "off")        reasoning_budget = 0;
-            else if (effort == "low")                       reasoning_budget = std::min(512, std::max(0, cap));
-            else if (effort == "medium")                    reasoning_budget = std::min(2048, std::max(0, cap));
-            else if (effort == "high")                      reasoning_budget = std::min(8192, std::max(0, cap));
-            else if (effort == "max")                       reasoning_budget = std::min(16384, std::max(0, cap));
+            else if (effort == "low")                       reasoning_budget = std::min(512, bounded_cap);
+            else if (effort == "medium")                    reasoning_budget = std::min(2048, bounded_cap);
+            else if (effort == "high")                      reasoning_budget = std::min(8192, bounded_cap);
+            else if (effort == "max")                       reasoning_budget = has_max_tokens ? std::max(0, cap) : -1;
         }
     }
     if (reasoning_budget == -1) {

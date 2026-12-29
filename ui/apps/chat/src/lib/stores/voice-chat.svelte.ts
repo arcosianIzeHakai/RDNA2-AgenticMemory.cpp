@@ -16,8 +16,6 @@ export type VoiceTargetRole = 'main' | 'argus' | 'round_table';
 
 const PREFS_KEY = 'rdna2.voiceChat.prefs.v1';
 const VALID_ROLES: readonly VoiceTargetRole[] = ['main', 'argus', 'round_table'];
-const MAX_SPOKEN_IDS = 500;
-const MAX_TRANSCRIBE_BYTES = 32 * 1024 * 1024;
 
 interface SavedPrefs {
 	expanded?: boolean;
@@ -262,11 +260,6 @@ class VoiceChatStore {
 		if (chunks.length === 0) return;
 		if (options.messageId) {
 			this.spokenMessageIds.add(options.messageId);
-			while (this.spokenMessageIds.size > MAX_SPOKEN_IDS) {
-				const oldest = this.spokenMessageIds.values().next().value;
-				if (oldest === undefined) break;
-				this.spokenMessageIds.delete(oldest);
-			}
 		}
 		const ctrl = new AbortController();
 		this.abortCtrl = ctrl;
@@ -352,11 +345,6 @@ class VoiceChatStore {
 	}
 
 	async transcribeWavBlob(wav: Blob): Promise<string> {
-		if (wav.size > MAX_TRANSCRIBE_BYTES) {
-			const msg = `Audio exceeds maximum size of ${MAX_TRANSCRIBE_BYTES / (1024 * 1024)} MiB`;
-			this.lastError = msg;
-			throw new Error(msg);
-		}
 		this.transcribingCount++;
 		this.isTranscribing = true;
 		this.lastError = '';

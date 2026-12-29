@@ -328,10 +328,9 @@ export function mediaInterpPackagedFromDefaults(defaults) {
 	return !(typeof weights === 'string' && weights.trim());
 }
 
-/** Fetch verified chunks with bounded client memory and reject inconsistent replies. */
+/** Fetch verified chunks and reject inconsistent replies. */
 export async function loadMediaAvi(fetchChunk) {
 	const chunkSize = 4 * 1024 * 1024;
-	const maxPreview = 512 * 1024 * 1024;
 
 	let bytes = null, offset = 0;
 
@@ -344,7 +343,7 @@ export async function loadMediaAvi(fetchChunk) {
 
 		const total = reply.total_bytes;
 
-		if (total <= 0 || total > maxPreview) throw new Error('Video exceeds the 512 MiB browser preview limit.');
+		if (total <= 0) throw new Error('Invalid video size.');
 
 		if (!bytes) bytes = new Uint8Array(total);
 

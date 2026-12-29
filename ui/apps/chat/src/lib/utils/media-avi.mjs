@@ -60,7 +60,7 @@ export function readMediaAvi(bytes) {
 					const blockAlign = u16(body + 12);
 					const bitsPerSample = u16(body + 14);
 
-					if (wFormatTag === 1 && bitsPerSample === 16 && channels >= 1 && channels <= 8 && sampleRate >= 8000 && sampleRate <= 192000) {
+					if (wFormatTag === 1 && bitsPerSample === 16 && channels >= 1 && channels <= 32767 && sampleRate > 0) {
 						audioFormat = { bitsPerSample, blockAlign: blockAlign || channels * 2, channels, sampleRate };
 					}
 				}
@@ -76,7 +76,7 @@ export function readMediaAvi(bytes) {
 	}
 	scan(12, u32(4) + 8, 0);
 
-	if (!width || !height || width > 4096 || height > 4096 || !fps || fps > 120 || !frames.length) {
+	if (!width || !height || !fps || !frames.length) {
 		throw new Error('Invalid AVI dimensions or timing.');
 	}
 

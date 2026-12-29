@@ -245,7 +245,7 @@ static std::vector<std::string> read_kokoro_voices_from_gguf(const fs::path & pa
     if (!f.read(reinterpret_cast<char *>(&ver), 4) ||
         !f.read(reinterpret_cast<char *>(&nt), 8) ||
         !f.read(reinterpret_cast<char *>(&nkv), 8) ||
-        (ver != 2 && ver != 3) || nkv > 4096) return voices;
+        (ver != 2 && ver != 3)) return voices;
     auto can_advance = [&](uint64_t bytes) -> bool {
         if (bytes > uint64_t(std::numeric_limits<std::streamoff>::max())) return false;
         const std::streamoff pos = f.tellg();
@@ -287,7 +287,6 @@ static std::vector<std::string> read_kokoro_voices_from_gguf(const fs::path & pa
                     if (cnt > uint64_t(std::numeric_limits<std::streamoff>::max()) / elem_sz) return false;
                     return skip_bytes(cnt * elem_sz);
                 }
-                if (cnt > 65536) return false;
                 for (uint64_t i = 0; i < cnt; ++i) if (!self(self, et, depth + 1)) return false;
                 return true;
             }
@@ -299,7 +298,7 @@ static std::vector<std::string> read_kokoro_voices_from_gguf(const fs::path & pa
         if (!rstr(key) || !f.read(reinterpret_cast<char *>(&t), 4)) break;
         if (key == "audiocpp.embedded_files.names" && t == 9) {
             uint32_t et = 0; uint64_t cnt = 0;
-            if (!f.read(reinterpret_cast<char *>(&et), 4) || !f.read(reinterpret_cast<char *>(&cnt), 8) || et != 8 || cnt > 1024) break;
+            if (!f.read(reinterpret_cast<char *>(&et), 4) || !f.read(reinterpret_cast<char *>(&cnt), 8) || et != 8) break;
             for (uint64_t j = 0; j < cnt; ++j) {
                 std::string name;
                 if (!rstr(name)) return voices;
@@ -334,6 +333,9 @@ static void read_wav_pcm_float(const fs::path & in_path, std::vector<float> & sa
                                size_t & frames, int & sample_rate, int & channels) {
     std::ifstream f(in_path, std::ios::binary);
     if (!f) throw std::runtime_error("cannot open input wav: " + in_path.u8string());
+    f.seekg(0, std::ios::end);
+    const std::streamoff file_end = f.tellg();
+    f.seekg(0, std::ios::beg);
     char riff[4]{}; uint32_t riff_sz = 0; char wave[4]{};
     if (!f.read(riff, 4) || std::memcmp(riff, "RIFF", 4) != 0 ||
         !f.read(reinterpret_cast<char *>(&riff_sz), 4) ||
@@ -358,7 +360,9 @@ static void read_wav_pcm_float(const fs::path & in_path, std::vector<float> & sa
             }
             if (csz > 16) f.seekg(std::streamoff(csz - 16), std::ios::cur);
         } else if (std::memcmp(cid, "data", 4) == 0) {
-            if (csz > (512u << 20)) throw std::runtime_error("input wav exceeds 512 MiB limit");
+            const std::streamoff cur = f.tellg();
+            if (cur < 0 || file_end < cur || uint64_t(csz) > uint64_t(file_end - cur))
+                throw std::runtime_error("truncated input wav data chunk");
             data.resize(csz);
             if (csz > 0 && !f.read(reinterpret_cast<char *>(data.data()), csz))
                 throw std::runtime_error("truncated input wav data chunk");
@@ -367,7 +371,7 @@ static void read_wav_pcm_float(const fs::path & in_path, std::vector<float> & sa
         }
         if (csz & 1) f.seekg(1, std::ios::cur);
     }
-    if (ch == 0 || ch > 8 || sr == 0 || sr > uint32_t(std::numeric_limits<int>::max()) || data.empty())
+    if (ch == 0 || ch > 32767 || sr == 0 || sr > uint32_t(std::numeric_limits<int>::max()) || data.empty())
         throw std::runtime_error("input wav missing or invalid fmt/data chunks");
     channels = int(ch);
     sample_rate = int(sr);
@@ -390,7 +394,7 @@ static void read_wav_pcm_float(const fs::path & in_path, std::vector<float> & sa
 static void write_wav_pcm16(const fs::path & out_path, const float * samples,
                             size_t frames, int sample_rate, int channels,
                             double & out_rms, float & out_peak, uint64_t & out_clipped) {
-    if (!samples || frames == 0 || sample_rate <= 0 || channels <= 0 || channels > 8)
+    if (!samples || frames == 0 || sample_rate <= 0 || channels <= 0 || channels > 32767)
         throw std::runtime_error("invalid generated audio buffer");
     if (frames > std::numeric_limits<size_t>::max() / size_t(channels))
         throw std::runtime_error("audio buffer size overflow");
@@ -559,7 +563,7 @@ static void handle_load_model(const std::string & id, const json & params) {
         emit_fail(id, "backend_mismatch", "HIP profile must specify gfx1030 device 0");
         return;
     }
-    const int req_threads = std::clamp(p.value("threads", req_backend == "cpu" ? 4 : 4), 1, 16);
+    const int req_threads = std::max(1, p.value("threads", 4));
     const std::string model_path = p.value("model_path", std::string());
     if (model_path.empty() || !fs::u8path(model_path).is_absolute() || !fs::is_regular_file(fs::u8path(model_path))) {
         emit_fail(id, "invalid_path", "model_path must be an existing absolute file");

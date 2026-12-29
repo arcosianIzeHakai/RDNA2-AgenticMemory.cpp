@@ -106,14 +106,14 @@ static bool parse_strict_image_size(const std::string & sz, int & width, int & h
     if (x == std::string::npos || x == 0 || x + 1 >= sz.size()) return false;
     if (sz.find('x', x + 1) != std::string::npos) return false;
     auto parse_pos_int = [](const std::string & s, int & out) -> bool {
-        if (s.empty() || s.size() > 5) return false;
-        int64_t val = 0;
+        if (s.empty()) return false;
+        uint64_t val = 0;
         for (char c : s) {
             if (c < '0' || c > '9') return false;
-            val = val * 10 + (c - '0');
-            if (val > 16384) return false;
+            val = val * 10 + static_cast<uint64_t>(c - '0');
+            if (val > static_cast<uint64_t>(INT_MAX)) return false;
         }
-        if (val <= 0) return false;
+        if (val == 0) return false;
         out = static_cast<int>(val);
         return true;
     };
@@ -814,7 +814,7 @@ static server_http_res_ptr handle_openai_images(
         int width = 0;
         int height = 0;
         if (!parse_strict_image_size(body.at("size").get<std::string>(), width, height)) {
-            return make_oai_compat_error(400, "size must be positive integer digits in WxH format (1-16384)");
+            return make_oai_compat_error(400, "size must be positive integer digits in WxH format");
         }
         mparams["width"]  = width;
         mparams["height"] = height;
@@ -843,20 +843,13 @@ static server_http_res_ptr handle_openai_images(
         return make_oai_compat_error(500, "media runtime returned no job_id");
     }
 
-    // Poll until completed/failed/cancelled, deadline exceeded, or client disconnect.
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(600);
+    // Poll until completed/failed/cancelled, HTTP/status error, or client disconnect.
     while (true) {
         if (req.should_stop && req.should_stop()) {
             const common_json cancel_body = {{"op", "runtime.media.cancel"}, {"params", {{"job_id", job_id}}}};
             auto creq = make_forwarded_req(req, "/v1/runtime", cancel_body.dump());
             (void)d.post_runtime_endpoint(creq);
             return make_oai_compat_error(499, "client closed request");
-        }
-        if (std::chrono::steady_clock::now() >= deadline) {
-            const common_json cancel_body = {{"op", "runtime.media.cancel"}, {"params", {{"job_id", job_id}}}};
-            auto creq = make_forwarded_req(req, "/v1/runtime", cancel_body.dump());
-            (void)d.post_runtime_endpoint(creq);
-            return make_oai_compat_error(504, "media job timed out");
         }
         const common_json status_body = {{"op", "runtime.media.status"}, {"params", {{"job_id", job_id}}}};
         auto sreq = make_forwarded_req(req, "/v1/runtime", status_body.dump());

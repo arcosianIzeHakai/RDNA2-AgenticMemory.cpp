@@ -51,7 +51,7 @@ inline void write_avi(const std::string& path,
     if (w <= 0 || h <= 0 || fps <= 0 || frame_count == 0) throw std::runtime_error("Invalid AVI geometry");
     const bool has_audio = audio && audio->sample_rate > 0 && audio->channels > 0 && !audio->samples.empty();
     if (has_audio) {
-        if (audio->channels > 8) throw std::runtime_error("Too many audio channels for AVI");
+        if (audio->channels > 32767) throw std::runtime_error("Too many audio channels for AVI");
         if (audio->samples.size() % static_cast<size_t>(audio->channels) != 0) throw std::runtime_error("Invalid audio sample count");
     }
     const uint32_t stride = (uint32_t(w) * 3 + 3) & ~3u;
