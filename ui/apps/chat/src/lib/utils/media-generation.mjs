@@ -30,7 +30,7 @@ export function mediaProfileCapabilities(profile) {
 
 	const kind = typeof p.kind === 'string' ? p.kind : '';
 
-	if (!['image', 'video', 'audio', 'speech'].includes(kind)) return [];
+	if (!['image', 'video', 'audio', 'speech', 'stt'].includes(kind)) return [];
 
 	if (kind === 'video') {
 		const hasAudioEnc = typeof p.audio_encoder_path === 'string' && p.audio_encoder_path.trim().length > 0;
@@ -57,7 +57,7 @@ export function mediaProfiles(value) {
 
 	return root.profiles
 		.map(mediaRecord)
-		.filter((p) => typeof p.id === 'string' && ['image', 'video', 'audio', 'speech'].includes(p.kind));
+		.filter((p) => typeof p.id === 'string' && ['image', 'video', 'audio', 'speech', 'stt'].includes(p.kind));
 }
 
 export function mediaProfilesForCapability(profiles, capability, onlyValid = false) {

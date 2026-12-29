@@ -663,7 +663,7 @@ static void run_generate(const std::string & id, const std::string & cmd, const 
         std::string language = params.value("language", std::string());
         if (family == "kokoro_tts" && !speaker.empty()) {
             const std::string derived = kokoro_language_from_voice(speaker);
-            if (!derived.empty() && language.empty()) language = derived;
+            if (!derived.empty()) language = derived;
         }
         const std::string instruct = params.value("instruct", std::string());
 
