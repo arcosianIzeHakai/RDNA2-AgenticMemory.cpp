@@ -528,7 +528,7 @@ int main() {
         assert(saw_video_actions && saw_speech);
         auto qcat = qs.models(qws);
         assert(qcat.at("ok") == true);
-        assert(qcat.contains("model_catalog") && qcat.at("model_catalog").at("bundle_count") == 8);
+        assert(qcat.contains("model_catalog") && qcat.at("model_catalog").at("bundle_count") == 9);
         assert(qcat.at("model_catalog").at("catalog_version") == "2026-12-25.1");
         assert(qcat.at("policy").at("queue").at("max_jobs") == 2);
         assert(qcat.at("policy").at("retention").at("max_jobs") == 0);

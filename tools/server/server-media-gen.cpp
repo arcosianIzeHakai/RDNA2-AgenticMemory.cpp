@@ -725,7 +725,7 @@ std::vector<std::string> derive_capabilities(const json & profile) {
         }
     }
     const std::string kind = profile.value("kind", std::string());
-    if (kind == "image" || kind == "audio" || kind == "speech") {
+    if (kind == "image" || kind == "audio" || kind == "speech" || kind == "stt") {
         add(kind);
     } else if (kind == "video") {
         const bool has_audio_enc = has_nonempty_string(profile, "audio_encoder_path");
@@ -921,11 +921,11 @@ void validate_profile(const json & p) {
                 throw std::runtime_error("video_audio_joint requires audio_vae_path and embeddings_connectors_path");
         }
     }
-    if (kind == "audio" || kind == "speech") {
-        // Standalone audio/speech profiles (Stable Audio 3 / Qwen3-TTS / Kokoro) run in
-        // rdna2-audio-worker.exe built from the pinned deps/audio.cpp C ABI.
+    if (kind == "audio" || kind == "speech" || kind == "stt") {
+        // Standalone audio/speech/stt profiles (Stable Audio 3 / Qwen3-TTS / Kokoro / Whisper / Canary / Kroko)
+        // run in rdna2-audio-worker.exe built from the pinned deps/audio.cpp C ABI.
         if (p.contains("task")) {
-            const std::string expected_task = kind == "audio" ? "gen" : "tts";
+            const std::string expected_task = kind == "audio" ? "gen" : (kind == "speech" ? "tts" : "asr");
             if (!p.at("task").is_string() || p.at("task").get<std::string>() != expected_task)
                 throw std::runtime_error("profile task must be " + expected_task + " for kind " + kind);
         }
