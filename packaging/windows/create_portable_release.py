@@ -570,6 +570,8 @@ def main():
                 if rel.is_absolute() or '..' in rel.parts:
                     raise ValueError('Unsafe license dependency path: ' + str(rel))
                 target = dest / rel
+                if not target.is_file() and (notices / rel).is_file():
+                    copy(notices / rel, rel)
                 if not target.is_file() or sha(target) != row.get(sha_key):
                     raise ValueError('License dependency mismatch: ' + str(rel))
     for p in sorted((sdk / 'share/doc').rglob('*')):
@@ -622,12 +624,13 @@ def main():
         raise ValueError('Unexpected rife-4.25.packed SHA-256: ' + rife_packed_sha)
     copy(rife_packed, 'licenses/rife/rife-4.25.packed')
     copy(rife_readme, 'licenses/rife/README.md')
-    licenses.append({'component': 'Practical-RIFE v4.25 packed weights (rife_hip)',
-                     'notice_file': 'licenses/rife/README.md',
-                     'sha256': sha(rife_readme),
-                     'data_file': 'licenses/rife/rife-4.25.packed',
-                     'data_sha256': rife_packed_sha,
-                     'provenance': 'mlx-community/RIFE-4.25 (commit 6b650eaa5664aab280119511fe944861491aa15e) packed via tools/pack_rife_weights.py; MIT'})
+    if not any(r.get('notice_file') == 'licenses/rife/README.md' for r in licenses):
+        licenses.append({'component': 'Practical-RIFE v4.25 packed weights (rife_hip)',
+                         'notice_file': 'licenses/rife/README.md',
+                         'sha256': sha(rife_readme),
+                         'data_file': 'licenses/rife/rife-4.25.packed',
+                         'data_sha256': rife_packed_sha,
+                         'provenance': 'mlx-community/RIFE-4.25 (commit 6b650eaa5664aab280119511fe944861491aa15e) packed via tools/pack_rife_weights.py; MIT'})
     dump(dest / 'dependency-license-manifest.json', {'licenses': licenses})
     copy(notices / 'THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_NOTICES.md')
     toolchain = json.loads((repo / 'docs/rdna2/windows-release/therock-source-provenance.json').read_text())
