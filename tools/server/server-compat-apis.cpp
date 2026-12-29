@@ -941,7 +941,7 @@ static common_json mcp_handle_one(const common_json & rpc, const server_http_req
         return {{"jsonrpc", "2.0"}, {"id", id}, {"result", {
             {"protocolVersion", proto},
             {"capabilities", {{"tools", {{"listChanged", false}}}}},
-            {"serverInfo", {{"name", "rdna2-agenticmemory"}, {"version", "0.2.9"}}},
+            {"serverInfo", {{"name", "rdna2-agenticmemory"}, {"version", "1.0.0"}}},
         }}};
     }
     if (method == "ping") {

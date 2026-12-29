@@ -4,14 +4,14 @@
 
 **Local AI runtime for Windows & 16 GB AMD RDNA 2 GPUs (`gfx1030`)**
 
-[![Release](https://img.shields.io/badge/release-v0.2.8-e8501a)](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest)
+[![Release](https://img.shields.io/badge/release-v1.0.0-e8501a)](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest)
 [![Platform](https://img.shields.io/badge/Windows-ROCm%2010.2%20%7C%20gfx1030-0078D6)](docs/hardware-facts.md)
 [![Runtime API](https://img.shields.io/badge/%2Fv1%2Fruntime-105%20ops-3a82f6)](docs/rdna2/features-explained.md)
 [![Presets](https://img.shields.io/badge/presets-36%20models-2e7d32)](docs/presets.md)
 [![Tests](https://img.shields.io/badge/ctest-421%2F424%20(%23188%20skipped)-brightgreen)](docs/releases/v0.2.8-windows-hip.md)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[**Download v0.2.8**](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/download/v0.2.8-RDNA2-Runtime/RDNA2-16GB-Windows-HIP-gfx1030-v0.2.8.zip) ·
+[**Download v1.0.0**](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/download/v1.0.0-RDNA2-Runtime/RDNA2-16GB-Windows-HIP-gfx1030-v1.0.0.zip) ·
 [**Quick Start**](#quick-start) ·
 [**Features**](#features) ·
 [**Performance**](#measured-performance) ·
@@ -27,7 +27,7 @@ A **Windows-native** HIP fork of [`llama.cpp`](https://github.com/ggml-org/llama
 
 ## Quick Start
 
-1. Extract **`RDNA2-16GB-Windows-HIP-gfx1030-v0.2.8.zip`** from [Releases](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest).
+1. Extract **`RDNA2-16GB-Windows-HIP-gfx1030-v1.0.0.zip`** from [Releases](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest).
 2. Run **`Start-RDNA2.cmd`** and pick a preset. For the **`RDNA2 Runtime`** GUI shortcut, first run **`Create-Shortcuts.ps1`**.
 3. Point it at your local GGUF file(s) — models, projectors, and PLE tables are kept locally and not bundled.
 
@@ -128,7 +128,9 @@ Benchmark host: **RX 6800 XT · Ryzen 7 7800X3D · 16 GB DDR5-5200 · Windows ·
 | [Build from Source](docs/build-windows-hip.md) | Windows HIP / ROCm 10.2 build and patch provenance |
 | [Measured Metrics](docs/rdna2/metrics-2026-12-21.md) | Full benchmark table and SVG charts |
 | [SSD Streaming](docs/ssd-streaming.md) · [Cache Limits](docs/auto-ssd-limitations.md) | Storage pipeline and checkpoint-quantized prefix reuse |
-| [v0.2.8 Release Notes](docs/releases/v0.2.8-windows-hip.md) | Latest release: DFlash2 Q8_0 (1.66–4.17× dense; off for host-spilling MoE), 9.9× lower 64-tool latency, zero-flag 60 GB streaming MoE (11s load, BCrypt SHA-256, global ClassLRU), Group A defaults, live GPU compat/vision/FLUX.2/Argus-token fixes |
+| [v1.0.0 Release Notes](docs/releases/v1.0.0-windows-hip.md) | Latest release: full `v0.2.7.1 → v1.0.0` notes — Q8_0 FA fix (+38% @ 64K), DFlash2 Q8_0, streaming MoE, concurrent CPU Kokoro 54-voice TTS + Whisper Q8_0 STT, Voice Chat bar, Argus/Round Table steering, 26-file reliability audit hardening |
+| [v0.2.9 Release Notes](docs/releases/v0.2.9-windows-hip.md) | Pre-1.0 milestone: concurrent offline CPU voice loop, steering op, Voice Chat bar, and audit hardening |
+| [v0.2.8 Release Notes](docs/releases/v0.2.8-windows-hip.md) | Pre-1.0 milestone: Q8_0 FA fix, DFlash2 Q8_0, 9.9× lower 64-tool latency, zero-flag 60 GB streaming MoE, Group A defaults, compat/vision/FLUX.2 fixes |
 | [v0.2.7.1 Release Notes](docs/releases/v0.2.7.1-windows-hip.md) | Previous release: Ollama, Gemini REST, OpenAI Images, and MCP Streamable HTTP compat APIs on the single server (no Assistants), plus README Anthropic/Responses sync |
 | [v0.2.7 Release Notes](docs/releases/v0.2.7-windows-hip.md) | Previous release: Argus native tools, LTX native-HIP `fsr3_of`/`rife_hip`, computer use, storage-engine speedup, default-on zero-flag launchers, bundled FidelityFX/`heic-to`/RIFE-4.25 assets |
 | [v0.2.6.2 Release Notes](docs/releases/v0.2.6.2-windows-hip.md) | Historical: TGA/WebP validation fix, bundled `scripts/rdna2-media.py` CLI, doc/link/status reconciliation |

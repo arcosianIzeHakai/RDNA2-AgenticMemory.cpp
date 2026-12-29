@@ -1492,6 +1492,32 @@ json probe_worker(const std::string & executable, const json & trusted, const ca
         throw std::runtime_error("media worker backend mismatch");
     return health;
 }
+struct worker_session {
+    owned_process proc;
+    std::string key;
+    std::thread stderr_reader;
+    bool started = false;
+    bool torn_down = false;
+    void teardown() {
+        if (torn_down) return;
+        torn_down = true;
+        if (started) proc.terminate();
+        if (stderr_reader.joinable()) stderr_reader.join();
+        if (started) proc.join();
+    }
+    ~worker_session() { teardown(); }
+};
+std::mutex & gpu_session_mutex() { static std::mutex mu; return mu; }
+std::unique_ptr<worker_session> & gpu_session_slot() { static std::unique_ptr<worker_session> s; return s; }
+std::mutex & cpu_session_mutex() { static std::mutex mu; return mu; }
+std::unique_ptr<worker_session> & cpu_session_slot() { static std::unique_ptr<worker_session> s; return s; }
+void release_gpu_worker_session() {
+    std::lock_guard<std::mutex> lock(gpu_session_mutex());
+    auto & s = gpu_session_slot();
+    if (!s) return;
+    s->teardown();
+    s.reset();
+}
 json run_worker(const std::string & executable, const json & profile, const json & request,
         const progress_fn & progress, const cancelled_fn & cancelled) {
     // Persistent worker-process session: jobs are serialized by the service
@@ -1501,26 +1527,9 @@ json run_worker(const std::string & executable, const json & profile, const json
     // and resident_after_unload receipts are unchanged; reuse only avoids a
     // process spawn and HIP context rebuild per job. Any error, profile
     // change, or dead process discards the session and the next job respawns.
-    struct worker_session {
-        owned_process proc;
-        std::string key;
-        std::thread stderr_reader;
-        bool started = false;
-        bool torn_down = false;
-        void teardown() {
-            if (torn_down) return;
-            torn_down = true;
-            if (started) proc.terminate();
-            if (stderr_reader.joinable()) stderr_reader.join();
-            if (started) proc.join();
-        }
-        ~worker_session() { teardown(); }
-    };
     const bool is_cpu_session = profile.value("backend", std::string("hip")) == "cpu";
-    static std::mutex gpu_session_mu, cpu_session_mu;
-    static std::unique_ptr<worker_session> gpu_session, cpu_session;
-    std::mutex & session_mu = is_cpu_session ? cpu_session_mu : gpu_session_mu;
-    std::unique_ptr<worker_session> & session = is_cpu_session ? cpu_session : gpu_session;
+    std::mutex & session_mu = is_cpu_session ? cpu_session_mutex() : gpu_session_mutex();
+    std::unique_ptr<worker_session> & session = is_cpu_session ? cpu_session_slot() : gpu_session_slot();
     std::lock_guard<std::mutex> session_lock(session_mu);
     auto teardown_session = [&]() {
         if (!session) return;
@@ -3259,6 +3268,9 @@ json service::submit(const std::string & workspace, const std::string & kind,
                     identities["worker_libraries"] = std::move(libraries);
                     const json trusted_identity = {{"worker_sha256",identities.at("worker_sha256")},
                         {"worker_libraries",identities.at("worker_libraries")}};
+                    // Release any idle persistent GPU media worker so its exclusive
+                    // Global\RDNA2MediaWorkerLeaseV1 mutex does not block probe_worker().
+                    if (!is_audio) release_gpu_worker_session();
                     auto health = p->injected ? json{{"fingerprint",{{"available",true},{"fixture",true}}}} :
                         probe_worker(exe,trusted_identity,cancelled_now);
                     identities["worker_health"] = health;

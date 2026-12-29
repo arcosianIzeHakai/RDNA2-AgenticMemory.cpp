@@ -2935,6 +2935,11 @@ nlohmann::json runtime::steer_mission(const std::string & mission_id, const std:
     note.source = source;
     note.queued_unix_ms = now;
     it->second.steering_queue.push_back(note);
+    std::string snap_err;
+    if (!write_snapshot(mission_id, snap_err)) {
+        it->second.steering_queue.pop_back();
+        return {{"ok", false}, {"error", "failed to persist steering note: " + snap_err}};
+    }
     return {{"ok", true}, {"note_id", note.note_id}, {"mission_id", mission_id}, {"target", "argus"},
             {"state", "queued"}, {"source", note.source}, {"queued_unix_ms", now},
             {"queue_depth", it->second.steering_queue.size()}};

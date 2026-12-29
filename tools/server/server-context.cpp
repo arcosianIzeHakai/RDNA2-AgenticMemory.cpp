@@ -11628,15 +11628,8 @@ private:
             if(!auto_ssd_spec_supported()){
                 if (auto_ssd_dflash_mode()) {
                     // DFlash/DFlash2 do not yet implement transactional draft-state
-                    // serialization; skip SSD snapshots cleanly for non-mandatory
-                    // requests instead of refusing every /v1/chat/completions
-                    // request with HTTP 500, while still failing closed when a
-                    // mandatory transactional cache identity was requested.
-                    if (mandatory_cache) {
-                        refuse_preflight("draft-dflash/draft-dflash2 does not implement mandatory transactional SSD draft snapshots");
-                        SRV_WRN("%s", "automatic SSD: draft-dflash/draft-dflash2 cannot satisfy mandatory transactional cache identity\n");
-                        return;
-                    }
+                    // serialization; skip SSD snapshots cleanly so /v1/chat/completions
+                    // runs with full tools and live in-memory KV cache instead of HTTP 500.
                     static std::atomic<bool> logged{false};
                     if (!logged.exchange(true)) {
                         SRV_WRN("%s", "automatic SSD skipped for draft-dflash/draft-dflash2 (no draft snapshot contract yet); continuing with live in-memory KV cache\n");
