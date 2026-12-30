@@ -24,6 +24,9 @@ FAMILY_SCHEMAS = {
     "stable_audio": {"kind": "audio", "task": "gen", "capabilities": ("audio",), "required": ("model_path",)},
     "qwen3_tts": {"kind": "speech", "task": "tts", "capabilities": ("speech",), "required": ("model_path",)},
     "kokoro_tts": {"kind": "speech", "task": "tts", "capabilities": ("speech",), "required": ("model_path",)},
+    "crisperwhisper": {"kind": "stt", "task": "asr", "capabilities": ("stt",), "required": ("model_path",)},
+    "canary_asr": {"kind": "stt", "task": "asr", "capabilities": ("stt",), "required": ("model_path",)},
+    "kroko_asr": {"kind": "stt", "task": "asr", "capabilities": ("stt",), "required": ("model_path",)},
 }
 CAPABILITY_KIND = {
     "image": "image",
@@ -32,6 +35,7 @@ CAPABILITY_KIND = {
     "video_audio_joint": "video",
     "audio": "audio",
     "speech": "speech",
+    "stt": "stt",
 }
 
 
@@ -73,11 +77,17 @@ def validate(config):
         else:
             ids.add(ident)
         kind = p.get("kind")
-        if kind not in ("image", "video", "audio", "speech"):
-            errors.append(f"{label}.kind must be image, video, audio, or speech")
+        if kind not in ("image", "video", "audio", "speech", "stt"):
+            errors.append(f"{label}.kind must be image, video, audio, speech, or stt")
             continue
-        if p.get("backend") != "hip" or p.get("architecture") != "gfx1030":
-            errors.append(f"{label} requires hip and gfx1030")
+        backend = p.get("backend")
+        if backend == "cpu":
+            if kind not in ("audio", "speech", "stt"):
+                errors.append(f"{label} CPU backend is only supported for audio, speech, and stt")
+            if p.get("architecture") not in ("cpu", "gfx1030", None):
+                errors.append(f"{label}.architecture must be cpu for CPU backend")
+        elif backend != "hip" or p.get("architecture") != "gfx1030":
+            errors.append(f"{label} requires hip and gfx1030 (or cpu for audio/speech/stt)")
         if type(p.get("device")) is not int or p["device"] != 0:
             errors.append(f"{label}.device must be 0")
         wfmt = p.get("weight_format", "q8")
@@ -115,8 +125,8 @@ def validate(config):
                     ):
                         errors.append(f"{label}: video_audio_joint requires audio_vae_path and embeddings_connectors_path")
 
-        if kind in ("audio", "speech"):
-            expected_task = "gen" if kind == "audio" else "tts"
+        if kind in ("audio", "speech", "stt"):
+            expected_task = "gen" if kind == "audio" else ("tts" if kind == "speech" else "asr")
             if "task" in p and p.get("task") != expected_task:
                 errors.append(f"{label}.task must be '{expected_task}' for kind '{kind}'")
             if not absolute_path(p.get("model_path")):

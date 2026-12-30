@@ -111,7 +111,7 @@
 					<ol class="flex flex-col gap-1">
 						{#each draft.models as model, index (model)}
 							<li class="flex items-center gap-1 rounded-md border border-border px-2 py-1">
-								<span class="min-w-0 flex-1 break-all text-body-sm">{index + 1}. {model}</span>
+								<span class="min-w-0 flex-1 truncate text-body-sm" title={model}>{index + 1}. {model}</span>
 
 								<button
 									aria-label={`Move ${model} up`}
@@ -139,7 +139,7 @@
 						{/each}
 					</ol>
 				{:else}
-					<p class="text-caption text-destructive">Select at least one model to start.</p>
+					<p class="text-caption text-muted-foreground">Select at least one model to start.</p>
 				{/if}
 
 				<button
@@ -169,7 +169,7 @@
 									type="checkbox"
 								/>
 
-								<span class="break-all">{model}</span>
+								<span class="min-w-0 flex-1 break-words" title={model}>{model}</span>
 							</label>
 						{:else}
 							<p class="text-caption text-muted-foreground">No matching models.</p>

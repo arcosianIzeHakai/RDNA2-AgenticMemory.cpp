@@ -195,6 +195,7 @@ class MissionsStore {
 
 	/** Opens the editable draft. Nothing starts until startDraft(). */
 	beginDraft(seed: Partial<MissionDraft> & { goal?: string } = {}): void {
+		this.error = '';
 		this.draft = {
 			contextSource: seed.contextSource ?? '',
 			contextText: seed.contextText ?? '',
@@ -367,6 +368,16 @@ class MissionsStore {
 
 		try {
 			const payload = await MissionsService.suggest(buildMissionDiscoveryPrompt(excerpt));
+			const rec = asRecord(payload);
+			if (rec && asBoolean(rec.ok, true) === false) {
+				const errMsg = asString(rec.error);
+				const firstModel = Array.isArray(rec.models) ? asRecord(rec.models[0]) : null;
+				const answers = firstModel && Array.isArray(firstModel.answers) ? firstModel.answers : [];
+				const firstModelErr = answers.length > 0 ? asString(asRecord(answers[0])?.error) : '';
+				this.error = errMsg || firstModelErr || 'Could not classify chat without a loaded model.';
+				this.suggestions = this.fallbackSuggestions(excerpt);
+				return;
+			}
 			const review = readRoundtableReview(payload);
 			const helperText = (review?.members ?? []).map((member) => member.answer).join('\n');
 			const parsed = readMissionSuggestions(helperText, MISSION_SUGGESTIONS_MAX);
@@ -409,7 +420,12 @@ class MissionsStore {
 		this.busy = 'board:last';
 
 		try {
-			const review = readAnyBoardReview(await MissionsService.boardLast());
+			const raw = await MissionsService.boardLast();
+			const rec = asRecord(raw);
+			if (rec && asBoolean(rec.ok, true) === false && !asString(rec.error)) {
+				return;
+			}
+			const review = readAnyBoardReview(raw);
 
 			if (review && (review.members.length > 0 || review.selectedAnswer)) this.board = review;
 		} catch (error) {

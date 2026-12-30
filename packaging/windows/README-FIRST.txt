@@ -1,4 +1,4 @@
-RDNA2 Windows HIP Runtime v1.1.0 - Native gfx1030 Quant Formats, MUL_MAT_ID Cliff Fixes, and 16 MiB Windows Stack
+RDNA2 Windows HIP Runtime v1.1.1 - Voice/STT CPU Defaults, Logs/Media UI Fixes, and Round Table Fix
 
 This build integrates the 14 Navi21 optimization patches with upstream
 compatibility and kernel safety fixes. It includes Qwen4 model/tokenizer and

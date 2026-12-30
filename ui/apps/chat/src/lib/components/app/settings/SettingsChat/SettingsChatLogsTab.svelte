@@ -85,17 +85,29 @@
 				</Button>
 			</div>
 
-			<ToggleGroup.Root
-				class="h-auto flex-wrap"
-				onValueChange={(value) =>
-					void runtimeLogsStore.setFeatures(Array.isArray(value) ? value : [])}
-				type="multiple"
-				value={runtimeLogsStore.features}
-			>
+			<div class="flex flex-wrap gap-1.5" role="group" aria-label="Log feature filters">
 				{#each RUNTIME_LOG_FEATURES as feature (feature)}
-					<ToggleGroup.Item value={feature}>{feature}</ToggleGroup.Item>
+					{@const active = runtimeLogsStore.features.includes(feature)}
+					<button
+						aria-pressed={active}
+						class={[
+							'rounded-md border px-2.5 py-1 text-caption font-medium transition-colors',
+							active
+								? 'border-primary bg-primary text-primary-foreground'
+								: 'border-divider bg-background text-foreground hover:bg-muted'
+						]}
+						onclick={() => {
+							const next = active
+								? runtimeLogsStore.features.filter((f) => f !== feature)
+								: [...runtimeLogsStore.features, feature];
+							void runtimeLogsStore.setFeatures(next);
+						}}
+						type="button"
+					>
+						{feature}
+					</button>
 				{/each}
-			</ToggleGroup.Root>
+			</div>
 
 			<p class="text-caption text-muted-foreground">Nothing selected reads every feature.</p>
 		</div>

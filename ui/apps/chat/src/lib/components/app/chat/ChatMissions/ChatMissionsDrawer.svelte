@@ -101,7 +101,7 @@
 			'fixed z-40 flex flex-col overflow-hidden rounded-xl border border-border/80 bg-background/98 shadow-(--elevation-surface) backdrop-blur',
 			expanded
 				? 'inset-2 m-auto h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-6xl'
-				: 'right-4 bottom-40 max-h-[min(42rem,calc(100dvh-12rem))] w-[min(30rem,calc(100vw-2rem))] max-md:right-2 max-md:left-2 max-md:w-auto'
+				: 'top-4 right-4 max-h-[min(36rem,calc(100dvh-15rem))] w-[min(30rem,calc(100vw-2rem))] max-md:right-2 max-md:left-2 max-md:w-auto'
 		]}
 		data-testid="missions-drawer"
 	>

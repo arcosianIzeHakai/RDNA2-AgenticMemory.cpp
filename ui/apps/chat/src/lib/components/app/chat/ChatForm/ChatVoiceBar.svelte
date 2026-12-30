@@ -170,7 +170,9 @@
 		await voiceChatStore.speakMessage('Voice check complete. Running offline on CPU.', {
 			role: voiceChatStore.target
 		});
-		if (voiceChatStore.lastError) toast.error(voiceChatStore.lastError);
+		if (voiceChatStore.lastError && !voiceChatStore.expanded) {
+			toast.error(voiceChatStore.lastError);
+		}
 	}
 
 	onDestroy(() => {
@@ -342,7 +344,7 @@
 			{#if voiceChatStore.supportsBlending}
 				<input
 					aria-label="Custom voice blend"
-					class="w-40 rounded border border-divider bg-background px-1.5 py-0.5 font-mono text-[10px]"
+					class="w-56 max-w-full rounded border border-divider bg-background px-1.5 py-0.5 font-mono text-[10px]"
 					data-testid="voice-blend-input"
 					oninput={(e) => voiceChatStore.setCustomBlend((e.currentTarget as HTMLInputElement).value)}
 					placeholder="Blend: af_heart+bm_george"

@@ -5,13 +5,15 @@ export const MEDIA_CAPABILITIES = [
 	'video_audio_conditioned',
 	'video_audio_joint',
 	'audio',
-	'speech'
+	'speech',
+	'stt'
 ];
 
 export const MEDIA_CAPABILITY_LABELS = {
 	audio: 'Audio / music / SFX',
 	image: 'Image generation',
 	speech: 'Speech / TTS narration',
+	stt: 'Speech-to-text (STT, CPU)',
 	video: 'Video generation',
 	video_audio_conditioned: 'Video from audio (S2V)',
 	video_audio_joint: 'Video + audio (joint)'

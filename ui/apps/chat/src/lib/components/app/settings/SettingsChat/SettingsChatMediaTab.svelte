@@ -55,6 +55,7 @@
 	let editingOriginalId = $state('');
 	let editorId = $state('');
 	let editorFamily = $state('flux2');
+	let editorBackend = $state<'cpu' | 'hip'>('hip');
 	let editorPaths = $state<Record<string, string>>({});
 	let editorDefaults = $state<Record<string, string>>({});
 	let editorInterpPackaged = $state(true);
@@ -94,7 +95,7 @@
 	const statusQueueLength = $derived(Number(status.queue_length ?? 0));
 	const serviceBusy = $derived(Boolean(status.active_job_id) || statusQueueLength > 0);
 
-	const profiles = $derived(mediaDefaultsStore.profiles.filter((p) => p.kind !== 'stt'));
+	const profiles = $derived(mediaDefaultsStore.profiles);
 	const schemas = $derived(mediaDefaultsStore.schemas);
 	const actions = $derived(mediaDefaultsStore.actions);
 	const activeSchema = $derived<MediaFamilySchema | undefined>(
@@ -201,11 +202,38 @@
 		return () => clearInterval(timer);
 	});
 
+	function defaultBackendForSchema(schema?: MediaFamilySchema): 'cpu' | 'hip' {
+		if (!schema) return 'hip';
+		return schema.family === 'kokoro_tts' || schema.kind === 'stt' ? 'cpu' : 'hip';
+	}
+
+	function formatPlacementSummary(raw: unknown): string {
+		const pl = mediaRecord(raw);
+		const parts: string[] = [];
+		if (typeof pl.params_backend === 'string' && pl.params_backend.trim()) {
+			parts.push(
+				pl.params_backend.includes('disk') ? 'Disk offload' : pl.params_backend.trim()
+			);
+		}
+		if (pl.segmented_compute === 'on') parts.push('Segmented');
+		if (typeof pl.max_vram_bytes === 'number' && pl.max_vram_bytes > 0) {
+			parts.push(`VRAM ${(pl.max_vram_bytes / 1073741824).toFixed(pl.max_vram_bytes % 1073741824 === 0 ? 0 : 1)} GiB`);
+		}
+		if (typeof pl.max_ram_bytes === 'number' && pl.max_ram_bytes > 0) {
+			parts.push(`RAM ${(pl.max_ram_bytes / 1073741824).toFixed(pl.max_ram_bytes % 1073741824 === 0 ? 0 : 1)} GiB`);
+		}
+		if (pl.enable_mmap === true) parts.push('mmap');
+		if (pl.disable_prefetch === true) parts.push('no-prefetch');
+		if (pl.auto_fit === true) parts.push('auto-fit');
+		return parts.join(' · ');
+	}
+
 	function openAddEditor(family = 'flux2') {
 		editingOriginalId = '';
 		editorId = '';
 		editorFamily = family;
 		const schema = schemas.find((s) => s.family === family);
+		editorBackend = defaultBackendForSchema(schema);
 
 		editorPaths = {};
 		const defs: Record<string, string> = {};
@@ -236,23 +264,30 @@
 	}
 
 	function openEditEditor(p: MediaProfile) {
-		if (p.kind === 'stt') return;
 		editingOriginalId = p.id;
 		editorId = p.id;
 		editorFamily =
 			typeof p.family === 'string' && p.family
 				? p.family
-				: p.kind === 'audio'
-					? 'stable_audio'
-					: p.kind === 'speech'
-						? 'qwen3_tts'
-						: mediaProfileCapabilities(p).includes('video_audio_conditioned')
-							? 'wan_s2v'
-							: mediaProfileCapabilities(p).includes('video_audio_joint')
-								? 'ltx2'
-								: p.kind === 'video'
-									? 'wan_ti2v'
-									: 'flux2';
+				: p.kind === 'stt'
+					? 'crisperwhisper'
+					: p.kind === 'audio'
+						? 'stable_audio'
+						: p.kind === 'speech'
+							? 'qwen3_tts'
+							: mediaProfileCapabilities(p).includes('video_audio_conditioned')
+								? 'wan_s2v'
+								: mediaProfileCapabilities(p).includes('video_audio_joint')
+									? 'ltx2'
+									: p.kind === 'video'
+										? 'wan_ti2v'
+										: 'flux2';
+		editorBackend =
+			p.backend === 'cpu' || p.backend === 'hip'
+				? p.backend
+				: editorFamily === 'kokoro_tts' || p.kind === 'stt'
+					? 'cpu'
+					: 'hip';
 		const paths: Record<string, string> = {};
 
 		for (const k of Object.keys(FIELD_LABELS)) {
@@ -288,9 +323,15 @@
 		editorBusy = true;
 		editorError = '';
 		try {
+			const effectiveBackend: 'cpu' | 'hip' =
+				activeSchema.kind === 'stt'
+					? 'cpu'
+					: activeSchema.kind === 'audio' || activeSchema.kind === 'speech'
+						? editorBackend
+						: 'hip';
 			const payload: Record<string, unknown> = {
-				architecture: 'gfx1030',
-				backend: 'hip',
+				architecture: effectiveBackend === 'cpu' ? 'cpu' : 'gfx1030',
+				backend: effectiveBackend,
 				capabilities: activeSchema.capabilities,
 				device: 0,
 				family: activeSchema.family,
@@ -712,12 +753,12 @@
 
 					{#each discovered as cand (cand.id)}
 						<div
-							class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-divider px-3 py-2 text-caption"
+							class="flex items-start justify-between gap-3 rounded-md border border-divider px-3 py-2 text-caption"
 						>
-							<div class="min-w-0">
+							<div class="min-w-0 flex-1">
 								<p class="truncate font-medium">{cand.id}</p>
 
-								<p class="text-muted-foreground">
+								<p class="break-words text-muted-foreground">
 									{cand.label ?? cand.family} · {(cand.capabilities ?? [])
 										.map((c) => MEDIA_CAPABILITY_LABELS[c] ?? c)
 										.join(', ')}
@@ -725,6 +766,7 @@
 							</div>
 
 							<Button
+								class="shrink-0"
 								disabled={cand.already_configured === true || serviceBusy}
 								onclick={() => void addDiscovered(cand)}
 								size="sm"
@@ -772,6 +814,7 @@
 							class="w-full rounded-md border border-divider bg-background px-2 py-1.5"
 							onchange={() => {
 								const next = schemas.find((s) => s.family === editorFamily);
+								if (!editingOriginalId) editorBackend = defaultBackendForSchema(next);
 
 								if (next?.defaults && !editingOriginalId) {
 									const defs: Record<string, string> = {};
@@ -812,6 +855,23 @@
 						.map((c) => MEDIA_CAPABILITY_LABELS[c] ?? c)
 						.join(', ')}
 				</p>
+
+				{#if activeSchema.kind === 'audio' || activeSchema.kind === 'speech' || activeSchema.kind === 'stt'}
+					<label class="block space-y-1 text-caption">
+						<span>Compute backend</span>
+
+						<select
+							bind:value={editorBackend}
+							class="w-full rounded-md border border-divider bg-background px-2 py-1.5"
+							disabled={activeSchema.kind === 'stt'}
+						>
+							<option value="cpu">CPU (recommended — never parks the GPU)</option>
+							{#if activeSchema.kind !== 'stt'}
+								<option value="hip">HIP gfx1030 (GPU)</option>
+							{/if}
+						</select>
+					</label>
+				{/if}
 
 				<div class="space-y-2">
 					{#each activeSchema.required_fields as rk (rk)}
@@ -1083,30 +1143,30 @@
 
 				{#each profiles as p (p.id)}
 					<div
-						class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-divider px-3 py-2 text-caption"
+						class="flex items-start justify-between gap-3 rounded-md border border-divider px-3 py-2 text-caption"
 					>
-						<div class="min-w-0">
+						<div class="min-w-0 flex-1 space-y-0.5">
 							<p class="truncate font-medium">{profileLabel(p)}</p>
 
 							{#if p.valid === false}
 								<p class="text-destructive">{String(p.error ?? 'Invalid profile.')}</p>
 							{:else}
 								<p class="text-muted-foreground">
-									{String(p.family ?? p.kind)} · {String(p.backend ?? 'hip')}
-									{String(p.architecture ?? '')}
+									{String(p.family ?? p.kind)} · {p.backend === 'cpu'
+										? 'CPU'
+										: `${String(p.backend ?? 'hip').toUpperCase()} ${String(p.architecture ?? '')}`.trim()}
 								</p>
 
 								{#if p.placement && typeof p.placement === 'object'}
-									<p class="truncate text-muted-foreground">
-										Placement: {Object.entries(mediaRecord(p.placement))
-											.map(([k, v]) => `${k}=${String(v)}`)
-											.join(', ')}
-									</p>
+									{@const summary = formatPlacementSummary(p.placement)}
+									{#if summary}
+										<p class="break-words text-muted-foreground">{summary}</p>
+									{/if}
 								{/if}
 							{/if}
 						</div>
 
-						<div class="flex gap-1">
+						<div class="flex shrink-0 gap-1">
 							<Button
 								aria-label="Edit {p.id}"
 								disabled={serviceBusy}

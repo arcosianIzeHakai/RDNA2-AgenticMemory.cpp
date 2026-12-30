@@ -349,18 +349,23 @@ class VoiceChatStore {
 		this.isTranscribing = true;
 		this.lastError = '';
 		try {
-			if (this.sttProfile) {
-				const audio_base64 = await blobToBase64(wav);
-				const res = (await RuntimeService.postOp('media.transcribe', {
-					audio_base64,
-					profile_id: String(this.sttProfile.id)
-				})) as { ok?: boolean; text?: string; error?: string };
-				if (!res || res.ok !== true) {
-					throw new Error(res?.error || 'CPU transcription failed');
-				}
-				return (res.text ?? '').trim();
+			if (!this.sttProfile) {
+				const msg =
+					'No CPU speech-to-text (STT) profile is configured. Add or enable Whisper in Settings → Media generation.';
+				this.lastError = msg;
+				throw new Error(msg);
 			}
-			return await VoiceService.transcribeFile(wav, { filename: 'ptt.wav' });
+			const audio_base64 = await blobToBase64(wav);
+			const res = (await RuntimeService.postOp('media.transcribe', {
+				audio_base64,
+				profile_id: String(this.sttProfile.id)
+			})) as { ok?: boolean; text?: string; error?: string };
+			if (!res || res.ok !== true) {
+				const msg = res?.error || 'CPU transcription failed';
+				this.lastError = msg;
+				throw new Error(msg);
+			}
+			return (res.text ?? '').trim();
 		} finally {
 			this.transcribingCount = Math.max(0, this.transcribingCount - 1);
 			this.isTranscribing = this.transcribingCount > 0;

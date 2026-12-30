@@ -47,7 +47,8 @@
 	const CAPABILITY_HINTS: Record<string, string> = {
 		audio: 'Default standalone audio / music / SFX profile (e.g. Stable Audio 3).',
 		image: 'Default profile used by Create image (e.g. FLUX.2, Qwen-Image).',
-		speech: 'Default TTS narration profile (e.g. Qwen3-TTS).',
+		speech: 'Default TTS narration profile (Kokoro runs on CPU without parking the GPU).',
+		stt: 'Default CPU speech-to-text (STT) profile (e.g. Whisper Large v3 Turbo). Never parks the GPU.',
 		video: 'Default plain video profile used by Create video (e.g. Wan 2.2 TI2V).',
 		video_audio_conditioned:
 			'Default audio-driven talking video (S2V) profile (e.g. Wan 2.2 S2V). Requires reference_image and ref_audio.',
@@ -73,13 +74,19 @@
 	const statusBySlot = $derived(new Map((models?.slots ?? []).map((entry) => [entry.slot, entry])));
 	const mediaCards = $derived.by(() => {
 		if (mediaDefaultsStore.actions.length > 0) {
-			return mediaDefaultsStore.actions
-				.filter((a) => a.capability !== 'stt')
-				.map((a) => ({
+			const cards = mediaDefaultsStore.actions.map((a) => ({
 				capability: String(a.capability),
 				hint: CAPABILITY_HINTS[String(a.capability)] ?? `Default profile for ${String(a.label)}.`,
 				label: MEDIA_CAPABILITY_LABELS[String(a.capability)] ?? String(a.label)
 			}));
+			if (!cards.some((c) => c.capability === 'stt')) {
+				cards.push({
+					capability: 'stt',
+					hint: CAPABILITY_HINTS.stt,
+					label: MEDIA_CAPABILITY_LABELS.stt
+				});
+			}
+			return cards;
 		}
 
 		return MEDIA_CAPABILITIES.map((cap) => ({

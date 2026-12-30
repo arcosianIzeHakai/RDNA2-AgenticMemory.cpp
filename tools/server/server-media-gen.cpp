@@ -491,6 +491,7 @@ json family_schemas() {
         {
             {"family", "kokoro_tts"}, {"label", "Kokoro (Speech, CPU)"}, {"kind", "speech"},
             {"task", "tts"},
+            {"backend", "cpu"},
             {"capabilities", json::array({"speech"})},
             {"required_fields", json::array({"model_path"})},
             {"optional_fields", json::array()},
@@ -499,6 +500,7 @@ json family_schemas() {
         {
             {"family", "crisperwhisper"}, {"label", "Whisper / CrisperWhisper (STT, CPU)"}, {"kind", "stt"},
             {"task", "asr"},
+            {"backend", "cpu"},
             {"capabilities", json::array({"stt"})},
             {"required_fields", json::array({"model_path"})},
             {"optional_fields", json::array()},
@@ -507,6 +509,7 @@ json family_schemas() {
         {
             {"family", "canary_asr"}, {"label", "Canary ASR (STT, CPU)"}, {"kind", "stt"},
             {"task", "asr"},
+            {"backend", "cpu"},
             {"capabilities", json::array({"stt"})},
             {"required_fields", json::array({"model_path"})},
             {"optional_fields", json::array()},
@@ -515,6 +518,7 @@ json family_schemas() {
         {
             {"family", "kroko_asr"}, {"label", "Kroko ASR (STT, CPU)"}, {"kind", "stt"},
             {"task", "asr"},
+            {"backend", "cpu"},
             {"capabilities", json::array({"stt"})},
             {"required_fields", json::array({"model_path"})},
             {"optional_fields", json::array()},
@@ -1633,6 +1637,12 @@ json run_worker(const std::string & executable, const json & profile, const json
     try {
         auto p = profile;
         p["device"] = 0;
+        if (request.contains("threads") && request.at("threads").is_number_integer()) {
+            p["threads"] = request.at("threads");
+        } else if (!p.contains("threads") && p.contains("defaults") && p.at("defaults").is_object() &&
+                   p.at("defaults").contains("threads") && p.at("defaults").at("threads").is_number_integer()) {
+            p["threads"] = p.at("defaults").at("threads");
+        }
         p.erase("defaults");
         if (p.contains("cache")) {
             p["cache_mode"] = p["cache"].value("mode",std::string("disabled"));
@@ -1662,7 +1672,7 @@ json run_worker(const std::string & executable, const json & profile, const json
         if (cancelled()) throw std::runtime_error("cancelled");
         auto args = request;
         auto cmd = args.at("command").get<std::string>();
-        args.erase("command"); args.erase("__expected_fingerprint");
+        args.erase("command"); args.erase("__expected_fingerprint"); args.erase("threads");
         send("generate",cmd,args);
         result = read_result("generate");
         // Capture final worker cache/residency counters even for short jobs
@@ -2131,7 +2141,19 @@ json build_friendly_profiles(const json & discovered) {
     add(friendly_make_profile(friendly_pick(discovered, "stable_audio", "medium"), "audio-music", json::object()));
     json speech = friendly_pick(discovered, "kokoro_tts", "");
     if (speech.is_null()) speech = friendly_pick(discovered, "qwen3_tts", "");
+    if (!speech.is_null() && to_lower(speech.value("family", std::string())) == "kokoro_tts") {
+        speech["backend"] = "cpu";
+        speech["architecture"] = "cpu";
+    }
     add(friendly_make_profile(speech, "speech", json::object()));
+    json stt = friendly_pick(discovered, "crisperwhisper", "");
+    if (stt.is_null()) stt = friendly_pick(discovered, "canary_asr", "");
+    if (stt.is_null()) stt = friendly_pick(discovered, "kroko_asr", "");
+    if (!stt.is_null()) {
+        stt["backend"] = "cpu";
+        stt["architecture"] = "cpu";
+        add(friendly_make_profile(stt, "stt", json::object()));
+    }
     return profiles;
 }
 bool friendly_marker_on(const json & cfg) {
@@ -2593,11 +2615,28 @@ json service::scan_models(const std::string & workspace, const json & params) {
                             }
                         }
                     }
-                    prof["backend"] = "hip";
-                    prof["architecture"] = "gfx1030";
+                    std::string default_backend = (family == "kokoro_tts" || kind == "stt") ? "cpu" : "hip";
+                    if (has_nonempty_string(bundle, "backend")) {
+                        const std::string bb = to_lower(bundle.at("backend").get<std::string>());
+                        if (bb == "cpu" || bb == "hip") default_backend = bb;
+                    }
+                    prof["backend"] = default_backend;
+                    prof["architecture"] = (default_backend == "cpu") ? "cpu" : "gfx1030";
                     prof["device"] = 0;
                     if (!prof.contains("weight_format")) prof["weight_format"] = "q8";
-                    prof["already_configured"] = existing_ids.count(id) > 0;
+                    bool matched_existing = existing_ids.count(id) > 0;
+                    if (!matched_existing && cfg.contains("profiles") && cfg.at("profiles").is_array()) {
+                        const std::string lower_primary_path = to_lower(primary_path);
+                        for (const auto & ep : cfg.at("profiles")) {
+                            if (!ep.is_object()) continue;
+                            if (to_lower(ep.value("family", std::string())) != family) continue;
+                            if (to_lower(ep.value(primary_field, std::string())) == lower_primary_path) {
+                                matched_existing = true;
+                                break;
+                            }
+                        }
+                    }
+                    prof["already_configured"] = matched_existing;
                     prof["label"] = bundle.value("label", family);
                     try { validate_profile(prof); } catch (const std::exception &) { continue; }
                     approve_paths(prof);
@@ -2988,13 +3027,20 @@ json service::submit(const std::string & workspace, const std::string & kind,
         args.erase("output_root"); args.erase("command");
         if (!seeded) args.erase("seed");
         const std::set<std::string> allowed = is_audio
-            ? std::set<std::string>{"prompt","text","negative_prompt","seed","duration","duration_seconds","steps","guidance","speaker","voice","voice_id","language","instruct","format"}
+            ? std::set<std::string>{"prompt","text","negative_prompt","seed","duration","duration_seconds","steps","guidance","speaker","voice","voice_id","language","instruct","format","threads"}
             : std::set<std::string>{"prompt","negative_prompt","seed","width","height","steps",
                 "sampler","scheduler","guidance","video_frames","fps","reference_image","ref_audio","cache","checkpoint","resume",
                 "latent_interp_2x","latent_interp_alpha","latent_interp_mode","interp_flow_scale","interp_rife_weights"};
         for (auto it=args.begin(); it!=args.end(); ++it)
             if (!allowed.count(it.key())) return failure("unsupported media parameter: " + it.key());
         if (is_audio) {
+            if (args.contains("threads")) {
+                const auto & tv = args.at("threads");
+                bool ok_threads = false;
+                if (tv.is_number_unsigned()) ok_threads = tv.get<uint64_t>() >= 1;
+                else if (tv.is_number_integer()) ok_threads = tv.get<int64_t>() >= 1;
+                if (!ok_threads) return failure("threads must be a positive integer");
+            }
             if (args.contains("duration") && (!args.at("duration").is_number() ||
                     !std::isfinite(args.at("duration").get<double>()) ||
                     args.at("duration").get<double>() <= 0.0))
@@ -3574,7 +3620,7 @@ json service::transcribe(const std::string & workspace, const json & params) {
         auto resolved = resolve_defaults_map(validated, saved);
         std::string profile_id = string_field(params, "profile_id");
         if (profile_id.empty()) profile_id = resolved.value("stt", std::string());
-        if (profile_id.empty()) return failure("no STT profile configured (add a Whisper/CrisperWhisper CPU profile in Settings -> CPU Models)");
+        if (profile_id.empty()) return failure("no STT profile configured (add a Whisper/CrisperWhisper CPU profile in Settings -> Media generation)");
         json profile;
         for (const auto & cand : cfg.at("profiles")) {
             if (cand.is_object() && string_field(cand, "id") == profile_id) { profile = cand; break; }

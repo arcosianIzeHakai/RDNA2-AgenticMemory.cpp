@@ -268,13 +268,14 @@ export class MissionsService {
 	}
 
 	/**
-	 * The CPU helper's read of a conversation tail: one roundtable role over
-	 * the `cpu_helper` model. The helper only suggests; nothing starts.
+	 * Asks the active resident model to classify a conversation tail into mission
+	 * suggestions (isolated delegated turn; never the retired cpu_helper seat).
+	 * Suggestions are drafts only; nothing starts.
 	 */
 	static async suggest(prompt: string, options?: { maxRoles?: number }): Promise<unknown> {
 		return RuntimeService.postOp('roundtable', {
 			...(options?.maxRoles !== undefined ? { max_roles: options.maxRoles } : {}),
-			models: ['cpu_helper'],
+			models: ['resident'],
 			prompt,
 			roles: ['classifier']
 		});

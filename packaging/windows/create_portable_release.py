@@ -48,7 +48,10 @@ MEDIA_FAMILY_SCHEMAS = {
     'ltx2': {'kind': 'video', 'capabilities': ['video_audio_joint']},
     'stable_audio': {'kind': 'audio', 'task': 'gen', 'capabilities': ['audio']},
     'qwen3_tts': {'kind': 'speech', 'task': 'tts', 'capabilities': ['speech']},
-    'kokoro_tts': {'kind': 'speech', 'task': 'tts', 'capabilities': ['speech']},
+    'kokoro_tts': {'kind': 'speech', 'task': 'tts', 'capabilities': ['speech'], 'default_backend': 'cpu'},
+    'crisperwhisper': {'kind': 'stt', 'task': 'asr', 'capabilities': ['stt'], 'default_backend': 'cpu'},
+    'canary_asr': {'kind': 'stt', 'task': 'asr', 'capabilities': ['stt'], 'default_backend': 'cpu'},
+    'kroko_asr': {'kind': 'stt', 'task': 'asr', 'capabilities': ['stt'], 'default_backend': 'cpu'},
 }
 
 
@@ -209,7 +212,12 @@ def seed_local_media_profiles(dest, catalog):
                 prof['cache'] = dict(bundle['cache'])
             if isinstance(bundle.get('placement'), dict):
                 prof['placement'] = dict(bundle['placement'])
-            prof['backend'], prof['architecture'], prof['device'] = 'hip', 'gfx1030', 0
+            default_backend = schema.get('default_backend', 'hip')
+            if isinstance(bundle.get('backend'), str) and bundle['backend'].lower() in ('cpu', 'hip'):
+                default_backend = bundle['backend'].lower()
+            prof['backend'] = default_backend
+            prof['architecture'] = 'cpu' if default_backend == 'cpu' else 'gfx1030'
+            prof['device'] = 0
             prof.setdefault('weight_format', 'q8')
             # Persisted shape only: scan-time markers (label/already_configured)
             # never reach the seeded file. Server validate_profile essentials:
@@ -280,6 +288,14 @@ def seed_local_media_profiles(dest, catalog):
     if speech_src:
         p = _friendly(speech_src, 'speech', {})
         if p:
+            if p.get('family') == 'kokoro_tts':
+                p['backend'], p['architecture'] = 'cpu', 'cpu'
+            profiles.append(p)
+    stt_src = _pick('crisperwhisper') or _pick('canary_asr') or _pick('kroko_asr')
+    if stt_src:
+        p = _friendly(stt_src, 'stt', {})
+        if p:
+            p['backend'], p['architecture'] = 'cpu', 'cpu'
             profiles.append(p)
     config = {'version': 1, 'worker_path': 'bin/rdna2-media-worker.exe',
               'audio_worker_path': 'bin/rdna2-audio-worker.exe',

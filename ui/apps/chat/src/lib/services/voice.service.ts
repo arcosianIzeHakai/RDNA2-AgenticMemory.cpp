@@ -58,6 +58,25 @@ export type VoiceSessionWiring = Pick<VoiceSessionOptions, 'realtime' | 'transcr
  * feature that records (the chat form's dictation and voice messages, voice mode), so they
  * reach the server the same way and follow the same settings.
  */
+function extractErrorMessage(raw: string, fallback = 'Request failed'): string {
+	const trimmed = (raw || '').trim();
+	if (!trimmed) return fallback;
+	try {
+		const parsed = JSON.parse(trimmed) as { error?: unknown; message?: unknown };
+		if (parsed && typeof parsed === 'object') {
+			if (typeof parsed.error === 'string' && parsed.error.trim()) return parsed.error.trim();
+			if (parsed.error && typeof parsed.error === 'object') {
+				const nested = (parsed.error as { message?: unknown }).message;
+				if (typeof nested === 'string' && nested.trim()) return nested.trim();
+			}
+			if (typeof parsed.message === 'string' && parsed.message.trim()) return parsed.message.trim();
+		}
+	} catch {
+		// not JSON, return raw text
+	}
+	return trimmed;
+}
+
 export class VoiceService {
 	/**
 	 * Why a transcription failed, where the app can say more than the server did, else null.
@@ -170,7 +189,10 @@ export class VoiceService {
 			signal: options.signal
 		});
 		if (!res.ok) {
-			throw new VoiceTranscriptionError(await res.text(), res.status);
+			throw new VoiceTranscriptionError(
+				extractErrorMessage(await res.text(), `Transcription failed (HTTP ${res.status})`),
+				res.status
+			);
 		}
 		let data: { text?: unknown };
 		try {
@@ -223,7 +245,10 @@ export class VoiceService {
 				signal: options.signal
 			});
 			if (!res.ok) {
-				throw new VoiceTranscriptionError(await res.text(), res.status);
+				throw new VoiceTranscriptionError(
+					extractErrorMessage(await res.text(), `Speech synthesis failed (HTTP ${res.status})`),
+					res.status
+				);
 			}
 			const contentType = res.headers.get('content-type') ?? '';
 			if (

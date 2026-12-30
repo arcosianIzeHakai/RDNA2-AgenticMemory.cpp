@@ -4,15 +4,15 @@
 
 **Local AI runtime for Windows & 16 GB AMD RDNA 2 GPUs (`gfx1030`)**
 
-[![Release](https://img.shields.io/badge/release-v1.1.0-e8501a)](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest)
+[![Release](https://img.shields.io/badge/release-v1.1.1-e8501a)](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest)
 [![Platform](https://img.shields.io/badge/Windows-ROCm%2010.2%20%7C%20gfx1030-0078D6)](docs/hardware-facts.md)
-[![Runtime API](https://img.shields.io/badge/%2Fv1%2Fruntime-105%20ops-3a82f6)](docs/rdna2/features-explained.md)
+[![Runtime API](https://img.shields.io/badge/%2Fv1%2Fruntime-106%20ops-3a82f6)](docs/rdna2/features-explained.md)
 [![Presets](https://img.shields.io/badge/presets-36%20models-2e7d32)](docs/presets.md)
 [![Tests](https://img.shields.io/badge/ctest-421%2F424%20(%23188%20skipped)-brightgreen)](docs/releases/v0.2.8-windows-hip.md)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[**Download v1.1.0 (Windows)**](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/download/v1.1.0-RDNA2-Runtime/RDNA2-16GB-Windows-HIP-gfx1030-v1.1.0.zip) ·
-[**Linux Tarball**](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/download/v1.1.0-RDNA2-Runtime/RDNA2-16GB-Linux-HIP-gfx1030-v1.1.0.tar.gz) ·
+[**Download v1.1.1 (Windows)**](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/download/v1.1.1-RDNA2-Runtime/RDNA2-16GB-Windows-HIP-gfx1030-v1.1.1.zip) ·
+[**Linux Tarball**](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/download/v1.1.1-RDNA2-Runtime/RDNA2-16GB-Linux-HIP-gfx1030-v1.1.1.tar.gz) ·
 [**Quick Start**](#quick-start) ·
 [**Features**](#features) ·
 [**Performance**](#measured-performance) ·
@@ -28,7 +28,7 @@ A **Windows-native** HIP fork of [`llama.cpp`](https://github.com/ggml-org/llama
 
 ## Quick Start
 
-1. Extract **`RDNA2-16GB-Windows-HIP-gfx1030-v1.1.0.zip`** from [Releases](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest).
+1. Extract **`RDNA2-16GB-Windows-HIP-gfx1030-v1.1.1.zip`** from [Releases](https://github.com/arcosianIzeHakai/RDNA2-AgenticMemory.cpp/releases/latest).
 2. Run **`Start-RDNA2.cmd`** and pick a preset. For the **`RDNA2 Runtime`** GUI shortcut, first run **`Create-Shortcuts.ps1`**.
 3. Point it at your local GGUF file(s) — models, projectors, and PLE tables are kept locally and not bundled.
 
